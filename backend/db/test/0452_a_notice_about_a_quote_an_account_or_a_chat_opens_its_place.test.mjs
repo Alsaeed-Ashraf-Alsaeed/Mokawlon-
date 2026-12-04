@@ -266,7 +266,7 @@ describe('Q a quote whose project went out of the contractor\'s reach opens «ع
     assert.deepEqual(await k1(K), [['تم حذف الطلب', 'myOffers', null]]);
   });
 
-  // 0534 (MOD-CANCEL): a takedown of an OPEN project cancels it (its contractors are told by the cancel's W2, opening «عروضي» too; 0534's test holds the words) and is never put back;
+  // 0533 (MOD-CANCEL): a takedown of an OPEN project cancels it (its contractors are told by the cancel's W2, opening «عروضي» too; 0533's test holds the words) and is never put back;
   // the words below are what a takedown that only HIDES a project says, a completed one's.
   test('a moderator takes the project down (a completed one, only hidden): «لم يعد الطلب متاحًا» opens «عروضي»; put back, «عاد الطلب متاحًا» opens the project', async () => {
     const mod = await moderator('مشرف البلاغات'), C = await mk('عميل'), R = await mk('مُبلِّغ'), K = await mk('مقاول', { contractor: true });

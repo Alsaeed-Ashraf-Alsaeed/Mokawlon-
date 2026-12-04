@@ -1,5 +1,5 @@
 -- Up Migration
--- منصة مقاولون — 0534 (offrw, MOD-CANCEL, MC-S2): a moderator's TAKEDOWN of a published project CANCELS it, its offers and its visits, and TELLS the customer and the contractors that a moderator cancelled it, at both doors that take a project down: a report's takedown and the review door's refusal.
+-- منصة مقاولون — 0533 (offrw, MOD-CANCEL, MC-S2): a moderator's TAKEDOWN of a published project CANCELS it, its offers and its visits, and TELLS the customer and the contractors that a moderator cancelled it, at both doors that take a project down: a report's takedown and the review door's refusal.
 -- © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 -- المؤلف: السيد بدير
 --
@@ -110,7 +110,7 @@ BEGIN
      AND NOT EXISTS (SELECT 1 FROM applications o WHERE o.request_id = p_project AND o.contractor_id = i.contractor_id);
 END $function$;
 COMMENT ON FUNCTION project_cancel_by_moderator(uuid, uuid) IS
-  '0534 (MOD-CANCEL, MC-S2): a moderator''s takedown of a PUBLISHED project, as ONE transaction and ONE now(): the project closed + cancelled_at + the mark + hidden (the project UPDATE first, and it returns when it hits no row), the live visits ended, the pending offers rejected + marked, the hired offer kept approved + marked, the engagement cancelled with the project''s own stamp, and W2 to each offer closed and W3 to each invitee who never quoted. Answers (cancelled, visits_ended, hire_ended) for the door''s notice to the customer. Owner-only; called by report_tells_owner and request_review; returns first in ETL mode.';
+  '0533 (MOD-CANCEL, MC-S2): a moderator''s takedown of a PUBLISHED project, as ONE transaction and ONE now(): the project closed + cancelled_at + the mark + hidden (the project UPDATE first, and it returns when it hits no row), the live visits ended, the pending offers rejected + marked, the hired offer kept approved + marked, the engagement cancelled with the project''s own stamp, and W2 to each offer closed and W3 to each invitee who never quoted. Answers (cancelled, visits_ended, hire_ended) for the door''s notice to the customer. Owner-only; called by report_tells_owner and request_review; returns first in ETL mode.';
 REVOKE ALL ON FUNCTION project_cancel_by_moderator(uuid, uuid) FROM PUBLIC, mokawlon_app, mokawlon_worker, mokawlon_ro;
 
 -- (2) `request_review`, from its live text (0466's), the planned lines changed and its grants restated.

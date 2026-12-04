@@ -37,7 +37,7 @@ const REMOVED = { title: 'أُزيل أحد التقييمات من ملفك', b
 const RETURNED = { title: 'أُعيد أحد التقييمات إلى ملفك', body: 'أعادت الإدارة أحد التقييمات إلى ملفك بعد المراجعة.' };
 const STOPPED = { title: 'لم يعد الطلب متاحًا', body: 'لم يعد الطلب الذي قدّمت عليه متاحًا.' };
 const AGAIN = { title: 'عاد الطلب متاحًا', body: 'عاد الطلب الذي قدّمت عليه متاحًا.' };
-// 0534 (MOD-CANCEL, W2, the owner's words of 30 Nov): a published project refused is CANCELLED, and each pending quote's contractor is told so, once, opening «عروضي»:
+// 0533 (MOD-CANCEL, W2, the owner's words of 30 Nov): a published project refused is CANCELLED, and each pending quote's contractor is told so, once, opening «عروضي»:
 // STOPPED is now what a project that was only HIDDEN says (a report's takedown of a completed project), and this is what the review door's refusal says.
 const CANCELLED = { title: 'تم إلغاء المشروع', body: 'تم إلغاء المشروع الذي قدّمت عليه بقرار من المشرف، وأُلغي عرضك.' };
 const SECRET_NOTE = 'ملاحظة-سرية-400-للمشرف';
@@ -114,7 +114,7 @@ const project = async (customer, { status = 'open', published = true } = {}) => 
   `INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at, completed_at)
    VALUES ($1, $2, 'ترميم حمامات شقة', $3::request_status, CASE WHEN $4 THEN now() END, CASE WHEN $3 <> 'pending' THEN now() END, CASE WHEN $3 = 'completed' THEN now() END) RETURNING id`,
   [customer, `c400-${process.pid}-${++n}`, status, published])).rows[0].id;
-// 0534 (MOD-CANCEL): a report's takedown of a project that was PUBLISHED and is open CANCELS it, and a cancelled project is never put back (`restore_cancelled`).
+// 0533 (MOD-CANCEL): a report's takedown of a project that was PUBLISHED and is open CANCELS it, and a cancelled project is never put back (`restore_cancelled`).
 // What D2 holds is the REPORTER's notice at a restore, so the project it takes down and restores is one a takedown only HIDES: a COMPLETED one.
 const HIDE_ONLY = { status: 'completed' };
 const quote = async (req, contractor, status = 'pending') => (await inEtl(
@@ -606,7 +606,7 @@ describe('D4 a project turned down while open, or approved again, tells the cont
   const statusOf = async (req) => (await db.query('SELECT status::text AS s FROM requests WHERE id = $1', [req])).rows[0].s;
 
   // 0466 (16 Nov 2026): the tap opens «عروضي», as the same words after a report's takedown do; it opened nothing.
-  // 0534: refusing a project that was published CANCELS it: each pending quote is rejected and marked, and its contractor told W2 (the cancel's notice, not the old «لم يعد الطلب متاحًا»).
+  // 0533: refusing a project that was published CANCELS it: each pending quote is rejected and marked, and its contractor told W2 (the cancel's notice, not the old «لم يعد الطلب متاحًا»).
   test('turned down: each pending quote\'s contractor is told once, by the cancel\'s own words, and the tap opens «عروضي»; the answered, the withdrawn, the departed and the moderator are not', async () => {
     await forget();
     const req = await project(customer);
@@ -621,7 +621,7 @@ describe('D4 a project turned down while open, or approved again, tells the cont
           actor_id: null, by_system: true }]);
       }
       for (const who of [R, W, H, M]) assert.deepEqual(await everything(who), [], 'a contractor who should not be told was');
-      // The customer's own notice is the cancel's W1 now (0534): by the system, no actor, opening «طلباتي», the moderator's note in it.
+      // The customer's own notice is the cancel's W1 now (0533): by the system, no actor, opening «طلباتي», the moderator's note in it.
       const mine = await everything(customer);
       assert.equal(mine.length, 1);
       assert.deepEqual([mine[0].title, mine[0].target_type, mine[0].target_id, mine[0].actor_id, mine[0].opens], ['تم إلغاء مشروعك بقرار من المشرف', null, null, null, 'myRequests']);
@@ -637,8 +637,8 @@ describe('D4 a project turned down while open, or approved again, tells the cont
     await forget();
     const req = await project(customer);
     await quote(req, A); await quote(req, B);
-    // 0534: refusing a published project through the door cancels it now, and a cancelled project is not decided again; what is put back here is a LEGACY refusal
-    // (`rejected` with `published_at` set, made before 0534), planted as the loader writes one.
+    // 0533: refusing a published project through the door cancels it now, and a cancelled project is not decided again; what is put back here is a LEGACY refusal
+    // (`rejected` with `published_at` set, made before 0533), planted as the loader writes one.
     await inEtl("UPDATE requests SET status = 'rejected', review_note = 'ملاحظة' WHERE id = $1", [req]);
     await decide(req, 'rejected', 'ملاحظة');
     await forget();
@@ -721,9 +721,9 @@ describe('0400 the four definers are their previous bodies plus the blocks that 
     // 0511 restated report_restore once more, with ONE block of its own after «nothing hidden here» (a replaced project is not put back):
     // what is installed is 0400's two blocks and that one, and the 0511 test holds it. Here it is taken out, so 0400's claim stays exact.
     const installedNow = await installed('report_restore(uuid,text)');
-    // 0534 (MOD-CANCEL) added a second refusal inside that block, `restore_cancelled`, beside `restore_replaced`: the piece to take out ends after it.
+    // 0533 (MOD-CANCEL) added a second refusal inside that block, `restore_cancelled`, beside `restore_replaced`: the piece to take out ends after it.
     const x = piece(installedNow, '  -- 0511: A PROJECT ITS CUSTOMER REPLACED IS NOT PUT BACK.', "CONSTRAINT = 'restore_cancelled';\n    END IF;\n  END IF;\n");
-    assert.ok(x.length < 2400, 'the 0511 and 0534 blocks were not isolated');
+    assert.ok(x.length < 2400, 'the 0511 and 0533 blocks were not isolated');
     const now = installedNow.replace(x, '');
     const w = piece(now, '\n  -- 0400 (NOTIFY-ALL D1)', "'report_routed';\n  END IF;\n");
     const tell = piece(now, '  -- 0400 (NOTIFY-ALL D2)', 'PERFORM report_restore_tells_reporter(p_report);\n');

@@ -93,7 +93,7 @@ describe('0384 a takedown stays in its owner\'s list', () => {
     assert.equal((await asApp(ids.owner, "SELECT my_content_taken_down('askedService', $1, NULL) AS b", [r])).rows[0].b, false);
   });
 
-  test('put back, it is the owner\'s ordinary row again; hidden by a second report, a takedown again (a project a takedown only HID: a completed one; 0534)', async () => {
+  test('put back, it is the owner\'s ordinary row again; hidden by a second report, a takedown again (a project a takedown only HID: a completed one; 0533)', async () => {
     const r = await request(ids.owner, 'completed');
     const first = await file('askedService', r);
     await takeDown(first);
@@ -103,7 +103,7 @@ describe('0384 a takedown stays in its owner\'s list', () => {
     assert.deepEqual(await asked(ids.owner, 'askedService', 'requests', r), { gone: true, taken: true });
   });
 
-  test('0534: a project the takedown CANCELLED is not put back: the restore is refused, and the owner\'s row stays the takedown it was', async () => {
+  test('0533: a project the takedown CANCELLED is not put back: the restore is refused, and the owner\'s row stays the takedown it was', async () => {
     const r = await request();
     const first = await file('askedService', r);
     await takeDown(first);

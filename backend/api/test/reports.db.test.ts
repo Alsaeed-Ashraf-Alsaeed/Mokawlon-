@@ -35,7 +35,7 @@ const FREE_MODERATOR = '+96656230193', STRANGER_C = '+96656230194', STRANGER_D =
 // the country code, as the pair above: no Saudi number has that length, so they can be nobody's.
 const BLANK_NAME = '+96656230196', DELETED_REPORTER = '+96656230197', BLANK_REPORTED = '+96656230198';
 const NO_PHONE_NAME = 'مبلّغ بلا هاتف';
-// 0534: the customer of a project a moderator cancels (a contractor's account owns no project, so `reported` cannot be it); the same eight-digit shape.
+// 0533: the customer of a project a moderator cancels (a contractor's account owns no project, so `reported` cannot be it); the same eight-digit shape.
 const PROJECT_CUSTOMER = '+96656230199';
 const PHONES = [MODERATOR, REPORTER, REPORTED, STRANGER_A, STRANGER_B, FREE_MODERATOR, STRANGER_C, STRANGER_D, BLANK_NAME, DELETED_REPORTER, BLANK_REPORTED, PROJECT_CUSTOMER];
 const keys = generateKeyPairSync('rsa', { modulusLength: 2048,
@@ -198,7 +198,7 @@ describe('the queue, the verdict and its undo (O2, O3)', () => {
   });
 });
 
-describe('a project a moderator CANCELLED is not restored (0534, MC-S2)', () => {
+describe('a project a moderator CANCELLED is not restored (0533, MC-S2)', () => {
   test('the takedown of a published project cancels it (it is hidden and marked, one clock) and its restore is a 409 `restore_cancelled`, never a 500 naming the project CHECK, with nothing un-hidden; a takedown that only HID a project (a completed one) is restored as before', async (t) => {
     if (needDb(t)) return; await freshMeter(); const app = serve();
     try {

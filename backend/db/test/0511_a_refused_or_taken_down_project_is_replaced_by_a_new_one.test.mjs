@@ -120,8 +120,8 @@ const refused = async (opts = {}) => {
   const note = opts.note === undefined ? 'اذكر المدينة والمساحة' : opts.note;
   if (opts.published) {
     await decide(row, 'open');
-    // 0534 (MOD-CANCEL): refusing a project that was PUBLISHED through the door now CANCELS it (and 0534's test holds that). What 0511 replaces here is the LEGACY refusal of such a project,
-    // `rejected` with `published_at` set, made before 0534: planted as the loader writes a row, the way no door makes one any more.
+    // 0533 (MOD-CANCEL): refusing a project that was PUBLISHED through the door now CANCELS it (and 0533's test holds that). What 0511 replaces here is the LEGACY refusal of such a project,
+    // `rejected` with `published_at` set, made before 0533: planted as the loader writes a row, the way no door makes one any more.
     await asOwner(null, async () => {
       await db.query("SELECT set_config('app.role','etl',true)");
       await db.query("UPDATE requests SET status = 'rejected', review_note = $2, reviewed_at = now(), reviewed_by = NULL WHERE id = $1", [row, note]);
@@ -650,7 +650,7 @@ describe('0511 a report\'s takedown', () => {
     const rid = await report('customer', old);
     await takeDown(rid);
     assert.equal((await row(old)).deleted, true, 'the fixture: hidden by the takedown');
-    // 0534 (MOD-CANCEL, trap T-4): a report's takedown of a project that was PUBLISHED now CANCELS it before it is replaced, so the contractors and the invitee were told BY THE CANCEL
+    // 0533 (MOD-CANCEL, trap T-4): a report's takedown of a project that was PUBLISHED now CANCELS it before it is replaced, so the contractors and the invitee were told BY THE CANCEL
     // (W2 and W3, the owner's words, with the visit clause on the offer whose visit ended), the offers are already rejected and the visit already ended: the replacement tells nobody a second
     // time. The takedown's notices are read here BEFORE `quiet()`; the replace door's OWN visit clause is the next test's (a visit planted after the takedown, on a project the cancel did not take).
     // (the first publication's announcement, «مشروع جديد …», is in the inbox too: it is not the cancel's)
@@ -677,7 +677,7 @@ describe('0511 a report\'s takedown', () => {
     } finally { await db.query("UPDATE accounts SET name = 'طرف' WHERE id = $1", [id.customer]); }
   });
 
-  test('DB-REPLACE-REPORT-TAKEDOWN (the replace door\'s own clause, 0534): a project the cancel does NOT take (a legacy refusal, rejected with published_at set) that a report only HID, with a visit planted AFTER the takedown, tells its holders as the replacement ends the visit: «وأُلغيت المعاينة» only on the offer whose visit it ended, the invitee once', async () => {
+  test('DB-REPLACE-REPORT-TAKEDOWN (the replace door\'s own clause, 0533): a project the cancel does NOT take (a legacy refusal, rejected with published_at set) that a report only HID, with a visit planted AFTER the takedown, tells its holders as the replacement ends the visit: «وأُلغيت المعاينة» only on the offer whose visit it ended, the invitee once', async () => {
     await fresh();
     await db.query("UPDATE accounts SET name = 'طرف الاختبار' WHERE id = $1", [id.customer]);
     try {
@@ -726,7 +726,7 @@ describe('0511 a report\'s takedown', () => {
 
   test('CONTROL: a takedown that was NOT replaced is still restored as before (0400); one a customer deleted themselves is `unknown`', async () => {
     await fresh();
-    // 0534: a takedown of a project that was PUBLISHED and is open CANCELS it, and its restore is refused (`restore_cancelled`: 0534's test); the takedown that is restored is one that only HID the project.
+    // 0533: a takedown of a project that was PUBLISHED and is open CANCELS it, and its restore is refused (`restore_cancelled`: 0533's test); the takedown that is restored is one that only HID the project.
     const old = await born();
     const rid = await report('customer', old);
     await takeDown(rid);
@@ -746,7 +746,7 @@ describe('0511 a report\'s takedown', () => {
   // bring the replaced project back beside its replacement. Each overlap is MADE and PROVEN (the second door queued in pg_locks) before the first commits.
   test('DB-REPLACE-RESTORE-RACE (a): the replacement first: the moderator\'s restore waits for its commit and answers `restore_replaced`; the old project stays deleted, one live project', async () => {
     await fresh();
-    const old = await born();                                                       // 0534: a project the takedown only HIDES (waiting for its first review); a published one is cancelled and never restored
+    const old = await born();                                                       // 0533: a project the takedown only HIDES (waiting for its first review); a published one is cancelled and never restored
     const rid = await report('customer', old);
     await takeDown(rid);
     const cust = await openedAs('customer'), mod = await openedAs('modB');
@@ -764,7 +764,7 @@ describe('0511 a report\'s takedown', () => {
 
   test('DB-REPLACE-RESTORE-RACE (b): the restore first: the replacement waits for its commit and answers `edit_locked` (the project is live again); no successor', async () => {
     await fresh();
-    const old = await born();                                                       // 0534: as (a): only a hidden, never-published project is put back
+    const old = await born();                                                       // 0533: as (a): only a hidden, never-published project is put back
     const rid = await report('customer', old);
     await takeDown(rid);
     const cust = await openedAs('customer'), mod = await openedAs('modB');
@@ -799,7 +799,7 @@ describe('0511 a report\'s takedown', () => {
 
   test('a hidden project that is hired is `edit_hired`, and a hidden project of somebody else is `unknown`', async () => {
     await fresh();
-    const old = await refused({ published: true });                                 // 0534: a legacy refusal (published, `rejected`), which a report only HIDES; a cancelled project's hire is the next case
+    const old = await refused({ published: true });                                 // 0533: a legacy refusal (published, `rejected`), which a report only HIDES; a cancelled project's hire is the next case
     const rid = await report('customer', old);
     await takeDown(rid);
     assert.equal((await replace(old, { who: 'other' })).outcome, 'unknown');

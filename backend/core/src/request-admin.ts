@@ -132,7 +132,7 @@ export type DecideRequestOutcome = { outcome: 'decided'; announced: number } | {
  * `unknown` is "no project awaiting review here": not there, withdrawn, or already past
  * review (in progress, completed, closed). The route answers 404.
  *
- * `note_required` (0534, the lead 1 Dec 2026): refusing a project that was PUBLISHED cancels it (a moderator's cancel: its offers and visits end and everybody is
+ * `note_required` (0533, the lead 1 Dec 2026): refusing a project that was PUBLISHED cancels it (a moderator's cancel: its offers and visits end and everybody is
  * told), so the customer must be given the reason; an empty or missing note is refused before anything is written. The route answers 422, the existing code.
  */
 export async function decideRequest(

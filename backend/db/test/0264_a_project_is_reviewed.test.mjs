@@ -209,12 +209,12 @@ describe('0264 D21: the decision tells the customer and announces the project', 
     assert.deepEqual(c.map((x) => [x.account_id, x.title, x.body, x.actor_id, x.by_system]),
       [[ids.customer, 'تم نشر مشروعك', `مشروعك "${excerpt(40)}" ظاهر الآن للمقاولين، وسيصلك عرض قريبًا`, ids.moderator, true]]);
   });
-  test('a project is new ONCE: a second publication announces nobody (a re-publication of a legacy refusal; 0534)', async () => {
+  test('a project is new ONCE: a second publication announces nobody (a re-publication of a legacy refusal; 0533)', async () => {
     const id = await project();
     const first = Number((await decide(id, 'open')).rows[0].announced);
     assert.equal(first, 25 + (await toldTheRest(id)).length);
-    // 0534 (MOD-CANCEL): refusing a project that was PUBLISHED now CANCELS it (a moderator's cancel; the door asks for the reason), and a cancelled project is not
-    // decided again, so the re-publication this test makes is of a LEGACY row: a refusal made before 0534, which is `rejected` with `published_at` set. It is
+    // 0533 (MOD-CANCEL): refusing a project that was PUBLISHED now CANCELS it (a moderator's cancel; the door asks for the reason), and a cancelled project is not
+    // decided again, so the re-publication this test makes is of a LEGACY row: a refusal made before 0533, which is `rejected` with `published_at` set. It is
     // planted as the owner (the loader's mode), the way no door makes one any more.
     await db.query('BEGIN'); await db.query("SELECT set_config('app.role','etl',true)");
     await db.query("UPDATE requests SET status = 'rejected', review_note = 'نحتاج صورًا للموقع' WHERE id = $1", [id]); await db.query('COMMIT');

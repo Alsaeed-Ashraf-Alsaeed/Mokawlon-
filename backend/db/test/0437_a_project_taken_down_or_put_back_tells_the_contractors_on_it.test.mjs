@@ -109,8 +109,8 @@ const project = async (customer, { status = 'open', published = true } = {}) => 
   `INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at, completed_at)
    VALUES ($1, $2, 'ترميم واجهة مبنى', $3::request_status, CASE WHEN $4 THEN now() END, CASE WHEN $3 <> 'pending' THEN now() END, CASE WHEN $3 = 'completed' THEN now() END) RETURNING id`,
   [customer, `q437-${process.pid}-${++n}`, status, published])).rows[0].id;
-// 0534 (MOD-CANCEL, MC-S2): a report's takedown of a project that was PUBLISHED and is open, closed or in progress CANCELS it: its offers are rejected and marked, its hire cancelled, and the
-// contractors are told by the cancel's own words (W2, below; 0534's test holds the whole cancel). A cancelled project is never put back (`restore_cancelled`). What G3 (0437) holds is the set of
+// 0533 (MOD-CANCEL, MC-S2): a report's takedown of a project that was PUBLISHED and is open, closed or in progress CANCELS it: its offers are rejected and marked, its hire cancelled, and the
+// contractors are told by the cancel's own words (W2, below; 0533's test holds the whole cancel). A cancelled project is never put back (`restore_cancelled`). What G3 (0437) holds is the set of
 // contractors with a stake, told in today's words when a project is only HIDDEN: a COMPLETED one, which a cancel does not take. So the fixtures that are taken down AND put back are completed ones,
 // and one test per door keeps the cancel's side of the same matrix.
 const HIDDEN_ONLY = { status: 'completed' };
@@ -168,7 +168,7 @@ describe('T1 the two doors: the pending quotes of a project a takedown only HIDE
   });
 });
 
-describe('T1b (0534) the same matrix when the takedown CANCELS an open project: told once, in W2; never told it came back, because it does not', () => {
+describe('T1b (0533) the same matrix when the takedown CANCELS an open project: told once, in W2; never told it came back, because it does not', () => {
   test('each pending quote\'s contractor is told W2 once; the answered, the withdrawn, the departed, another project\'s, the moderator and the reporter are not; the customer is told W1; the restore is refused and tells nobody', async () => {
     const mod = await moderator('مشرف البلاغات'), customer = await mk('عميل'), reporter = await mk('مُبلِّغ');
     const cs = [];
@@ -209,7 +209,7 @@ describe('T2 the hire is told both ways, in progress and completed; the rival th
       await clear([H, X, customer]);
       await takeDown(mod, rep);
       if (!done) {
-        // 0534: a project in progress is CANCELLED with its hire: the hired contractor is told W2 (his offer is the one cancelled), and the restore is refused.
+        // 0533: a project in progress is CANCELLED with its hire: the hired contractor is told W2 (his offer is the one cancelled), and the restore is refused.
         assert.deepEqual(await told(H), [CANCELLED]);
         assert.deepEqual(await refusalOf(() => putBack(mod, rep)), { code: '23514', constraint: 'restore_cancelled' });
         assert.deepEqual(await told(H), [CANCELLED], 'the refused restore told the hire it came back');
@@ -245,7 +245,7 @@ describe('T3 only when it changes what they see', () => {
     }
   });
 
-  test('0534: a customer SUSPENDED first (the project is already out of view for the contractors): the takedown still CANCELS it and tells the pending quote, which a takedown that only hid it would not (case 12: the set is not gated by owner_visible); the restore is refused', async () => {
+  test('0533: a customer SUSPENDED first (the project is already out of view for the contractors): the takedown still CANCELS it and tells the pending quote, which a takedown that only hid it would not (case 12: the set is not gated by owner_visible); the restore is refused', async () => {
     const mod = await moderator('مشرف'), reporter = await mk('مُبلِّغ');
     const customer = await mk('عميل موقوف'), Q = await mk('مقاول', { contractor: true });
     const req = await project(customer);
@@ -260,7 +260,7 @@ describe('T3 only when it changes what they see', () => {
     assert.deepEqual(await told(Q), [CANCELLED], 'the refused restore told them it came back');
   });
 
-  test('a CLOSED project is on the board: its pending quote is told it was CANCELLED (0534; a takedown used to hide it and tell both ways), and the restore is refused', async () => {
+  test('a CLOSED project is on the board: its pending quote is told it was CANCELLED (0533; a takedown used to hide it and tell both ways), and the restore is refused', async () => {
     const mod = await moderator('مشرف'), customer = await mk('عميل'), reporter = await mk('مُبلِّغ'), Q = await mk('مقاول', { contractor: true });
     const req = await project(customer);
     await quote(req, Q);
@@ -290,7 +290,7 @@ describe('T4 once', () => {
     assert.deepEqual(await told(Q), [STOPPED], 'a restore that put nothing back told them it came back');
   });
 
-  /** The helper itself, as the owner under `role`: the doors call it with a literal true or false. 0534: a takedown's cancel names the moderator who made it, so the call is made as one (the account only; the helper is the owner's). */
+  /** The helper itself, as the owner under `role`: the doors call it with a literal true or false. 0533: a takedown's cancel names the moderator who made it, so the call is made as one (the account only; the helper is the owner's). */
   const helper = async (role, rep, flag) => {
     const mod = await moderator('مشرف مساعد');
     await db.query('BEGIN');
@@ -386,7 +386,7 @@ describe('T6 a quote filed while the takedown is open', () => {
       await moderating.query('ROLLBACK').catch(() => {}); await quoting.query('ROLLBACK').catch(() => {});
       await moderating.end(); await quoting.end();
     }
-    assert.deepEqual(await told(Q), [CANCELLED], 'the quote that was there is told W2 once (0534: the takedown cancels the project)');
+    assert.deepEqual(await told(Q), [CANCELLED], 'the quote that was there is told W2 once (0533: the takedown cancels the project)');
     assert.deepEqual(await told(late), [], 'the refused quote was told');
   });
 });

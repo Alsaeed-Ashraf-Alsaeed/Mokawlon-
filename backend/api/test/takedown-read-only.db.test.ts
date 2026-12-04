@@ -213,8 +213,8 @@ describe('TAKEDOWN-RO: a takedown stays in its owner\'s list, read-only', () => 
     });
   }
 
-  // MOD-CANCEL (0532, MC-S1; 0534, MC-S2): D9's rows and D10's one carry `cancelledByModerator` (a moderator's takedown CANCELLED the project) and `replaceable`
-  // («عدّل وأعد الإرسال» is open to it: request_replace_refusal is NULL) on EVERY row, named in the response schema or the serializer strips them. Since 0534 a report's
+  // MOD-CANCEL (0532, MC-S1; 0533, MC-S2): D9's rows and D10's one carry `cancelledByModerator` (a moderator's takedown CANCELLED the project) and `replaceable`
+  // («عدّل وأعد الإرسال» is open to it: request_replace_refusal is NULL) on EVERY row, named in the response schema or the serializer strips them. Since 0533 a report's
   // takedown of a published open project IS the cancel (the fixture below), so the rows a takedown made are `cancelledByModerator: true` and replaceable (nobody was hired);
   // the control of a takedown that only HID a project (a completed one) is the last test of this describe.
   test('D9 and D10 carry both keys on every row: a live project is {false, false}; a report\'s takedown of an open project is a moderator\'s cancel, replaceable', async (t) => {
@@ -242,7 +242,7 @@ describe('TAKEDOWN-RO: a takedown stays in its owner\'s list, read-only', () => 
     for (const l of LISTS) {
       const r = rows[l.name];
       if (l.url === '/api/v1/me/requests') {
-        // 0534: the takedown of this published open project CANCELLED it: its restore is refused by name and the row stays the read-only takedown it was.
+        // 0533: the takedown of this published open project CANCELLED it: its restore is refused by name and the row stays the read-only takedown it was.
         await assert.rejects(() => asModerator('SELECT report_restore($1)', [r.report]), (e) => (e as { constraint?: string }).constraint === 'restore_cancelled');
         assert.deepEqual(await list(app, l, 'owner'), [{ id: r.live, takenDown: false }, { id: r.hidden, takenDown: true }], `${l.name}: a cancelled project came back`);
         continue;
@@ -253,7 +253,7 @@ describe('TAKEDOWN-RO: a takedown stays in its owner\'s list, read-only', () => 
     await app.close();
   });
 
-  test('0534 control: a takedown that only HID a project (a completed one) is not a cancel: D9 and D10 say {cancelledByModerator: false, replaceable: false}, and put back it is an ordinary row again', async (t) => {
+  test('0533 control: a takedown that only HID a project (a completed one) is not a cancel: D9 and D10 say {cancelledByModerator: false, replaceable: false}, and put back it is an ordinary row again', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     await owner!.query('BEGIN');

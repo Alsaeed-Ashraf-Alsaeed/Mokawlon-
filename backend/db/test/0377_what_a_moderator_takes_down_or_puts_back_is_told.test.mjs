@@ -58,7 +58,7 @@ const told = async (who) => (await db.query(
     WHERE account_id = $1 AND title = ANY($2) ORDER BY id`, [who, TITLES])).rows;
 const forget = () => db.query('DELETE FROM notifications WHERE account_id = ANY($1)', [Object.values(ids)]);
 let n = 0;
-// 0534 (MOD-CANCEL): a takedown of a project that was PUBLISHED and is open now CANCELS it (its own words, 0534's test holds them), and a cancelled project is
+// 0533 (MOD-CANCEL): a takedown of a project that was PUBLISHED and is open now CANCELS it (its own words, 0533's test holds them), and a cancelled project is
 // never put back. What 0377 holds is the takedown that only HIDES a project, and its restore: a COMPLETED one, which a cancel does not take.
 const request = async (who = ids.customer, status = 'completed') => (await db.query(`INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at, completed_at)
   VALUES ($1, $2, 'ترميم واجهة المنزل', $3::request_status, now(), now(), CASE WHEN $3 = 'completed' THEN now() END) RETURNING id`, [who, `c-${process.pid}-${++n}`, status])).rows[0].id;
@@ -76,7 +76,7 @@ const property = async () => {
   } catch (e) { await db.query('ROLLBACK'); throw e; }
 };
 const review = async () => {
-  const req = await request(ids.customer, 'open');                                     // a hire needs a project open for quotes (0534: the default fixture is now a hide-only completed one)
+  const req = await request(ids.customer, 'open');                                     // a hire needs a project open for quotes (0533: the default fixture is now a hide-only completed one)
   const q = (await db.query(`INSERT INTO applications (request_id, contractor_id, message, price) VALUES ($1, $2, 'عرض', 1000) RETURNING id`, [req, ids.contractor])).rows[0].id;
   await asApp(ids.customer, "SELECT application_decide($1, 'approved')", [q]);
   await finishAsHistory(db, req);   // a hire is rated once it has ended (0389); ended as history (0491)
@@ -150,7 +150,7 @@ describe('0377 a takedown and its undoing tell the owner', () => {
 
   test('an owner whose account is deleted is told nothing', async () => {
     await forget();
-    for (const status of ['completed', 'open']) {                                      // hidden only, and (0534) cancelled
+    for (const status of ['completed', 'open']) {                                      // hidden only, and (0533) cancelled
       await forget();
       const req = await request(ids.gone, status);
       const rep = await file(ids.reporter, ids.gone, 'askedService', req);

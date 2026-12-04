@@ -88,7 +88,7 @@ const JOBS = ['بناء ملحق خارجي من غرفتين ودورة ميا�
   'تركيب مظلة سيارات من الحديد المجلفن', 'عزل مائي لسطح الفيلا ومعالجة تسريبات', 'تشطيب شقة كاملة دهان وأرضيات وأبواب', 'تنسيق حديقة منزلية وزراعة نجيل طبيعي',
   'صيانة مكيفات مركزية وتنظيف المجاري', 'تركيب أبواب خشبية داخلية لخمس غرف', 'دهان واجهة الفيلا الخارجية بالكامل', 'تأسيس سباكة لدورتي مياه ومطبخ',
   'بناء سور خارجي بطول أربعين مترًا', 'تركيب رخام للدرج الداخلي وصالة المدخل', 'حفر بئر ارتوازي وتركيب مضخة غاطسة',
-  'تركيب نظام إنذار حريق لمبنى سكني', 'إصلاح تشققات جدران الفناء وإعادة الدهان'];  // 0534: two more, for the decision's cancel
+  'تركيب نظام إنذار حريق لمبنى سكني', 'إصلاح تشققات جدران الفناء وإعادة الدهان'];  // 0533: two more, for the decision's cancel
 let n = 0;
 /** A project as the customer posts it: born pending. */
 async function posted(app: Server): Promise<string> {
@@ -193,7 +193,7 @@ describe('the decision (D21)', () => {
       assert.equal(told.at(-1)?.title, 'مشروع جديد يناسب تخصصك'); assert.match(told.at(-1)!.body, /45,000 ريال/);
       // On the board now, and a second decision announces nobody.
       assert.equal((await app.inject({ method: 'GET', url: `/api/v1/requests/${id}` })).statusCode, 200);
-      // 0534: refusing a project that was PUBLISHED cancels it (the customer reads the reason, so a note is required), and a cancelled project is not decided
+      // 0533: refusing a project that was PUBLISHED cancels it (the customer reads the reason, so a note is required), and a cancelled project is not decided
       // again: it is out of the queue (404), the answer a withdrawn one gives.
       assert.deepEqual((await decide(app, moderator, id, { status: 'rejected', note: 'تفاصيل ناقصة' })).json(), { status: 'rejected', announced: 0 });
       assert.deepEqual(refusal(await decide(app, moderator, id, { status: 'open' })), { status: 404, code: 'not_found' });
@@ -219,7 +219,7 @@ describe('the decision (D21)', () => {
   });
 });
 
-describe('the decision on a PUBLISHED project is a cancel (D21, 0534, MC-S2)', () => {
+describe('the decision on a PUBLISHED project is a cancel (D21, 0533, MC-S2)', () => {
   test('without a note it is a 422 `note_required` on `note` and nothing is cancelled (an empty, a blank and a missing note alike); with one the customer reads a project cancelled by a moderator, her list keeps it read-only and she may replace it', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {

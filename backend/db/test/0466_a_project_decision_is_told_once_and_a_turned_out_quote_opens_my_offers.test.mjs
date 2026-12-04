@@ -104,8 +104,8 @@ describe('T: told once per decision', () => {
 });
 
 describe('O: the turned-out notice opens «عروضي»', () => {
-  // 0534 (MOD-CANCEL): refusing an open project CANCELS it, and the pending applicant is told by the cancel's own notice (W2: «تم إلغاء المشروع», opens «عروضي»), not by «لم يعد الطلب متاحًا»;
-  // only the PUT-BACK of a legacy refusal (rejected with `published_at` set, made before 0534: planted) still tells «عاد الطلب متاحًا», opening the project.
+  // 0533 (MOD-CANCEL): refusing an open project CANCELS it, and the pending applicant is told by the cancel's own notice (W2: «تم إلغاء المشروع», opens «عروضي»), not by «لم يعد الطلب متاحًا»;
+  // only the PUT-BACK of a legacy refusal (rejected with `published_at` set, made before 0533: planted) still tells «عاد الطلب متاحًا», opening the project.
   test('an open project refused tells its pending applicant with «عروضي» (the cancel\'s notice); a legacy refusal put back, the project', async () => {
     const req = await project(C, 'open');
     await db.query("INSERT INTO applications (request_id, contractor_id, message, price) VALUES ($1, $2, 'عرض', 50000)", [req, K]);

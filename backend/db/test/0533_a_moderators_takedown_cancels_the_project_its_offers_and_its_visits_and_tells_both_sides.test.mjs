@@ -1,4 +1,4 @@
-// منصة مقاولون — 0534 (offrw, MOD-CANCEL, MC-S2): a moderator's TAKEDOWN of a published project CANCELS it, its offers and its visits, and TELLS the customer and the contractors that a moderator cancelled it.
+// منصة مقاولون — 0533 (offrw, MOD-CANCEL, MC-S2): a moderator's TAKEDOWN of a published project CANCELS it, its offers and its visits, and TELLS the customer and the contractors that a moderator cancelled it.
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
@@ -854,7 +854,7 @@ describe('RP (cont.): ONE clock by value, and a project ALREADY HIDDEN at anothe
     }
   });
 
-  test('RP-34 (1, 2) a project hidden EARLIER by a takedown the loader recorded (a legacy open project with its report: took_down_at = deleted_at, before 0534), and one an earlier takedown only HID (a completed project): a second report hides nothing, and the cancel asked directly takes nothing', async () => {
+  test('RP-34 (1, 2) a project hidden EARLIER by a takedown the loader recorded (a legacy open project with its report: took_down_at = deleted_at, before 0533), and one an earlier takedown only HID (a completed project): a second report hides nothing, and the cancel asked directly takes nothing', async () => {
     const legacy = await openScene();
     await inEtl(`UPDATE requests SET deleted_at = now() - interval '3 days' WHERE id = $1`, [legacy.req]);
     await inEtl(`INSERT INTO reports (reporter_id, reported_id, kind, reason, content_id, content_summary, status, resolved_at, took_down, took_down_at)
