@@ -487,11 +487,8 @@ const APP_DEFINERS = [
   // H5-1b-1 (0307): a new quote tells its customer. Derives the caller; "not yours" and "not there"
   // are one answer, so the probe's account id names no quote and is refused by name.
   { sig: 'quote_filed_tells_customer(uuid)', call: 'quote_filed_tells_customer($1)', open: null },
-  // NOTIFY-ALL B1 (0376): a re-filed quote tells its customer. The same caller and the same one answer. 0501 gave it the price
-  // before the save (defaulting, so the one-argument call still resolves to it).
-  { sig: 'quote_refiled_tells_customer(uuid,numeric)', call: 'quote_refiled_tells_customer($1, NULL)', open: null },
-  // B9 (0489): a quote filed again after a withdrawal tells its customer as a new offer. The same caller and the same one answer.
-  { sig: 'quote_reoffered_tells_customer(uuid)', call: 'quote_reoffered_tells_customer($1)', open: null },
+  // 0376's `quote_refiled_tells_customer` and 0489's `quote_reoffered_tells_customer` were declared here while core called them;
+  // nothing has since 0515 and 0510, and the migration `…the_two_notice_writers_nothing_calls_are_dropped` dropped both.
   // W-8i (0343): A3 welcomes the account it made. No argument; the caller's own, and only in the transaction that
   // created it, so a probe with no session writes nothing and answers 0.
   // W-8i (0344): C9's notice to a contractor. It derives the caller (the actor) and takes the contractor; with no
@@ -3127,8 +3124,6 @@ describe('nothing is declared and then forgotten', () => {
       'request_replace_refusal',                          // 0532: the ONE answer to «may this project be replaced?», asked by request_replace, editRequest and D9/D10
       'project_cancel_by_moderator',                      // 0533: a moderator's takedown of a PUBLISHED project cancels it (the project, its offers, the hire, the visits, W2 and W3): the owner's alone, called by report_tells_owner and request_review
       'quote_filed_tells_customer',                       // H5-1b-1: a new quote tells its customer, once (0307)
-      'quote_refiled_tells_customer',                     // NOTIFY-ALL B1: a re-filed one, once a quarter hour (0376)
-      'quote_reoffered_tells_customer',                   // B9: a re-offer after a withdrawal, as a new offer (0489)
       'account_welcome',                                  // W-8i: A3 welcomes the account it made (0343)
       'contractor_contacted',                             // W-8i: C9, a contact tells the contractor (0344)
       'request_invite',                                   // W-8i: a customer invites a contractor to quote (0345)
@@ -4251,9 +4246,9 @@ describe('a grant cannot be talked into anything', () => {
         // answers how many were told — a count nothing keeps (0307).
         'quote_filed_tells_customer',
         // NOTIFY-ALL B1: the re-file's door, `quote_refiled_tells_customer` (0376), was declared here while core called it; since
-        // 0515 a quote is sent once, core no longer calls it, and no writer does (the reoffer's door went the same way in 0510).
-        // B9: the re-offer's door, `quote_reoffered_tells_customer` (0489), was declared here while core called it; since
-        // 0510 a withdrawn quote is never filed again, core no longer calls it, and no writer does.
+        // 0515 a quote is sent once and core no longer called it. B9: the re-offer's door, `quote_reoffered_tells_customer` (0489),
+        // was declared here while core called it; since 0510 a withdrawn quote is never filed again and core no longer called it.
+        // Both were dropped by `…the_two_notice_writers_nothing_calls_are_dropped`.
         // NOTIFY-ALL C2/C3: a takedown's and a restore's notice to the owner, written in the moderator's transaction;
         // it returns nothing (0377).
         'report_tells_owner',

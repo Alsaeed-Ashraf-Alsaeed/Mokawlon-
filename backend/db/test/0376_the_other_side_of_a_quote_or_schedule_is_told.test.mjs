@@ -1,7 +1,9 @@
 // منصة مقاولون — 0376 (NOTIFY-ALL B): the other side of a payment schedule is told when it is closed or a milestone
-// gets its pictures, and a re-filed quote's door tells its customer — called as the clients call them. Opening one is
-// told by the first draft's own notice (0267), so the open itself adds none.
-// The re-file through core's fileQuote, over HTTP, is backend/api/test/quote-write.db.test.ts.
+// gets its pictures — called as the clients call them. Opening one is told by the first draft's own notice (0267), so
+// the open itself adds none.
+// 0376 also made `quote_refiled_tells_customer`, the re-filed quote's door; nothing has called it since 0515 (an offer is
+// sent once) and the migration that drops it (found by its name, `…the_two_notice_writers_nothing_calls_are_dropped`) took
+// its test with it; that migration's own test says it is gone. The two schedule grants it asserted alongside stay below.
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
@@ -104,24 +106,8 @@ describe('0376 the other side of a schedule is told', () => {
   });
 });
 
-describe('0376 the re-filed quote\'s door', () => {
-  test('it tells the customer once a quarter hour; refuses another\'s quote and a decided one by name; the app alone may call it', async () => {
-    const req = (await db.query(`INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at)
-      VALUES ($1, $2, 'بناء ملحق خارجي', 'open', now(), now()) RETURNING id`, [ids.customer, `b-${process.pid}-${++n}`])).rows[0].id;
-    const q = (await db.query(`INSERT INTO applications (request_id, contractor_id, message, price) VALUES ($1, $2, 'عرض', 300000) RETURNING id`, [req, ids.contractor])).rows[0].id;
-    const call = (who) => asApp(who, 'SELECT quote_refiled_tells_customer($1) AS n', [q]);
-    assert.equal((await call(ids.contractor)).rows[0].n, 1);
-    assert.equal((await call(ids.contractor)).rows[0].n, 0, 'twice inside a quarter hour');
-    assert.deepEqual((await told(ids.customer, req)).map((r) => [r.type, r.title, r.body, r.actor_id]),
-      // 0501: the words carry the price (the owner, 20 Nov 2026: the offer sheet; the plan's §1.4b-12).
-      [['applicationUpdate', 'تم تحديث عرض سعر على مشروعك', 'حدّث مؤسسة البناء عرضه: 300,000 ريال', ids.contractor]]);
-    await assert.rejects(() => call(ids.stranger), (e) => e.constraint === 'quote_is_yours');
-    await asApp(ids.customer, "SELECT application_decide($1, 'rejected')", [q]);
-    await assert.rejects(() => call(ids.contractor), (e) => e.constraint === 'quote_undecided');
-    const { rows: [g] } = await db.query(`SELECT has_function_privilege('mokawlon_app', 'quote_refiled_tells_customer(uuid,numeric)', 'EXECUTE') AS app,
-      has_function_privilege('mokawlon_worker', 'quote_refiled_tells_customer(uuid,numeric)', 'EXECUTE') AS worker,
-      has_function_privilege('public', 'quote_refiled_tells_customer(uuid,numeric)', 'EXECUTE') AS anyone`);
-    assert.deepEqual(g, { app: true, worker: false, anyone: false });
+describe('0376 the schedule doors keep the app role\'s grant', () => {
+  test('plan_close and plan_stage_photos_set: the app role may execute them', async () => {
     for (const f of ['plan_close(uuid)', 'plan_stage_photos_set(uuid,uuid[])']) {
       assert.equal((await db.query("SELECT has_function_privilege('mokawlon_app', $1, 'EXECUTE') AS v", [f])).rows[0].v, true, `${f} lost the app's grant`);
     }

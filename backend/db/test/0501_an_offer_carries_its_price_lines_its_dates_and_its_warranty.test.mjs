@@ -10,7 +10,9 @@
 //   F  the freeze: a hired quote's lines and new terms are the deal
 //   M  the milestones' door: end dates as sent, kept by key when left out, the list in end-date order, each its days
 //   T  quote_terms_check: every rule by its name, and silence when the terms agree
-//   N  the re-file notice: the price in its words, told again whenever the price moved, read in the customer's inbox
+//   (N, the re-file notice with the price in its words, is gone: 0501 re-made `quote_refiled_tells_customer`, nothing has called it
+//   since 0515, and the migration that drops it, found by its name `…the_two_notice_writers_nothing_calls_are_dropped`, took the block
+//   with it; that migration's own test says it is gone.)
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
@@ -200,7 +202,7 @@ describe('0501 G — what the app role may write', () => {
               has_function_privilege('mokawlon_worker', f, 'EXECUTE') AS worker,
               has_function_privilege('mokawlon_ro', f, 'EXECUTE') AS ro
          FROM unnest(ARRAY['quote_price_lines_set(uuid,jsonb)', 'quote_stages_set(uuid,jsonb)',
-                           'quote_terms_check(uuid,boolean,boolean,boolean)', 'quote_refiled_tells_customer(uuid,numeric)']) AS f ORDER BY f`);
+                           'quote_terms_check(uuid,boolean,boolean,boolean)']) AS f ORDER BY f`);
     assert.deepEqual(rows.filter((r) => !(r.app && !r.worker && !r.ro)), []);
     const { rows: [t] } = await db.query(
       `SELECT has_function_privilege('mokawlon_app', 'trg_applications_period_days()', 'EXECUTE') AS days,
@@ -402,34 +404,5 @@ describe('0501 T — quote_terms_check, every rule by its name', () => {
     assert.equal(await terms({ cols: period, stages: [[500, '2031-01-10'], [400, '2031-01-31']], who: 'customer' }), 'stages_mismatch');
     assert.equal(await terms({ who: 'outsider' }), 'quote_is_yours');
     assert.equal(await terms({ who: 'rival' }), 'quote_is_yours');
-  });
-});
-
-describe('0501 N — the re-file notice says the price', () => {
-  const inbox = async (p) => (await db.query(
-    `SELECT body FROM notifications WHERE account_id = $1 AND target_id = $2 AND title = 'تم تحديث عرض سعر على مشروعك'
-      ORDER BY created_at, id`, [id.customer, p])).rows.map((r) => r.body);
-  const tell = (q, before) => asApp(id.contractor, before === undefined
-    ? 'SELECT quote_refiled_tells_customer($1) AS n' : 'SELECT quote_refiled_tells_customer($1, $2) AS n', before === undefined ? [q] : [q, before]);
-
-  test('with its price; once a quarter hour while the price stays; every time the price moves', async () => {
-    const p = await project('pending', 150000);
-    const q = await quoteOf(p);
-    await tell(q, 150000);
-    assert.deepEqual(await inbox(p), ['حدّث مقاول contractor عرضه: 150,000 ريال']);
-    await tell(q, 150000);
-    assert.equal((await inbox(p)).length, 1, 'the same price again within the quarter hour is the same news');
-    await asEtl('UPDATE applications SET price = 160000 WHERE id = $1', [q]);
-    await tell(q, 150000);
-    assert.deepEqual(await inbox(p), ['حدّث مقاول contractor عرضه: 150,000 ريال', 'حدّث مقاول contractor عرضه: 160,000 ريال']);
-    // A caller that sends the quote alone (an API from before 0501, during a deploy) is told as before: deduped.
-    await tell(q);
-    assert.equal((await inbox(p)).length, 2);
-  });
-
-  test('an offer with no price yet (after the visit) is told in the old words', async () => {
-    const p = await project('pending', 0);
-    await tell(await quoteOf(p), 0);
-    assert.deepEqual(await inbox(p), ['حدّث مقاول contractor عرضه على مشروعك.']);
   });
 });
