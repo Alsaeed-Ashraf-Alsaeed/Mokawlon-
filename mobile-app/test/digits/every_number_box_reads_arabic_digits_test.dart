@@ -36,6 +36,15 @@ const Set<String> CONVERTERS = <String>{
   'MilestoneAmountFormatter',
 };
 
+/// The converters that also read «٫» (U+066B, the Arabic decimal mark) as the point, each with what its call must say to (null: any call of the class does). A
+/// box that takes a fraction must name one: `LatinDigitsFormatter` only with `decimal: true`, because a bare `LatinDigitsFormatter()` leaves «٫» in the box. The
+/// behaviour test below runs each of them on «٤٫٥», so a name here cannot be a class that does not read it.
+const Map<String, String?> FRACTION_CONVERTERS = <String, String?>{
+  'LatinDigitsFormatter': r'decimal\s*:\s*true',
+  'FormNumberFormatter': null,
+  'MilestoneAmountFormatter': null,
+};
+
 /// The files with a REAL gap today that belong to another lane, each with the lane that owns the fix. The guard does not fail for a box in these files;
 /// it FAILS when an entry has no gap left, so the lane that fixes its box deletes its own line here in the same push.
 ///
@@ -54,15 +63,18 @@ const Map<String, String> PENDING = <String, String>{
 /// One entry per name in [CONVERTERS]: how to build it, and the digits it should give back for [allArabicIndic] / [allPersian] cut to [take] digits (a
 /// class with a cap is built with room, or cut to its cap). `expected` is what the class keeps, digits only: `GroupedDigitsFormatter` drops a leading zero.
 class _Converter {
-  _Converter(this.build, this.expected, {this.take = 10});
+  _Converter(this.build, this.expected, {this.take = 10, this.buildFraction});
   final TextInputFormatter Function() build;
+
+  /// How a box that takes a fraction builds it, for a class in [FRACTION_CONVERTERS] (null when it builds the same).
+  final TextInputFormatter Function()? buildFraction;
   final String expected;
   final int take;
 }
 
 final Map<String, _Converter> _converterTable = <String, _Converter>{
-  'LatinDigitsFormatter': _Converter(() => const LatinDigitsFormatter(), '0123456789'),
-  'FormNumberFormatter': _Converter(() => FormNumberFormatter(places: 0, maxLength: 15), '0123456789'),
+  'LatinDigitsFormatter': _Converter(() => const LatinDigitsFormatter(), '0123456789', buildFraction: () => const LatinDigitsFormatter(decimal: true)),
+  'FormNumberFormatter': _Converter(() => FormNumberFormatter(places: 0, maxLength: 15), '0123456789', buildFraction: () => FormNumberFormatter(places: 2, maxLength: 15)),
   'GroupedDigitsFormatter': _Converter(() => GroupedDigitsFormatter(15), '123456789'),
   'MilestoneAmountFormatter': _Converter(() => const MilestoneAmountFormatter(), '012345678', take: 9),
 };
@@ -108,7 +120,7 @@ void main() {
       ''');
       expect(calls, hasLength(2));
       expect(calls[0].isNumberBox, isTrue);
-      expect(calls[0].gap(CONVERTERS), isNull);
+      expect(calls[0].gap(CONVERTERS, fraction: FRACTION_CONVERTERS), isNull);
       expect(calls[1].isNumberBox, isFalse);
     });
 
@@ -122,14 +134,14 @@ void main() {
         )
       ''').single;
       expect(ok.isNumberBox, isTrue);
-      expect(ok.gap(CONVERTERS), isNull);
+      expect(ok.gap(CONVERTERS, fraction: FRACTION_CONVERTERS), isNull);
       final InputCall bad = scan('''
         TextField(
           keyboardType: keyboardType ?? (digitsOnly ? TextInputType.phone : TextInputType.text),
           inputFormatters: digitsOnly ? <TextInputFormatter>[FilteringTextInputFormatter.digitsOnly] : null,
         )
       ''').single;
-      expect(bad.gap(CONVERTERS), contains('names no converter'));
+      expect(bad.gap(CONVERTERS, fraction: FRACTION_CONVERTERS), contains('names no converter'));
     });
 
     test('a formatter list built in a variable or a getter is followed, and so is a keyboard held in a variable', () {
@@ -144,16 +156,154 @@ void main() {
         Widget c() { final TextInputType keys = TextInputType.numberWithOptions(decimal: !whole); return TextField(keyboardType: keys); }
       ''');
       expect(calls.map((InputCall c) => c.isNumberBox), <bool>[true, true, true]);
-      expect(calls.map((InputCall c) => c.gap(CONVERTERS) == null), <bool>[true, false, false]);
+      expect(calls.map((InputCall c) => c.gap(CONVERTERS, fraction: FRACTION_CONVERTERS) == null), <bool>[true, false, false]);
     });
 
     test('a converter AFTER digitsOnly, or after a 0-9 allow, is a gap: those filters delete the Arabic digit first', () {
-      for (final String filter in <String>['FilteringTextInputFormatter.digitsOnly', "FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))"]) {
+      for (final String filter in <String>['FilteringTextInputFormatter.digitsOnly', "FilteringTextInputFormatter.allow(RegExp(r'[0-9]'))"]) {
         final InputCall c = scan('TextField(keyboardType: TextInputType.number, inputFormatters: <TextInputFormatter>[$filter, const LatinDigitsFormatter()])').single;
-        expect(c.gap(CONVERTERS), contains('AFTER an ASCII-only filter'), reason: filter);
+        expect(c.gap(CONVERTERS, fraction: FRACTION_CONVERTERS), contains('AFTER an ASCII-only filter'), reason: filter);
         final InputCall right = scan('TextField(keyboardType: TextInputType.number, inputFormatters: <TextInputFormatter>[const LatinDigitsFormatter(), $filter])').single;
-        expect(right.gap(CONVERTERS), isNull, reason: filter);
+        expect(right.gap(CONVERTERS, fraction: FRACTION_CONVERTERS), isNull, reason: filter);
       }
+    });
+
+    String? gapOf(String formatters, {String keyboard = 'TextInputType.number'}) =>
+        scan('TextField(keyboardType: $keyboard, inputFormatters: $formatters)').single.gap(CONVERTERS, fraction: FRACTION_CONVERTERS);
+
+    test('every branch of a ternary and every list has its OWN converter first: one in another branch does not cover it (review plant R4)', () {
+      const String latin = 'const LatinDigitsFormatter()';
+      const String ascii = 'FilteringTextInputFormatter.digitsOnly';
+      // The plant: the `ltr` branch reaches the converter, the digit branch is `digitsOnly` alone, and the converter is named first in the text.
+      expect(gapOf('ltr ? <TextInputFormatter>[$latin] : digitsOnly ? <TextInputFormatter>[$ascii] : null'), contains('no unconditional converter before it'));
+      expect(gapOf('digitsOnly ? <TextInputFormatter>[$ascii] : ltr ? <TextInputFormatter>[$latin] : null'), contains('no unconditional converter before it'));
+      expect(gapOf('digitsOnly ? <TextInputFormatter>[$latin, $ascii] : ltr ? <TextInputFormatter>[$latin] : null'), isNull);
+      expect(gapOf('a ? <TextInputFormatter>[$latin, $ascii] : <TextInputFormatter>[$ascii, $latin]'), contains('AFTER an ASCII-only filter'));
+      // A collection `if` is a branch too.
+      expect(gapOf('<TextInputFormatter>[if (x) $latin, $ascii]'), contains('no unconditional converter before it'));
+      expect(gapOf('<TextInputFormatter>[if (x) const LatinDigitsFormatter(decimal: true) else $latin, $ascii]'), isNull);
+      expect(gapOf('<TextInputFormatter>[if (x) $latin else $ascii]'), contains('no unconditional converter before it'));
+      expect(gapOf('<TextInputFormatter>[if (x) $ascii, $latin]'), contains('AFTER an ASCII-only filter'));
+    });
+
+    test('every ASCII-only filter counts, not only `digitsOnly` and a `[0-9]` allow: `\\d`, a `deny` of the non-digits, the unnamed constructor (review plant R5)', () {
+      const String latin = 'const LatinDigitsFormatter()';
+      for (final (String filter, bool fraction) in <(String, bool)>[
+        ("FilteringTextInputFormatter.allow(RegExp(r'\\d'))", false),
+        ("FilteringTextInputFormatter.allow(RegExp(r'[0-9]'))", false),
+        ("FilteringTextInputFormatter.allow(RegExp('\\\\d+'))", false),
+        ('FilteringTextInputFormatter.allow(RegExp(r"^\\d*\\.?\\d*\$"))', true),
+        ("FilteringTextInputFormatter.deny(RegExp(r'[^0-9]'))", false),
+        ("FilteringTextInputFormatter.deny(RegExp(r'\\D'))", false),
+        ("FilteringTextInputFormatter.deny(RegExp(r'[^\\d.]'))", true),
+        ("FilteringTextInputFormatter(RegExp(r'\\d'), allow: true)", false),
+        ("FilteringTextInputFormatter(RegExp(r'[^0-9]'), allow: false)", false),
+      ]) {
+        final String right = fraction ? 'const LatinDigitsFormatter(decimal: true)' : latin;
+        expect(scan('TextField(inputFormatters: <TextInputFormatter>[$filter])').single.isNumberBox, isTrue, reason: '$filter is an ASCII-only filter: a box with it is a number box');
+        expect(gapOf('<TextInputFormatter>[$filter]', keyboard: 'TextInputType.text'), contains('names no converter'), reason: filter);
+        expect(gapOf('<TextInputFormatter>[$filter, $right]'), contains('AFTER an ASCII-only filter'), reason: filter);
+        expect(gapOf('<TextInputFormatter>[$right, $filter]'), isNull, reason: filter);
+      }
+      // What is not an ASCII-only filter: it keeps whatever it does not name, so an Arabic digit reaches the converter behind it.
+      for (final String filter in <String>[
+        "FilteringTextInputFormatter.deny(RegExp(r'\\s'))",
+        "FilteringTextInputFormatter.deny(RegExp(r'[,٬ ]'))",
+        "FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z]'))",
+      ]) {
+        expect(scan('TextField(inputFormatters: <TextInputFormatter>[$filter])').single.isNumberBox, isFalse, reason: filter);
+      }
+    });
+
+    test('a box that takes a fraction needs a converter that reads «٫»: `LatinDigitsFormatter(decimal: true)`, never a bare one (review plant R7)', () {
+      const String bare = 'const LatinDigitsFormatter()';
+      const String point = 'const LatinDigitsFormatter(decimal: true)';
+      const String keep = "FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))";
+      const String frac = 'const TextInputType.numberWithOptions(decimal: true)';
+      expect(gapOf('<TextInputFormatter>[$bare, $keep]', keyboard: frac), contains('takes a fraction'));
+      expect(gapOf('<TextInputFormatter>[$bare, $keep]'), contains('takes a fraction'), reason: 'a filter that lets «.» through makes it a fraction box on its own');
+      expect(gapOf('<TextInputFormatter>[$bare]', keyboard: 'TextInputType.numberWithOptions(decimal: places > 0)'), contains('takes a fraction'));
+      expect(gapOf('<TextInputFormatter>[$bare]', keyboard: 'TextInputType.numberWithOptions(decimal: !whole)'), contains('takes a fraction'));
+      expect(gapOf('<TextInputFormatter>[$point, $keep]', keyboard: frac), isNull);
+      expect(gapOf('<TextInputFormatter>[FormNumberFormatter(places: 2)]', keyboard: frac), isNull, reason: 'FormNumberFormatter reads «٫» itself');
+      expect(gapOf('<TextInputFormatter>[const MilestoneAmountFormatter()]', keyboard: frac), isNull);
+      expect(gapOf('<TextInputFormatter>[$bare]', keyboard: 'TextInputType.numberWithOptions(decimal: false)'), isNull, reason: 'whole numbers only');
+      expect(gapOf('<TextInputFormatter>[$bare, FilteringTextInputFormatter.digitsOnly]'), isNull);
+      expect(gapOf('<TextInputFormatter>[GroupedDigitsFormatter(12)]', keyboard: frac), contains('takes a fraction'), reason: 'it groups whole numbers: no point');
+    });
+
+    test('a widget that wraps a text input without being in kInputCalls hides its callers: it must be listed (review plant R3)', () {
+      InputCall inner(String src) => scan(src).singleWhere((InputCall c) => c.constructor == 'TextField');
+      final InputCall hole = inner('''
+        class ReviewPlantBox extends StatelessWidget {
+          const ReviewPlantBox({super.key, required this.controller, this.keyboardType, this.inputFormatters});
+          final TextEditingController controller;
+          final TextInputType? keyboardType;
+          final List<TextInputFormatter>? inputFormatters;
+          @override
+          Widget build(BuildContext context) => TextField(controller: controller, keyboardType: keyboardType, inputFormatters: inputFormatters);
+        }
+      ''');
+      expect(hole.isNumberBox, isFalse, reason: 'the inner box alone shows no number keyboard: that is the hole');
+      expect(hole.wrapperGap(CONVERTERS), allOf(contains('`ReviewPlantBox`'), contains('`inputFormatters`'), contains('`keyboardType`'), contains('not in kInputCalls')));
+      // A State reads its widget's fields as `widget.x`.
+      final InputCall viaState = inner('''
+        class PlantField extends StatefulWidget {
+          const PlantField({super.key, this.formatters});
+          final List<TextInputFormatter>? formatters;
+          @override
+          State<PlantField> createState() => _PlantFieldState();
+        }
+        class _PlantFieldState extends State<PlantField> {
+          @override
+          Widget build(BuildContext context) => TextField(inputFormatters: widget.formatters ?? const <TextInputFormatter>[]);
+        }
+      ''');
+      expect(viaState.wrapperGap(CONVERTERS), allOf(contains('`PlantField`'), contains('`formatters`')));
+      // Not a hole: the class is listed, or it puts a converter first itself, or its box takes nothing from its constructor.
+      expect(inner('''
+        class AuthField extends StatelessWidget {
+          const AuthField({super.key, this.keyboardType});
+          final TextInputType? keyboardType;
+          Widget build(BuildContext context) => TextField(keyboardType: keyboardType);
+        }
+      ''').wrapperGap(CONVERTERS), isNull, reason: 'AuthField is in kInputCalls: its callers are judged');
+      expect(inner('''
+        class OwnConverter extends StatelessWidget {
+          const OwnConverter({super.key, this.keyboardType});
+          final TextInputType? keyboardType;
+          Widget build(BuildContext context) => TextField(keyboardType: keyboardType, inputFormatters: <TextInputFormatter>[const LatinDigitsFormatter(), FilteringTextInputFormatter.digitsOnly]);
+        }
+      ''').wrapperGap(CONVERTERS), isNull);
+      expect(inner('''
+        class Page extends StatelessWidget {
+          const Page({super.key, this.title});
+          final String title;
+          Widget build(BuildContext context) => TextField(keyboardType: TextInputType.number, decoration: InputDecoration(hintText: title));
+        }
+      ''').wrapperGap(CONVERTERS), isNull, reason: 'a constructor field in the decoration is not the keyboard or the formatters');
+      expect(inner('''
+        class Limited extends StatelessWidget {
+          const Limited({super.key, this.maxChars, this.fraction});
+          final int? maxChars;
+          final bool? fraction;
+          Widget build(BuildContext context) => TextField(
+              keyboardType: TextInputType.numberWithOptions(decimal: fraction ?? false),
+              inputFormatters: <TextInputFormatter>[LengthLimitingTextInputFormatter(maxChars)]);
+        }
+      ''').wrapperGap(CONVERTERS), isNull, reason: 'a field used as an ARGUMENT of a call (a length, a decimal flag) is not the keyboard or the formatters handed through');
+      expect(inner('''
+        class Spread extends StatelessWidget {
+          const Spread({super.key, this.extra});
+          final List<TextInputFormatter>? extra;
+          Widget build(BuildContext context) => TextField(inputFormatters: <TextInputFormatter>[...?extra]);
+        }
+      ''').wrapperGap(CONVERTERS), contains('`extra`'), reason: 'a spread of the field is the field');
+      expect(inner('''
+        class Plain extends StatelessWidget {
+          Widget build(BuildContext context) { final TextInputType keys = TextInputType.number; return TextField(keyboardType: keys); }
+        }
+      ''').wrapperGap(CONVERTERS), isNull, reason: 'a local variable is read through its declaration, not a constructor field');
     });
 
     test('a wrapper call is a box and a wrapper\'s own declaration is not; a hint that shows a number makes a plain text box a number box', () {
@@ -206,12 +356,38 @@ void main() {
       }
     });
 
+    test('the scan sees the boxes that take a fraction too, and the wrapper classes it is told about (a rule that sees none is green for the wrong reason)', () {
+      final List<InputCall> calls = _scan().calls;
+      final Set<String> fractionFiles = calls.where((InputCall c) => c.isFraction).map((InputCall c) => c.file).toSet();
+      for (final String must in <String>[
+        'ui/widgets/profile/profile_sheets.dart',
+        'ui/widgets/milestones/milestone_sheets.dart',
+        'ui/pages/listing_form_page.dart',
+        'ui/widgets/properties/spec_field_input.dart',
+        'ui/widgets/moderation/property_queue_filters.dart',
+      ]) {
+        expect(fractionFiles, contains(must), reason: '$must has a box that takes a fraction the scan did not see');
+      }
+      expect(calls.where((InputCall c) => c.isFraction && c.gap(CONVERTERS, fraction: FRACTION_CONVERTERS) == null), isNotEmpty);
+      for (final String listed in kInputCalls.where((String k) => k != 'TextField' && k != 'TextFormField' && k != 'CupertinoTextField')) {
+        expect(_lib().values.any((String src) => src.contains('class $listed ')), isTrue, reason: 'kInputCalls names $listed and no class of that name is in lib/: a stale entry');
+      }
+    });
+
     test('every number box names a converter before any ASCII-only filter, except in a PENDING file', () {
       final List<String> gaps = <String>[
         for (final InputCall c in _scan().calls)
-          if (c.isNumberBox && !PENDING.containsKey(c.file)) c.gap(CONVERTERS) ?? '',
+          if (c.isNumberBox && !PENDING.containsKey(c.file)) c.gap(CONVERTERS, fraction: FRACTION_CONVERTERS) ?? '',
       ]..removeWhere((String g) => g.isEmpty);
       expect(gaps, isEmpty, reason: '\n${gaps.join('\n')}\n');
+    });
+
+    test('no widget outside kInputCalls wraps a text input and hides its callers from the scan, in any file (PENDING files included)', () {
+      final List<String> holes = <String>[
+        for (final InputCall c in _scan().calls)
+          if (c.wrapperGap(CONVERTERS) != null) c.wrapperGap(CONVERTERS)!,
+      ];
+      expect(holes, isEmpty, reason: '\n${holes.join('\n')}\n');
     });
 
     test('PENDING lists only files that still have a gap, and files that exist', () {
@@ -223,7 +399,7 @@ void main() {
           continue;
         }
         final int gaps = scan.calls
-            .where((InputCall c) => c.file == e.key && c.isNumberBox && c.gap(CONVERTERS) != null)
+            .where((InputCall c) => c.file == e.key && c.isNumberBox && c.gap(CONVERTERS, fraction: FRACTION_CONVERTERS) != null)
             .length;
         if (gaps == 0) {
           stale.add('${e.key}: no number box here lacks a converter now. ${e.value} - delete its PENDING line in '
@@ -255,6 +431,24 @@ void main() {
         }
       });
     }
+
+    test('every name in FRACTION_CONVERTERS is a listed converter that reads «٫» as the point, and the bare LatinDigitsFormatter does not', () {
+      expect(CONVERTERS, containsAll(FRACTION_CONVERTERS.keys));
+      for (final String name in FRACTION_CONVERTERS.keys) {
+        final _Converter c = _converterTable[name]!;
+        for (final (String script, String Function(String) write) in <(String, String Function(String))>[('Arabic-Indic', arabicIndic), ('Persian', persian)]) {
+          final String got = _typed((c.buildFraction ?? c.build)(), '${write('4')}$arabicDecimalMark${write('5')}').text;
+          expect(got, '4.5', reason: '$name reads «٤٫٥» ($script digits) as 4.5 when a box that takes a fraction builds it');
+        }
+        expect(_typed((c.buildFraction ?? c.build)(), '12.5').text, '12.5', reason: '$name keeps the ASCII point');
+      }
+      expect(_typed(const LatinDigitsFormatter(), '٤٫٥').text, '4٫5', reason: 'the bare class turns the digits and leaves the mark: why a fraction box must say `decimal: true`');
+      // The pattern the guard asks of a LatinDigitsFormatter call is exactly the argument that turns the mark on.
+      final RegExp need = RegExp(FRACTION_CONVERTERS['LatinDigitsFormatter']!);
+      expect(need.hasMatch('decimal: true'), isTrue);
+      expect(need.hasMatch(''), isFalse);
+      expect(need.hasMatch('decimal: false'), isFalse);
+    });
 
     test('a converter that does not convert is caught: a class that only limits leaves the digits Arabic', () {
       final TextEditingValue got = _typed(LengthLimitingTextInputFormatter(20), allArabicIndic);
