@@ -12,7 +12,7 @@ import '../../data.dart';
 import '../../logic/moderation/moderator_elevator.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../styles/app_theme.dart';
-import 'auth/auth_widgets.dart' show LatinDigitsFormatter;
+import 'latin_digits_formatter.dart';
 
 /// The moderator step-up: six digits from an authenticator app.
 ///

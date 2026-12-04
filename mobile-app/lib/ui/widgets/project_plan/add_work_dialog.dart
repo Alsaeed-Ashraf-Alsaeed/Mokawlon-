@@ -13,7 +13,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/models/project_plan_model.dart';
 import '../../../styles/app_theme.dart';
-import '../auth/auth_widgets.dart' show LatinDigitsFormatter;
+import '../latin_digits_formatter.dart';
 
 const String kAddWorkTitle = 'إضافة أعمال إضافية';
 const String kAdditionsHeading = 'أعمال إضافية بعد التسليم';

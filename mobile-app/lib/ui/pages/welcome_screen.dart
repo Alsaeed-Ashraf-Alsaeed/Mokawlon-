@@ -15,7 +15,7 @@ import '../../styles/my_style.dart';
 import '../widgets/home/animations.dart';
 import '../widgets/home/remote_image.dart' show personPictureAsset;
 import '../widgets/country_code_picker.dart';
-import '../widgets/auth/auth_widgets.dart' show LatinDigitsFormatter;
+import '../widgets/latin_digits_formatter.dart';
 import '../widgets/otp_channel_picker.dart';
 import 'home_page.dart';
 

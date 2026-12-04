@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show TextInputFormatter;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
@@ -19,6 +20,7 @@ import '../../logic/sponsored_cubit/sponsored_states.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
+import '../widgets/latin_digits_formatter.dart';
 import '../widgets/place_picker.dart';
 import '../widgets/custom_textformfield.dart';
 import '../widgets/home/profile_section.dart';
@@ -397,6 +399,9 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
                 enabled: !_busy,
                 perText: 'ريال',
                 hint: 'مثال: 5000 أو «حسب الاتفاق»',
+                // Free text (a figure or «حسب الاتفاق»), so no digit filter: an Arabic-numeral keyboard's digits are folded to 0-9 as
+                // they are typed, and the saved price and the card's preview read the same figure as every other number in the app.
+                inputFormatters: const <TextInputFormatter>[LatinDigitsFormatter()],
                 onTap: () => adjustCursor(_price, setState),
               ),
               SizedBox(height: 18.h),

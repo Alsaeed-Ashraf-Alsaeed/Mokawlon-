@@ -6,7 +6,8 @@
 // 0-9; with `decimal: true` the Arabic decimal mark «٫» becomes «.» too. One rune in, one rune out, so the caret stays where it was. A call with no argument is what it was.
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:real_state/ui/widgets/auth/auth_widgets.dart' show LatinDigitsFormatter;
+import 'package:real_state/ui/widgets/auth/auth_widgets.dart' as auth;
+import 'package:real_state/ui/widgets/latin_digits_formatter.dart';
 
 import 'digit_support.dart';
 
@@ -14,6 +15,14 @@ TextEditingValue _edit(TextInputFormatter f, String text, {int? caret, TextEditi
     from ?? TextEditingValue.empty, TextEditingValue(text: text, selection: TextSelection.collapsed(offset: caret ?? text.length)));
 
 void main() {
+  group('where it lives', () {
+    test('auth_widgets.dart still hands out the very same class (the nine files that import it from there, and the ones that came before the move)', () {
+      expect(auth.LatinDigitsFormatter, LatinDigitsFormatter);
+      expect(const auth.LatinDigitsFormatter(), isA<LatinDigitsFormatter>());
+      expect(identical(const auth.LatinDigitsFormatter(decimal: true), const LatinDigitsFormatter(decimal: true)), isTrue);
+    });
+  });
+
   group('the digits', () {
     test('every Arabic-Indic and every Persian digit becomes its ASCII twin', () {
       expect(_edit(const LatinDigitsFormatter(), allArabicIndic).text, '0123456789');

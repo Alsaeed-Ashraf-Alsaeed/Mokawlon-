@@ -19,7 +19,7 @@ import 'package:real_state/shared.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/pages/request_form_page.dart';
 import 'package:real_state/ui/widgets/custom_textformfield.dart';
-import 'package:real_state/ui/widgets/auth/auth_widgets.dart' show LatinDigitsFormatter;
+import 'package:real_state/ui/widgets/latin_digits_formatter.dart';
 import 'package:real_state/ui/widgets/home/profile_section.dart';
 import 'package:real_state/ui/widgets/profile/profile_shell.dart';
 import 'package:real_state/ui/widgets/request/site_photos.dart';

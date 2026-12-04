@@ -13,7 +13,7 @@ import '../../data/models/verification.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
-import '../widgets/auth/auth_widgets.dart' show LatinDigitsFormatter;
+import '../widgets/latin_digits_formatter.dart';
 
 /// "توثيق الحساب" — where a contractor submits their documents.
 ///

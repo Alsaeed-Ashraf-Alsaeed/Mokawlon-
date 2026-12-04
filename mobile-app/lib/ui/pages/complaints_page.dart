@@ -18,7 +18,7 @@ import '../../data/text_cut.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
-import '../widgets/auth/auth_widgets.dart' show LatinDigitsFormatter;
+import '../widgets/latin_digits_formatter.dart';
 import '../widgets/reads_again_when_shown.dart';
 import 'complaints_policy_page.dart';
 
@@ -857,6 +857,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
         label: 'رقم ترخيص الإعلان أو رابطه',
         controller: _reference,
         maxLength: ComplaintLimits.reference,
+        fold: true,
       ),
 
       if (_error != null) ...<Widget>[
@@ -1094,6 +1095,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
         maxLength: 40,
         hint: 'MK-2026-000123-K4QM',
         ltr: true,
+        fold: true,
       ),
       _field(
         label: 'رقم الجوال',
@@ -1803,6 +1805,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
     bool required = false,
     bool digitsOnly = false,
     bool ltr = false,
+    bool fold = false,
     int lines = 1,
     String? hint,
     String? help,
@@ -1832,11 +1835,13 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
             // Digits only where the server wants digits. Arabic-Indic and
             // Persian digits are folded to 0-9 FIRST, as every number box in
             // the app does (`digitsOnly` is ASCII-only and would delete them).
-            // The case number (the one `ltr` box) is letters and digits, so it
-            // takes the fold and nothing else.
+            // The boxes that hold letters AND digits (the case number, the
+            // licence number or link) pass `fold`: they take the fold and
+            // nothing else, so what is typed in Arabic digits reaches the
+            // server as 0-9 whether or not the box is left-to-right.
             inputFormatters: digitsOnly
                 ? <TextInputFormatter>[const LatinDigitsFormatter(), FilteringTextInputFormatter.digitsOnly]
-                : ltr
+                : fold
                     ? <TextInputFormatter>[const LatinDigitsFormatter()]
                     : null,
             textDirection:

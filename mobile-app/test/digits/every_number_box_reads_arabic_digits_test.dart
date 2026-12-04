@@ -17,7 +17,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:real_state/ui/widgets/auth/auth_widgets.dart' show LatinDigitsFormatter;
+import 'package:real_state/ui/widgets/latin_digits_formatter.dart';
 import 'package:real_state/ui/widgets/marketplace/form_number_formatter.dart';
 import 'package:real_state/ui/widgets/milestones/milestone_sheets.dart' show MilestoneAmountFormatter;
 import 'package:real_state/ui/widgets/properties/board_filters_sheet.dart' show GroupedDigitsFormatter;

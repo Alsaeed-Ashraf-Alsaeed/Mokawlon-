@@ -23,6 +23,7 @@ import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/me_api.dart';
 import 'package:real_state/data.dart' show ModeratorSession;
 import 'package:real_state/data/api/tokens.dart';
+import 'package:real_state/data/countries.dart';
 import 'package:real_state/data/models/company_model.dart' show UserModel;
 import 'package:real_state/data/models/project_plan_model.dart';
 import 'package:real_state/data/nafath/nafath_mfa.dart';
@@ -30,11 +31,13 @@ import 'package:real_state/data/rega/rega_checks.dart';
 import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
 import 'package:real_state/logic/moderation/moderator_elevator.dart';
 import 'package:real_state/logic/session/account_deletion.dart';
+import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/pages/complaints_page.dart';
 import 'package:real_state/ui/pages/constructor_login_page.dart';
 import 'package:real_state/ui/pages/delete_account_code_page.dart';
 import 'package:real_state/ui/pages/project_plan_editor_page.dart';
+import 'package:real_state/ui/pages/sponsored_ad_form_page.dart';
 import 'package:real_state/ui/pages/verification_page.dart';
 import 'package:real_state/ui/pages/welcome_screen.dart';
 import 'package:real_state/ui/widgets/auth/auth_widgets.dart';
@@ -306,15 +309,19 @@ void main() {
         await tester.enterText(fieldUnder('رقم الجوال'), write('0501234567'));
         await tester.enterText(fieldUnder('رقم الهوية أو الإقامة (اختياري)'), write(_withCheck('100000012')));
         await tester.enterText(fieldUnder('جوال المعلن أو المقاول'), write('0512345678'));
+        // The licence number or link is free text (letters, digits, a URL), so it is not a digit box: it takes the fold and nothing else.
+        await tester.enterText(fieldUnder('رقم ترخيص الإعلان أو رابطه'), write('1100012345'));
         await tester.enterText(fieldUnder('الموضوع'), 'إعلان بسعر غير صحيح');
         await tester.enterText(fieldUnder('تفاصيل الشكوى'), 'السعر المكتوب في الإعلان غير السعر الذي طلبه المعلن');
         expect(textOf(tester, fieldUnder('رقم الجوال')), '0501234567');
         expect(textOf(tester, fieldUnder('رقم الهوية أو الإقامة (اختياري)')), _withCheck('100000012'));
         expect(textOf(tester, fieldUnder('جوال المعلن أو المقاول')), '0512345678');
+        expect(textOf(tester, fieldUnder('رقم ترخيص الإعلان أو رابطه')), '1100012345');
         await tapIt(tester, categoryCard('service'));
         await tapIt(tester, find.text('إرسال الشكوى وقيدها'));
         expect(s.paths, <String>['/complaints']);
-        expect(<Object?>[s.body(0)['phone'], s.body(0)['nationalId'], s.body(0)['againstPhone']], <Object?>['0501234567', _withCheck('100000012'), '0512345678']);
+        expect(<Object?>[s.body(0)['phone'], s.body(0)['nationalId'], s.body(0)['againstPhone'], s.body(0)['reference']],
+            <Object?>['0501234567', _withCheck('100000012'), '0512345678', '1100012345']);
         await toastsOut(tester);
       });
 
@@ -340,6 +347,9 @@ void main() {
       expect(textOf(tester, fieldUnder('رقم الجوال')), '05');
       await tester.enterText(fieldUnder('الموضوع'), 'سعر ${arabicIndic('500')}');
       expect(textOf(tester, fieldUnder('الموضوع')), 'سعر ${arabicIndic('500')}', reason: 'a text box is not a number box');
+      // The licence box takes letters and a link as typed, and only the digits are folded.
+      await tester.enterText(fieldUnder('رقم ترخيص الإعلان أو رابطه'), 'https://x.example/ad/${arabicIndic('42')}?q=abc');
+      expect(textOf(tester, fieldUnder('رقم ترخيص الإعلان أو رابطه')), 'https://x.example/ad/42?q=abc');
     });
   });
 
@@ -508,5 +518,60 @@ void main() {
         expect(rega.checked, <String>['1100012345']);
       });
     }
+  });
+
+  group('sponsored_ad_form_page.dart: the price (free text: a figure or «حسب الاتفاق»)', () {
+    Future<Finder> pumpForm(WidgetTester tester) async {
+      final SponsoredCubit sponsored = SponsoredCubit();
+      final UsersCubit users = UsersCubit();
+      addTearDown(sponsored.close);
+      addTearDown(users.close);
+      await tester.pumpWidget(_host(MultiBlocProvider(
+        providers: <BlocProvider<dynamic>>[
+          BlocProvider<SponsoredCubit>.value(value: sponsored),
+          BlocProvider<UsersCubit>.value(value: users),
+        ],
+        child: SponsoredAdFormPage(
+          user: UserModel.fromJson(<String, dynamic>{'name': 'السعيد', 'imageUrl': '', 'phone': '+966$_mobile', 'location': 'الرياض', 'wasCustomer': false}),
+          cubit: users,
+        ),
+      )));
+      await tester.pump();
+      return find.byWidgetPredicate((Widget w) => w is TextField && w.decoration?.hintText == 'مثال: 5000 أو «حسب الاتفاق»', skipOffstage: false);
+    }
+
+    for (final (String script, String Function(String) write) in _scripts) {
+      testWidgets('$script digits arrive as 0-9 and the words around them are kept as typed', (WidgetTester tester) async {
+        final Finder price = await pumpForm(tester);
+        expect(price, findsOneWidget);
+        await tester.enterText(price, write('5000'));
+        expect(_textOf(tester, price), '5000');
+        await tester.enterText(price, 'من ${write('5000')} إلى ${write('8000')} ريال');
+        expect(_textOf(tester, price), 'من 5000 إلى 8000 ريال');
+        await tester.enterText(price, 'حسب الاتفاق');
+        expect(_textOf(tester, price), 'حسب الاتفاق');
+      });
+    }
+  });
+
+  group('countries.dart: the dial-code search of the country picker', () {
+    test('ASCII digits find the country (the control: what worked before)', () {
+      expect(Countries.search('971').map((Country c) => c.iso), contains('AE'));
+    });
+
+    for (final (String script, String Function(String) write) in _scripts) {
+      test('$script digits find the same countries as the ASCII ones, with or without «+»', () {
+        final List<String> ascii = Countries.search('971').map((Country c) => c.iso).toList();
+        expect(Countries.search(write('971')).map((Country c) => c.iso).toList(), ascii);
+        expect(Countries.search('+${write('971')}').map((Country c) => c.iso).toList(), ascii);
+        expect(ascii, isNotEmpty);
+        expect(ascii.length, lessThan(Countries.all.length), reason: 'a real filter, not the whole list');
+      });
+    }
+
+    test('a name still finds by its letters and an empty search still lists them all', () {
+      expect(Countries.search('الإمارات').map((Country c) => c.iso), contains('AE'));
+      expect(Countries.search('  '), Countries.all);
+    });
   });
 }

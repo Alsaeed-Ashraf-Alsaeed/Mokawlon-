@@ -1,6 +1,9 @@
 // منصة مقاولون
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+
+import 'arabic_text.dart';
+
 /// Country dial codes for the phone-number fields.
 ///
 /// The app previously hardcoded a single prefix at every call site, which is
@@ -114,9 +117,11 @@ abstract class Countries {
     return best;
   }
 
-  /// Matches on Arabic name, ISO code or dial code.
+  /// Matches on Arabic name, ISO code or dial code. The dial code is typed on
+  /// an Arabic-numeral keyboard too, so Arabic-Indic and Persian digits are
+  /// read as 0-9 first («٩٧١» finds the UAE).
   static List<Country> search(String query) {
-    final String q = query.trim().toLowerCase();
+    final String q = toLatinDigits(query).trim().toLowerCase();
     if (q.isEmpty) return all;
     final String digits = q.replaceAll(RegExp(r'[^0-9]'), '');
     return all.where((c) {

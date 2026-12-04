@@ -9,7 +9,7 @@ import '../../../data/rega/rega_checks.dart';
 import '../../../shared.dart';
 import '../../../styles/app_theme.dart';
 import '../custom_textformfield.dart';
-import '../auth/auth_widgets.dart' show LatinDigitsFormatter;
+import '../latin_digits_formatter.dart';
 import '../reads_again_when_shown.dart';
 
 /// A broker's FAL, once per account (0484; the owner, 18 Nov 2026): read by `GET /rega/fal` when shown; verified and
