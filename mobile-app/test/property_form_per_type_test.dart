@@ -120,7 +120,7 @@ Property _existing(String type, PropertyOfferType offer, Map<String, dynamic> sp
       ownerPhone: _phone, ownerName: 'السعيد', date: '2026-11-01 10:00:00.000000', propertyType: type, offerType: offer,
       city: 'الرياض', district: 'النرجس', lat: 24.83, lng: 46.65, area: area, price: 1200, specs: specs,
       images: <String>[for (int i = 1; i <= 3; i++) 'https://files.mokawlon.com/public/images/t4_f$i.webp'],
-      adLicenseNumber: _licence, adLicenseExpiry: '2027-05-01', adLicenceChecked: true, expiresAt: _future,
+      adLicenseNumber: _licence, adLicenseExpiry: '2030-12-31', adLicenceChecked: true, expiresAt: _future,
       status: PropertyStatus.approved, isActive: true,
     );
 

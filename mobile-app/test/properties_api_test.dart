@@ -31,7 +31,7 @@ const Map<String, dynamic> _places = <String, dynamic>{
   ],
 };
 
-Map<String, dynamic> _card(String id, {String type = 'villa', String? expiry = '2027-12-31'}) => <String, dynamic>{
+Map<String, dynamic> _card(String id, {String type = 'villa', String? expiry = '2030-12-31'}) => <String, dynamic>{
       'id': id, 'slug': 'فيلا-$id', 'title': 'فيلا في حي النهضة $id', 'description': 'وصف', 'propertyType': type,
       'offerType': 'sale', 'offerGroup': 'sale', 'advertiserRole': 'broker', 'cityId': 11, 'regionId': 1,
       'districtId': 100, 'districtRaw': null, 'area': 300, 'price': null, 'priceNegotiable': true,
@@ -150,7 +150,7 @@ void main() {
       expect(p.id, 'a');
       expect(p.isLive, isTrue, reason: 'a served row is live: approved, active, licence unexpired — the card must say so');
       expect(p.isCard, isTrue, reason: 'a board\'s card, which the page it opens reads whole (rev22, O-2)');
-      expect(p.adLicenseExpiry, '2027-12-31');
+      expect(p.adLicenseExpiry, '2030-12-31');
       expect(p.specs, <String, dynamic>{'rooms': 5, 'bedrooms': 4, 'floors': 2}, reason: 'null counts are omitted, not zeroed');
       expect(p.city, 'الخرج');
       expect(p.district, 'النهضة');

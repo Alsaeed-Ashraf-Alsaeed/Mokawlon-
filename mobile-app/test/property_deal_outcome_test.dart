@@ -428,7 +428,7 @@ void main() {
   // «the admin page should have the same avatar» (the moderator's review opens this same page), and «in the property details
   // page don't display the ad verification number, hide it and write verified ad».
   group('the ad\'s publisher and its licence', () {
-    Property ad({String licence = 'L-77', String expiry = '2027-05-01', PropertyOfferType offer = PropertyOfferType.sale,
+    Property ad({String licence = 'L-77', String expiry = '2030-12-31', PropertyOfferType offer = PropertyOfferType.sale,
             String owner = '', String name = 'سلطان', String picture = '', bool isCard = false, String fal = '', String extra = '',
             bool falVerified = false, bool extraLicensed = false, bool checked = true, PropertyStatus status = PropertyStatus.approved,
             bool nafath = false, bool publisher = false}) =>
@@ -514,7 +514,7 @@ void main() {
         expect(find.bySemanticsLabel(OfficialMark.rega.meaning), findsNWidgets(2), reason: '$offer: both read aloud as REGA\'s');
         expect(find.text('L-77'), findsOneWidget, reason: '$offer: the ad licence\'s number, shown');
         expect(find.textContaining('رقم ترخيص الإعلان', findRichText: true), findsOneWidget);
-        for (final String hidden in <String>['F-55', 'X-99', '2027-05-01', 'رخصة فال', 'ينتهي في']) {
+        for (final String hidden in <String>['F-55', 'X-99', '2030-12-31', 'رخصة فال', 'ينتهي في']) {
           expect(find.textContaining(hidden, findRichText: true), findsNothing, reason: '$offer: $hidden');
         }
         for (final String key in <String>['propertyVerifiedAd', 'propertyExtraLicensed']) {
@@ -612,7 +612,7 @@ void main() {
         // The marks set too, as the queue's rows carry them (`checks`): without them a badge is absent whatever the rule.
         await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(offer: PropertyOfferType.dailyRent, fal: 'F-55', extra: 'X-99',
             falVerified: true, extraLicensed: true), reviewBar: bar, profiles: _Profiles(null)), const <Property>[]);
-        for (final String number in <String>['L-77', '2027-05-01', 'F-55', 'X-99']) {
+        for (final String number in <String>['L-77', '2030-12-31', 'F-55', 'X-99']) {
           expect(find.text(number), findsOneWidget, reason: '$how: $number');
         }
         for (final String key in <String>['propertyVerifiedAd', 'propertyExtraLicensed', 'propertyFalLicensed', 'propertyOfferRega',
@@ -650,7 +650,7 @@ void main() {
       expect(find.byKey(const ValueKey<String>('propertyFalLicensed')), findsOneWidget, reason: 'the FAL badge, its number not in hand');
       expect(find.byKey(const ValueKey<String>('propertyExtraLicensed')), findsOneWidget, reason: 'the extra badge, its number not in hand');
       expect(find.text('مرخّص من وزارة السياحة'), findsOneWidget);
-      for (final String number in <String>['L-77', '2027-05-01']) {
+      for (final String number in <String>['L-77', '2030-12-31']) {
         expect(find.text(number), findsOneWidget, reason: 'the moderator\'s $number, as before');
       }
       expect(find.textContaining('رخصة فال', findRichText: true), findsNothing, reason: 'no FAL row with nothing in it');
@@ -783,7 +783,7 @@ void main() {
         Property(
           id: 'ad-2', title: 'إعلان للاختبار', ownerPhone: '', ownerName: 'سلطان', date: _future, propertyType: type,
           dealStatus: PropertyDealStatus.available, status: PropertyStatus.approved, offerType: offer, expiresAt: _future,
-          adLicenseNumber: 'L-77', adLicenseExpiry: '2027-05-01', extraLicenseNumber: extra, specs: specs,
+          adLicenseNumber: 'L-77', adLicenseExpiry: '2030-12-31', extraLicenseNumber: extra, specs: specs,
         );
     // The question: a type that asks it, the number written, the question as the form asks it, the badge. By value.
     const Map<String, (String, String, String, String)> licences = <String, (String, String, String, String)>{

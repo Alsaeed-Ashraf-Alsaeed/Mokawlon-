@@ -32,7 +32,7 @@ const Map<String, dynamic> _places = <String, dynamic>{
 Map<String, dynamic> _card({required String id, String status = 'pending', bool isActive = true, String reviewNote = '', bool lapsed = false, Object? end}) => <String, dynamic>{
       'id': id, 'slug': 's-$id', 'title': 'فيلا للبيع', 'propertyType': 'villa', 'offerType': 'sale', 'offerGroup': 'sale',
       'price': 1800000, 'status': status, 'reviewNote': reviewNote, 'dealStatus': 'available', 'isActive': isActive, 'ownerVisible': true,
-      'adLicenseNumber': '7000012345', 'adLicenseExpiry': lapsed ? '2020-01-01' : '2027-09-24', 'licenceLapsed': lapsed,
+      'adLicenseNumber': '7000012345', 'adLicenseExpiry': lapsed ? '2020-01-01' : '2030-12-31', 'licenceLapsed': lapsed,
       'coverImage': 'https://files.mokawlon.com/public/images/t2_$id.webp', 'photos': 3, 'postedAt': '2026-09-24T10:00:00.000Z', 'expiresAt': end,
     };
 

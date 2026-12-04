@@ -118,7 +118,7 @@ Property _existing(AdvertiserRole role) => Property(
       offerType: PropertyOfferType.sale, advertiserRole: role, city: 'الرياض', district: 'النرجس', lat: 24.83, lng: 46.65,
       area: 180, price: 850000, specs: <String, dynamic>{'rooms': 3, 'bathrooms': 2, 'condition': 'جديد', 'floorNumber': 1},
       images: <String>[for (int i = 1; i <= 3; i++) 'https://files.mokawlon.com/public/images/t5_f$i.webp'],
-      adLicenseNumber: _licence, adLicenseExpiry: '2027-05-01', adLicenceChecked: true, expiresAt: _future,
+      adLicenseNumber: _licence, adLicenseExpiry: '2030-12-31', adLicenceChecked: true, expiresAt: _future,
       falLicenseNumber: role == AdvertiserRole.agent ? '1100099999' : '',
       status: PropertyStatus.approved, isActive: true,
     );
