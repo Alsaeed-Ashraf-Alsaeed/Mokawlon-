@@ -24,6 +24,7 @@ import { jwkSet } from '../src/jwks.ts';
 import type { AuthDeps } from '../src/auth-config.ts';
 import type { ObjectStore, StoredObject } from '../src/object-store.ts';
 import { describeRejection } from '../../core/src/errors.ts';
+import { moderationState } from '../../core/src/moderation-state.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
@@ -254,6 +255,26 @@ for (const kind of ['listing', 'property', 'ad', 'request']) {
     });
   });
 }
+
+// The core function itself, asked directly as the moderator the routes ask it as (the routes above prove each door; this proves what the function says, and that a wrong answer is not swallowed).
+describe('core: moderationState', () => {
+  test('as an elevated moderator it answers holds, changed and none for a real item, and a wrong word from the database is an error, never a silent «go on»', async (t) => {
+    if (needDb(t)) return;
+    const it = await MAKE.ad!();
+    const sessionId = (await owner!.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [m1.id])).rows[0].id as string;
+    const client = await pool!.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`SELECT set_config('app.account_id', $1, true), set_config('app.role', 'user', true), set_config('app.session_id', $2, true)`, [m1.id, sessionId]);
+      assert.equal(await moderationState(client, 'ad', it.id, 'pending', { status: 'approved' }), 'holds', 'it still waits, as he saw it');
+      assert.equal(await moderationState(client, 'ad', it.id, 'approved', { status: 'rejected' }), 'changed', 'he saw it approved, it waits: it moved');
+      assert.equal(await moderationState(client, 'ad', '01890a5d-ac96-774b-bcce-b30209a00999', 'pending', { status: 'approved' }), 'none', 'no such row: the door answers its own 404');
+      await assert.rejects(() => moderationState(client, 'ad', it.id, 'pending', { status: 'approved' }).then(() => moderationState(client, 'nonsense' as never, it.id, 'pending', { status: 'approved' })), /22023|seven names/, 'a kind that is none of the seven is an error');
+    } finally { await client.query('ROLLBACK').catch(() => {}); client.release(); }
+    const odd = { query: async () => ({ rows: [{ state: 'maybe' }] }) } as never;
+    await assert.rejects(() => moderationState(odd, 'ad', it.id, 'pending', { status: 'approved' }), /answered 'maybe'/);
+  });
+});
 
 describe('project: it left review since', () => {
   test('a project that went on to «inProgress» is 409 state_changed for a press that saw it open, and the door\'s own 404 for a press that said nothing', async (t) => {
