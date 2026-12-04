@@ -1,0 +1,546 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// A late press on a queue item a colleague already decided is refused (pwR5-Q3a), over HTTP, against the database, on all seven decision routes.
+//
+// THE OWNER, 28 Nov 2026, option (a): no notice to the other moderators; the server refuses the late press, 409 `conflict`, reason `state_changed`; the decision carries the status the
+// moderator SAW (`seenStatus`); nothing is written and nobody is told. What the helper answers is proved against the database in `backend/db/test/0533_…test.mjs`; THIS file proves the
+// ROUTES: that each door asks it, that the refusal is the wire's, and — read in the item owner's own `notifications`, after writes made the way production makes them (never in ETL
+// mode, where every notice is skipped and a «tells nobody» test stays green for the wrong reason, LESSONS 12 Nov) — that a refused press leaves the owner told ONCE.
+//   per queue   A decides; B's late press is 409 and the row, the owner's inbox and the outbox are A's alone; the CONTROLS: a takedown that saw the new state passes (the owner told again),
+//               a press that said nothing re-decides as before (the opt-in); A's own press replayed (its answer lost) is the quiet success; a colleague's identical decision is still refused
+//   the race    two moderators released together on one row: ONE 200 and ONE 409, the owner told once; the waiter is the racing call itself
+//   the wire    an unknown `seenStatus` is a 400; a key with no row is the door's own 404
+//   by queue    a project that left review is 409 where no `seenStatus` is the door's 404; a report's stale dismissal leaves «resolved + took down»; a complaint: the closed case keeps
+//               `closed`, the quiet no-op stays, a tied moderator's stale press is `state_changed` BEFORE `routed`; a verification: `replaced` still wins
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
+import pg from 'pg';
+import { buildServer } from '../src/server.ts';
+import { makeSigner, makeVerifier } from '../src/tokens.ts';
+import { jwkSet } from '../src/jwks.ts';
+import type { AuthDeps } from '../src/auth-config.ts';
+import type { ObjectStore, StoredObject } from '../src/object-store.ts';
+import { describeRejection } from '../../core/src/errors.ts';
+
+const CONN = process.env.DATABASE_URL ?? '';
+const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
+let pool: pg.Pool | null = null, owner: pg.Client | null = null, why = '';
+const keys = generateKeyPairSync('rsa', { modulusLength: 2048,
+  publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
+const sent = new Map<string, string>();
+let auth: AuthDeps;
+type Who = { id: string; phone: string; headers: Record<string, string> };
+let m1: Who, m2: Who, tied: Who;
+let city = 0, region = 0;
+let seq = 0;
+// Built, never typed: the prefix is seven digits, so no nine-digit run of a mobile number is written in this file (backend/etl/fixtures/known-numbers.txt).
+const PREFIX = '+9665535';
+const phoneOf = () => `${PREFIX}${String(++seq).padStart(5, '0')}`;
+const objects = new Map<string, StoredObject>();
+const store: ObjectStore = {
+  name: 'fake', async delete(k) { objects.delete(k); },
+  async move(a, b) { const o = objects.get(a); if (o) { objects.set(b, o); objects.delete(a); } },
+  async settle(k) { if (!objects.has(k)) throw new Error('NoSuchKey'); },
+  async signPut(key, contentType, bytes) { return { url: `https://store.test/${key}`, headers: { 'content-type': contentType, 'content-length': String(bytes) }, expiresInSeconds: 600 }; },
+  async head(k) { return objects.get(k) ?? null; }, publicUrl: (k) => `https://files.mokawlon.com/${k}`,
+};
+async function clean(): Promise<void> {
+  await owner!.query("DELETE FROM rate_limits WHERE key IN (SELECT id::text FROM accounts WHERE phone LIKE $1) OR key LIKE $1 OR key = '127.0.0.1'", [`${PREFIX}%`]);
+  await owner!.query('DELETE FROM otp_requests WHERE phone LIKE $1', [`${PREFIX}%`]);
+  // A register whose rows can be deleted is not a register: only the loader's role may, so the cleanup says so, in one transaction (the same way complaints-admin.db.test.ts does).
+  await owner!.query('BEGIN');
+  try {
+    await owner!.query("SELECT set_config('app.role', 'etl', true)");
+    await owner!.query('DELETE FROM complaint_timeline WHERE complaint_id IN (SELECT id FROM complaints WHERE complainant_phone LIKE $1 OR against_phone LIKE $1)', [`${PREFIX}%`]);
+    await owner!.query('DELETE FROM complaint_evidence WHERE complaint_id IN (SELECT id FROM complaints WHERE complainant_phone LIKE $1 OR against_phone LIKE $1)', [`${PREFIX}%`]);
+    await owner!.query("DELETE FROM outbox WHERE aggregate = 'complaint' AND aggregate_id IN (SELECT id::text FROM complaints WHERE complainant_phone LIKE $1 OR against_phone LIKE $1)", [`${PREFIX}%`]);
+    await owner!.query('DELETE FROM complaints WHERE complainant_phone LIKE $1 OR against_phone LIKE $1', [`${PREFIX}%`]);
+    await owner!.query('DELETE FROM accounts WHERE phone LIKE $1', [`${PREFIX}%`]);
+    await owner!.query('COMMIT');
+  } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+}
+const APP = { 'x-mokawlon-build': '34', 'x-mokawlon-platform': 'android' };
+type Server = ReturnType<typeof buildServer>;
+const serve = () => buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+const signIn = async (first: Server, name: string, moderator: boolean): Promise<Who> => {
+  const phone = phoneOf();
+  const id = (await owner!.query('INSERT INTO accounts (phone, name, city_id, is_canary) VALUES ($1, $2, $3, true) RETURNING id', [phone, name, city])).rows[0].id as string;
+  await first.inject({ method: 'POST', url: '/api/v1/auth/otp/request', payload: { phone }, headers: APP });
+  const d = (await first.inject({ method: 'POST', url: '/api/v1/auth/otp/verify', payload: { phone, code: sent.get(phone) }, headers: APP })).json();
+  assert.ok(d.accessToken, `${name} never signed in: ${JSON.stringify(d)}`);
+  if (moderator) {
+    await owner!.query('INSERT INTO moderators (account_id) VALUES ($1) ON CONFLICT DO NOTHING', [id]);
+    const session = (await owner!.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [id])).rows[0].id;
+    await owner!.query("INSERT INTO moderator_elevations (account_id, session_id, expires_at) VALUES ($1, $2, now() + interval '12 hours')", [id, session]);
+  }
+  return { id, phone, headers: { ...APP, authorization: `Bearer ${d.accessToken}` } };
+};
+// An item's owner, a reporter, a contractor, a complainant: people who never press a moderation button, so they need no sign-in (and no OTP cooldown). Each item gets its OWN, so an inbox read is that item's.
+const newOwner = async (name: string): Promise<Who> => {
+  const phone = phoneOf();
+  const id = (await owner!.query('INSERT INTO accounts (phone, name, city_id, is_canary) VALUES ($1, $2, $3, true) RETURNING id', [phone, name, city])).rows[0].id as string;
+  return { id, phone, headers: {} };
+};
+before(async () => {
+  auth = { cfg: { pepper: Buffer.alloc(32, 7), codeTtlSeconds: 300, cooldownSeconds: 60, demoCodes: new Map() },
+    signer: await makeSigner('k1', keys.privateKey, keys.publicKey),
+    verifier: makeVerifier(await jwkSet([{ kid: 'k1', publicKeyPem: keys.publicKey }])), totpKey: null,
+    sender: { name: 'capture', send: async (p, c) => { sent.set(p, c); } }, siteOrigin: 'https://mokawlon.com', secureCookies: true };
+  if (!CONN) { why = 'DATABASE_URL is not set'; if (REQUIRED) throw new Error(`no database was reached (${why})`); return; }
+  try {
+    owner = new pg.Client({ connectionString: CONN }); await owner.connect();
+    await owner.query("SET lock_timeout = '30s'");
+    pool = new pg.Pool({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_app') }); await pool.query('SELECT 1');
+    await clean();
+    const c = (await owner.query("SELECT id, region_id FROM cities WHERE name_ar = 'الرياض'")).rows[0];
+    city = Number(c.id); region = Number(c.region_id);
+    const first = serve();
+    m1 = await signIn(first, 'مشرف أ', true); m2 = await signIn(first, 'مشرف ب', true); tied = await signIn(first, 'مشرف مرتبط', true);
+    await first.close();
+  } catch (err) { pool = null; why = describeRejection(err); if (REQUIRED) throw new Error(`no database was reached (${why})`); }
+});
+after(async () => { try { if (owner && pool) await clean(); } finally { await pool?.end(); await owner?.end(); } });
+function needDb(t: { skip(r: string): void }): boolean { if (pool) return false; t.skip(`no database: ${why}`); return true; }
+const refusal = (res: { statusCode: number; json(): { error: { code: string; reason?: string; issues?: string[] } } }) => ({ status: res.statusCode, ...res.json().error });
+const STALE = { status: 409, code: 'conflict', reason: 'state_changed' };
+
+// ---- the seven kinds, made the way their owners make them, and decided through the route the app calls ----
+type Item = { id: string; key: string; ownerId: string };
+const photos = async (table: string, fk: string, id: string, n: number) => { for (let i = 1; i <= n; i++) await owner!.query(`INSERT INTO ${table} (${fk}, ordinal, url) VALUES ($1, $2, $3)`, [id, i, `https://x/${i}.webp`]); };
+async function insertWithPhotos(sql: string, params: unknown[], table: string, fk: string, n: number): Promise<string> {
+  await owner!.query('BEGIN');
+  try { const id = (await owner!.query(sql, params)).rows[0].id as string; await photos(table, fk, id, n); await owner!.query('COMMIT'); return id; }
+  catch (e) { await owner!.query('ROLLBACK'); throw e; }
+}
+const MAKE: Record<string, () => Promise<Item>> = {
+  async listing() {
+    const seller = await newOwner('صاحب');
+    const id = await insertWithPhotos(`INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, city_id, region_id, price)
+      VALUES ($1, $2, 'أسمنت مقاوم للكبريتات', 'cement', 'sale', 'sale', $3, $4, 22) RETURNING id`, [seller.id, `l-${process.pid}-${++seq}`, city, region], 'listing_images', 'listing_id', 1);
+    return { id, key: id, ownerId: seller.id };
+  },
+  async property() {
+    const seller = await newOwner('صاحب');
+    const expiry = (await owner!.query(`SELECT to_char((now() AT TIME ZONE 'Asia/Riyadh')::date + 365, 'YYYY-MM-DD') AS v`)).rows[0].v;
+    const id = await insertWithPhotos(`INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group, city_id, region_id, price, area, ad_license_number, ad_license_expiry)
+      VALUES ($1, $2, 'فيلا للبيع بحي الملقا', 'villa', 'sale', 'sale', $3, $4, 2500000, 400, '7200012345', $5) RETURNING id`, [seller.id, `p-${process.pid}-${++seq}`, city, region, expiry], 'property_images', 'property_id', 3);
+    return { id, key: id, ownerId: seller.id };
+  },
+  async ad() {
+    const seller = await newOwner('صاحب');
+    const id = (await owner!.query(`INSERT INTO sponsored_ads (publisher_id, slug, title, details, city_id, region_id)
+      VALUES ($1, $2, 'تشطيبات داخلية بالرياض', 'فريق كامل جاهز للتنفيذ خلال أسبوع.', $3, $4) RETURNING id`, [seller.id, `ad-${process.pid}-${++seq}`, city, region])).rows[0].id as string;
+    return { id, key: id, ownerId: seller.id };
+  },
+  async request() {
+    const seller = await newOwner('صاحب');
+    const id = (await owner!.query(`INSERT INTO requests (customer_id, slug, details, status, city_id, budget_max)
+      VALUES ($1, $2, 'بناء ملحق خارجي من غرفتين ودورة مياه في حي النرجس', 'pending', $3, 60000) RETURNING id`, [seller.id, `rq-${process.pid}-${++seq}`, city])).rows[0].id as string;
+    return { id, key: id, ownerId: seller.id };
+  },
+};
+const URL_OF: Record<string, (k: string) => string> = {
+  listing: (k) => `/api/v1/admin/listings/${k}/decision`, property: (k) => `/api/v1/admin/properties/${k}/decision`, ad: (k) => `/api/v1/admin/ads/${k}/decision`, request: (k) => `/api/v1/admin/requests/${k}/decision`,
+  report: (k) => `/api/v1/admin/reports/${k}/resolve`, verification: (k) => `/api/v1/admin/verification/${k}/decision`, complaint: (k) => `/api/v1/admin/complaints/${k}/decision`,
+};
+const press = (app: Server, kind: string, who: Who, key: string, body: object) => app.inject({ method: 'POST', url: URL_OF[kind]!(key), headers: who.headers, payload: body });
+const TABLE: Record<string, [string, string, string]> = {   // table, key column, status column
+  listing: ['listings', 'id', 'status'], property: ['properties', 'id', 'status'], ad: ['sponsored_ads', 'id', 'status'], request: ['requests', 'id', 'status'],
+};
+const RUN: Record<string, string> = { listing: 'expires_at', property: 'expires_at', ad: 'expires_at', request: 'published_at' };
+const rowOf = async (kind: string, key: string) => {
+  const [t, k] = TABLE[kind]!;
+  return (await owner!.query(`SELECT status::text AS status, review_note, reviewed_by, reviewed_at, ${RUN[kind]} AS run FROM ${t} WHERE ${k} = $1`, [key])).rows[0] as
+    { status: string; review_note: string | null; reviewed_by: string | null; reviewed_at: Date | null; run: Date | null };
+};
+const inbox = async (who: string) => (await owner!.query('SELECT title, body, type::text AS type FROM notifications WHERE account_id = $1 ORDER BY created_at, id', [who])).rows as { title: string; body: string; type: string }[];
+const outboxCount = async () => Number((await owner!.query('SELECT count(*) AS n FROM outbox')).rows[0].n);
+// What a queue's decision means for each kind: the words of an approval and of a refusal, and the status the colleague moves it to.
+const ACCEPT: Record<string, string> = { listing: 'approved', property: 'approved', ad: 'approved', request: 'open' };
+const REFUSE = 'rejected';
+const PENDING = 'pending';
+
+for (const kind of ['listing', 'property', 'ad', 'request']) {
+  describe(`${kind}: a late press on an item a colleague decided`, () => {
+    test(`B's reject, which saw it waiting, is 409 state_changed: the row, the owner's inbox and the outbox are A's alone; the owner is told ONCE`, async (t) => {
+      if (needDb(t)) return; const app = serve();
+      try {
+        const it = await MAKE[kind]!();
+        const a = await press(app, kind, m1, it.key, { status: ACCEPT[kind], seenStatus: PENDING });
+        assert.equal(a.statusCode, 200, a.body);
+        const before = { row: await rowOf(kind, it.key), told: await inbox(it.ownerId), out: await outboxCount() };
+        assert.equal(before.row.status, ACCEPT[kind]);
+        assert.equal(before.row.reviewed_by, m1.id);
+        assert.equal(before.told.filter((n) => n.type === 'moderation').length, 1, 'CONTROL: A\'s decision told the owner once');
+        const late = await press(app, kind, m2, it.key, { status: REFUSE, note: 'قرار متأخر', seenStatus: PENDING });
+        assert.deepEqual(refusal(late), STALE);
+        const after = { row: await rowOf(kind, it.key), told: await inbox(it.ownerId), out: await outboxCount() };
+        assert.deepEqual(after.row, before.row, 'the row still holds A\'s status, note, decider and run');
+        assert.deepEqual(after.told, before.told, 'the owner\'s inbox is unchanged: nothing written, nobody told');
+        assert.equal(after.out, before.out, 'no outbox row from B');
+      } finally { await app.close(); }
+    });
+
+    test(`CONTROLS: a takedown that saw the published state passes and tells the owner again; a press that said nothing re-decides as before (the opt-in); an unknown seenStatus is 400`, async (t) => {
+      if (needDb(t)) return; const app = serve();
+      try {
+        const it = await MAKE[kind]!();
+        assert.equal((await press(app, kind, m1, it.key, { status: ACCEPT[kind], seenStatus: PENDING })).statusCode, 200);
+        // The takedown from «المنشورة»: B saw it approved (published), so he is not stale, and the owner is told a second time, in B's words.
+        const down = await press(app, kind, m2, it.key, { status: REFUSE, note: 'مخالف', seenStatus: ACCEPT[kind] });
+        assert.equal(down.statusCode, 200, down.body);
+        assert.equal((await rowOf(kind, it.key)).status, REFUSE);
+        assert.equal((await rowOf(kind, it.key)).reviewed_by, m2.id);
+        assert.equal((await inbox(it.ownerId)).filter((n) => n.type === 'moderation').length, 2, 'the takedown told the owner a second time');
+        // A press with NO seenStatus (the paused site, an older build) keeps today's door: it re-decides what a colleague decided.
+        const old = await press(app, kind, m1, it.key, { status: ACCEPT[kind] });
+        assert.equal(old.statusCode, 200, old.body);
+        assert.equal((await rowOf(kind, it.key)).status, ACCEPT[kind], 'the guard is the field, not the route');
+        // On the wire.
+        assert.equal((await press(app, kind, m1, it.key, { status: ACCEPT[kind], seenStatus: 'archived' })).statusCode, 400, 'an unknown seenStatus is refused');
+        assert.deepEqual(refusal(await press(app, kind, m1, '01890a5d-ac96-774b-bcce-b30209a00999', { status: ACCEPT[kind], seenStatus: PENDING })), { status: 404, code: 'not_found' }, 'a key with no row is the door\'s own 404');
+      } finally { await app.close(); }
+    });
+
+    test(`A's OWN press replayed (its answer was lost) is the quiet success: 200, the owner's inbox and the run unchanged; a COLLEAGUE's identical decision is still 409`, async (t) => {
+      if (needDb(t)) return; const app = serve();
+      try {
+        const it = await MAKE[kind]!();
+        const first = await press(app, kind, m1, it.key, { status: ACCEPT[kind], seenStatus: PENDING });
+        assert.equal(first.statusCode, 200, first.body);
+        const before = { row: await rowOf(kind, it.key), told: await inbox(it.ownerId), out: await outboxCount() };
+        const again = await press(app, kind, m1, it.key, { status: ACCEPT[kind], seenStatus: PENDING });
+        assert.equal(again.statusCode, 200, `the replay: ${again.body}`);
+        assert.equal(again.json().status, ACCEPT[kind]);
+        assert.deepEqual({ row: await rowOf(kind, it.key), told: await inbox(it.ownerId), out: await outboxCount() }, before, 'the replay wrote nothing and told nobody');
+        // WRONG PICK: the same words from M2, who did not decide it.
+        assert.deepEqual(refusal(await press(app, kind, m2, it.key, { status: ACCEPT[kind], seenStatus: PENDING })), STALE);
+        // And his own press that asks for something else is not a replay.
+        assert.deepEqual(refusal(await press(app, kind, m1, it.key, { status: REFUSE, seenStatus: PENDING })), STALE);
+        assert.deepEqual({ row: await rowOf(kind, it.key), told: await inbox(it.ownerId) }, { row: before.row, told: before.told });
+      } finally { await app.close(); }
+    });
+
+    test(`THE RACE: two moderators, both seeing it waiting, released together on one row: exactly ONE 200 and ONE 409, and the owner is told once`, async (t) => {
+      if (needDb(t)) return; const app = serve();
+      try {
+        const it = await MAKE[kind]!();
+        const [table, col] = TABLE[kind]!;
+        // The row is held by an owner transaction, so BOTH requests reach the database and wait there; releasing it starts them together. The waiter is the racing call itself.
+        await owner!.query('BEGIN');
+        let held = true;
+        try {
+          await owner!.query(`SELECT 1 FROM ${table} WHERE ${col} = $1 FOR UPDATE`, [it.key]);
+          const a = press(app, kind, m1, it.key, { status: ACCEPT[kind], seenStatus: PENDING });
+          const b = press(app, kind, m2, it.key, { status: REFUSE, note: 'رفض', seenStatus: PENDING });
+          let waiting = 0;
+          for (let i = 0; i < 80 && waiting < 2; i++) {
+            waiting = Number((await owner!.query("SELECT count(*) AS n FROM pg_locks WHERE NOT granted")).rows[0].n);
+            if (waiting < 2) await new Promise((r) => setTimeout(r, 100));
+          }
+          assert.ok(waiting >= 2, `only ${waiting} request(s) were waiting on the row`);
+          await owner!.query('COMMIT'); held = false;
+          const out = await Promise.all([a, b]);
+          const codes = out.map((r) => r.statusCode).sort();
+          assert.deepEqual(codes, [200, 409], `one decided, one refused: ${out.map((r) => r.body).join(' | ')}`);
+          const loser = out.find((r) => r.statusCode === 409)!;
+          assert.deepEqual(refusal(loser), STALE);
+          assert.equal((await inbox(it.ownerId)).filter((n) => n.type === 'moderation').length, 1, 'the owner is told once: by whoever won');
+        } finally { if (held) await owner!.query('ROLLBACK'); }
+      } finally { await app.close(); }
+    });
+  });
+}
+
+describe('project: it left review since', () => {
+  test('a project that went on to «inProgress» is 409 state_changed for a press that saw it open, and the door\'s own 404 for a press that said nothing', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const it = await MAKE.request!();
+      await owner!.query("UPDATE requests SET status = 'open', published_at = now() WHERE id = $1", [it.id]);
+      await owner!.query("UPDATE requests SET status = 'inProgress' WHERE id = $1", [it.id]);
+      assert.deepEqual(refusal(await press(app, 'request', m1, it.key, { status: REFUSE, note: 'x', seenStatus: 'open' })), STALE);
+      assert.deepEqual(refusal(await press(app, 'request', m1, it.key, { status: REFUSE, note: 'x' })), { status: 404, code: 'not_found' }, 'with no seenStatus: today\'s door, today\'s 404');
+    } finally { await app.close(); }
+  });
+
+  test('A refuses an open project; B (who saw it open) presses «open» again from a stale row: refused, and the customer is told once (A\'s)', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const it = await MAKE.request!();
+      assert.equal((await press(app, 'request', m1, it.key, { status: 'open', seenStatus: 'pending' })).statusCode, 200);
+      assert.equal((await press(app, 'request', m1, it.key, { status: 'rejected', note: 'تفاصيل غير كافية', seenStatus: 'open' })).statusCode, 200);
+      const before = await inbox(it.ownerId);
+      assert.deepEqual(refusal(await press(app, 'request', m2, it.key, { status: 'open', seenStatus: 'open' })), STALE);
+      assert.deepEqual(await inbox(it.ownerId), before);
+      assert.equal((await owner!.query('SELECT status::text AS s FROM requests WHERE id = $1', [it.id])).rows[0].s, 'rejected');
+    } finally { await app.close(); }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+describe('report', () => {
+  const file = async (kind = 'profile', contentId: string | null = null, reported?: string) => (await owner!.query(
+    `INSERT INTO reports (reporter_id, reported_id, kind, content_id, reason, content_summary) VALUES ($1, $2, $3, $4, 'spam', 'بلاغ') RETURNING id`,
+    [(await newOwner('مبلّغ')).id, reported ?? (await newOwner('مُبلَّغ عنه')).id, kind, contentId])).rows[0].id as string;
+  const state = async (id: string) => (await owner!.query('SELECT status::text AS s, resolution_note AS n, resolved_by AS by, took_down FROM reports WHERE id = $1', [id])).rows[0] as { s: string; n: string; by: string | null; took_down: boolean };
+  const reporterInbox = async (id: string) => (await owner!.query('SELECT n.title FROM notifications n JOIN reports r ON r.reporter_id = n.account_id WHERE r.id = $1', [id])).rows.length;
+
+  test('A resolves; B\'s dismissal, which saw it pending, is 409 state_changed: the report keeps A\'s verdict, and the reporter is told once', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const id = await file();
+      assert.equal((await press(app, 'report', m1, id, { status: 'resolved', note: 'تم', seenStatus: 'pending' })).statusCode, 200);
+      const before = { s: await state(id), told: await reporterInbox(id), out: await outboxCount() };
+      assert.equal(before.s.by, m1.id); assert.equal(before.told, 1);
+      assert.deepEqual(refusal(await press(app, 'report', m2, id, { status: 'dismissed', note: 'لا شيء', seenStatus: 'pending' })), STALE);
+      assert.deepEqual({ s: await state(id), told: await reporterInbox(id), out: await outboxCount() }, before);
+      // CONTROLS: nothing said re-decides as today (the pinned re-decision); a press that saw «resolved» reverses.
+      assert.equal((await press(app, 'report', m2, id, { status: 'dismissed', note: 'بلا ذكر' })).statusCode, 200);
+      assert.equal((await state(id)).s, 'dismissed');
+      assert.equal((await press(app, 'report', m1, id, { status: 'resolved', note: 'عدنا', seenStatus: 'dismissed' })).statusCode, 200);
+      assert.equal((await press(app, 'report', m1, id, { status: 'resolved', seenStatus: 'archived' })).statusCode, 400, 'an unknown seenStatus is refused');
+    } finally { await app.close(); }
+  });
+
+  test('A takes the content down; B\'s stale DISMISSAL is refused: the report is not left «dismissed» on content that is still hidden', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const target = await MAKE.listing!();
+      const id = await file('good', target.id, target.ownerId);
+      assert.equal((await press(app, 'report', m1, id, { status: 'resolved', note: 'مخالف', takedown: true, seenStatus: 'pending' })).statusCode, 200);
+      assert.equal((await state(id)).took_down, true, 'CONTROL: the takedown happened');
+      assert.deepEqual(refusal(await press(app, 'report', m2, id, { status: 'dismissed', note: 'لا مخالفة', seenStatus: 'pending' })), STALE);
+      const s = await state(id);
+      assert.deepEqual([s.s, s.took_down, s.by], ['resolved', true, m1.id]);
+    } finally { await app.close(); }
+  });
+
+  test('A\'s own verdict replayed is the quiet success (no new notice); B\'s identical one is refused; a key with no row is the door\'s 404', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const id = await file();
+      assert.equal((await press(app, 'report', m1, id, { status: 'resolved', note: 'تم', seenStatus: 'pending' })).statusCode, 200);
+      const before = { s: await state(id), told: await reporterInbox(id), out: await outboxCount() };
+      const again = await press(app, 'report', m1, id, { status: 'resolved', note: 'تم', seenStatus: 'pending' });
+      assert.equal(again.statusCode, 200, again.body);
+      assert.deepEqual({ s: await state(id), told: await reporterInbox(id), out: await outboxCount() }, before);
+      assert.deepEqual(refusal(await press(app, 'report', m2, id, { status: 'resolved', note: 'تم', seenStatus: 'pending' })), STALE);
+      assert.deepEqual(refusal(await press(app, 'report', m1, '01890a5d-ac96-774b-bcce-b30209a00999', { status: 'resolved', seenStatus: 'pending' })), { status: 404, code: 'not_found' });
+    } finally { await app.close(); }
+  });
+
+  test('THE RACE: two moderators released together on one report: ONE 200 and ONE 409, the reporter told once', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const id = await file();
+      await owner!.query('BEGIN');
+      let held = true;
+      try {
+        await owner!.query('SELECT 1 FROM reports WHERE id = $1 FOR UPDATE', [id]);
+        const a = press(app, 'report', m1, id, { status: 'resolved', note: 'أ', seenStatus: 'pending' });
+        const b = press(app, 'report', m2, id, { status: 'dismissed', note: 'ب', seenStatus: 'pending' });
+        let waiting = 0;
+        for (let i = 0; i < 80 && waiting < 2; i++) { waiting = Number((await owner!.query('SELECT count(*) AS n FROM pg_locks WHERE NOT granted')).rows[0].n); if (waiting < 2) await new Promise((r) => setTimeout(r, 100)); }
+        assert.ok(waiting >= 2, `only ${waiting} request(s) were waiting on the row`);
+        await owner!.query('COMMIT'); held = false;
+        const out = await Promise.all([a, b]);
+        assert.deepEqual(out.map((r) => r.statusCode).sort(), [200, 409], out.map((r) => r.body).join(' | '));
+        assert.deepEqual(refusal(out.find((r) => r.statusCode === 409)!), STALE);
+        assert.equal(await reporterInbox(id), 1);
+      } finally { if (held) await owner!.query('ROLLBACK'); }
+    } finally { await app.close(); }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+describe('verification', () => {
+  const asked = async (): Promise<Who> => {
+    const c = await newOwner('مقاول');
+    await owner!.query('INSERT INTO verification_documents (account_id, ordinal, object_path) VALUES ($1, 1, $2)', [c.id, `verification/${c.id}/cr.jpg`]);
+    await owner!.query('BEGIN');
+    try {
+      await owner!.query("SELECT set_config('app.account_id', $1, true)", [c.id]);
+      await owner!.query(`INSERT INTO verification_requests (account_id, contractor_name, document, document_number, document_ordinal)
+        VALUES ($1, 'مؤسسة البناء الحديث', 'commercialRegistration', '1010101010', 1)`, [c.id]);
+      await owner!.query('COMMIT');
+    } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+    return c;
+  };
+  const req = async (id: string) => (await owner!.query('SELECT status::text AS s, note, decided_by AS by, submissions FROM verification_requests WHERE account_id = $1', [id])).rows[0] as { s: string; note: string; by: string | null; submissions: number };
+  const told = async (id: string) => (await owner!.query("SELECT count(*)::int AS n FROM notifications WHERE account_id = $1 AND type = 'moderation'", [id])).rows[0].n as number;
+
+  test('A verifies; B\'s rejection, which saw it pending, is 409 state_changed: the request keeps A\'s verdict, and the contractor is told once', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const c = await asked();
+      assert.equal((await press(app, 'verification', m1, c.id, { status: 'verified', submissions: 1, seenStatus: 'pending' })).statusCode, 200);
+      const before = { r: await req(c.id), told: await told(c.id), out: await outboxCount() };
+      assert.deepEqual([before.r.s, before.r.by, before.told], ['verified', m1.id, 1]);
+      assert.deepEqual(refusal(await press(app, 'verification', m2, c.id, { status: 'rejected', submissions: 1, note: 'غير واضح', seenStatus: 'pending' })), STALE);
+      assert.deepEqual({ r: await req(c.id), told: await told(c.id), out: await outboxCount() }, before);
+      // CONTROLS: said nothing, the door re-decides («a moderator may still change their mind»); an unknown seenStatus is 400; a stranger kind of id is the door's 404.
+      assert.equal((await press(app, 'verification', m2, c.id, { status: 'rejected', submissions: 1, note: 'مراجعة' })).statusCode, 200);
+      assert.equal((await press(app, 'verification', m1, c.id, { status: 'verified', submissions: 1, seenStatus: 'archived' })).statusCode, 400);
+      assert.deepEqual(refusal(await press(app, 'verification', m1, '01890a5d-ac96-774b-bcce-b30209a00999', { status: 'verified', submissions: 1, seenStatus: 'pending' })), { status: 404, code: 'not_found' });
+    } finally { await app.close(); }
+  });
+
+  test('A\'s own verdict replayed is the quiet success; B\'s identical one is refused', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const c = await asked();
+      assert.equal((await press(app, 'verification', m1, c.id, { status: 'verified', submissions: 1, seenStatus: 'pending' })).statusCode, 200);
+      const before = { r: await req(c.id), told: await told(c.id), out: await outboxCount() };
+      const again = await press(app, 'verification', m1, c.id, { status: 'verified', submissions: 1, seenStatus: 'pending' });
+      assert.equal(again.statusCode, 200, again.body);
+      assert.deepEqual({ r: await req(c.id), told: await told(c.id), out: await outboxCount() }, before);
+      assert.deepEqual(refusal(await press(app, 'verification', m2, c.id, { status: 'verified', submissions: 1, seenStatus: 'pending' })), STALE);
+    } finally { await app.close(); }
+  });
+
+  test('ORDER: a request sent again goes back to pending, so `seenStatus: pending` still holds and the door\'s own `replaced` stops the press', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const c = await asked();
+      await owner!.query('UPDATE verification_requests SET submissions = 2 WHERE account_id = $1', [c.id]);
+      assert.deepEqual(refusal(await press(app, 'verification', m1, c.id, { status: 'verified', submissions: 1, seenStatus: 'pending' })), { status: 409, code: 'conflict', reason: 'replaced' });
+    } finally { await app.close(); }
+  });
+
+  test('THE RACE: two moderators released together on one request: ONE 200 and ONE 409, the contractor told once', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const c = await asked();
+      await owner!.query('BEGIN');
+      let held = true;
+      try {
+        await owner!.query('SELECT 1 FROM verification_requests WHERE account_id = $1 FOR UPDATE', [c.id]);
+        const a = press(app, 'verification', m1, c.id, { status: 'verified', submissions: 1, seenStatus: 'pending' });
+        const b = press(app, 'verification', m2, c.id, { status: 'rejected', submissions: 1, note: 'ب', seenStatus: 'pending' });
+        let waiting = 0;
+        for (let i = 0; i < 80 && waiting < 2; i++) { waiting = Number((await owner!.query('SELECT count(*) AS n FROM pg_locks WHERE NOT granted')).rows[0].n); if (waiting < 2) await new Promise((r) => setTimeout(r, 100)); }
+        assert.ok(waiting >= 2, `only ${waiting} request(s) were waiting on the row`);
+        await owner!.query('COMMIT'); held = false;
+        const out = await Promise.all([a, b]);
+        assert.deepEqual(out.map((r) => r.statusCode).sort(), [200, 409], out.map((r) => r.body).join(' | '));
+        assert.deepEqual(refusal(out.find((r) => r.statusCode === 409)!), STALE);
+        assert.equal(await told(c.id), 1);
+      } finally { if (held) await owner!.query('ROLLBACK'); }
+    } finally { await app.close(); }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+describe('complaint', () => {
+  const register = async (against = '') => {
+    const complainant = await newOwner('مشتكٍ');
+    const { case_number } = (await owner!.query(`SELECT * FROM complaint_register($1,$2,'ad'::complaint_category,$3,$4,'',NULL::bytea,$5)`,
+      ['مقدم الشكوى', complainant.phone, 'موضوع الشكوى', 'تفاصيل كافية لوصف الشكوى المقدمة ضد الطرف الآخر.', against])).rows[0] as { case_number: string };
+    return { caseNumber: case_number, complainant };
+  };
+  const stages = async (c: string) => Number((await owner!.query('SELECT count(*) AS n FROM complaint_timeline t JOIN complaints x ON x.id = t.complaint_id WHERE x.case_number = $1', [c])).rows[0].n);
+  const status = async (c: string) => (await owner!.query('SELECT status::text AS s FROM complaints WHERE case_number = $1', [c])).rows[0].s as string;
+  const told = async (id: string) => (await owner!.query('SELECT count(*)::int AS n FROM notifications WHERE account_id = $1', [id])).rows[0].n as number;
+  const move = (app: Server, who: Who, c: string, body: object) => press(app, 'complaint', who, c, body);
+
+  test('A moves received → inReview; B\'s other move, which saw «received», is 409 state_changed: no new stage, no notice, no outbox row; B who saw «inReview» is 200', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const { caseNumber, complainant } = await register();
+      assert.equal((await move(app, m1, caseNumber, { status: 'inReview', action: 'underStudy', seenStatus: 'received' })).statusCode, 200);
+      const before = { stages: await stages(caseNumber), told: await told(complainant.id), out: await outboxCount(), s: await status(caseNumber) };
+      assert.deepEqual(refusal(await move(app, m2, caseNumber, { status: 'awaitingComplainant', action: 'clarificationRequested', note: 'سؤال', seenStatus: 'received' })), STALE);
+      assert.deepEqual({ stages: await stages(caseNumber), told: await told(complainant.id), out: await outboxCount(), s: await status(caseNumber) }, before, 'a refused move writes no stage and tells nobody');
+      assert.equal((await move(app, m2, caseNumber, { status: 'awaitingComplainant', action: 'clarificationRequested', note: 'سؤال', seenStatus: 'inReview' })).statusCode, 200, 'CONTROL: a move that saw the current stage passes');
+      assert.equal(await status(caseNumber), 'awaitingComplainant');
+      // The wire: all seven complaint statuses are accepted as seenStatus (appealed included), a stranger word is 400, and a press that said nothing keeps today's door.
+      assert.equal((await move(app, m1, caseNumber, { status: 'inReview', action: 'underStudy', seenStatus: 'appealed' })).statusCode, 409, 'appealed is a status a moderator can have seen: the case is not appealed, so it is a stale press, not a 400');
+      assert.equal((await move(app, m1, caseNumber, { status: 'inReview', action: 'underStudy', seenStatus: 'archived' })).statusCode, 400);
+      assert.equal((await move(app, m1, caseNumber, { status: 'inReview', action: 'underStudy' })).statusCode, 200, 'said nothing: the door as it was');
+    } finally { await app.close(); }
+  });
+
+  test('A\'s own move replayed from the row he still sees is the quiet success; the same move by B, a different action of his own, or a different note is refused', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const { caseNumber } = await register();
+      const body = { status: 'inReview', action: 'underStudy', note: 'قيد الدراسة', seenStatus: 'received' };
+      assert.equal((await move(app, m1, caseNumber, body)).statusCode, 200);
+      const before = { stages: await stages(caseNumber), out: await outboxCount() };
+      const again = await move(app, m1, caseNumber, body);
+      assert.equal(again.statusCode, 200, again.body);
+      assert.deepEqual({ stages: await stages(caseNumber), out: await outboxCount() }, before, 'no new stage');
+      assert.deepEqual(refusal(await move(app, m2, caseNumber, body)), STALE);
+      assert.deepEqual(refusal(await move(app, m1, caseNumber, { ...body, action: 'clarificationRequested' })), STALE);
+      assert.deepEqual(refusal(await move(app, m1, caseNumber, { ...body, note: 'ملاحظة أخرى' })), STALE);
+    } finally { await app.close(); }
+  });
+
+  test('a CLOSED case keeps its own refusal: `closed`, never state_changed, whatever it was seen as; the same closure twice is still the quiet no-op', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const { caseNumber } = await register();
+      const close = { status: 'resolved', action: 'noViolationFound', note: 'لا مخالفة' };
+      assert.equal((await move(app, m1, caseNumber, { ...close, seenStatus: 'received' })).statusCode, 200);
+      assert.deepEqual(refusal(await move(app, m2, caseNumber, { status: 'inReview', action: 'underStudy', seenStatus: 'inReview' })), { status: 409, code: 'conflict', reason: 'closed' });
+      assert.deepEqual(refusal(await move(app, m2, caseNumber, { status: 'inReview', action: 'underStudy', seenStatus: 'received' })), { status: 409, code: 'conflict', reason: 'closed' });
+      const before = { stages: await stages(caseNumber), out: await outboxCount() };
+      assert.equal((await move(app, m1, caseNumber, { ...close, seenStatus: 'resolved' })).statusCode, 200, 'the same closure twice: the door\'s quiet no-op');
+      assert.equal((await move(app, m2, caseNumber, { ...close, seenStatus: 'received' })).statusCode, 200, 'and by another moderator too: the door\'s no-op comes first, as it always did');
+      assert.deepEqual({ stages: await stages(caseNumber), out: await outboxCount() }, before);
+    } finally { await app.close(); }
+  });
+
+  test('the complainant\'s reply moves the case back to «inReview» under B\'s open row: B\'s stale closure is refused', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const { caseNumber } = await register();
+      assert.equal((await move(app, m1, caseNumber, { status: 'awaitingComplainant', action: 'clarificationRequested', note: 'أرسل المستند', seenStatus: 'received' })).statusCode, 200);
+      // The complainant answers: the case is back in review (the door of the complainant's own, as production calls it).
+      await owner!.query(`UPDATE complaints SET status = 'inReview' WHERE case_number = $1`, [caseNumber]);
+      assert.deepEqual(refusal(await move(app, m2, caseNumber, { status: 'resolved', action: 'noViolationFound', note: 'إغلاق', seenStatus: 'awaitingComplainant' })), STALE);
+      assert.equal(await status(caseNumber), 'inReview');
+    } finally { await app.close(); }
+  });
+
+  test('ORDER: a moderator tied to the complainant is told `state_changed` BEFORE `routed` on a stale press, and `routed` on a fresh one', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const { caseNumber, complainant } = await register();
+      // The moderator's OWN act: a complaint of his naming the complainant's number, so the door routes this case to another moderator.
+      await owner!.query(`SELECT * FROM complaint_register($1,$2,'ad'::complaint_category,$3,$4,'',NULL::bytea,$5)`,
+        ['المشرف', tied.phone, 'موضوع الشكوى', 'تفاصيل كافية لوصف الشكوى المقدمة ضد الطرف الآخر.', complainant.phone]);
+      assert.deepEqual(refusal(await move(app, tied, caseNumber, { status: 'inReview', action: 'underStudy', seenStatus: 'received' })), { status: 409, code: 'conflict', reason: 'routed' }, 'CONTROL: a fresh press by the tied moderator is routed away');
+      assert.equal((await move(app, m1, caseNumber, { status: 'inReview', action: 'underStudy', seenStatus: 'received' })).statusCode, 200);
+      assert.deepEqual(refusal(await move(app, tied, caseNumber, { status: 'awaitingComplainant', action: 'clarificationRequested', seenStatus: 'received' })), STALE, 'stale: the row moved, so state_changed comes first');
+      assert.deepEqual(refusal(await move(app, tied, caseNumber, { status: 'awaitingComplainant', action: 'clarificationRequested', seenStatus: 'inReview' })), { status: 409, code: 'conflict', reason: 'routed' }, 'fresh again: routed');
+    } finally { await app.close(); }
+  });
+
+  test('THE RACE: two moderators released together on one case: ONE 200 and ONE 409, no second stage', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const { caseNumber } = await register();
+      const base = await stages(caseNumber);
+      await owner!.query('BEGIN');
+      let held = true;
+      try {
+        await owner!.query('SELECT 1 FROM complaints WHERE case_number = $1 FOR UPDATE', [caseNumber]);
+        const a = move(app, m1, caseNumber, { status: 'inReview', action: 'underStudy', seenStatus: 'received' });
+        const b = move(app, m2, caseNumber, { status: 'awaitingComplainant', action: 'clarificationRequested', note: 'ب', seenStatus: 'received' });
+        let waiting = 0;
+        for (let i = 0; i < 80 && waiting < 2; i++) { waiting = Number((await owner!.query('SELECT count(*) AS n FROM pg_locks WHERE NOT granted')).rows[0].n); if (waiting < 2) await new Promise((r) => setTimeout(r, 100)); }
+        assert.ok(waiting >= 2, `only ${waiting} request(s) were waiting on the row`);
+        await owner!.query('COMMIT'); held = false;
+        const out = await Promise.all([a, b]);
+        assert.deepEqual(out.map((r) => r.statusCode).sort(), [200, 409], out.map((r) => r.body).join(' | '));
+        assert.deepEqual(refusal(out.find((r) => r.statusCode === 409)!), STALE);
+        assert.equal(await stages(caseNumber), base + 1, 'exactly one stage was written');
+      } finally { if (held) await owner!.query('ROLLBACK'); }
+    } finally { await app.close(); }
+  });
+});
