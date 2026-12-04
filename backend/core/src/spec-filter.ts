@@ -191,8 +191,8 @@ export interface FilterOptions {
    * Whether an `integer` question that is handed a number with a fraction (`4500.5`, `'4500.5'`, `2018.7`) is REFUSED —
    * [filterValues] throws [SpecNotWhole] naming the key — instead of storing the fraction as it does today. FALSE BY
    * DEFAULT, and passed `true` only by the doors that WRITE `specs` (a good's create and edit, a project's `check()`),
-   * never by a reader: a fraction already stored must still be shown as stored, and a reader that refused it would turn
-   * the page into a 500. RANGE FIRST: the refusal is for a value that would otherwise have been KEPT, so an out-of-range
+   * never by a reader: a fraction already stored must still be shown as stored, and a reader that refused it would answer
+   * a page that only shows with `400 spec_not_whole`, the write door's sentence on a read. RANGE FIRST: the refusal is for a value that would otherwise have been KEPT, so an out-of-range
    * fraction stays the silent drop it has always been. A `decimal` question is never touched, and a value that is whole
    * once parsed (`4500.0`, `'4500.0'`, `-0`) is kept: a server cannot see how a number was typed.
    */

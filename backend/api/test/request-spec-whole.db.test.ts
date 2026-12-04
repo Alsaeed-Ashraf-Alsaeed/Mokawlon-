@@ -15,7 +15,7 @@
 //     caused, exactly once each, so «told nobody» is not green because the trigger was asleep;
 //   * a whole number is kept (2, '2.0'), an out-of-range fraction (0.5, below the minimum 1) is the silent drop it always was;
 //   * EVERY READER shows a fraction already stored: the project page of an OPEN project, the customer's own copy, and the page a STRANGER
-//     reads once the project is off the board (`publicOffBoardSpecs`, which a flagged reader would turn into a 500).
+//     reads once the project is off the board (`publicOffBoardSpecs`, which a flagged reader would answer with `400 spec_not_whole`).
 //
 // Every value, key and title is written out here by hand, never read from the constant under test.
 import { test, describe, before, after } from 'node:test';
@@ -294,7 +294,7 @@ describe('a fraction in a whole-number question of a project (goods E6S)', () =>
       const mine = await app.inject({ method: 'GET', url: `/api/v1/me/requests/${id}`, headers: me.headers });
       assert.equal(mine.statusCode, 200, mine.body);
       assert.deepEqual(mine.json().specs, { bathroomCount: 2.5 }, 'the customer\'s own copy refused or rewrote a stored fraction');
-      // V8: OFF the board, a stranger (no account at all) reads through `publicOffBoardSpecs`, which a flagged reader would make a 500.
+      // V8: OFF the board, a stranger (no account at all) reads through `publicOffBoardSpecs`, which a flagged reader would answer with `400 spec_not_whole`.
       await owner!.query("UPDATE requests SET status = 'closed' WHERE id = $1", [id]);
       const off = await app.inject({ method: 'GET', url: `/api/v1/requests/${slug}`, headers: APP });
       assert.equal(off.statusCode, 200, `the off-board page was not served: ${off.body}`);

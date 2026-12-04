@@ -17,7 +17,7 @@
 //   * a whole number is kept (`4500`, `'4500.0'`), a `decimal` question keeps its fraction, and an out-of-range fraction is the silent
 //     drop it always was (range first);
 //   * EVERY READER still shows a fraction already stored: the public page, the seller's own copy, and the moderator's queue (a refused
-//     reader would turn a stored row into a 500);
+//     reader would answer a read of a stored row with `400 spec_not_whole`);
 //   * the check runs late, after the catalogue's own refusals: a body that is also `unknown_city` answers that 409 (documented).
 //
 // Every value, key and title is written out here by hand, never read from the constant under test.
@@ -251,7 +251,7 @@ describe('a fraction in a whole-number question of a good (goods E6S)', () => {
     } finally { await app.close(); }
   });
 
-  test('EVERY READER shows a fraction already stored: the public page, the seller\'s own copy and the moderator\'s queue (never a 500)', async (t) => {
+  test('EVERY READER shows a fraction already stored: the public page, the seller\'s own copy and the moderator\'s queue (never a 400 spec_not_whole)', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
       const fraction = { ...CONTROL, operatingHours: 4500.5, manufactureYear: 2018.7 };
