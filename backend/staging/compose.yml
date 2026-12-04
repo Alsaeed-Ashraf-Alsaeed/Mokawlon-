@@ -103,6 +103,8 @@ services:
       NAFATH_RETURN_URL: ${SITE_ORIGIN:?}/me/nafath
       # نفاذ in the app (the number flow, 0483): the mock until Elm approves the subscription. Then the owner puts the four
       # NAFATH_RABET_* / NAFATH_SERVICE values and NAFATH_MFA=rabet in .env (never the repository) and redeploys.
+      # The mock's tries are higher than real Nafath's (owner, 4 Dec 2026): 20 an hour and 60 a day per account, 30 an hour
+      # and 200 a day per identity, where Rabet keeps 5 and 20, 3 and 10 (core/src/nafath-mfa.ts, NAFATH_MOCK_METERS).
       NAFATH_MFA: ${NAFATH_MFA:-mock}
       NAFATH_RABET_BASE: ${NAFATH_RABET_BASE-}
       NAFATH_RABET_APP_ID: ${NAFATH_RABET_APP_ID-}

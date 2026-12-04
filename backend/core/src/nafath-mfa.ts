@@ -23,6 +23,23 @@ export const NAFATH_MFA_POLL_SECONDS = 2;
 export const NAFATH_MFA_STARTS = { perHour: 5, perDay: 20 } as const;
 /** Per identity: so many accounts cannot flood one person's تطبيق نفاذ with requests. */
 export const NAFATH_IDENTITY_STARTS = { perHour: 3, perDay: 10 } as const;
+/** The two meters a fresh request takes (a resume takes none): per account, and per identity across accounts. */
+export interface NafathMeters {
+  account: { perHour: number; perDay: number };
+  identity: { perHour: number; perDay: number };
+}
+/** What real Nafath (Elm's Rabet provider) is held to: 5 an hour and 20 a day per account, 3 an hour and 10 a day per
+ *  identity. The default of `reserveNafathMfa`, so a caller that names no meters is held to these. */
+export const NAFATH_REAL_METERS: NafathMeters = { account: NAFATH_MFA_STARTS, identity: NAFATH_IDENTITY_STARTS };
+/**
+ * What the MOCK is held to (the test server, `NAFATH_MFA=mock` with `NAFATH_ALLOW_MOCK=1`; the owner, 4 Dec 2026:
+ * «2-raise it», to «Nafath's 5 tries an hour on the test server: keep, or allow more»). Higher than the real ones on both.
+ * The identity meter is raised this far because the mock's failure ids (the last two digits 01, 02 and 03) are
+ * SHARED by every tester, and that meter counts across accounts: at 3 an hour one tester's tries would block another's.
+ * Only the provider carries these (`NafathMfaProvider.meters`); the Rabet provider carries none, so real Nafath
+ * keeps `NAFATH_REAL_METERS`.
+ */
+export const NAFATH_MOCK_METERS: NafathMeters = { account: { perHour: 20, perDay: 60 }, identity: { perHour: 30, perDay: 200 } };
 /** Elm's pattern for the request (MfaRequestModel.nationalId). */
 export const NATIONAL_ID = /^[1234569]\d{9}$/;
 
@@ -66,9 +83,16 @@ const ROW = `t.id, t.random, t.expires_at, t.consumed_at, t.outcome, t.nid_hmac,
 /**
  * Step 1. A refusal word; or the caller's live attempt for this same identity (`resume`: Elm would
  * refuse a second request for it, so the app shows the same number again); or a fresh id to ask Elm
- * with. The meters count only a fresh request: a resume asks Elm nothing.
+ * with. The meters count only a fresh request: a resume asks Elm nothing. `meters` are the provider's own
+ * (the mock's are higher); none named is real Nafath's.
+ *
+ * The account meter's key is `('nafath_start', account)`, the SAME row the redirect flow's `startNafath` takes
+ * (core/src/nafath.ts, NAFATH_STARTS: 5 an hour, 20 a day). `rate_limit_take` keeps one counter per key and
+ * compares it to the ceiling of the CALLER at the moment of the take, so a mock account that has made 6 starts in the
+ * hour has a counter of 6: the number flow (ceiling 20) goes on, the redirect flow (ceiling 5) is refused until the
+ * hour's window rolls. The app no longer reaches the redirect flow (NafathPage has no entry point).
  */
-export async function reserveNafathMfa(tx: Queryer, hmac: Buffer):
+export async function reserveNafathMfa(tx: Queryer, hmac: Buffer, meters: NafathMeters = NAFATH_REAL_METERS):
   Promise<{ refused: NafathMfaRefusal } | { resume: NafathMfaView } | { id: string }> {
   const { rows: [p] } = await tx.query('SELECT nafath_mfa_precheck($1) AS word', [hmac]);
   if (p?.word === 'already_verified' || p?.word === 'identity_mismatch') return { refused: p.word };
@@ -80,11 +104,11 @@ export async function reserveNafathMfa(tx: Queryer, hmac: Buffer):
   if (same) return { resume: viewOf(same) };
   const { rows: [m] } = await tx.query(
     `SELECT rate_limit_take('nafath_start', app_account_id()::text, $1, interval '1 hour', $2) AS ok`,
-    [NAFATH_MFA_STARTS.perHour, NAFATH_MFA_STARTS.perDay]);
+    [meters.account.perHour, meters.account.perDay]);
   if (m?.ok !== true) return { refused: 'rate_limited' };
   const { rows: [n] } = await tx.query(
     `SELECT rate_limit_take('nafath_identity', encode($1::bytea, 'hex'), $2, interval '1 hour', $3) AS ok`,
-    [hmac, NAFATH_IDENTITY_STARTS.perHour, NAFATH_IDENTITY_STARTS.perDay]);
+    [hmac, meters.identity.perHour, meters.identity.perDay]);
   if (n?.ok !== true) return { refused: 'identity_rate_limited' };
   // Another identity typed while one is open: the old attempt is given up, quietly, its seal erased.
   for (const r of open) await tx.query(`SELECT nafath_mfa_close($1, 'error')`, [r.id]);

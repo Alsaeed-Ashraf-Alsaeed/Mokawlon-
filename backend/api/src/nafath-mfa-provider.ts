@@ -15,7 +15,12 @@
 //   10…99 -> COMPLETED after 8 s, each a different person (one identity, one account: a second account on the same
 //            id is told it is taken) · 01 -> REJECTED after 4 s · 02 -> WAITING until the number's time is up, then
 //            EXPIRED · 03 -> Elm does not answer (unavailable) · 00, 04…09 and every other id -> Elm refuses it.
+// Its tries are higher than real Nafath's (the owner, 4 Dec 2026: «2-raise it»): NAFATH_MOCK_METERS, 20 an hour and
+// 60 a day per account, 30 an hour and 200 a day per identity, where Rabet's are 5 and 20, 3 and 10. The identity
+// meter counts across accounts, and the failure ids (01, 02, 03) are shared by every tester. The mock carries them as
+// `meters`; the Rabet provider carries none, so real Nafath keeps its own (core/src/nafath-mfa.ts, NAFATH_REAL_METERS).
 import { randomInt, randomUUID } from 'node:crypto';
+import { NAFATH_MOCK_METERS, type NafathMeters } from '../../core/src/nafath-mfa.ts';
 
 export type MfaElmStatus = 'WAITING' | 'REJECTED' | 'EXPIRED' | 'COMPLETED';
 
@@ -28,6 +33,8 @@ export class MfaProviderError extends Error {
 
 export interface NafathMfaProvider {
   readonly name: 'mock-mfa' | 'rabet';
+  /** The tries a fresh request is held to. None: real Nafath's (NAFATH_REAL_METERS). Only the mock sets them. */
+  readonly meters?: NafathMeters;
   request(a: { requestId: string; nationalId: string }): Promise<{ transId: string; random: string }>;
   status(a: { nationalId: string; transId: string; random: string }): Promise<MfaElmStatus>;
 }
@@ -115,6 +122,7 @@ export function mockMfaProvider(times: MockMfaTimes = {}): NafathMfaProvider {
   };
   return {
     name: 'mock-mfa',
+    meters: NAFATH_MOCK_METERS,
     async request({ nationalId }) {
       failFor(mockFate(nationalId));
       const u = randomUUID().replace(/-/g, '');

@@ -15,7 +15,8 @@ import { openSecret } from '../src/totp.ts';
 import { bindIdentities, runSweeps } from '../src/worker.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 import { identityHmac } from '../../core/src/nafath.ts';
-import { NAFATH_IDENTITY_STARTS } from '../../core/src/nafath-mfa.ts';
+import { NAFATH_IDENTITY_STARTS, NAFATH_REAL_METERS, type NafathMeters } from '../../core/src/nafath-mfa.ts';
+import { mockProvider } from '../src/nafath-provider.ts';
 import { idEnding, withCheck } from './nafath-ids.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
@@ -120,6 +121,13 @@ const row = async (id: string) => (await owner!.query(
 /** The poll throttle, spent: Elm may be asked again on the next poll. */
 const unthrottle = (id: string) => asEtl("UPDATE nafath_transactions SET last_polled_at = now() - interval '1 minute' WHERE id = $1", [id]);
 const freshMeters = () => owner!.query("DELETE FROM rate_limits WHERE scope IN ('nafath_start', 'nafath_identity')");
+/** The count a meter holds for its key now: the account's (`nafath_start`) or the identity's (`nafath_identity`, keyed by the hex of its hmac). */
+const taken = async (scope: 'nafath_start' | 'nafath_identity', key: string) =>
+  Number((await owner!.query('SELECT window_count FROM rate_limits WHERE scope = $1 AND key = $2', [scope, key])).rows[0]?.window_count ?? 0);
+const hexOf = (id: string) => identityHmac(hmacKey, id).toString('hex');
+/** `n` synthetic ids, none used twice, so that no identity meter is ever what refuses. */
+const spare = (n: number) => { const ids = Array.from({ length: n }, (_, i) => withCheck(String(100000100 + i))); ALL_IDS.push(...ids); return ids; };
+const withMeters = (provider: NafathMfaProvider, meters: NafathMeters): NafathMfaProvider => ({ ...provider, meters });
 const inbox = async (who: Who, title: string) => Number((await owner!.query('SELECT count(*) AS n FROM notifications WHERE account_id = $1 AND title = $2', [who.id, title])).rows[0].n);
 const unverify = async (who: Who) => {
   await asEtl('DELETE FROM account_identity WHERE account_id = $1', [who.id]);
@@ -351,6 +359,102 @@ describe('نفاذ in the app: the number flow', () => {
       }
       assert.equal(await count(), n, 'a request the mock did not take was written');
     } finally { await app.close(); }
+  });
+
+  test("the provider's own meters are the ones taken: 7 an hour let 7 fresh requests through, the 8th is a 429 and counted nowhere", async (t) => {
+    if (needDb(t)) return; await freshMeters(); await closeAll(a); await unverify(a);
+    // Account and identity differ, so a swap of the two would show; every request is a different id, so only the account meter can refuse.
+    const elm = fakeElm(); const app = serve(withMeters(elm.provider, { account: { perHour: 7, perDay: 20 }, identity: { perHour: 50, perDay: 200 } }));
+    const ids = spare(8);
+    try {
+      for (let i = 0; i < 7; i++) {
+        const r = await start(app, a, ids[i]!);
+        assert.equal(r.statusCode, 200, `request ${i + 1}: ${r.body}`);
+        await closeAll(a);
+      }
+      assert.deepEqual(errorOf(await start(app, a, ids[7]!)), { status: 429, code: 'too_many_attempts' });
+      assert.equal(elm.requests.length, 7, 'Elm was asked for a request the meter refused');
+      assert.equal(await taken('nafath_start', a.id), 7, 'a refused take counted itself');
+      assert.equal(await taken('nafath_identity', hexOf(ids[7]!)), 0, 'the identity meter was taken for a request the account meter refused');
+    } finally { await app.close(); }
+  });
+
+  test("a provider that names no meters is held to real Nafath's: 5 an hour for an account, the 6th is a 429", async (t) => {
+    if (needDb(t)) return; await freshMeters(); await closeAll(a); await unverify(a);
+    const elm = fakeElm(); const app = serve(elm.provider);
+    const ids = spare(NAFATH_REAL_METERS.account.perHour + 1);
+    try {
+      assert.equal(elm.provider.meters, undefined);
+      for (let i = 0; i < NAFATH_REAL_METERS.account.perHour; i++) {
+        const r = await start(app, a, ids[i]!);
+        assert.equal(r.statusCode, 200, `request ${i + 1}: ${r.body}`);
+        await closeAll(a);
+      }
+      assert.deepEqual(errorOf(await start(app, a, ids[NAFATH_REAL_METERS.account.perHour]!)), { status: 429, code: 'too_many_attempts' });
+      assert.equal(elm.requests.length, NAFATH_REAL_METERS.account.perHour);
+      assert.equal(await taken('nafath_start', a.id), NAFATH_REAL_METERS.account.perHour);
+    } finally { await app.close(); }
+  });
+
+  test("the provider's identity meters are the ones taken: real Nafath refuses the 4th start on one id from other accounts, 5 an hour lets it through and refuses the 6th", async (t) => {
+    if (needDb(t)) return; await freshMeters(); await closeAll(a); await closeAll(b); await unverify(a); await unverify(b);
+    const who = [a, b, a, b, a, b];
+    const run = async (app: Server, n: number) => { const out = []; for (let i = 0; i < n; i++) { out.push(await start(app, who[i]!, ID_C)); await closeAll(who[i]!); } return out; };
+    const real = fakeElm(); const appReal = serve(real.provider);
+    try {
+      const got = await run(appReal, 4);
+      assert.deepEqual(got.map((r) => r.statusCode), [200, 200, 200, 429]);
+      assert.equal(real.requests.length, 3);
+    } finally { await appReal.close(); }
+    await freshMeters();
+    // The account meter is wide here (9 an hour, each of the two accounts makes 3), so only the identity meter can refuse.
+    const raised = fakeElm(); const appRaised = serve(withMeters(raised.provider, { account: { perHour: 9, perDay: 20 }, identity: { perHour: 5, perDay: 20 } }));
+    try {
+      const got = await run(appRaised, 6);
+      assert.deepEqual(got.map((r) => r.statusCode), [200, 200, 200, 200, 200, 429], got.map((r) => r.body).join(' '));
+      assert.deepEqual(errorOf(got[5]!), { status: 429, code: 'too_many_attempts' });
+      assert.equal(raised.requests.length, 5);
+      assert.equal(await taken('nafath_identity', hexOf(ID_C)), 5);
+    } finally { await appRaised.close(); }
+  });
+
+  test('the mock, through the routes, holds its own higher meters: one tester id six times from one account, past what real Nafath allows either meter', async (t) => {
+    if (needDb(t)) return; await freshMeters(); await closeAll(a); await unverify(a);
+    const app = serve(mockMfaProvider());
+    const id = '4000000014'; ALL_IDS.push(id);
+    const n = NAFATH_REAL_METERS.account.perHour + 1;
+    try {
+      assert.ok(n > NAFATH_REAL_METERS.identity.perHour);
+      for (let i = 0; i < n; i++) {
+        const r = await start(app, a, id);
+        assert.equal(r.statusCode, 200, `request ${i + 1}: ${r.body}`);
+        await closeAll(a);
+      }
+      assert.equal(await taken('nafath_start', a.id), n);
+      assert.equal(await taken('nafath_identity', hexOf(id)), n);
+    } finally { await app.close(); }
+  });
+
+  test("the account meter is the redirect flow's key too: past its 5 an hour the number flow goes on and a redirect start is a 429, until the hour rolls", async (t) => {
+    if (needDb(t)) return; await freshMeters(); await closeAll(a); await unverify(a);
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, nafath: mockProvider('https://mokawlon.com/me/nafath'),
+      nafathMfa: mockMfaProvider(), nafathHmacKey: hmacKey, nidKey });
+    const id = '4000000015'; ALL_IDS.push(id);
+    const redirect = () => app.inject({ method: 'POST', url: '/api/v1/nafath/start', headers: a.headers, payload: {} });
+    try {
+      for (let i = 0; i < 6; i++) { assert.equal((await start(app, a, id)).statusCode, 200); await closeAll(a); }
+      assert.equal(await taken('nafath_start', a.id), 6);
+      // The redirect flow's own ceiling is 5: the counter the number flow left is past it.
+      const refused = await redirect();
+      assert.deepEqual({ status: refused.statusCode, code: refused.json().error.code }, { status: 429, code: 'too_many_attempts' });
+      // The number flow's ceiling is 20: it goes on.
+      assert.equal((await start(app, a, id)).statusCode, 200); await closeAll(a);
+      assert.equal(await taken('nafath_start', a.id), 7);
+      // The window is a fixed hour from its first take; once it has passed, the redirect flow is admitted and the counter starts again.
+      await owner!.query("UPDATE rate_limits SET window_start = now() - interval '2 hours' WHERE scope = 'nafath_start' AND key = $1", [a.id]);
+      assert.equal((await redirect()).statusCode, 200);
+      assert.equal(await taken('nafath_start', a.id), 1);
+    } finally { await closeAll(a); await app.close(); }
   });
 
   test('no answer of any route carried a national id', (t) => {

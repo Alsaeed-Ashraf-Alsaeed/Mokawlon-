@@ -54,7 +54,7 @@ export function registerNafathMfaRoutes(app: FastifyInstance, deps: NafathMfaRou
     const { nationalId } = req.body as { nationalId: string };
     if (!nationalIdLooksValid(nationalId)) return fail(reply, 400, 'invalid_national_id');
     const hmac = identityHmac(ok.hmacKey, nationalId);
-    const reserved = await withActor(r.tx, r.actor, (tx) => reserveNafathMfa(tx, hmac));
+    const reserved = await withActor(r.tx, r.actor, (tx) => reserveNafathMfa(tx, hmac, ok.provider.meters));
     if ('refused' in reserved) {
       switch (reserved.refused) {
         case 'already_verified': return fail(reply, 409, 'already_verified');

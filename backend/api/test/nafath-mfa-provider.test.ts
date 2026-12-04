@@ -5,7 +5,8 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { MfaProviderError, mfaProviderFromEnv, mockMfaProvider, rabetMfaProvider, readMfaRequest } from '../src/nafath-mfa-provider.ts';
-import { nationalIdLooksValid } from '../../core/src/nafath-mfa.ts';
+import { NAFATH_MOCK_METERS, NAFATH_REAL_METERS, nationalIdLooksValid } from '../../core/src/nafath-mfa.ts';
+import { NAFATH_STARTS } from '../../core/src/nafath.ts';
 import { idEnding, withCheck } from './nafath-ids.ts';
 
 const ID = withCheck('100000004');
@@ -169,5 +170,34 @@ describe('the environment', () => {
     }
     assert.equal(mfaProviderFromEnv({ ...whole, NAFATH_RABET_BASE: 'http://elm.example' }).provider, null);
     assert.equal(mfaProviderFromEnv({ NAFATH_MFA: 'oidc' }).provider, null);
+  });
+});
+
+describe('the tries a request is held to', () => {
+  const whole = { NAFATH_MFA: 'rabet', NAFATH_RABET_BASE: 'https://elm.example', NAFATH_RABET_APP_ID: APP, NAFATH_RABET_APP_KEY: KEY, NAFATH_SERVICE: 's' };
+  test("real Nafath keeps the owner's meters: 5 an hour and 20 a day per account, 3 an hour and 10 a day per identity", () => {
+    assert.deepEqual(NAFATH_REAL_METERS, { account: { perHour: 5, perDay: 20 }, identity: { perHour: 3, perDay: 10 } });
+    // The account meter is the redirect flow's own key and ceiling (`rate_limit_take('nafath_start', account)`).
+    assert.deepEqual(NAFATH_REAL_METERS.account, NAFATH_STARTS);
+  });
+  test('the mock carries higher ones, on both meters: 20 and 60 an account, 30 and 200 an identity', () => {
+    const mock = mfaProviderFromEnv({ NAFATH_MFA: 'mock', NAFATH_ALLOW_MOCK: '1' }).provider;
+    assert.deepEqual(mock?.meters, NAFATH_MOCK_METERS);
+    assert.deepEqual(NAFATH_MOCK_METERS, { account: { perHour: 20, perDay: 60 }, identity: { perHour: 30, perDay: 200 } });
+    for (const who of ['account', 'identity'] as const) {
+      assert.ok(NAFATH_MOCK_METERS[who].perHour > NAFATH_REAL_METERS[who].perHour, `${who} per hour`);
+      assert.ok(NAFATH_MOCK_METERS[who].perDay > NAFATH_REAL_METERS[who].perDay, `${who} per day`);
+    }
+    assert.deepEqual(mockMfaProvider().meters, NAFATH_MOCK_METERS);
+  });
+  test('the Rabet provider carries none, however it is made; and the mock without its opt-in is no provider at all', () => {
+    const provider = mfaProviderFromEnv(whole).provider;
+    assert.equal(provider?.name, 'rabet');
+    assert.equal(provider?.meters, undefined); assert.ok(!('meters' in provider!));
+    assert.equal(rabet(fakeFetch(() => json(200, {})).f).meters, undefined);
+    for (const v of [undefined, '', '0', 'false', 'no']) {
+      assert.equal(mfaProviderFromEnv({ NAFATH_MFA: 'mock', NAFATH_ALLOW_MOCK: v }).provider, null, `NAFATH_ALLOW_MOCK=${JSON.stringify(v)}`);
+    }
+    assert.equal(mfaProviderFromEnv({ NAFATH_MFA: 'mock' }).provider, null);
   });
 });
