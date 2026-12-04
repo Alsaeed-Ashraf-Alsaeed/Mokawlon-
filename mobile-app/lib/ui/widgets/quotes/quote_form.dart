@@ -20,7 +20,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../data/amount_box_text.dart';
 import '../../../data/api/api_messages.dart' show writeFailureText;
+import '../../../data/form_number_text.dart' show NumberBoxKind;
 import '../../../data/models/asked_service_model.dart';
 import '../../../data/models/my_offer.dart';
 import '../../../data/models/service_application_model.dart';
@@ -28,13 +30,13 @@ import '../../../data/properties/board_filters.dart' show asciiDigits, groupDigi
 import '../home/home_dialogs.dart' show showConfirmDialog;
 import '../project_card.dart' show projectPriceSentence, projectStartWindow;
 import '../project_plan/plan_widgets.dart';
-import '../properties/board_filters_sheet.dart' show GroupedDigitsFormatter;
 import '../request/budget_chip.dart' show BudgetVerdictPill, BudgetVerdictWords, budgetVerdictOf;
 import 'offer_door_run.dart';
 import 'quote_message_limit.dart';
 import 'offer_path.dart' show kSetDatesNotifies, offerLengthLine;
 import 'offer_standing.dart' show kCannotSplitLine, suggestSplit;
 import 'quote_terms.dart';
+import 'riyal_amount_box.dart';
 import 'set_price.dart';
 import '../../../styles/app_theme.dart';
 import '../../../styles/my_style.dart';
@@ -372,6 +374,16 @@ class QuoteFormSheet extends StatefulWidget {
   State<QuoteFormSheet> createState() => _QuoteFormSheetState();
 }
 
+/// One box of riyals the sheet draws: which one (a stable id), its controller, and whether 0 is a valid answer in it (the total of a first send and a
+/// part: yes, a blank total is «السعر بعد المعاينة» and a part at 0 is a row left out; «حدد السعر»'s total and a stage's price: no), which decides
+/// the range sentence it is held to.
+class _AmountBox {
+  const _AmountBox(this.id, this.controller, {required this.zeroValid});
+  final String id;
+  final TextEditingController controller;
+  final bool zeroValid;
+}
+
 class _LineRow {
   _LineRow(this.id, String label, num amount)
       : label = TextEditingController(text: label),
@@ -418,6 +430,10 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
   bool _sending = false;
   bool _sent = false;
   String? _error;
+
+  /// The box whose sentence the footer is saying after a refused send, and the sentence: that box's own copy under it is hidden while the footer
+  /// says it, so one box never shows the same words twice (R48). Any edit clears [_error], and the box's own copy returns.
+  ({String id, String sentence})? _gate;
 
   /// [QuoteFormSheet.initial] as the fields hold it: a sheet that is this again keeps no draft.
   late final String _untouched;
@@ -541,13 +557,80 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
   /// The price the footer and the checks speak of: the sheet's own, or the standing one.
   num _priceOf(QuoteSheetValues v) => _priceEditable ? v.price : widget.offer!.price;
 
+  // ------------------------------------------------------------------------------------------------- the boxes of riyals
+
+  /// What [c] holds, read by the one reader (`readAmountBox`, on goods' `readFormNumber`): a number only where the text is one the box can
+  /// send, in range. A text it cannot read has NO number, never 0 and never a guess.
+  AmountBoxReading _readBox(TextEditingController c) => readAmountBox(c.text, NumberBoxKind.whole, max: kMaxQuotePrice);
+
+  /// [c]'s number for the sheet's values: 0 for a blank box and for one that holds what it cannot read (the send is refused by name before any
+  /// number is used, and the draft keeps the text, not this 0).
+  num _amountOf(TextEditingController c) => amountBoxValueOf(_readBox(c));
+
+  bool _holds(TextEditingController c) => amountBoxHoldsProblem(_readBox(c).state);
+
+  /// The total is drawn as a box only in «سعر إجمالي» and only where the price is owed; the rows of parts and of stages are drawn as boxes only where
+  /// the price is owed. The ONE place those conditions are written: the build and the gate both ask these.
+  bool get _totalDrawn => _priceEditable && _mode == QuotePriceMode.total;
+  bool get _rowsDrawn => _priceEditable;
+
+  _AmountBox get _totalBox => _AmountBox('total', _total, zeroValid: !_setting);
+  _AmountBox _lineBox(_LineRow r) => _AmountBox('line:${r.id}', r.amount, zeroValid: true);
+  _AmountBox _stageBox(_StageRow r) => _AmountBox('stage:${r.stage.id}', r.amount, zeroValid: false);
+
+  /// Every box on screen, in the order the person reads them.
+  List<_AmountBox> _drawnBoxes() => <_AmountBox>[
+        if (_totalDrawn) _totalBox,
+        if (_rowsDrawn) for (final _LineRow r in _lines) _lineBox(r),
+        if (_rowsDrawn) for (final _StageRow r in _stages) _stageBox(r),
+      ];
+
+  /// The first box on screen that holds what it cannot read, with its sentence; null when every box on screen is blank or readable.
+  ({_AmountBox box, String sentence})? _firstHeld() {
+    for (final _AmountBox b in _drawnBoxes()) {
+      final String? sentence = amountBoxSentence(_readBox(b.controller).state, zeroValid: b.zeroValid);
+      if (sentence != null) return (box: b, sentence: sentence);
+    }
+    return null;
+  }
+
+  /// Whether the box the typed total is in (in «سعر إجمالي») is blank, or reads 0: the only totals «سعر بالبنود» → «سعر إجمالي» may write the parts' sum over.
+  bool get _totalIsBlank {
+    final AmountBoxReading r = _readBox(_total);
+    return r.state == AmountBoxState.empty || (r.state == AmountBoxState.readable && r.value == 0);
+  }
+
+  /// Whether a part, a stage, or the price itself (the total in «سعر إجمالي», the parts in «سعر بالبنود») holds what it cannot read: the lines that
+  /// add them up say «—» or are not drawn, never a sum that leaves the box out. Read from the boxes on screen only: a total hidden by «سعر بالبنود» is
+  /// not the price.
+  bool get _partsHeld => _rowsDrawn && _lines.any((_LineRow r) => _holds(r.amount));
+  bool get _stagesHeld => _rowsDrawn && _stages.any((_StageRow r) => _holds(r.amount));
+  bool get _priceHeld => _totalDrawn ? _holds(_total) : _partsHeld;
+
+  /// The sentence under [box], live from the first key that makes it a problem; none while the footer says it (one sentence in view for one box)
+  /// and none for a blank or readable box (an empty offer total is valid).
+  Widget _amountSentence(_AmountBox box) {
+    final String? sentence = amountBoxSentence(_readBox(box.controller).state, zeroValid: box.zeroValid);
+    if (sentence == null) return const SizedBox.shrink();
+    if (_gate != null && _gate!.id == box.id && _error == _gate!.sentence) return const SizedBox.shrink();
+    return Padding(
+      padding: EdgeInsets.only(top: 4.h, right: 4.w),
+      child: Text(
+        sentence,
+        key: ValueKey<String>('quote-amount-sentence-${box.id}'),
+        textAlign: TextAlign.right,
+        style: TextStyle(fontSize: 10.5.r, color: Colors.red.shade700, height: 1.4),
+      ),
+    );
+  }
+
   /// The sheet as it stands.
   QuoteSheetValues get _values => QuoteSheetValues(
         message: _message.text,
-        total: quoteAmountOf(_total.text),
+        total: _amountOf(_total),
         mode: _mode,
         lines: <QuotePriceLine>[
-          for (final _LineRow r in _lines) QuotePriceLine(label: r.label.text, amount: quoteAmountOf(r.amount.text)),
+          for (final _LineRow r in _lines) QuotePriceLine(label: r.label.text, amount: _amountOf(r.amount)),
         ],
         startsOn: _startsOn,
         endsOn: _endsOn,
@@ -556,7 +639,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
             ProposedStage(
               id: r.stage.id,
               title: r.title.text.trim(),
-              amount: quoteAmountOf(r.amount.text),
+              amount: _amountOf(r.amount),
               durationDays: r.stage.durationDays,
               note: r.stage.note,
               endsOn: r.stage.endsOn,
@@ -570,8 +653,10 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
   void _pickMode(QuotePriceMode mode) {
     if (mode == _mode) return;
     _edit(() {
-      // PARTS → TOTAL: the lines' sum becomes the total only where none was typed (§14.11: a typed total is never overwritten).
-      if (mode == QuotePriceMode.total && quoteAmountOf(_total.text) <= 0) {
+      // PARTS → TOTAL: the lines' sum becomes the total only where none was typed (§14.11: a typed total is never overwritten, and
+      // a total that holds a text the box cannot read is a typed one: it is kept, named). Nor is a sum that leaves out a part the box cannot
+      // read written over it.
+      if (mode == QuotePriceMode.total && _totalIsBlank && !_partsHeld) {
         final num sum = _values.linesTotal;
         if (sum > 0) _total.text = quoteAmountText(sum);
       }
@@ -696,6 +781,16 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
   }
 
   Future<void> _submit() async {
+    // A box that holds what it cannot read refuses the send FIRST, by name: its number is 0, so the checks below would say «اكتب السعر الإجمالي»
+    // (or, with the total left blank, send the offer priceless), and the person would never learn that the text they typed was not read.
+    final ({_AmountBox box, String sentence})? held = _firstHeld();
+    if (held != null) {
+      setState(() {
+        _error = held.sentence;
+        _gate = (id: held.box.id, sentence: held.sentence);
+      });
+      return;
+    }
     final QuoteSheetValues v = _values;
     final bool datesChanged = v.startsOn != widget.initial.startsOn || v.endsOn != widget.initial.endsOn;
     final String? problem = quoteSheetProblem(v,
@@ -836,7 +931,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
 
   Widget _priceSection(QuoteSheetValues v) {
     if (!_priceEditable) return _standingPrice();
-    final bool parts = _mode == QuotePriceMode.parts;
+    final bool parts = !_totalDrawn;
     final bool locked = _busy;
     return _section(
       icon: Icons.payments_outlined,
@@ -856,8 +951,8 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
         _totalLabel(),
         SizedBox(height: 6.h),
         if (parts)
-          _lockedTotal(v.linesTotal)
-        else
+          _lockedTotal(v.linesTotal, held: _partsHeld)
+        else ...<Widget>[
           _amountField(
             key: const ValueKey<String>('quote-total'),
             controller: _total,
@@ -865,8 +960,11 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
             prominent: true,
             enabled: !locked,
           ),
-        // What the customer will read beside this price on the offer's card, worked out as it is typed.
-        if (widget.project != null)
+          _amountSentence(_totalBox),
+        ],
+        // What the customer will read beside this price on the offer's card, worked out as it is typed; not while the price is a text the box
+        // cannot read (a partial sum or 0 is not the price).
+        if (widget.project != null && !_priceHeld)
           if (budgetVerdictOf(widget.project!, v.price) case final BudgetVerdictWords verdict) ...<Widget>[
             SizedBox(height: 8.h),
             Align(
@@ -882,11 +980,12 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
           _addButton('أضف بندًا', onTap: _busy ? null : () => _addLine(), key: const ValueKey<String>('quote-add-line')),
           _quickNames(),
         ],
-        if (!parts && v.linesTotal > 0)
+        if (!parts && v.linesTotal > 0 && !_partsHeld)
           _caption('مجموع البنود ${formatRiyals(v.linesTotal)}'),
-        // «وزّع تلقائيًا» under the parts of a total (§6.5d): the parts laid out so they add up to it.
+        // «وزّع تلقائيًا» under the parts of a total (§6.5d): the parts laid out so they add up to it. Off while a part holds what the box cannot
+        // read: that row would weigh 0 and be typed over.
         if (_setting && !parts && v.total > 0 && _lines.any((_LineRow r) => r.label.text.trim().isNotEmpty))
-          _autoButton(const ValueKey<String>('setPriceAutoParts'), _busy ? null : _autoParts),
+          _autoButton(const ValueKey<String>('setPriceAutoParts'), _busy || _partsHeld ? null : _autoParts),
       ],
     );
   }
@@ -931,7 +1030,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
   /// The parts laid out so they add up to the typed total.
   void _autoParts() {
     final List<_LineRow> rows = <_LineRow>[for (final _LineRow r in _lines) if (r.label.text.trim().isNotEmpty) r];
-    final List<num>? split = suggestSplit(<num>[for (final _LineRow r in rows) quoteAmountOf(r.amount.text)], quoteAmountOf(_total.text));
+    final List<num>? split = suggestSplit(<num>[for (final _LineRow r in rows) _amountOf(r.amount)], _amountOf(_total));
     if (split == null) {
       setState(() => _error = 'لا يمكن توزيع هذا السعر على كل البنود، عدّل المبالغ يدويًا');
       return;
@@ -946,7 +1045,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
   /// The milestones laid out so they add up to the price.
   void _autoStages() {
     final num price = _priceOf(_values);
-    final List<num>? split = suggestSplit(<num>[for (final _StageRow r in _stages) quoteAmountOf(r.amount.text)], price);
+    final List<num>? split = suggestSplit(<num>[for (final _StageRow r in _stages) _amountOf(r.amount)], price);
     if (split == null) {
       setState(() => _error = kCannotSplitLine);
       return;
@@ -986,34 +1085,41 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
     return Padding(
       key: ValueKey<String>('quote-line-${row.id}'),
       padding: EdgeInsets.only(bottom: 6.h),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Expanded(
-            flex: 5,
-            child: _plainField(
-              key: ValueKey<String>('quote-line-label-$i'),
-              controller: row.label,
-              hint: 'اسم البند',
-              maxLength: QuotePriceLine.maxLabelLength,
-              enabled: !_busy,
-            ),
+          Row(
+            children: <Widget>[
+              Expanded(
+                flex: 5,
+                child: _plainField(
+                  key: ValueKey<String>('quote-line-label-$i'),
+                  controller: row.label,
+                  hint: 'اسم البند',
+                  maxLength: QuotePriceLine.maxLabelLength,
+                  enabled: !_busy,
+                ),
+              ),
+              SizedBox(width: 6.w),
+              Expanded(
+                flex: 4,
+                child: _amountField(
+                  key: ValueKey<String>('quote-line-amount-$i'),
+                  controller: row.amount,
+                  hint: 'المبلغ',
+                  enabled: !locked,
+                ),
+              ),
+              IconButton(
+                tooltip: 'حذف البند',
+                visualDensity: VisualDensity.compact,
+                onPressed: locked ? null : () => _removeLine(row),
+                icon: Icon(Icons.close_rounded, size: 18.r, color: Colors.black45),
+              ),
+            ],
           ),
-          SizedBox(width: 6.w),
-          Expanded(
-            flex: 4,
-            child: _amountField(
-              key: ValueKey<String>('quote-line-amount-$i'),
-              controller: row.amount,
-              hint: 'المبلغ',
-              enabled: !locked,
-            ),
-          ),
-          IconButton(
-            tooltip: 'حذف البند',
-            visualDensity: VisualDensity.compact,
-            onPressed: locked ? null : () => _removeLine(row),
-            icon: Icon(Icons.close_rounded, size: 18.r, color: Colors.black45),
-          ),
+          // Under the whole row, not under the narrow box: the sentence is a line of words.
+          _amountSentence(_lineBox(row)),
         ],
       ),
     );
@@ -1044,7 +1150,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
 
   /// «سعر بالبنود»'s total: the lines added up, live, and not typed. The caption under it, never beside it: on a small phone a
   /// caption in the row left the sum no room.
-  Widget _lockedTotal(num sum) => Container(
+  Widget _lockedTotal(num sum, {required bool held}) => Container(
         padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
         decoration: BoxDecoration(color: _tint, borderRadius: BorderRadius.circular(12.r)),
         child: Column(
@@ -1056,7 +1162,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
                 SizedBox(width: 8.w),
                 Expanded(
                   child: Text(
-                    sum > 0 ? formatRiyals(sum) : '—',
+                    sum > 0 && !held ? formatRiyals(sum) : '—',
                     key: const ValueKey<String>('quote-parts-total'),
                     textAlign: TextAlign.right,
                     style: TextStyle(fontSize: 18.r, fontWeight: FontWeight.bold, color: Colors.black87),
@@ -1184,7 +1290,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
           _caption('أسماء المراحل ومبالغها محددة من قبل، واختر تاريخ انتهاء كل مرحلة داخل مدة التنفيذ'),
         SizedBox(height: 8.h),
         for (int i = 0; i < _stages.length; i++) _stageRow(i, _stages[i], locked),
-        if (_priceEditable && _stages.isNotEmpty && v.price > 0)
+        if (_priceEditable && _stages.isNotEmpty && v.price > 0 && !_priceHeld && !_stagesHeld)
           Padding(
             padding: EdgeInsets.only(bottom: 6.h),
             child: Text(
@@ -1196,7 +1302,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
             ),
           ),
         if (_priceEditable && _stages.isNotEmpty && v.price > 0)
-          _autoButton(const ValueKey<String>('setPriceAutoStages'), _busy ? null : _autoStages),
+          _autoButton(const ValueKey<String>('setPriceAutoStages'), _busy || _priceHeld || _stagesHeld ? null : _autoStages),
         if (!_priceEditable)
           const SizedBox.shrink()
         else if (_stages.length >= kMaxProposedStages)
@@ -1271,7 +1377,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
           Row(
             children: <Widget>[
               Expanded(
-                child: _priceEditable
+                child: _rowsDrawn
                     ? _amountField(
                         key: ValueKey<String>('stage-amount-$i'),
                         controller: row.amount,
@@ -1296,6 +1402,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
               ),
             ],
           ),
+          if (_rowsDrawn) _amountSentence(_stageBox(row)),
           if (from != null && !outside)
             _caption('من ${quoteDayLabel(from, today: today)} إلى ${quoteDayLabel(s.endsOn, today: today)}'),
           if (!s.hasEnd && s.durationDays > 0) _caption('كانت ${quoteDaysLabel(s.durationDays)} · اختر تاريخ الانتهاء'),
@@ -1360,8 +1467,10 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
     final double gesture = MediaQuery.paddingOf(context).bottom;
     final String today = widget.today;
     final num shown = _priceOf(v);
+    // A price that is a text the box cannot read is not «السعر بعد المعاينة» and not a partial sum: «—», the symbol the locked total already uses.
+    final bool unknown = _priceHeld;
     final String summary = <String>[
-      shown > 0 ? formatRiyals(shown) : 'السعر بعد المعاينة',
+      unknown ? '—' : (shown > 0 ? formatRiyals(shown) : 'السعر بعد المعاينة'),
       if (v.hasPeriod && v.endsOn.compareTo(v.startsOn) >= 0)
         'من ${quoteDayLabel(v.startsOn, today: today)} إلى ${quoteDayLabel(v.endsOn, today: today)}',
     ].join(' · ');
@@ -1387,7 +1496,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
             Padding(
               padding: EdgeInsets.only(top: 2.h),
               child: Text(
-                shown > 0 ? kQuoteSendOnceNote : kQuoteSendOnceNotePriceless,
+                shown > 0 || unknown ? kQuoteSendOnceNote : kQuoteSendOnceNotePriceless,
                 key: const ValueKey<String>('quote-send-once-note'),
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 11.r, color: Colors.black54, height: 1.4),
@@ -1448,7 +1557,9 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
   /// «إرسال العرض», which shrinks to a circle with a spinner as the offer goes and turns into a ✓ once it went (the owner,
   /// 15 Nov 2026).
   /// The very send this door was just refused, over the very same project (APP-RE-STUCK): not offered again.
-  bool get _stuck => widget.refusedAlready?.call(_values) ?? false;
+  /// Never while a box on screen holds what it cannot read: the values it would be asked about are not what was typed, and the box's own sentence
+  /// is what the person must read, not this line beside it.
+  bool get _stuck => _firstHeld() == null && (widget.refusedAlready?.call(_values) ?? false);
 
   Widget _sendButton() {
     final double height = 50.h;
@@ -1717,8 +1828,10 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
         style: TextStyle(fontSize: 12.r, color: Colors.black54, fontWeight: FontWeight.w600),
       );
 
-  /// A number of riyals: any digits the keyboard sends (١٢٣ too), shown grouped as they are typed (150,000), so a missing or
-  /// an extra zero is seen before it is sent (§1.4b items 1 and 2).
+  /// A number of riyals: any digits the keyboard sends (١٢٣ and ۱۲۳ too), shown grouped as they are typed (150,000), so a missing or
+  /// an extra zero is seen before it is sent (§1.4b items 1 and 2). A text it cannot read cleanly (a fraction, a comma that is no grouping, a
+  /// letter, more than a price can be) is kept as typed and named under the box by [_amountSentence]: nothing is turned into another number and
+  /// nothing is refused at the key (offrw MONEY B1a).
   Widget _amountField({
     required Key key,
     required TextEditingController controller,
@@ -1736,7 +1849,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
         enabled: enabled,
         onChanged: (_) => _changed(),
         keyboardType: TextInputType.number,
-        inputFormatters: <TextInputFormatter>[GroupedDigitsFormatter(9)],
+        inputFormatters: const <TextInputFormatter>[RiyalAmountFormatter()],
         // Digits stay left-to-right inside the RTL sheet.
         textDirection: TextDirection.ltr,
         textAlign: TextAlign.right,

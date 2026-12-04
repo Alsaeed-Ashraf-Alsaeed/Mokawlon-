@@ -370,10 +370,13 @@ void main() {
       expect(tester.widget<Text>(keyed('quote-stages-sum')).data, 'مجموع المراحل 80,000 من 90,000 · المتبقي 10,000 ريال');
       await tapText(tester, 'إرسال العرض');
       expect(find.text('مجموع المراحل 80,000 ريال والسعر الإجمالي 90,000 ريال: يجب أن يتساويا'), findsOneWidget);
-      // An extra zero typed on one milestone: named before anything is sent (rev, H5-1b-3a).
+      // An extra zero typed on one milestone: named before anything is sent (rev, H5-1b-3a). Since offrw MONEY B1a (the owner, 4 Dec 2026, row 4
+      // of the sentence table) the box itself says the range where 0 is refused, under the box and in the footer's place, instead of the
+      // sentence of a stage with no price: the text is no number, so the stage has no price to be «unpriced» about.
       await typeIn(tester, amountIn('stage-amount-0'), '300000000');
       await tapText(tester, 'إرسال العرض');
-      expect(find.text('اكتب سعرًا لكل مرحلة'), findsOneWidget);
+      expect(find.text('اكتب مبلغًا من 1 إلى 100,000,000 ريال'), findsOneWidget);
+      expect(find.text('اكتب سعرًا لكل مرحلة'), findsNothing);
       expect(quotes.filed, 0);
     });
 
@@ -505,7 +508,9 @@ void main() {
       await typeIn(tester, keyed('quote-total'), '٩٠٠٠٠');
       expect(textOf(tester, keyed('quote-total')), '90,000', reason: 'Arabic digits, grouped');
       await typeIn(tester, amountIn('stage-amount-0'), '30,000 ريال');
-      expect(textOf(tester, amountIn('stage-amount-0')), '30,000', reason: 'pasted words: the digits kept, the rest dropped');
+      // offrw MONEY B1a (the owner, 4 Dec 2026, D5): a pasted unit word is skipped and the number read, and the box keeps what was pasted, so
+      // the unit is no longer dropped from the text (the amount that is sent is still 30,000).
+      expect(textOf(tester, amountIn('stage-amount-0')), '30,000 ريال', reason: 'pasted unit word: kept as typed, and read as 30,000');
       BoxBorder? border(String id) => (tester.widget<Container>(keyed('quote-stage-$id')).decoration! as BoxDecoration).border;
       expect(<BoxBorder?>[border('p1'), border('p2')], <BoxBorder?>[null, null], reason: 'both inside the period as sent');
       final DateTime end = quoteDate(quoteDayPlus(offer.endsOn, -1));

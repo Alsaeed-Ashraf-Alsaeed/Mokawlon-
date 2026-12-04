@@ -23,6 +23,7 @@ import 'package:real_state/ui/widgets/latin_digits_formatter.dart';
 import 'package:real_state/ui/widgets/marketplace/form_number_formatter.dart';
 import 'package:real_state/ui/widgets/milestones/milestone_sheets.dart' show MilestoneAmountFormatter;
 import 'package:real_state/ui/widgets/properties/board_filters_sheet.dart' show GroupedDigitsFormatter;
+import 'package:real_state/ui/widgets/quotes/riyal_amount_box.dart' show RiyalAmountFormatter;
 
 import 'digit_support.dart';
 import 'number_box_scan.dart';
@@ -36,6 +37,8 @@ const Set<String> CONVERTERS = <String>{
   'GroupedDigitsFormatter',
   // Already on origin and already converting (`toLatinDigits` first): the milestone amount box.
   'MilestoneAmountFormatter',
+  // offrw MONEY B1a (4 Dec 2026): the offer sheet's four whole-riyal boxes. It folds both digit sets and «٫» one for one, keeps a text it cannot read as typed, and never refuses a key.
+  'RiyalAmountFormatter',
 };
 
 /// The converters that also read «٫» (U+066B, the Arabic decimal mark) as the point, each with what its call must say to (null: any call of the class does). A
@@ -45,6 +48,8 @@ const Map<String, String?> FRACTION_CONVERTERS = <String, String?>{
   'LatinDigitsFormatter': r'decimal\s*:\s*true',
   'FormNumberFormatter': null,
   'MilestoneAmountFormatter': null,
+  // A whole-riyal box has a number keyboard, not a decimal one, so no call of it is held to this rule; it reads «٫» as the point all the same (to name «٤٥٠٠٫٥» instead of turning it into 45,005), and the behaviour test runs it on «٤٫٥».
+  'RiyalAmountFormatter': null,
 };
 
 /// The files with a REAL gap today that belong to another lane, each with the lane that owns the fix. The guard does not fail for a box in these files;
@@ -77,6 +82,8 @@ final Map<String, _Converter> _converterTable = <String, _Converter>{
   'FormNumberFormatter': _Converter(() => FormNumberFormatter(places: 0, maxLength: 15), '0123456789', buildFraction: () => FormNumberFormatter(places: 2, maxLength: 15)),
   'GroupedDigitsFormatter': _Converter(() => GroupedDigitsFormatter(15), '123456789'),
   'MilestoneAmountFormatter': _Converter(() => const MilestoneAmountFormatter(), '012345678', take: 9),
+  // Ten digits starting with 0 are kept as typed (a digit string that starts with 0 is never grouped): the digits come back whole.
+  'RiyalAmountFormatter': _Converter(() => const RiyalAmountFormatter(), '0123456789'),
 };
 
 TextEditingValue _typed(TextInputFormatter f, String text) =>
