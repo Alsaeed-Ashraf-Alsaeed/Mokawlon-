@@ -45,10 +45,10 @@ const Map<String, String> kApiMessages = <String, String>{
   'rent_period_required': 'اختر مدة الإيجار',
   'rent_has_no_quantity': 'الإيجار لا يحتاج كمية ولا وحدة',
   'min_order_above_quantity': 'أقل كمية للطلب أكبر من الكمية المتوفرة',
-  // Goods E1 (owner R72, 4 Dec 2026): the words an old listing carried («٥٠٠٠», «من ٥٠٠ إلى ١٠٠٠») describe another price than the one sent, so the
+  // Goods E1 (goods DECISIONS R72 (lead), plan §10b, 4 Dec 2026): the words an old listing carried («٥٠٠٠», «من ٥٠٠ إلى ١٠٠٠») describe another price than the one sent, so the
   // server refuses the write by name instead of answering 500 (`409 conflict`, reason `price_text_disagrees`, field `price`). A conflict reason, so
-  // in BOTH tables, word for word. The form clears the old words itself when it empties the price, so this reaches a seller only from an older build or
-  // a second device; it asks them to write the price again.
+  // in BOTH tables, word for word. The form clears the old words itself when it empties the price, so this build never sends such a pair: the sentence is
+  // for a direct caller or the site; it asks them to write the price again.
   'price_text_disagrees': 'نص السعر القديم لا يطابق السعر المكتوب، أعد كتابة السعر ثم حاول مرة أخرى',
   // Goods E6S (owner R61, 3 Dec 2026): a write that put a fraction in a whole-number question of a good or a project is refused by name
   // (400, a top-level code with the question's `field` and no `reason`: a CODE, so in this table only, never in kApiConflictMessages).
@@ -339,10 +339,10 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   'rent_period_required': 'اختر مدة الإيجار',
   'rent_has_no_quantity': 'الإيجار لا يحتاج كمية ولا وحدة',
   'min_order_above_quantity': 'أقل كمية للطلب أكبر من الكمية المتوفرة',
-  // Goods E1 (owner R72, 4 Dec 2026): the words an old listing carried («٥٠٠٠», «من ٥٠٠ إلى ١٠٠٠») describe another price than the one sent, so the
+  // Goods E1 (goods DECISIONS R72 (lead), plan §10b, 4 Dec 2026): the words an old listing carried («٥٠٠٠», «من ٥٠٠ إلى ١٠٠٠») describe another price than the one sent, so the
   // server refuses the write by name instead of answering 500 (`409 conflict`, reason `price_text_disagrees`, field `price`). A conflict reason, so
-  // in BOTH tables, word for word. The form clears the old words itself when it empties the price, so this reaches a seller only from an older build or
-  // a second device; it asks them to write the price again.
+  // in BOTH tables, word for word. The form clears the old words itself when it empties the price, so this build never sends such a pair: the sentence is
+  // for a direct caller or the site; it asks them to write the price again.
   'price_text_disagrees': 'نص السعر القديم لا يطابق السعر المكتوب، أعد كتابة السعر ثم حاول مرة أخرى',
   'unknown_city': 'المدينة غير معروفة، اختر مدينة من القائمة',
   'unknown_photo': 'إحدى الصور لم تكتمل، أعد رفعها',

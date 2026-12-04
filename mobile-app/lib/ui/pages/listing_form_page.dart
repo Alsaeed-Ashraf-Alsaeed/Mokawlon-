@@ -989,9 +989,9 @@ class _ListingFormPageState extends State<ListingFormPage> {
       priceNegotiable: _isWanted ? false : _negotiable,
       // Never written by this form. It exists for the 624 migrated listings whose price was free text — «من ٥٠٠ إلى ١٠٠٠» — and is preserved on an
       // edit rather than re-typed, until the price, the unit or the period is changed: then it describes nothing (§10.4). Also when the opener EMPTIED
-      // the price (an old total, a time unit on a sale, a wish budgeted as a whole: `_emptiedTotal`) and it is still empty: the words describe a price
-      // that is no longer sent, and the server refuses a pair that disagrees (`price_text_disagrees`, goods E1), which an old listing left alone used
-      // to answer 500.
+      // the price (an old total, a time unit on a sale: `_emptiedTotal`; a wish budgeted as a whole is emptied too, but picking its period already
+      // counts as touching the price) and it is still empty: the words describe a price that is no longer sent, and the server refuses a pair that
+      // disagrees (`price_text_disagrees`, goods E1), which an old listing left alone used to answer 500.
       priceText: (_priceTouched || _emptiedTotal != null) ? '' : (existing?.priceText ?? ''),
       // No tax is asked (the owner, 18 Nov 2026): an edit keeps what the advert already held.
       vatIncluded: existing?.vatIncluded ?? false,

@@ -454,9 +454,10 @@ void main() {
     });
   });
 
-  // Goods E1 (owner R72, 4 Dec 2026). The opener EMPTIES the price box of an old total, of a time unit on a sale and of a wish budgeted as a whole (§2.3), and a form
-  // left that way sent the number as none beside the words the listing already held. The server refuses such a pair (`409 price_text_disagrees`, it was a 500), so the
-  // words are sent only when they still describe the price sent. Each row is a body written out by hand, never read from the form's own rule.
+  // Goods E1 (goods DECISIONS R72 (lead), plan §10b, 4 Dec 2026). The opener EMPTIES the price box of an old total, of a time unit on a sale and of a
+  // wish budgeted as a whole (§2.3), and a form left that way sent the number as none beside the words the listing already held. The server refuses
+  // such a pair (`409 price_text_disagrees`, it was a 500), so the words are sent only when they still describe the price sent. Each row is a body
+  // written out by hand, never read from the form's own rule.
   group('E1: the old words go with the price the opener emptied', () {
     Listing old({required ListingPriceUnit unit, num price = 5000, String words = '٥٠٠٠', num quantity = 3}) => savedListing(
           type: 'cement', offer: ListingOfferType.sale, priceUnit: unit, unit: 'طن', quantity: quantity, price: price, priceText: words);
@@ -495,7 +496,9 @@ void main() {
       expect(<Object?>[wire['price'], wire['priceText']], <Object?>[500, 'من ٥٠٠ إلى ١٠٠٠']);
     });
 
-    testWidgets('A WISH TO RENT BUDGETED AS A WHOLE, emptied on opening, with its period picked and no budget typed: no old words either', (WidgetTester tester) async {
+    // A CONTROL, not a row of the fix: picking the period already counts as touching the price, and a timed wish cannot be sent without one, so
+    // this row stays green with the `_emptiedTotal` clause reverted (review P4, mutant E1-i).
+    testWidgets('CONTROL: A WISH TO RENT BUDGETED AS A WHOLE, emptied on opening, with its period picked and no budget typed: no old words either', (WidgetTester tester) async {
       final ApiWrites api = await openGoodsForm(tester,
           existing: savedListing(type: 'excavator', offer: ListingOfferType.wantedRent, priceUnit: ListingPriceUnit.total, price: 30000, priceText: '٣٠٠٠٠', images: const <String>[]));
       await nextStep(tester, 2);

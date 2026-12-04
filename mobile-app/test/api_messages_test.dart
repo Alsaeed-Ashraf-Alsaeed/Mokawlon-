@@ -75,7 +75,7 @@ const List<String> _wireCodes = <String>[
   'rent_period_required', 'rent_has_no_quantity', 'min_order_above_quantity',
   // Goods E6S (owner R61, 3 Dec 2026): a fraction in a whole-number question, 400 with the question's `field`. A CODE, not a conflict reason.
   'spec_not_whole',
-  // Goods E1 (owner R72, 4 Dec 2026): the old words of a price that disagree with the price sent, 409 with the reason and `field: 'price'`. A conflict reason: in BOTH tables.
+  // Goods E1 (goods DECISIONS R72 (lead), plan §10b, 4 Dec 2026): the old words of a price that disagree with the price sent, 409 with the reason and `field: 'price'`. A conflict reason: in BOTH tables.
   'price_text_disagrees',
   // NOT HERE, by design: `not_a_contractor`, `nothing_uploaded`, `not_what_was_signed` and BG's `no_number` are CONFLICT
   // reasons, and their sentences live in kApiConflictMessages, which apiMessage() reads for a 409.
@@ -144,7 +144,7 @@ void main() {
     expect(writeFailureText('price_unit_not_for_offer', otherwise: 'x'), pathwalks);
   });
 
-  // Goods E1 (owner R72, 4 Dec 2026), written out — not read from the table under test: the server refuses a write whose old price words
+  // Goods E1 (goods DECISIONS R72 (lead), plan §10b, 4 Dec 2026), written out — not read from the table under test: the server refuses a write whose old price words
   // (`priceText`, parsed by the database) describe a number other than the price sent: `409 conflict`, reason `price_text_disagrees`, `field: 'price'`
   // (it was a 500). A conflict REASON, so the sentence is in BOTH tables, said by `apiMessage` for the 409 and by `writeFailureText` for the token the
   // cubit hands the page.
