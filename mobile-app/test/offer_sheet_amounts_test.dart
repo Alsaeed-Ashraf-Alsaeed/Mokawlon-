@@ -17,7 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/ui/widgets/quotes/quote_form.dart';
-import 'package:real_state/ui/widgets/quotes/set_price.dart' show kSetPriceSend;
+import 'package:real_state/ui/widgets/quotes/set_price.dart' show kSetDatesSend, kSetPriceSend;
 
 const String _message = 'أنفذ العمل خلال شهر بجودة عالية';
 const String _s1 = 'اكتب المبلغ بالريال الكامل بلا كسور مثل 4500';
@@ -85,6 +85,21 @@ ServiceApplication _pricelessOffer() => ServiceApplication.fromJson(<String, dyn
       'priceMode': 'total',
       'startsOn': '2026-12-01',
       'endsOn': '2026-12-31',
+    });
+
+/// An offer whose PRICE stands and whose dates do not: «حدد السعر» then sets the dates alone, and no box of riyals is drawn (the price is not owed).
+ServiceApplication _pricedOfferNoDates() => ServiceApplication.fromJson(<String, dynamic>{
+      'apiId': 'q-2',
+      'contractorPhone': '+966552160052',
+      'status': 'pending',
+      'price': 40000,
+      'filedPrice': 40000,
+      'message': 'عرض',
+      'date': '2026-10-25T10:00:00.000Z',
+      'negotiation': 'none',
+      'rounds': <Map<String, dynamic>>[],
+      'durationDays': 0,
+      'priceMode': 'total',
     });
 
 Future<List<QuoteSheetValues>> _open(
@@ -620,6 +635,46 @@ void main() {
       expect(auto().onPressed, isNull);
       await _paste(tester, 'quote-line-amount-0', '10000');
       expect(auto().onPressed, isNotNull);
+    });
+
+    testWidgets('V5 A SHEET THAT SETS DATES ALONE draws no box of riyals, so a named text it holds in the total is not asked: the dates are sent (the gate asks the drawn set, never «every box»)',
+        (WidgetTester tester) async {
+      final List<QuoteSheetValues> sent = await _open(
+        tester,
+        initial: const QuoteSheetValues(
+          startsOn: '2026-12-01',
+          endsOn: '2026-12-31',
+          lines: <QuotePriceLine>[],
+          named: QuoteNamedTexts(total: '10.5'),
+        ),
+        mode: QuoteSheetMode.setPrice,
+        offer: _pricedOfferNoDates(),
+      );
+      expect(_k('quote-total'), findsNothing, reason: 'the price stands: its box is not drawn');
+      expect(find.text(_s1), findsNothing, reason: 'no sentence for a box that is not on the screen');
+      await _send(tester, label: kSetDatesSend);
+      expect(find.text(_s1), findsNothing);
+      expect(sent.length, 1, reason: 'a refusal about a box nobody can see would leave the person with nothing to fix');
+      await _sentAndClosed(tester);
+    });
+
+    testWidgets('V5 A SHEET THAT SETS DATES ALONE draws no row of parts either: a named part it holds is not asked', (WidgetTester tester) async {
+      final List<QuoteSheetValues> sent = await _open(
+        tester,
+        initial: QuoteSheetValues(
+          startsOn: '2026-12-01',
+          endsOn: '2026-12-31',
+          lines: _twoParts(0, 0),
+          named: const QuoteNamedTexts(lines: <int, String>{1: 'abc'}),
+        ),
+        mode: QuoteSheetMode.setPrice,
+        offer: _pricedOfferNoDates(),
+      );
+      expect(_k('quote-line-amount-1'), findsNothing, reason: 'the price stands: no row of parts is drawn');
+      await _send(tester, label: kSetDatesSend);
+      expect(find.text(_s2), findsNothing);
+      expect(sent.length, 1);
+      await _sentAndClosed(tester);
     });
 
     testWidgets('THE DRAWN SET IS THE SCREEN\'S (V5): the amount boxes in the tree are the boxes the gate asks, in each mode', (WidgetTester tester) async {
