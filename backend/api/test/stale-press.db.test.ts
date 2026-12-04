@@ -319,6 +319,22 @@ describe('report', () => {
     } finally { await app.close(); }
   });
 
+  test('A\'s own TAKEDOWN replayed (its answer was lost) is the quiet 200: the report, the reporter\'s and the owner\'s inboxes and the outbox are as the first press left them; B\'s identical takedown is refused', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const target = await MAKE.listing!();
+      const id = await file('good', target.id, target.ownerId);
+      const body = { status: 'resolved', note: 'مخالف', takedown: true, seenStatus: 'pending' };
+      assert.equal((await press(app, 'report', m1, id, body)).statusCode, 200);
+      const before = { s: await state(id), told: await reporterInbox(id), owner: await inbox(target.ownerId), item: await rowOf('listing', target.id), out: await outboxCount() };
+      assert.equal(before.s.took_down, true, 'CONTROL: the takedown happened');
+      const again = await press(app, 'report', m1, id, body);
+      assert.equal(again.statusCode, 200, again.body);
+      assert.deepEqual({ s: await state(id), told: await reporterInbox(id), owner: await inbox(target.ownerId), item: await rowOf('listing', target.id), out: await outboxCount() }, before, 'the replay wrote nothing and told nobody');
+      assert.deepEqual(refusal(await press(app, 'report', m2, id, body)), STALE);
+    } finally { await app.close(); }
+  });
+
   test('A\'s own verdict replayed is the quiet success (no new notice); B\'s identical one is refused; a key with no row is the door\'s 404', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
