@@ -125,6 +125,18 @@ const freshMeters = () => owner!.query("DELETE FROM rate_limits WHERE scope IN (
 const taken = async (scope: 'nafath_start' | 'nafath_identity', key: string) =>
   Number((await owner!.query('SELECT window_count FROM rate_limits WHERE scope = $1 AND key = $2', [scope, key])).rows[0]?.window_count ?? 0);
 const hexOf = (id: string) => identityHmac(hmacKey, id).toString('hex');
+/** The same meter's count for TODAY (`rate_limit_take` rolls it on the Riyadh date). */
+const takenToday = async (scope: 'nafath_start' | 'nafath_identity', key: string) =>
+  Number((await owner!.query('SELECT day_count FROM rate_limits WHERE scope = $1 AND key = $2', [scope, key])).rows[0]?.day_count ?? 0);
+/** The hour long past on every nafath meter, so that the HOUR can refuse nothing and only the day can (0020's rate_limit_take: a window
+ *  older than its length admits the take and starts again; the day is checked whatever the window says). */
+const rollWindows = () => owner!.query("UPDATE rate_limits SET window_start = now() - interval '2 hours' WHERE scope IN ('nafath_start', 'nafath_identity')");
+/** A meter row as a test needs it: `dayCount` taken today, the hour long past. */
+const setDay = (scope: 'nafath_start' | 'nafath_identity', key: string, dayCount: number) => owner!.query(
+  `INSERT INTO rate_limits (scope, key, window_start, window_count, day_stamp, day_count)
+   VALUES ($1, $2, now() - interval '2 hours', 1, (now() AT TIME ZONE 'Asia/Riyadh')::date, $3)
+   ON CONFLICT (scope, key) DO UPDATE SET window_start = excluded.window_start, window_count = excluded.window_count,
+     day_stamp = excluded.day_stamp, day_count = excluded.day_count`, [scope, key, dayCount]);
 /** `n` synthetic ids, none used twice, so that no identity meter is ever what refuses. */
 const spare = (n: number) => { const ids = Array.from({ length: n }, (_, i) => withCheck(String(100000100 + i))); ALL_IDS.push(...ids); return ids; };
 const withMeters = (provider: NafathMfaProvider, meters: NafathMeters): NafathMfaProvider => ({ ...provider, meters });
@@ -454,6 +466,96 @@ describe('نفاذ in the app: the number flow', () => {
       await owner!.query("UPDATE rate_limits SET window_start = now() - interval '2 hours' WHERE scope = 'nafath_start' AND key = $1", [a.id]);
       assert.equal((await redirect()).statusCode, 200);
       assert.equal(await taken('nafath_start', a.id), 1);
+    } finally { await closeAll(a); await app.close(); }
+  });
+
+  test("the account's DAY ceiling is the provider's: with the hour long past before every start, 3 a day let 3 through and the 4th is a 429", async (t) => {
+    if (needDb(t)) return; await freshMeters(); await closeAll(a); await unverify(a);
+    // The hour is wide (50) and rolled before each start, the identity's day is wide (200) and every id is new: only the account's day can refuse.
+    const elm = fakeElm(); const app = serve(withMeters(elm.provider, { account: { perHour: 50, perDay: 3 }, identity: { perHour: 50, perDay: 200 } }));
+    const ids = spare(4);
+    try {
+      for (let i = 0; i < 3; i++) {
+        await rollWindows();
+        const r = await start(app, a, ids[i]!);
+        assert.equal(r.statusCode, 200, `request ${i + 1}: ${r.body}`);
+        await closeAll(a);
+      }
+      await rollWindows();
+      assert.deepEqual(errorOf(await start(app, a, ids[3]!)), { status: 429, code: 'too_many_attempts' });
+      assert.equal(elm.requests.length, 3);
+      assert.equal(await takenToday('nafath_start', a.id), 3, 'a refused take counted itself');
+    } finally { await app.close(); }
+  });
+
+  test("the identity's DAY ceiling is the provider's: one id from two accounts, the hour long past before every start, 3 a day let 3 through and the 4th is a 429", async (t) => {
+    if (needDb(t)) return; await freshMeters(); await closeAll(a); await closeAll(b); await unverify(a); await unverify(b);
+    // The accounts' day is wide (200), so only the identity's day can refuse; the id is the same every time.
+    const elm = fakeElm(); const app = serve(withMeters(elm.provider, { account: { perHour: 50, perDay: 200 }, identity: { perHour: 50, perDay: 3 } }));
+    const who = [a, b, a, b];
+    try {
+      for (let i = 0; i < 3; i++) {
+        await rollWindows();
+        const r = await start(app, who[i]!, ID_C);
+        assert.equal(r.statusCode, 200, `request ${i + 1}: ${r.body}`);
+        await closeAll(who[i]!);
+      }
+      await rollWindows();
+      assert.deepEqual(errorOf(await start(app, who[3]!, ID_C)), { status: 429, code: 'too_many_attempts' });
+      assert.equal(elm.requests.length, 3);
+      assert.equal(await takenToday('nafath_identity', hexOf(ID_C)), 3, 'a refused take counted itself');
+    } finally { await app.close(); }
+  });
+
+  test("real Nafath's account DAY ceiling is 20: at 19 taken today (the hour long past) one start is admitted and the next is a 429", async (t) => {
+    if (needDb(t)) return; await freshMeters(); await closeAll(a); await unverify(a);
+    const elm = fakeElm(); const app = serve(elm.provider);   // no meters: the real ones
+    const ids = spare(2);
+    try {
+      await setDay('nafath_start', a.id, 19);
+      const r = await start(app, a, ids[0]!);
+      assert.equal(r.statusCode, 200, r.body);
+      await closeAll(a); await rollWindows();
+      assert.deepEqual(errorOf(await start(app, a, ids[1]!)), { status: 429, code: 'too_many_attempts' });
+      assert.equal(elm.requests.length, 1);
+      assert.equal(await takenToday('nafath_start', a.id), 20);
+    } finally { await app.close(); }
+  });
+
+  test("real Nafath's identity DAY ceiling is 10: at 9 taken today (the hour long past) one start is admitted and the next, from another account, is a 429", async (t) => {
+    if (needDb(t)) return; await freshMeters(); await closeAll(a); await closeAll(b); await unverify(a); await unverify(b);
+    const elm = fakeElm(); const app = serve(elm.provider);   // no meters: the real ones
+    const [id] = spare(1);
+    try {
+      await setDay('nafath_identity', hexOf(id!), 9);
+      const r = await start(app, a, id!);
+      assert.equal(r.statusCode, 200, r.body);
+      await closeAll(a); await rollWindows();
+      assert.deepEqual(errorOf(await start(app, b, id!)), { status: 429, code: 'too_many_attempts' });
+      assert.equal(elm.requests.length, 1);
+      assert.equal(await takenToday('nafath_identity', hexOf(id!)), 10);
+    } finally { await app.close(); }
+  });
+
+  test("the redirect flow's day is the same key: at 20 taken today it is a 429 while the number flow goes on, until the Riyadh day changes", async (t) => {
+    if (needDb(t)) return; await freshMeters(); await closeAll(a); await unverify(a);
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, nafath: mockProvider('https://mokawlon.com/me/nafath'),
+      nafathMfa: mockMfaProvider(), nafathHmacKey: hmacKey, nidKey });
+    const id = '4000000016'; ALL_IDS.push(id);
+    const redirect = () => app.inject({ method: 'POST', url: '/api/v1/nafath/start', headers: a.headers, payload: {} });
+    try {
+      await setDay('nafath_start', a.id, 20);   // the hour long past: only the day is in question
+      const refused = await redirect();
+      assert.deepEqual({ status: refused.statusCode, code: refused.json().error.code }, { status: 429, code: 'too_many_attempts' });
+      assert.equal(await takenToday('nafath_start', a.id), 20, 'a refused redirect start counted itself');
+      // The number flow's own day ceiling is 60: it goes on.
+      await rollWindows();
+      assert.equal((await start(app, a, id)).statusCode, 200); await closeAll(a);
+      assert.equal(await takenToday('nafath_start', a.id), 21);
+      // The day changes: yesterday's stamp, and the redirect flow is admitted with the day's count starting again.
+      await owner!.query("UPDATE rate_limits SET day_stamp = day_stamp - 1, window_start = now() - interval '2 hours' WHERE scope = 'nafath_start' AND key = $1", [a.id]);
+      assert.equal((await redirect()).statusCode, 200);
+      assert.equal(await takenToday('nafath_start', a.id), 1);
     } finally { await closeAll(a); await app.close(); }
   });
 

@@ -19,27 +19,29 @@ import type { Queryer } from './properties.ts';
 export const NAFATH_MFA_TTL_SECONDS = 180;
 /** At most one status call to Elm per attempt in this many seconds, however often the app asks. */
 export const NAFATH_MFA_POLL_SECONDS = 2;
-/** Per account: the redirect flow's meter, shared (one account, one budget of attempts). */
-export const NAFATH_MFA_STARTS = { perHour: 5, perDay: 20 } as const;
-/** Per identity: so many accounts cannot flood one person's تطبيق نفاذ with requests. */
-export const NAFATH_IDENTITY_STARTS = { perHour: 3, perDay: 10 } as const;
+/** Per account: the redirect flow's meter, shared (one account, one budget of attempts). Frozen: a ceiling is a constant. */
+export const NAFATH_MFA_STARTS = Object.freeze({ perHour: 5, perDay: 20 } as const);
+/** Per identity: so many accounts cannot flood one person's تطبيق نفاذ with requests. Frozen like the one above. */
+export const NAFATH_IDENTITY_STARTS = Object.freeze({ perHour: 3, perDay: 10 } as const);
 /** The two meters a fresh request takes (a resume takes none): per account, and per identity across accounts. */
 export interface NafathMeters {
-  account: { perHour: number; perDay: number };
-  identity: { perHour: number; perDay: number };
+  readonly account: { readonly perHour: number; readonly perDay: number };
+  readonly identity: { readonly perHour: number; readonly perDay: number };
 }
 /** What real Nafath (Elm's Rabet provider) is held to: 5 an hour and 20 a day per account, 3 an hour and 10 a day per
  *  identity. The default of `reserveNafathMfa`, so a caller that names no meters is held to these. */
-export const NAFATH_REAL_METERS: NafathMeters = { account: NAFATH_MFA_STARTS, identity: NAFATH_IDENTITY_STARTS };
+export const NAFATH_REAL_METERS: NafathMeters = Object.freeze({ account: NAFATH_MFA_STARTS, identity: NAFATH_IDENTITY_STARTS });
 /**
  * What the MOCK is held to (the test server, `NAFATH_MFA=mock` with `NAFATH_ALLOW_MOCK=1`; the owner, 4 Dec 2026:
  * «2-raise it», to «Nafath's 5 tries an hour on the test server: keep, or allow more»). Higher than the real ones on both.
  * The identity meter is raised this far because the mock's failure ids (the last two digits 01, 02 and 03) are
  * SHARED by every tester, and that meter counts across accounts: at 3 an hour one tester's tries would block another's.
  * Only the provider carries these (`NafathMfaProvider.meters`); the Rabet provider carries none, so real Nafath
- * keeps `NAFATH_REAL_METERS`.
+ * keeps `NAFATH_REAL_METERS`. Frozen, with their inner objects: one object is handed to every request the mock takes.
  */
-export const NAFATH_MOCK_METERS: NafathMeters = { account: { perHour: 20, perDay: 60 }, identity: { perHour: 30, perDay: 200 } };
+export const NAFATH_MOCK_METERS: NafathMeters = Object.freeze({
+  account: Object.freeze({ perHour: 20, perDay: 60 }), identity: Object.freeze({ perHour: 30, perDay: 200 }),
+});
 /** Elm's pattern for the request (MfaRequestModel.nationalId). */
 export const NATIONAL_ID = /^[1234569]\d{9}$/;
 
@@ -90,7 +92,9 @@ const ROW = `t.id, t.random, t.expires_at, t.consumed_at, t.outcome, t.nid_hmac,
  * (core/src/nafath.ts, NAFATH_STARTS: 5 an hour, 20 a day). `rate_limit_take` keeps one counter per key and
  * compares it to the ceiling of the CALLER at the moment of the take, so a mock account that has made 6 starts in the
  * hour has a counter of 6: the number flow (ceiling 20) goes on, the redirect flow (ceiling 5) is refused until the
- * hour's window rolls. The app no longer reaches the redirect flow (NafathPage has no entry point).
+ * hour's window rolls. The day is the same: with 20 or more mock starts counted in a Riyadh day, a redirect start
+ * (ceiling 20 a day) is refused until the day changes, while the number flow goes on to its own 60. The app no
+ * longer reaches the redirect flow (NafathPage has no entry point).
  */
 export async function reserveNafathMfa(tx: Queryer, hmac: Buffer, meters: NafathMeters = NAFATH_REAL_METERS):
   Promise<{ refused: NafathMfaRefusal } | { resume: NafathMfaView } | { id: string }> {

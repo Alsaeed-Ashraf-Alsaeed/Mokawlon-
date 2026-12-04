@@ -5,7 +5,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { MfaProviderError, mfaProviderFromEnv, mockMfaProvider, rabetMfaProvider, readMfaRequest } from '../src/nafath-mfa-provider.ts';
-import { NAFATH_MOCK_METERS, NAFATH_REAL_METERS, nationalIdLooksValid } from '../../core/src/nafath-mfa.ts';
+import { NAFATH_IDENTITY_STARTS, NAFATH_MFA_STARTS, NAFATH_MOCK_METERS, NAFATH_REAL_METERS, nationalIdLooksValid } from '../../core/src/nafath-mfa.ts';
 import { NAFATH_STARTS } from '../../core/src/nafath.ts';
 import { idEnding, withCheck } from './nafath-ids.ts';
 
@@ -189,6 +189,19 @@ describe('the tries a request is held to', () => {
       assert.ok(NAFATH_MOCK_METERS[who].perDay > NAFATH_REAL_METERS[who].perDay, `${who} per day`);
     }
     assert.deepEqual(mockMfaProvider().meters, NAFATH_MOCK_METERS);
+  });
+  test('no meter can be written to: the constants and every object inside them are frozen, and the mock hands out the one object', () => {
+    const all: [string, object][] = [
+      ['NAFATH_MFA_STARTS', NAFATH_MFA_STARTS], ['NAFATH_IDENTITY_STARTS', NAFATH_IDENTITY_STARTS],
+      ['NAFATH_REAL_METERS', NAFATH_REAL_METERS], ['NAFATH_REAL_METERS.account', NAFATH_REAL_METERS.account], ['NAFATH_REAL_METERS.identity', NAFATH_REAL_METERS.identity],
+      ['NAFATH_MOCK_METERS', NAFATH_MOCK_METERS], ['NAFATH_MOCK_METERS.account', NAFATH_MOCK_METERS.account], ['NAFATH_MOCK_METERS.identity', NAFATH_MOCK_METERS.identity],
+    ];
+    for (const [name, o] of all) assert.ok(Object.isFrozen(o), `${name} can be written to`);
+    // A write is refused (a module is strict), and what was there stays.
+    assert.throws(() => { (NAFATH_MOCK_METERS.account as { perDay: number }).perDay = 1; }, TypeError);
+    assert.throws(() => { (NAFATH_REAL_METERS.identity as { perHour: number }).perHour = 99; }, TypeError);
+    assert.equal(NAFATH_MOCK_METERS.account.perDay, 60); assert.equal(NAFATH_REAL_METERS.identity.perHour, 3);
+    assert.equal(mockMfaProvider().meters, NAFATH_MOCK_METERS);
   });
   test('the Rabet provider carries none, however it is made; and the mock without its opt-in is no provider at all', () => {
     const provider = mfaProviderFromEnv(whole).provider;
