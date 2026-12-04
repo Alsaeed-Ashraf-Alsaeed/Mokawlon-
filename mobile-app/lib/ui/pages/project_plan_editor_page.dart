@@ -9,6 +9,7 @@ import '../../data/models/project_plan_model.dart';
 import '../../styles/app_theme.dart';
 import '../../styles/motion.dart';
 import '../widgets/home/animations.dart';
+import '../widgets/auth/auth_widgets.dart' show LatinDigitsFormatter;
 import '../widgets/project_plan/plan_widgets.dart';
 
 /// Where the customer writes down what the stages are and what each is worth.
@@ -326,6 +327,7 @@ class _ProjectPlanEditorPageState extends State<ProjectPlanEditorPage> {
                   textAlign: TextAlign.right,
                   keyboardType: TextInputType.number,
                   inputFormatters: <TextInputFormatter>[
+                    const LatinDigitsFormatter(),
                     FilteringTextInputFormatter.digitsOnly,
                   ],
                   // Digits stay left-to-right even inside the RTL page.

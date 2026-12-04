@@ -2,6 +2,7 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show TextInputFormatter;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_styled_toast/flutter_styled_toast.dart';
@@ -193,6 +194,8 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
               maxLength: 20,
               error: _serialError,
               keyboardType: TextInputType.number,
+              // Arabic-Indic and Persian digits are folded to 0-9 as they are typed.
+              inputFormatters: const <TextInputFormatter>[LatinDigitsFormatter()],
               onChanged: (val) =>
                   setState(() => _serialError = _validateSerial(val)),
             ),

@@ -98,6 +98,7 @@ class AuthField extends StatelessWidget {
     this.icon,
     this.enabled = true,
     this.keyboardType,
+    this.inputFormatters,
     this.onChanged,
     this.onSubmitted,
     this.maxLength,
@@ -110,6 +111,9 @@ class AuthField extends StatelessWidget {
   final IconData? icon;
   final bool enabled;
   final TextInputType? keyboardType;
+
+  /// A box that takes a number says so here, and puts `const LatinDigitsFormatter()` FIRST in the list.
+  final List<TextInputFormatter>? inputFormatters;
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
 
@@ -138,6 +142,7 @@ class AuthField extends StatelessWidget {
               controller: controller,
               enabled: enabled,
               keyboardType: keyboardType,
+              inputFormatters: inputFormatters,
               textDirection: TextDirection.rtl,
               textAlign: TextAlign.right,
               style: TextStyle(fontSize: 15.r, color: Colors.black87),
@@ -162,7 +167,7 @@ class AuthField extends StatelessWidget {
   }
 }
 
-/// Folds Arabic-Indic and Persian digits to ASCII as they are typed.
+/// Folds Arabic-Indic (U+0660-0669) and Persian (U+06F0-06F9) digits to ASCII as they are typed.
 ///
 /// Must run BEFORE `FilteringTextInputFormatter.digitsOnly`, and that order is
 /// the whole point: `digitsOnly` is `RegExp(r'[0-9]')`, which matches ASCII
@@ -171,18 +176,30 @@ class AuthField extends StatelessWidget {
 /// number could not be typed and the OTP box stayed empty while the code sat
 /// visible on the same screen. The website fixed the identical bug in
 /// `webapp/src/lib/digits.ts`.
+///
+/// Every number box in the app puts this first (the owner, 4 December 2026:
+/// «add arabic numbers everywhere»), and `test/digits/every_number_box_reads_arabic_digits_test.dart`
+/// fails a new box that does not. INPUT only: what the app draws is unchanged.
+///
+/// A box that takes a fraction passes [decimal]: the Arabic decimal mark «٫»
+/// (U+066B) then becomes «.» too, as it is typed. A whole-number box leaves it
+/// alone, so «٫» is still refused there by the filter behind this one.
 class LatinDigitsFormatter extends TextInputFormatter {
-  const LatinDigitsFormatter();
+  const LatinDigitsFormatter({this.decimal = false});
+
+  /// Also turn the Arabic decimal mark «٫» into «.».
+  final bool decimal;
 
   @override
   TextEditingValue formatEditUpdate(
     TextEditingValue oldValue,
     TextEditingValue newValue,
   ) {
-    final String folded = toLatinDigits(newValue.text);
+    String folded = toLatinDigits(newValue.text);
+    if (decimal) folded = folded.replaceAll('\u066B', '.');
     if (folded == newValue.text) return newValue;
-    // Every folded digit is one rune in and one rune out, so offsets carry
-    // over unchanged and the caret does not jump.
+    // Every folded digit (and the decimal mark) is one rune in and one rune
+    // out, so offsets carry over unchanged and the caret does not jump.
     return TextEditingValue(
       text: folded,
       selection: newValue.selection,

@@ -13,6 +13,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/models/project_plan_model.dart';
 import '../../../styles/app_theme.dart';
+import '../auth/auth_widgets.dart' show LatinDigitsFormatter;
 
 const String kAddWorkTitle = 'إضافة أعمال إضافية';
 const String kAdditionsHeading = 'أعمال إضافية بعد التسليم';
@@ -100,7 +101,7 @@ class _AddWorkDialogState extends State<AddWorkDialog> {
             controller: _amount,
             textAlign: TextAlign.right,
             keyboardType: TextInputType.number,
-            inputFormatters: <TextInputFormatter>[FilteringTextInputFormatter.digitsOnly],
+            inputFormatters: <TextInputFormatter>[const LatinDigitsFormatter(), FilteringTextInputFormatter.digitsOnly],
             // Digits stay left-to-right even inside the RTL page.
             textDirection: TextDirection.ltr,
             maxLength: 9,

@@ -19,6 +19,7 @@ import 'package:real_state/shared.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/pages/request_form_page.dart';
 import 'package:real_state/ui/widgets/custom_textformfield.dart';
+import 'package:real_state/ui/widgets/auth/auth_widgets.dart' show LatinDigitsFormatter;
 import 'package:real_state/ui/widgets/home/profile_section.dart';
 import 'package:real_state/ui/widgets/profile/profile_shell.dart';
 import 'package:real_state/ui/widgets/request/site_photos.dart';
@@ -87,8 +88,10 @@ String? _priceError(String raw) {
   return null;
 }
 
-/// Digits and a single decimal point, applied as the user types.
+/// Digits and a single decimal point, applied as the user types. Arabic-Indic and Persian digits become 0-9 and the Arabic decimal mark «٫» becomes «.»
+/// FIRST: the filter behind is ASCII-only and would delete them.
 final List<TextInputFormatter> _priceFormatters = <TextInputFormatter>[
+  const LatinDigitsFormatter(decimal: true),
   FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
 ];
 

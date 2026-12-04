@@ -12,6 +12,7 @@ import '../../data.dart';
 import '../../logic/moderation/moderator_elevator.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../styles/app_theme.dart';
+import 'auth/auth_widgets.dart' show LatinDigitsFormatter;
 
 /// The moderator step-up: six digits from an authenticator app.
 ///
@@ -182,6 +183,7 @@ class _ModeratorGateState extends State<ModeratorGate> {
                   // digits read in the order they are typed.
                   textDirection: TextDirection.ltr,
                   inputFormatters: <TextInputFormatter>[
+                    const LatinDigitsFormatter(),
                     FilteringTextInputFormatter.digitsOnly,
                   ],
                   style: TextStyle(fontSize: 24.sp, letterSpacing: 8.w),

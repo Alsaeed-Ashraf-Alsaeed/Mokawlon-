@@ -13,6 +13,7 @@ import '../../data/models/verification.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
+import '../widgets/auth/auth_widgets.dart' show LatinDigitsFormatter;
 
 /// "توثيق الحساب" — where a contractor submits their documents.
 ///
@@ -143,9 +144,11 @@ class _VerificationPageState extends State<VerificationPage> {
               TextField(
                 controller: _number,
                 keyboardType: TextInputType.number,
-                // The number is digits; accepting Arabic-Indic numerals or
-                // punctuation here would only produce a rejection later.
+                // The number is digits. Arabic-Indic and Persian digits are
+                // folded to 0-9 FIRST (`digitsOnly` is ASCII-only and would
+                // delete them); punctuation is still refused.
                 inputFormatters: <TextInputFormatter>[
+                  const LatinDigitsFormatter(),
                   FilteringTextInputFormatter.digitsOnly,
                 ],
                 textDirection: TextDirection.ltr,

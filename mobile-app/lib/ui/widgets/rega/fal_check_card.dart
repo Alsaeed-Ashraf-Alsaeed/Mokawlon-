@@ -2,12 +2,14 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show TextInputFormatter;
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/rega/rega_checks.dart';
 import '../../../shared.dart';
 import '../../../styles/app_theme.dart';
 import '../custom_textformfield.dart';
+import '../auth/auth_widgets.dart' show LatinDigitsFormatter;
 import '../reads_again_when_shown.dart';
 
 /// A broker's FAL, once per account (0484; the owner, 18 Nov 2026): read by `GET /rega/fal` when shown; verified and
@@ -175,6 +177,8 @@ class _FalCheckCardState extends State<FalCheckCard> with ReadsAgainWhenShown<Fa
           textDirection: TextDirection.ltr,
           textAlign: TextAlign.left,
           hint: 'مثال: 1100012345',
+          // A licence number typed on an Arabic-numeral keyboard reaches the check as 0-9.
+          inputFormatters: const <TextInputFormatter>[LatinDigitsFormatter()],
           onChanged: (_) => setState(() => _answer = null),
           onTap: () => adjustCursor(_number, setState),
         ),

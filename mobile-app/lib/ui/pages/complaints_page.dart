@@ -18,6 +18,7 @@ import '../../data/text_cut.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
+import '../widgets/auth/auth_widgets.dart' show LatinDigitsFormatter;
 import '../widgets/reads_again_when_shown.dart';
 import 'complaints_policy_page.dart';
 
@@ -1828,13 +1829,16 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
                     : lines > 1
                         ? TextInputType.multiline
                         : TextInputType.text),
-            // Digits only where the server wants digits: accepting
-            // Arabic-Indic numerals here would only produce a rejection later,
-            // and `FilteringTextInputFormatter.digitsOnly` is what every other
-            // numeric field in this app uses.
+            // Digits only where the server wants digits. Arabic-Indic and
+            // Persian digits are folded to 0-9 FIRST, as every number box in
+            // the app does (`digitsOnly` is ASCII-only and would delete them).
+            // The case number (the one `ltr` box) is letters and digits, so it
+            // takes the fold and nothing else.
             inputFormatters: digitsOnly
-                ? <TextInputFormatter>[FilteringTextInputFormatter.digitsOnly]
-                : null,
+                ? <TextInputFormatter>[const LatinDigitsFormatter(), FilteringTextInputFormatter.digitsOnly]
+                : ltr
+                    ? <TextInputFormatter>[const LatinDigitsFormatter()]
+                    : null,
             textDirection:
                 ltr || digitsOnly ? TextDirection.ltr : TextDirection.rtl,
             textAlign: TextAlign.right,

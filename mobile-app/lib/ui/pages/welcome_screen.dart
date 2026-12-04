@@ -15,6 +15,7 @@ import '../../styles/my_style.dart';
 import '../widgets/home/animations.dart';
 import '../widgets/home/remote_image.dart' show personPictureAsset;
 import '../widgets/country_code_picker.dart';
+import '../widgets/auth/auth_widgets.dart' show LatinDigitsFormatter;
 import '../widgets/otp_channel_picker.dart';
 import 'home_page.dart';
 
@@ -253,8 +254,11 @@ class _WelcomePageState extends State<WelcomePage> {
                 // accepted any keystroke, so a number typed with spaces, a
                 // second '+' or Arabic-Indic digits looked fine until it was
                 // rejected. The other entry point to the same flow refused
-                // those as they were typed; the two now agree.
+                // those as they were typed; the two now agree. Arabic-Indic
+                // and Persian digits are folded to 0-9 FIRST (`digitsOnly`
+                // matches ASCII only and would delete them).
                 inputFormatters: <TextInputFormatter>[
+                  const LatinDigitsFormatter(),
                   FilteringTextInputFormatter.digitsOnly,
                   LengthLimitingTextInputFormatter(15),
                 ],

@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../data/nafath/nafath_gate.dart';
 import '../../../data/nafath/nafath_mfa.dart';
 import '../../../styles/app_theme.dart';
+import '../auth/auth_widgets.dart' show LatinDigitsFormatter;
 
 /// The Nafath sheet: the introduction (when [intro]), the national id, the number to pick in تطبيق نفاذ with its
 /// countdown, and the word it ends on. The same sheet opens on the home (the introduction) and from the property form's
@@ -247,7 +248,7 @@ class _NafathVerifySheetState extends State<NafathVerifySheet> with WidgetsBindi
           textDirection: TextDirection.ltr,
           maxLength: 10,
           enabled: !_sending,
-          inputFormatters: <TextInputFormatter>[FilteringTextInputFormatter.digitsOnly],
+          inputFormatters: <TextInputFormatter>[const LatinDigitsFormatter(), FilteringTextInputFormatter.digitsOnly],
           decoration: InputDecoration(
             labelText: 'رقم الهوية أو الإقامة',
             counterText: '',

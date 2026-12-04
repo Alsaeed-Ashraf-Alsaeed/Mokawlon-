@@ -112,7 +112,7 @@ class _DeleteAccountCodePageState extends State<DeleteAccountCodePage> {
                   keyboardType: TextInputType.number,
                   textDirection: TextDirection.ltr,
                   maxLength: _codeLength,
-                  inputFormatters: <TextInputFormatter>[FilteringTextInputFormatter.digitsOnly],
+                  inputFormatters: <TextInputFormatter>[const LatinDigitsFormatter(), FilteringTextInputFormatter.digitsOnly],
                   onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(labelText: 'رمز التأكيد', counterText: ''),
                 ),
