@@ -27,10 +27,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../data/amount_box_text.dart';
 import '../../../data/api/offer_edits.dart' show StageAmount;
 import '../../../data/api/quote_failure.dart';
 import '../../../data/models/offer_change_model.dart';
 import '../../../data/arabic_amount_words.dart';
+import '../../../data/form_number_text.dart' show NumberBoxKind;
 import '../../../data/models/asked_service_model.dart';
 import '../../../data/models/service_application_model.dart';
 import '../../../data/text_cut.dart' show codePointCount;
@@ -38,13 +40,13 @@ import '../../../logic/users_cubit/user_cubit.dart';
 import '../../../styles/my_style.dart';
 import '../home/profile_section.dart';
 import '../project_plan/plan_widgets.dart' show formatAmount, formatRiyals;
-import '../properties/board_filters_sheet.dart' show GroupedDigitsFormatter;
 import 'offer_door_run.dart';
 import 'offer_standing.dart';
 import 'quote_form.dart'
-    show breakdownDisagrees, breakdownMismatchText, kBreakdownEdit, kBreakdownMismatchTitle, kBreakdownSendAnyway, quoteAmountOf, quoteAmountText;
+    show breakdownDisagrees, breakdownMismatchText, kBreakdownEdit, kBreakdownMismatchTitle, kBreakdownSendAnyway, quoteAmountText;
 import 'quote_message_limit.dart' show quoteMessageLength;
 import 'quote_terms.dart' show riyadhToday, stageEndLabel;
+import 'riyal_amount_box.dart' show RiyalAmountFormatter;
 
 const String kNewPriceTitle = 'سعر جديد';
 const String kNewPriceSend = 'إرسال السعر';
@@ -311,13 +313,31 @@ Future<T?> showOfferSheet<T>(BuildContext context, WidgetBuilder builder) =>
       builder: builder,
     );
 
-/// An amount of riyals as the offer's sheet types one: any digits, grouped as typed («38,000»), at most nine of them.
-List<TextInputFormatter> get _amountFormatters => <TextInputFormatter>[GroupedDigitsFormatter(9)];
+/// An amount of riyals as the offer's own sheet types one (K1, `RiyalAmountFormatter`): any digits the keyboard sends (١٢٣ and ۱۲۳ too), grouped as typed
+/// («38,000») where the text reads cleanly. A text it cannot read cleanly («4,5», «10.5», «4500.50», a letter, more than a price can be) is KEPT as typed and
+/// named under its box ([_sentenceOf]): no key is refused, nothing is turned into another number, and nothing named is ever sent (offrw MONEY B1b, 6 Dec 2026;
+/// the old box dropped every mark, so «4,5» was 45 and went).
+List<TextInputFormatter> get _amountFormatters => const <TextInputFormatter>[RiyalAmountFormatter()];
 
-/// A sheet's field: its hint is its label, white on the sheet's ground.
-InputDecoration offerSheetField(String hint, {String? suffix}) => InputDecoration(
+/// What a box of riyals in these sheets holds, read by the ONE reader (`readAmountBox`, on goods' `readFormNumber`): a number only where the text is one the
+/// box can send, in range. Never `quoteAmountOf`, which dropped every mark.
+AmountBoxReading _readRiyals(String text) => readAmountBox(text, NumberBoxKind.whole, max: kMaxQuotePrice);
+
+/// The sentence a box of these sheets says under itself, or null for a blank or a readable one. Every box here is a «from 1» box (a price of 0 is refused
+/// at the counter, a row at 0 is refused by `allPositive`), so an over-range text says «من 1». The owner's words, 4 Dec 2026 (the sentence table, rows 1, 2, 4).
+String? _sentenceOf(AmountBoxReading reading) => amountBoxSentence(reading.state, zeroValid: false);
+
+/// The number a box gives the sheet, or null where the box holds what it cannot read («named»): NO value, never 0 and never a guess. A blank box is 0 (a row
+/// left blank adds nothing). The ONE way these sheets say «named» to a getter: null. Whatever is derived from a box (a sum, a split, a hint, the fingerprint
+/// of a body) is null or hidden while any box it reads is null, and the send asks the named set first ([_AmountsSheetState._numbersOrRefuse]).
+num? _numberOf(AmountBoxReading reading) => _sentenceOf(reading) != null ? null : amountBoxValueOf(reading);
+
+/// A sheet's field: its hint is its label, white on the sheet's ground. [errorText] is the sentence a box that holds what it cannot read says under itself.
+InputDecoration offerSheetField(String hint, {String? suffix, String? errorText}) => InputDecoration(
       labelText: hint,
       suffixText: suffix,
+      errorText: errorText,
+      errorMaxLines: 3,
       filled: true,
       fillColor: Colors.white,
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(10.r), borderSide: BorderSide.none),
@@ -483,13 +503,45 @@ class _AmountList {
   /// Set once «وزّع تلقائيًا» found no whole-riyal split of the price over these rows.
   bool cannotSplit = false;
 
-  num amountAt(int i) => quoteAmountOf(controllers[i].text);
+  /// A box's id in the sheet's gate and footer: `stages:0`, `parts:1`.
+  String idAt(int i) => '$name:$i';
 
-  List<num> get amounts => <num>[for (int i = 0; i < controllers.length; i++) amountAt(i)];
+  /// What row [i] holds, read by the one reader.
+  AmountBoxReading readAt(int i) => _readRiyals(controllers[i].text);
 
-  num get sum => amounts.fold<num>(0, (num a, num b) => a + b);
+  /// The sentence row [i] says under itself, or null for a blank or a readable row.
+  String? sentenceAt(int i) => _sentenceOf(readAt(i));
 
-  bool get allPositive => amounts.every((num a) => a > 0);
+  /// Whether any row holds what it cannot read: a named row has NO value, so no sum, no split and no hint is drawn from the list while this is true.
+  bool get anyHeld {
+    for (int i = 0; i < controllers.length; i++) {
+      if (sentenceAt(i) != null) return true;
+    }
+    return false;
+  }
+
+  /// Row [i]'s number: null where the row holds what it cannot read, 0 for a blank one.
+  num? amountAt(int i) => _numberOf(readAt(i));
+
+  /// Every row's number, or null while any row is named (a list with a row of no value has no amounts to send, to add up or to split).
+  List<num>? get amounts {
+    final List<num> out = <num>[];
+    for (int i = 0; i < controllers.length; i++) {
+      final num? a = amountAt(i);
+      if (a == null) return null;
+      out.add(a);
+    }
+    return out;
+  }
+
+  /// The rows added up, or null while any row is named.
+  num? get sum => amounts?.fold<num>(0, (num a, num b) => a + b);
+
+  /// Every row is readable and above zero. False while any row is named: a row of no value is not a positive one.
+  bool get allPositive {
+    final List<num>? all = amounts;
+    return all != null && all.every((num a) => a > 0);
+  }
 
   void dispose() {
     for (final TextEditingController c in controllers) {
@@ -497,9 +549,12 @@ class _AmountList {
     }
   }
 
-  /// «وزّع تلقائيًا»: the rows suggested for [price], typed in; nothing is saved until the contractor sends.
+  /// «وزّع تلقائيًا»: the rows suggested for [price], typed in; nothing is saved until the contractor sends. Nothing is typed over a row that is named: the
+  /// button is off then, and this does nothing if it is reached all the same.
   void autoSplit(num price) {
-    final List<num>? out = suggestSplit(amounts, price);
+    final List<num>? weights = amounts;
+    if (weights == null) return;
+    final List<num>? out = suggestSplit(weights, price);
     cannotSplit = out == null;
     if (out == null) return;
     for (int i = 0; i < out.length; i++) {
@@ -511,7 +566,11 @@ class _AmountList {
   /// its amount across the sheet's width, as the offer's sheet lays a milestone's price under its name. Beside the name, two
   /// fifths of a 360-wide phone cut «1,250,000» short, and at text ×1.3 ran every amount into «ريال» (drawn in the phone's own
   /// face, 21 Nov 2026). The sum line, «وزّع تلقائيًا» and the sentence where it cannot split come after the rows.
-  List<Widget> rows({required num price, required VoidCallback onChanged, required VoidCallback onAuto, bool canAuto = true}) => <Widget>[
+  ///
+  /// Each row says its own sentence under its box while it holds what it cannot read, except the row the footer is saying ([footId]): one sentence in view for
+  /// one box. The sum line and «وزّع تلقائيًا» need a [price] AND rows that all have a value: while the price or any row is named the sum line is hidden and
+  /// the button is off, so nothing is added up or typed over a box of no value.
+  List<Widget> rows({required num? price, required VoidCallback onChanged, required VoidCallback onAuto, bool canAuto = true, String? footId}) => <Widget>[
         for (int i = 0; i < controllers.length; i++)
           Padding(
             padding: EdgeInsets.only(bottom: 10.h),
@@ -534,24 +593,25 @@ class _AmountList {
                   onChanged: (_) => onChanged(),
                   // «المبلغ» says itself inside an empty box and never floats: the row's name over the box is its label, and a
                   // floating one sat on the «حتى» line above it.
-                  decoration: offerSheetField('المبلغ', suffix: 'ريال').copyWith(floatingLabelBehavior: FloatingLabelBehavior.never),
+                  decoration: offerSheetField('المبلغ', suffix: 'ريال', errorText: footId == idAt(i) ? null : sentenceAt(i))
+                      .copyWith(floatingLabelBehavior: FloatingLabelBehavior.never),
                 ),
               ],
             ),
           ),
         // No sum line until there is a price to add up to: «المجموع 1,250,000 من 0 ريال · الزيادة 1,250,000 ريال» in red was the first thing
         // a contractor read when the sheet opened, before a digit was typed (B-L-8).
-        if (price > 0)
+        if ((price, sum) case (final num shown, final num total) when shown > 0)
           Text(
-            stagesSumLine(sum, price),
+            stagesSumLine(total, shown),
             key: ValueKey<String>('priceSheet${name == 'stages' ? 'Stages' : 'Parts'}Sum'),
-            style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.w700, color: sum == price ? MyStyles.c2 : kOfferSheetRed),
+            style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.w700, color: total == shown ? MyStyles.c2 : kOfferSheetRed),
           ),
         Align(
           alignment: AlignmentDirectional.centerStart,
           child: TextButton.icon(
             key: ValueKey<String>('priceSheetAuto${name == 'stages' ? 'Stages' : 'Parts'}'),
-            onPressed: price > 0 && canAuto ? onAuto : null,
+            onPressed: price != null && price > 0 && canAuto && !anyHeld ? onAuto : null,
             icon: Icon(Icons.auto_fix_high, size: 16.r),
             label: Text(kAutoSplit, style: TextStyle(fontSize: 12.r)),
           ),
@@ -586,6 +646,9 @@ List<ProposedStage> _typedStages(List<ProposedStage> base, List<num> amounts) =>
           endsOn: base[i].endsOn,
         ),
     ];
+
+/// What a send files, once none of the boxes it reads is named: the price, and the amounts of the lists that are drawn (null for a list that is not).
+typedef _Numbers = ({num price, List<num>? stages, List<num>? parts});
 
 /// The sheet of an amounts-carrying round: «سعر جديد» (either side; the contractor's carries the lists), the contractor's
 /// acceptance of a price their lists do not add up to ([accepting]), or the one re-split of an agreed offer ([resplitting]: no
@@ -640,6 +703,10 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
         )
       : null;
   String? _error;
+
+  /// The box whose sentence the footer is saying, and the sentence: that box's own copy under it is hidden while the footer says it (one sentence in view for
+  /// one box). Cleared by the next edit of any box.
+  ({String id, String sentence})? _gate;
   bool _sending = false;
 
   @override
@@ -671,13 +738,72 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
     return widget.asContractor && a.canAnswer && a.awaitingRoundFrom == RoundBy.contractor && _standing > 0 && _standing != a.price;
   }
 
-  /// The price this round is at: the one typed, or, accepting, the one on the table.
-  num get _atPrice => widget.accepting || widget.resplitting ? _standing : quoteAmountOf(_price.text);
+  /// The typed price is drawn as a box only in a new price: an acceptance and the re-split are at the price on the table. The ONE place that is written: the
+  /// build, the gate and the price's own sentence all ask it.
+  bool get _priceDrawn => !widget.accepting && !widget.resplitting;
+
+  AmountBoxReading get _priceReading => _readRiyals(_price.text);
+
+  /// The price this round is at: the one typed (0 for a blank box, NULL for one that holds what it cannot read: no value), or, accepting, the one on the table.
+  num? get _atPrice => _priceDrawn ? _numberOf(_priceReading) : _standing;
+
+  /// The first box on screen that holds what it cannot read, with the sentence it says: the price, then the milestones, then the parts (the order they are drawn
+  /// in). Null when every box on screen is blank or readable. Only the boxes the build draws are asked: [_priceDrawn], and the lists that exist.
+  ({String id, String sentence})? get _firstHeld {
+    if (_priceDrawn) {
+      final String? sentence = _sentenceOf(_priceReading);
+      if (sentence != null) return (id: 'price', sentence: sentence);
+    }
+    for (final _AmountList? list in <_AmountList?>[_stages, _parts]) {
+      if (list == null) continue;
+      for (int i = 0; i < list.controllers.length; i++) {
+        final String? sentence = list.sentenceAt(i);
+        if (sentence != null) return (id: list.idAt(i), sentence: sentence);
+      }
+    }
+    return null;
+  }
+
+  /// The id of the box the footer is saying the sentence of right now, or null: the refused send named it, and nothing was edited since.
+  String? get _footId => _gate != null && _error == _gate!.sentence ? _gate!.id : null;
+
+  /// A box was edited: the footer's sentence about a box is gone with the text it was about.
+  void _edited() => setState(() {
+        if (_gate != null && _error == _gate!.sentence) _error = null;
+        _gate = null;
+      });
+
+  /// What a send files, or null while any box on screen holds what it cannot read (the numbers of those boxes do not exist).
+  _Numbers? get _numbers {
+    final num? price = _atPrice;
+    if (price == null) return null;
+    final _AmountList? stageList = _stages, partList = _parts;
+    final List<num>? stages = stageList?.amounts, parts = partList?.amounts;
+    if ((stageList != null && stages == null) || (partList != null && parts == null)) return null;
+    return (price: price, stages: stages, parts: parts);
+  }
+
+  /// Asks the named set FIRST, before any other check of a send: the numbers to file, or null after saying (in the footer) the sentence of the first box that holds
+  /// what it cannot read. A named box never reaches [_confirm]: not as a number, not as 0.
+  _Numbers? _numbersOrRefuse() {
+    final ({String id, String sentence})? held = _firstHeld;
+    if (held == null) return _numbers;
+    setState(() {
+      _error = held.sentence;
+      _gate = (id: held.id, sentence: held.sentence);
+    });
+    return null;
+  }
 
   bool get _partsMode => widget.application.priceMode == QuotePriceMode.parts;
 
   /// The milestones add up to the price AND each is above zero (the door's `stage_unpriced`, 0512: a milestone at zero is refused).
-  bool get _stagesOk => _stages == null || (_stages.sum == _atPrice && _stages.allPositive);
+  bool get _stagesOk {
+    final _AmountList? stages = _stages;
+    if (stages == null) return true;
+    final num? sum = stages.sum, price = _atPrice;
+    return sum != null && price != null && sum == price && stages.allPositive;
+  }
 
   /// Accepting (or re-splitting) at a price with halalas, over milestones, or parts that must add up: whole-riyal fields cannot match it.
   bool get _halalaMismatch =>
@@ -690,27 +816,47 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
     final _AmountList? parts = _parts;
     if (parts == null) return true;
     if (!parts.allPositive) return false;
-    return !_partsMode || parts.sum == _atPrice;
+    final num? sum = parts.sum, price = _atPrice;
+    return !_partsMode || (sum != null && price != null && sum == price);
   }
 
-  bool get _partsDiffer => _parts != null && !_partsMode && breakdownDisagrees(_parts.sum, _atPrice);
+  /// The parts and the price, when the parts do not add up to a typed price in «سعر إجمالي» (a warning, asked once): null while the price or any part is named
+  /// (no number is added up from a box of no value).
+  ({num sum, num price})? get _partsGap {
+    final _AmountList? parts = _parts;
+    if (parts == null || _partsMode) return null;
+    final num? sum = parts.sum, price = _atPrice;
+    if (sum == null || price == null || !breakdownDisagrees(sum, price)) return null;
+    return (sum: sum, price: price);
+  }
 
-  /// The very send this door was just refused, over the very same offer (APP-RE-STUCK): not offered again.
-  bool get _stuck => widget.usersCubit.offerRefusals.isStuck(_door, widget.application.quoteKey,
-      body: _bodyFingerprint(), state: offerStateFingerprint(widget.application));
+  /// The very send this door was just refused, over the very same offer (APP-RE-STUCK): not offered again. Never while a box is named: no send was refused with a
+  /// text that cannot be sent, and the fingerprint is only ever made of numbers.
+  bool get _stuck =>
+      _firstHeld == null &&
+      widget.usersCubit.offerRefusals.isStuck(_door, widget.application.quoteKey,
+          body: _bodyFingerprint(), state: offerStateFingerprint(widget.application));
 
   String get _door => widget.resplitting ? 'resplit' : (widget.accepting ? 'accept' : 'counter');
 
   /// What this sheet would send, as a string: the price, the message and the amounts of each list.
+  /// Asked only while no box is named ([_stuck] and the sends ask the named set first): the numbers of a named box do not exist.
   String _bodyFingerprint() =>
-      '$_atPrice|${_note.text.trim()}|${_stages?.amounts.join(',')}|${_parts?.amounts.join(',')}';
+      '$_atPrice|${_note.text.trim()}|${_stages?.amounts?.join(',')}|${_parts?.amounts?.join(',')}';
 
+  /// Off while the price or any row on screen holds what it cannot read, as well as for every reason it was off before.
   bool get _canSend =>
-      !_sending && !metered && !_stuck && _stagesOk && _partsOk && (!widget.resplitting || _stages != null || _parts != null);
+      !_sending &&
+      !metered &&
+      _firstHeld == null &&
+      !_stuck &&
+      _stagesOk &&
+      _partsOk &&
+      (!widget.resplitting || _stages != null || _parts != null);
 
   Future<bool> _confirm(num price) async {
     final bool far = priceJumpsFar(price, _offerPrice);
-    final bool differ = _partsDiffer;
+    final ({num sum, num price})? gap = _partsGap;
     final bool? yes = await showDialog<bool>(
       context: context,
       builder: (BuildContext ctx) => Directionality(
@@ -737,12 +883,12 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
                   style: MyStyles.textsmall.copyWith(color: kOfferSheetRed, fontWeight: FontWeight.bold),
                 ),
               ],
-              if (differ) ...<Widget>[
+              if (gap != null) ...<Widget>[
                 SizedBox(height: 8.h),
                 Text(kBreakdownMismatchTitle,
                     key: const ValueKey<String>('priceConfirmPartsTitle'),
                     style: MyStyles.textsmall.copyWith(color: kOfferSheetAmber, fontWeight: FontWeight.bold)),
-                Text(breakdownMismatchText(_parts!.sum, price),
+                Text(breakdownMismatchText(gap.sum, price),
                     key: const ValueKey<String>('priceConfirmParts'), style: MyStyles.textsmall.copyWith(color: Colors.black87)),
               ],
               SizedBox(height: 8.h),
@@ -757,7 +903,7 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
             TextButton(
                 key: const ValueKey<String>('priceConfirmSend'),
                 onPressed: () => Navigator.of(ctx).pop(true),
-                child: Text(differ ? kBreakdownSendAnyway : kPriceConfirmSend)),
+                child: Text(gap != null ? kBreakdownSendAnyway : kPriceConfirmSend)),
           ],
         ),
       ),
@@ -767,6 +913,8 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
 
   /// The re-split: the amounts of the lists that were drawn, by key and by place, at the agreed price (no round, no new price).
   Future<void> _sendResplit() async {
+    final _Numbers? typed = _numbersOrRefuse();
+    if (typed == null) return;
     if (!_canSend) return;
     setState(() {
       _sending = true;
@@ -775,15 +923,16 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
     final String body = _bodyFingerprint();
     final String state = offerStateFingerprint(widget.application);
     final List<ProposedStage> base = widget.application.proposedStages;
+    final List<num>? stageAmounts = typed.stages;
     final OfferDoorResult r = await runOfferDoor(
       door: () async =>
           await widget.usersCubit.resplitOffer(
             askedService: widget.askedService,
             application: widget.application,
-            stageAmounts: _stages == null
+            stageAmounts: stageAmounts == null
                 ? null
-                : <StageAmount>[for (int i = 0; i < base.length; i++) (stageKey: base[i].id, amount: _stages.amountAt(i))],
-            lineAmounts: _parts?.amounts,
+                : <StageAmount>[for (int i = 0; i < base.length; i++) (stageKey: base[i].id, amount: stageAmounts[i])],
+            lineAmounts: typed.parts,
           ) !=
           null,
       failure: () => widget.usersCubit.lastQuoteFailureDetail,
@@ -798,7 +947,9 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
 
   Future<void> _send() async {
     if (widget.resplitting) return _sendResplit();
-    final num price = _atPrice;
+    final _Numbers? typed = _numbersOrRefuse();
+    if (typed == null) return;
+    final num price = typed.price;
     if (!widget.accepting) {
       if (price <= 0 || price > kMaxQuotePrice) {
         setState(() => _error = 'اكتب سعرًا صحيحًا بالأرقام');
@@ -838,8 +989,8 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
             kind: kind,
             price: price,
             note: _note.text,
-            stages: _stages == null ? null : _typedStages(widget.application.proposedStages, _stages.amounts),
-            lineAmounts: _parts?.amounts,
+            stages: typed.stages == null ? null : _typedStages(widget.application.proposedStages, typed.stages!),
+            lineAmounts: typed.parts,
             seenRounds: _opened,
           ) !=
           null,
@@ -878,8 +1029,9 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
   /// A price that already crosses the other side's waits (§13.1 item 3): the contractor's at or under the customer's, the
   /// customer's at or over the contractor's. With a price waiting to be answered it offers the acceptance; with none (a
   /// customer's first price over the offer's) it says so, and the hire is the card's.
-  Widget? _crossing(num typed) {
-    if (widget.accepting || widget.resplitting || typed <= 0 || _standing <= 0) return null;
+  Widget? _crossing(num? typed) {
+    // A price that holds what the box cannot read has no value, so no hint is drawn from it.
+    if (typed == null || widget.accepting || widget.resplitting || typed <= 0 || _standing <= 0) return null;
     final ServiceApplication a = widget.application;
     final RoundBy me = widget.asContractor ? RoundBy.contractor : RoundBy.customer;
     final bool waits = a.canAnswer && a.awaitingRoundFrom == me;
@@ -937,9 +1089,10 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
 
   @override
   Widget build(BuildContext context) {
-    final num atPrice = _atPrice;
+    final num? atPrice = _atPrice;
     final num standing = _standing;
     final Widget? crossing = _crossing(atPrice);
+    final String? footId = _footId;
     final _AmountList? stages = _stages;
     final _AmountList? parts = _parts;
     final bool accepting = widget.accepting;
@@ -959,7 +1112,7 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
       // The 19th counter is the last one: no counter can follow it (an acceptance or a refusal is not a counter, and says nothing of the kind).
       lastMove: accepting || resplitting ? null : lastCounterLine(rounds: _opened, asContractor: widget.asContractor),
       children: <Widget>[
-        if (!accepting && !resplitting) ...<Widget>[
+        if (_priceDrawn) ...<Widget>[
           if (_customerCounterWaits) ...<Widget>[
             Text('$kWaitingCustomerPriceLabel ${formatRiyals(standing)}',
                 key: const ValueKey<String>('priceSheetWaitingLine'), style: TextStyle(fontSize: 11.5.r, color: Colors.black54)),
@@ -972,8 +1125,8 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
             inputFormatters: _amountFormatters,
             textDirection: TextDirection.ltr,
             textAlign: TextAlign.right,
-            onChanged: (_) => setState(() {}),
-            decoration: offerSheetField(kNewPriceField, suffix: 'ريال'),
+            onChanged: (_) => _edited(),
+            decoration: offerSheetField(kNewPriceField, suffix: 'ريال', errorText: footId == 'price' ? null : _sentenceOf(_priceReading)),
           ),
           if (crossing != null) ...<Widget>[SizedBox(height: 6.h), crossing],
           SizedBox(height: 10.h),
@@ -994,11 +1147,15 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
           SizedBox(height: 8.h),
           ...stages.rows(
             price: atPrice,
-            onChanged: () => setState(() {}),
-            onAuto: () => setState(() => stages.autoSplit(atPrice)),
+            onChanged: _edited,
+            onAuto: () => setState(() {
+              if (atPrice != null) stages.autoSplit(atPrice);
+            }),
             canAuto: !_halalaMismatch,
+            footId: footId,
           ),
-          if (!stages.allPositive)
+          // Not while a row is named: «اكتب مبلغًا لكل مرحلة» says a row is blank or zero, and a named row has its own sentence under it (V3).
+          if (!stages.anyHeld && !stages.allPositive)
             Text(kStageAmountLine, key: const ValueKey<String>('priceSheetStagesAmount'), style: TextStyle(fontSize: 11.5.r, color: kOfferSheetRed)),
         ],
         if (parts != null) ...<Widget>[
@@ -1008,14 +1165,18 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
           SizedBox(height: 8.h),
           ...parts.rows(
             price: atPrice,
-            onChanged: () => setState(() {}),
-            onAuto: () => setState(() => parts.autoSplit(atPrice)),
+            onChanged: _edited,
+            onAuto: () => setState(() {
+              if (atPrice != null) parts.autoSplit(atPrice);
+            }),
             canAuto: !_halalaMismatch,
+            footId: footId,
           ),
-          if (!parts.allPositive)
+          if (!parts.anyHeld && !parts.allPositive)
             Text(kPartsAmountLine, key: const ValueKey<String>('priceSheetPartsAmount'), style: TextStyle(fontSize: 11.5.r, color: kOfferSheetRed)),
-          if (_partsDiffer)
-            Text(breakdownMismatchText(parts.sum, atPrice),
+          // The amber line is drawn from the price and every part: not while either is named (V3).
+          if (_partsGap case final ({num sum, num price}) gap)
+            Text(breakdownMismatchText(gap.sum, gap.price),
                 key: const ValueKey<String>('priceSheetPartsDiffer'), style: TextStyle(fontSize: 11.5.r, color: kOfferSheetAmber)),
         ],
         ..._legacyLines(),

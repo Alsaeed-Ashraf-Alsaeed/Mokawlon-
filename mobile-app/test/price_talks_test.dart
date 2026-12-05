@@ -757,8 +757,8 @@ void main() {
       expect(_inSheet(find.textContaining('يوم')), findsNothing);
     });
 
-    testWidgets('EVERY AMOUNT AS THE OFFER\'S SHEET TYPES IT: grouped as it is typed, Arabic digits read as digits, nine at most; '
-        'the milestones open grouped; the round files the numbers', (WidgetTester tester) async {
+    testWidgets('EVERY AMOUNT AS THE OFFER\'S SHEET TYPES IT: grouped as it is typed, Arabic digits read as digits, a tenth digit is KEPT and named over the range '
+        '(no key is refused); the milestones open grouped; the round files the numbers', (WidgetTester tester) async {
       userPhone = _contractor;
       final _Store store = _Store(mine: _mine(stages: _stages(20000, 20000), rounds: <Map<String, dynamic>>[
         _r('customer', 'counter', price: 36000, note: 'ميزانيتي'),
@@ -771,7 +771,13 @@ void main() {
       expect(_textOf(tester, 'priceSheetPrice'), '38,000');
       await tester.enterText(_priceField, '1234567890');
       await tester.pump();
-      expect(_textOf(tester, 'priceSheetPrice'), '38,000', reason: 'a tenth digit is refused, not clamped');
+      // FLIPPED by offrw MONEY B1b (6 Dec 2026): the old box refused a tenth digit at the key (it stayed «38,000»). No key is refused now: the box keeps
+      // what was typed, grouped, and says under itself that it is over the range; nothing is sent.
+      expect(_textOf(tester, 'priceSheetPrice'), '1,234,567,890', reason: 'a tenth digit is kept, not refused and not clamped');
+      expect(find.text('اكتب مبلغًا من 1 إلى 100,000,000 ريال'), findsOneWidget, reason: 'and named: row 4 of the owner\'s sentence table');
+      await tester.enterText(_priceField, '38000');
+      await tester.pump();
+      expect(_textOf(tester, 'priceSheetPrice'), '38,000', reason: 'typed over again, it reads as before');
       await tester.enterText(find.byKey(const ValueKey<String>('priceSheetStage-k2')), '١٨٠٠٠');
       await tester.pump();
       expect(_textOf(tester, 'priceSheetStage-k2'), '18,000');
