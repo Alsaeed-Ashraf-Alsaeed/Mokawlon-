@@ -86,3 +86,10 @@ class MarketRanges {
   @override
   String toString() => 'MarketRanges($query)';
 }
+
+/// «اكتب مبلغًا من 0 إلى 100,000,000,000 ريال»: what the goods filter's price boxes say of a number past [MarketRanges.maxPrice]. It is K1's
+/// owner-approved range template (`kAmountRangeFromZeroSentence`, lib/data/amount_box_text.dart) with THIS board's own ceiling, the server's (the
+/// listing price's `maximum` in `backend/api/src/listing-routes.ts`, the `price` CHECK in `0090_listings.sql`): K1's own line names 100,000,000, which
+/// would be false for a box that reads up to 1e11. The zero is true here, because a price of 0 is read and means no filter. A new sentence, under the
+/// owner's 26 Nov 2026 «approve all of them but make sure they are descriptive».
+const String kMarketPriceRangeSentence = 'اكتب مبلغًا من 0 إلى 100,000,000,000 ريال';

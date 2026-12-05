@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../data/amount_box_text.dart';
+import '../../../data/form_number_text.dart' show NumberBoxKind;
 import '../../../data/listings/market_filters.dart';
 import '../../../data/listings/market_ranges.dart';
 import '../../../data/marketplace/listing_schema.dart';
@@ -16,6 +18,7 @@ import '../../../styles/app_theme.dart';
 import '../filters_count_badge.dart';
 import '../place_picker.dart';
 import '../properties/board_filters_sheet.dart' show GroupedDigitsFormatter;
+import '../quotes/riyal_amount_box.dart' show RiyalAmountFormatter;
 
 /// Opens the goods board's one drawer of filters and orders (owner, 17 Nov 2026: «do the same for
 /// the goods», as the property board's): «الفلترة» — the offer, the place, the category, the
@@ -84,11 +87,21 @@ class _MarketFiltersSheetState extends State<MarketFiltersSheet> {
     super.dispose();
   }
 
+  /// The QUANTITY box's reading (its own: whole numbers, the digits of any script): a mark in it is still dropped («1,5» is 15), a known gap that is
+  /// not this batch's.
   static int? _number(TextEditingController c, int max) => boardWholeNumber(asciiDigits(c.text), max);
 
+  /// What a PRICE box holds, read the way every box of riyals is (K1, `readAmountBox`): a text it cannot read is kept as typed and named, never
+  /// turned into another number («4,5» was 45, «10.5» was 105, «10.000» was 10,000, and a 12th digit applied a tenth).
+  AmountBoxReading _priceReading(TextEditingController c) => readAmountBox(c.text, NumberBoxKind.whole, max: MarketRanges.maxPrice);
+
+  /// The price the board is asked for: the reader's own number, and only where the box is READABLE (the reader also gives 10 for «10.000», and sending
+  /// it is the ÷1000). Zero is readable and means no filter, as it always did.
+  static int? _priceOf(AmountBoxReading r) => r.state == AmountBoxState.readable && r.value! > 0 ? r.value!.toInt() : null;
+
   MarketRanges get _typedRanges => MarketRanges(
-        priceMin: _number(_priceMin, MarketRanges.maxPrice),
-        priceMax: _number(_priceMax, MarketRanges.maxPrice),
+        priceMin: _priceOf(_priceReading(_priceMin)),
+        priceMax: _priceOf(_priceReading(_priceMax)),
         qtyMin: _number(_qty, MarketRanges.maxQty),
         brand: MarketRanges.typedBrand(_brand.text),
         deliveryOnly: _deliveryOnly,
@@ -97,14 +110,27 @@ class _MarketFiltersSheetState extends State<MarketFiltersSheet> {
   MarketFilters get _result => _draft.copyWith(ranges: _typedRanges);
 
   /// Plain words, no quotation marks: guillemets around «من» and «إلى» in a right-to-left line are
-  /// mirrored and read back to front.
+  /// mirrored and read back to front. Only two READABLE boxes can disagree: a held box says its own line ([_priceLine]) and never feeds this one.
   String? get _priceError {
-    final int? min = _number(_priceMin, MarketRanges.maxPrice);
-    final int? max = _number(_priceMax, MarketRanges.maxPrice);
+    final int? min = _priceOf(_priceReading(_priceMin));
+    final int? max = _priceOf(_priceReading(_priceMax));
     return min != null && max != null && min > max ? 'الحد الأدنى للسعر أكبر من الحد الأعلى' : null;
   }
 
-  bool get _valid => _priceError == null;
+  /// A price box that holds a text the sheet cannot apply as the number written: the board would be filtered by less than the person typed, or by
+  /// another number, with nothing said.
+  bool get _priceHeld =>
+      amountBoxHoldsProblem(_priceReading(_priceMin).state) || amountBoxHoldsProblem(_priceReading(_priceMax).state);
+
+  bool get _valid => _priceError == null && !_priceHeld;
+
+  /// The line under the row for a HELD price box, labelled with the box's own name so two held boxes are two lines that say which is which: K1's
+  /// sentence, and for a number past the board's ceiling the range with THIS board's own (`kMarketPriceRangeSentence`; K1's names 100,000,000, false here).
+  /// Null where the box is blank or readable. Zero is valid (it is no filter), so the range starts at 0.
+  String? _priceLine(String label, AmountBoxReading r) {
+    final String? sentence = r.state == AmountBoxState.overRange ? kMarketPriceRangeSentence : amountBoxSentence(r.state, zeroValid: true);
+    return sentence == null ? null : '$label: $sentence';
+  }
 
   void _clearAll() {
     setState(() {
@@ -133,7 +159,8 @@ class _MarketFiltersSheetState extends State<MarketFiltersSheet> {
   @override
   Widget build(BuildContext context) {
     final MarketFilters result = _result;
-    final bool canClear = result != result.cleared();
+    // A held text is something to clear too (its box is not an applied filter, so the read ranges alone leave «مسح الكل» dead).
+    final bool canClear = result != result.cleared() || _priceMin.text.isNotEmpty || _priceMax.text.isNotEmpty;
     return FractionallySizedBox(
       heightFactor: .92,
       child: Padding(
@@ -272,8 +299,14 @@ class _MarketFiltersSheetState extends State<MarketFiltersSheet> {
         child: ElevatedButton(
           key: const ValueKey<String>('marketFiltersApply'),
           // Read at the press, not from the last build: a field typed into and the button tapped in the same frame
-          // would otherwise apply the draft as it stood before the typing.
-          onPressed: _valid ? () => Navigator.of(context).pop(_result) : null,
+          // would otherwise apply the draft as it stood before the typing. `_valid` is asked again here for the same reason: it
+          // decided only whether the button was DRAWN ready, and a key that makes a box held (or the pair backwards) can land
+          // after that frame, so `_result` would drop the held box and apply the rest, silently.
+          onPressed: _valid
+              ? () {
+                  if (_valid) Navigator.of(context).pop(_result);
+                }
+              : null,
           style: ElevatedButton.styleFrom(
             backgroundColor: AppTheme.accent,
             foregroundColor: Colors.white,
@@ -584,22 +617,39 @@ class _MarketFiltersSheetState extends State<MarketFiltersSheet> {
     );
   }
 
-  /// «من» and «إلى», the error under them when «من» is the larger.
+  /// «من» and «إلى», and under them what is wrong with them: one red line for each price box that holds a text the sheet cannot apply (labelled
+  /// «أقل سعر: » or «أعلى سعر: », min first, each at its own key), or the one line when «من» is the larger. The two cannot show together: «من above إلى»
+  /// is said only of two readable boxes.
   Widget _priceSpan() {
     final String? error = _priceError;
+    final AmountBoxReading min = _priceReading(_priceMin), max = _priceReading(_priceMax);
+    final String? minLine = _priceLine('أقل سعر', min), maxLine = _priceLine('أعلى سعر', max);
+    final TextStyle lineStyle = TextStyle(fontSize: 11.5.r, color: Colors.red.shade700);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Row(
           children: <Widget>[
-            Expanded(child: _numberField(_priceMin, 'من', 'ريال', 11, error != null, const ValueKey<String>('price-min'))),
+            Expanded(
+              child: _priceField(_priceMin, 'من', const ValueKey<String>('price-min'), invalid: error != null || minLine != null),
+            ),
             SizedBox(width: 10.w),
-            Expanded(child: _numberField(_priceMax, 'إلى', 'ريال', 11, error != null, const ValueKey<String>('price-max'))),
+            Expanded(
+              child: _priceField(_priceMax, 'إلى', const ValueKey<String>('price-max'), invalid: error != null || maxLine != null),
+            ),
           ],
         ),
         if (error != null) ...<Widget>[
           SizedBox(height: 6.h),
-          Text(error, style: TextStyle(fontSize: 11.5.r, color: Colors.red.shade700)),
+          Text(error, style: lineStyle),
+        ],
+        if (minLine != null) ...<Widget>[
+          SizedBox(height: 6.h),
+          Text(minLine, key: const ValueKey<String>('market-price-sentence-min'), style: lineStyle),
+        ],
+        if (maxLine != null) ...<Widget>[
+          SizedBox(height: 6.h),
+          Text(maxLine, key: const ValueKey<String>('market-price-sentence-max'), style: lineStyle),
         ],
       ],
     );
@@ -610,6 +660,41 @@ class _MarketFiltersSheetState extends State<MarketFiltersSheet> {
         borderSide: BorderSide(color: invalid ? Colors.red.shade400 : AppTheme.border),
       );
 
+  /// The look of the sheet's number boxes: a hint, the unit after the number, and a red border while [invalid].
+  InputDecoration _boxDecoration(String hint, String unit, bool invalid) {
+    final OutlineInputBorder border = _border(invalid);
+    return InputDecoration(
+      isDense: true,
+      hintText: hint,
+      hintTextDirection: TextDirection.rtl,
+      suffixText: unit.isEmpty ? null : unit,
+      suffixStyle: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
+      contentPadding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 11.h),
+      border: border,
+      enabledBorder: border,
+      focusedBorder: border.copyWith(
+        borderSide: BorderSide(color: invalid ? Colors.red.shade400 : AppTheme.accent, width: 1.4),
+      ),
+    );
+  }
+
+  /// A box of whole riyals (K1, offrw MONEY): never refuses a key and has no length limit, groups a text it can read cleanly as it is typed
+  /// («4500» is «4,500»), and KEEPS a text it cannot read as typed so [_priceLine] can name it. The digits of every script and «٫» are folded to 0-9 and
+  /// «.» one for one. The quantity box is not one: it keeps [_numberField].
+  Widget _priceField(TextEditingController controller, String hint, Key key, {required bool invalid}) {
+    return TextField(
+      key: key,
+      controller: controller,
+      keyboardType: TextInputType.number,
+      textInputAction: TextInputAction.done,
+      textDirection: TextDirection.ltr,
+      textAlign: TextAlign.left,
+      inputFormatters: const <TextInputFormatter>[RiyalAmountFormatter()],
+      style: TextStyle(fontSize: 13.r),
+      decoration: _boxDecoration(hint, 'ريال', invalid),
+    );
+  }
+
   Widget _numberField(
     TextEditingController controller,
     String hint,
@@ -618,7 +703,6 @@ class _MarketFiltersSheetState extends State<MarketFiltersSheet> {
     bool invalid,
     Key key,
   ) {
-    final OutlineInputBorder border = _border(invalid);
     return TextField(
       key: key,
       controller: controller,
@@ -628,19 +712,7 @@ class _MarketFiltersSheetState extends State<MarketFiltersSheet> {
       textAlign: TextAlign.left,
       inputFormatters: <TextInputFormatter>[GroupedDigitsFormatter(maxDigits)],
       style: TextStyle(fontSize: 13.r),
-      decoration: InputDecoration(
-        isDense: true,
-        hintText: hint,
-        hintTextDirection: TextDirection.rtl,
-        suffixText: unit.isEmpty ? null : unit,
-        suffixStyle: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
-        contentPadding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 11.h),
-        border: border,
-        enabledBorder: border,
-        focusedBorder: border.copyWith(
-          borderSide: BorderSide(color: invalid ? Colors.red.shade400 : AppTheme.accent, width: 1.4),
-        ),
-      ),
+      decoration: _boxDecoration(hint, unit, invalid),
     );
   }
 

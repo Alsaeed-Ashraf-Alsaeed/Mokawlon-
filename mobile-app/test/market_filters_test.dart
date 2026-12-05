@@ -10,6 +10,7 @@
 // (none phone-shaped here).
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -145,6 +146,89 @@ List<String?> _applyWords(WidgetTester tester) => tester
     .widgetList<Text>(find.descendant(of: _key('marketFiltersApply'), matching: find.byType(Text)))
     .map((Text t) => t.data)
     .toList();
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// IN-5 (goods, 5 Dec 2026): the two price boxes of the drawer read riyals with K1 (offrw MONEY, `readAmountBox` + `RiyalAmountFormatter`).
+
+/// The sentences a held price box says, as TEXT. The owner approved K1's first two word for word (4 Dec 2026) and the third is K1's range template with
+/// this board's own ceiling (5 Dec). They are written out here and never read from the code under test, so a reworded constant fails by name.
+const String _whole = 'اكتب المبلغ بالريال الكامل بلا كسور مثل 4500';
+const String _digitsOnly = 'اكتب المبلغ بالأرقام فقط';
+const String _range = 'اكتب مبلغًا من 0 إلى 100,000,000,000 ريال';
+const String _backwards = 'الحد الأدنى للسعر أكبر من الحد الأعلى';
+
+/// One row of what a price box is given: the text, what the box shows when it is typed key by key, what it shows when it is pasted whole, the sentence it
+/// is named with (null when it is readable), and the number «عرض النتائج» then applies (null when none: held, or zero).
+typedef _PriceRow = (String text, String typed, String pasted, String? sentence, int? applies);
+
+const List<_PriceRow> _priceRows = <_PriceRow>[
+  ('4,5', '4,5', '4,5', _whole, null),
+  ('4٫5', '4.5', '4.5', _whole, null),
+  ('10.5', '10.5', '10.5', _whole, null),
+  ('10,000', '10,000', '10,000', null, 10000),
+  ('10.000', '10.000', '10.000', _whole, null),
+  ('1.2.3', '1.2.3', '1.2.3', _whole, null),
+  ('٤٥٠٠', '4,500', '4,500', null, 4500),
+  ('4500 ريال', '4,500 ريال', '4500 ريال', null, 4500),
+  ('.', '.', '.', _whole, null),
+  ('4500.', '4,500.', '4500.', null, 4500),
+  ('000123', '000123', '000123', null, 123),
+  ('0050', '0050', '0050', null, 50),
+  ('100000001', '100,000,001', '100,000,001', null, 100000001),
+  ('100,000,001', '100,000,001', '100,000,001', null, 100000001),
+  ('1,000,000,000', '1,000,000,000', '1,000,000,000', null, 1000000000),
+  ('100,000,000.50', '100,000,000.50', '100,000,000.50', _whole, null),
+  ('1234567890', '1,234,567,890', '1,234,567,890', null, 1234567890),
+  ('99999999999', '99,999,999,999', '99,999,999,999', null, 99999999999),
+  ('100000000000', '100,000,000,000', '100,000,000,000', null, 100000000000),
+  ('100000000001', '100,000,000,001', '100,000,000,001', _range, null),
+  ('abc', 'abc', 'abc', _digitsOnly, null),
+  ('ريال', 'ريال', 'ريال', _digitsOnly, null),
+  ('0', '0', '0', null, null),
+  ('38000', '38,000', '38,000', null, 38000),
+  ('12,500,000', '12,500,000', '12,500,000', null, 12500000),
+];
+
+/// The box's text as the box holds it.
+String _boxText(WidgetTester tester, String k) => tester.widget<TextField>(_key(k)).controller!.text;
+
+/// The text of a labelled line under the price row, null when none is drawn at [k].
+String? _lineAt(WidgetTester tester, String k) => _key(k).evaluate().isEmpty ? null : tester.widget<Text>(_key(k)).data;
+
+/// Whether the box is outlined red (a held box, or the pair of a backwards range).
+bool _red(WidgetTester tester, String k) {
+  final InputBorder? b = tester.widget<TextField>(_key(k)).decoration!.enabledBorder;
+  return b is OutlineInputBorder && b.borderSide.color == Colors.red.shade400;
+}
+
+bool _canApply(WidgetTester tester) => tester.widget<ElevatedButton>(_key('marketFiltersApply')).onPressed != null;
+bool _canClear(WidgetTester tester) => tester.widget<TextButton>(_key('marketFiltersClear')).onPressed != null;
+
+/// The number in the header's count, null when the count is not drawn.
+String? _headerCount(WidgetTester tester) => _key('marketFiltersHeaderCount').evaluate().isEmpty
+    ? null
+    : tester.widget<Text>(find.descendant(of: _key('marketFiltersHeaderCount'), matching: find.byType(Text))).data;
+
+/// [text] given to the box [k] either key by key (each key is the box's own text plus one character, the caret at the end) or whole, as a paste is. The
+/// box is emptied first: `enterText` fires only when the text CHANGES, so a box left on the last row's text would swallow a row that ends the same.
+Future<void> _givePrice(WidgetTester tester, String k, String text, {required bool typed}) async {
+  await tester.enterText(_key(k), '');
+  await tester.pump();
+  if (!typed) {
+    await tester.enterText(_key(k), text);
+    await tester.pump();
+    return;
+  }
+  await tester.showKeyboard(_key(k));
+  for (final int rune in text.runes) {
+    final String next = _boxText(tester, k) + String.fromCharCode(rune);
+    tester.testTextInput.updateEditingValue(TextEditingValue(text: next, selection: TextSelection.collapsed(offset: next.length)));
+    await tester.pump();
+  }
+}
+
+/// The ranges the board was last asked for.
+MarketRanges _lastRanges(_Reads reads) => reads.asked.last.ranges;
 
 void main() {
   group('MarketFilters', () {
@@ -625,6 +709,421 @@ void main() {
       await tester.pumpAndSettle();
       expect(_key('marketFiltersHeaderCount'), findsNothing);
       expect(_applyWords(tester), <String?>['عرض النتائج']);
+    });
+  });
+
+  // ===================================================================================================================================
+  // IN-5 (goods, 5 Dec 2026): through the REAL sheet, on the page's own drawer. `GroupedDigitsFormatter` dropped every mark at the key («4,5» was 45,
+  // «10.5» was 105, «10.000» was 10,000, a 12th digit applied a tenth, a whole 12-digit paste was refused and «100,000,000.50» applied ×100), all in
+  // silence. Both price boxes now keep what they cannot read, name it under the row with a line labelled by the box, and «عرض النتائج» waits.
+  group('IN-5: the two price boxes keep what they cannot read and name it, and never apply it', () {
+    const List<(String, String, String, String)> boxes = <(String, String, String, String)>[
+      // box key, line key, the label the line starts with, the ranges argument it fills
+      ('price-min', 'market-price-sentence-min', 'أقل سعر', 'priceMin'),
+      ('price-max', 'market-price-sentence-max', 'أعلى سعر', 'priceMax'),
+    ];
+
+    MarketRanges ranges(String arg, int n) => arg == 'priceMin' ? MarketRanges(priceMin: n) : MarketRanges(priceMax: n);
+
+    for (final (String box, String lineKey, String label, String arg) in boxes) {
+      final String other = box == 'price-min' ? 'price-max' : 'price-min';
+      final String otherLine = lineKey.endsWith('min') ? 'market-price-sentence-max' : 'market-price-sentence-min';
+
+      for (final bool typed in <bool>[true, false]) {
+        final String how = typed ? 'typed key by key' : 'pasted whole';
+
+        testWidgets('H1 $box, $how: every row. The box keeps its text, a held box says its own labelled line and nothing else is red, the button waits and a tap on it changes nothing',
+            (WidgetTester tester) async {
+          final (_Reads reads, _) = await _pump(tester);
+          await _openDrawer(tester);
+          await _reveal(tester, box);
+          expect(_canClear(tester), isFalse, reason: 'CONTROL: an empty drawer has nothing to clear');
+          for (final _PriceRow row in _priceRows) {
+            final String text = row.$1;
+            final String why = '$box $how «$text»';
+            await _givePrice(tester, box, text, typed: typed);
+            expect(_boxText(tester, box), typed ? row.$2 : row.$3, reason: '$why: the box');
+            final String? sentence = row.$4;
+            if (sentence != null) {
+              expect(_lineAt(tester, lineKey), '$label: $sentence', reason: '$why: its own labelled line');
+              expect(_lineAt(tester, otherLine), isNull, reason: '$why: no line for the other box');
+              expect(find.text(_backwards), findsNothing, reason: '$why: a held box is not a backwards range');
+              expect(_red(tester, box), isTrue, reason: '$why: the held box is red');
+              expect(_red(tester, other), isFalse, reason: '$why: the other box is not');
+              expect(_canApply(tester), isFalse, reason: '$why: «عرض النتائج» waits');
+              expect(_headerCount(tester), isNull, reason: '$why: a held box is no applied filter');
+              expect(_canClear(tester), isTrue, reason: '$why: a held text is something to clear');
+              final int asked = reads.asked.length;
+              await tester.tap(_key('marketFiltersApply'));
+              await tester.pumpAndSettle();
+              expect(reads.asked.length, asked, reason: '$why: a tap on the waiting button asks the board for nothing (a COUNT)');
+              expect(find.text('الفلاتر والترتيب'), findsOneWidget, reason: '$why: the drawer stays open');
+            } else {
+              expect(_lineAt(tester, lineKey), isNull, reason: '$why: a readable box says nothing');
+              expect(_lineAt(tester, otherLine), isNull, reason: '$why: nor the other');
+              expect(_red(tester, box), isFalse, reason: '$why: not red');
+              expect(_canApply(tester), isTrue, reason: '$why: «عرض النتائج» is ready');
+              expect(_headerCount(tester), row.$5 == null ? isNull : '1', reason: '$why: the count');
+            }
+          }
+          expect(tester.takeException(), isNull);
+        });
+
+        testWidgets('H1 $box, $how: every readable row applies the number the box reads, and the board is asked for exactly it',
+            (WidgetTester tester) async {
+          for (final _PriceRow row in _priceRows) {
+            if (row.$4 != null) continue;
+            final String why = '$box $how «${row.$1}»';
+            await tester.pumpWidget(const SizedBox.shrink());
+            final (_Reads reads, _) = await _pump(tester);
+            await _openDrawer(tester);
+            await _reveal(tester, box);
+            await _givePrice(tester, box, row.$1, typed: typed);
+            final int asked = reads.asked.length;
+            await _apply(tester);
+            // A zero is readable and is no filter: the set is the one the board already shows, so the board is not asked again.
+            expect(reads.asked.length, row.$5 == null ? asked : asked + 1, reason: '$why: one read for the whole set, none for no filter');
+            expect(_lastRanges(reads), row.$5 == null ? MarketRanges.none : ranges(arg, row.$5!), reason: '$why: what the board is asked for');
+          }
+        });
+      }
+    }
+
+    testWidgets('H2 PASTED alone: a unit word pasted by itself, and the unit beside a number («4500 ريال»), in both boxes', (WidgetTester tester) async {
+      final (_Reads reads, _) = await _pump(tester);
+      await _openDrawer(tester);
+      await _reveal(tester, 'price-min');
+      await tester.enterText(_key('price-min'), 'ريال');
+      await tester.enterText(_key('price-max'), 'ريال');
+      await tester.pumpAndSettle();
+      expect(_lineAt(tester, 'market-price-sentence-min'), 'أقل سعر: $_digitsOnly');
+      expect(_lineAt(tester, 'market-price-sentence-max'), 'أعلى سعر: $_digitsOnly', reason: 'the same sentence twice is TWO lines, one for each box');
+      await tester.enterText(_key('price-min'), '4500 ريال');
+      await tester.enterText(_key('price-max'), '9000 ريال');
+      await tester.pumpAndSettle();
+      expect(_boxText(tester, 'price-min'), '4500 ريال', reason: 'a pasted unit stays as pasted');
+      await _apply(tester);
+      expect(_lastRanges(reads), const MarketRanges(priceMin: 4500, priceMax: 9000));
+    });
+
+    /// The clipboard answers [text] for the rest of the test (Flutter's toolbar paste reads it).
+    void clipboard(WidgetTester tester, String text) {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (MethodCall call) async {
+        if (call.method == 'Clipboard.getData') return <String, dynamic>{'text': text};
+        if (call.method == 'Clipboard.hasStrings') return <String, dynamic>{'value': true};
+        return null;
+      });
+    }
+
+    EditableTextState editable(WidgetTester tester, String k) => tester.state<EditableTextState>(find.descendant(of: _key(k), matching: find.byType(EditableText)));
+
+    for (final (String box, String lineKey, String label, _) in boxes) {
+      testWidgets('H2 PASTE OVER $box: select all, then paste over a price through Flutter\'s own toolbar. «4,5», «4,50» and «٤,٥» over «4,500» and «1,0000» over «1,000» are kept and named, never 45, 450 or 10,000',
+          (WidgetTester tester) async {
+        addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+        const List<(String, String, String, String)> rows = <(String, String, String, String)>[
+          // the digits typed first, what the box then shows, what is pasted over all of it, what the box then holds
+          ('4500', '4,500', '4,5', '4,5'),
+          ('4500', '4,500', '4,50', '4,50'),
+          ('4500', '4,500', '٤,٥', '4,5'),
+          ('1000', '1,000', '1,0000', '1,0000'),
+        ];
+        for (final (String first, String shown, String pasted, String kept) in rows) {
+          await tester.pumpWidget(const SizedBox.shrink());
+          clipboard(tester, pasted);
+          final (_Reads reads, _) = await _pump(tester);
+          await _openDrawer(tester);
+          await _reveal(tester, box);
+          await tester.enterText(_key(box), first);
+          await tester.pump();
+          expect(_boxText(tester, box), shown, reason: 'CONTROL: the price the box holds');
+          await tester.tap(_key(box));
+          await tester.pump();
+          final EditableTextState state = editable(tester, box);
+          state.selectAll(SelectionChangedCause.toolbar);
+          await tester.pump();
+          expect(tester.widget<TextField>(_key(box)).controller!.selection, TextSelection(baseOffset: 0, extentOffset: shown.length),
+              reason: 'CONTROL: the whole price is REALLY selected, as the toolbar leaves it');
+          await state.pasteText(SelectionChangedCause.toolbar);
+          await tester.pump();
+          expect(_boxText(tester, box), kept, reason: '«$pasted» pasted over the selected «$shown»');
+          expect(_lineAt(tester, lineKey), '$label: $_whole', reason: '«$pasted» over «$shown» is named under the row');
+          expect(_canApply(tester), isFalse);
+          final int asked = reads.asked.length;
+          await tester.tap(_key('marketFiltersApply'));
+          await tester.pumpAndSettle();
+          expect(reads.asked.length, asked, reason: '«$pasted» over «$shown»: the board is asked for nothing (a COUNT)');
+        }
+      });
+
+      testWidgets('H2 CONTROLS in $box: «500» of «4,500» selected and «5» typed is «45» and applies 45; «38000» pasted over the whole price is «38,000»; «50» selected and «7» typed is «4,700»',
+          (WidgetTester tester) async {
+        Future<void> handOver(int from, int to, String text) async {
+          await tester.tap(_key(box));
+          await tester.pump();
+          tester.widget<TextField>(_key(box)).controller!.selection = TextSelection(baseOffset: from, extentOffset: to);
+          await tester.pump();
+          tester.testTextInput.updateEditingValue(TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length)));
+          await tester.pump();
+        }
+
+        for (final (int from, int to, String text, String kept) in <(int, int, String, String)>[
+          (2, 5, '4,5', '45'),
+          (0, 5, '38000', '38,000'),
+          (2, 4, '4,700', '4,700'),
+        ]) {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await _pump(tester);
+          await _openDrawer(tester);
+          await _reveal(tester, box);
+          await tester.enterText(_key(box), '4500');
+          await tester.pump();
+          expect(_boxText(tester, box), '4,500', reason: 'CONTROL');
+          await handOver(from, to, text);
+          expect(_boxText(tester, box), kept, reason: 'a digits-only edit at one place, read as such');
+          expect(_lineAt(tester, lineKey), isNull);
+          expect(_canApply(tester), isTrue);
+        }
+      });
+
+      testWidgets('H2 COMPOSING in $box: an IME that RE-WRITES a composing «4,500» as «4,5» is kept and named; digits typed while the keyboard composes them are written as before',
+          (WidgetTester tester) async {
+        final (_Reads reads, _) = await _pump(tester);
+        await _openDrawer(tester);
+        await _reveal(tester, box);
+        await tester.tap(_key(box));
+        await tester.pump();
+        tester.testTextInput.updateEditingValue(const TextEditingValue(text: '4,500', selection: TextSelection.collapsed(offset: 5), composing: TextRange(start: 0, end: 5)));
+        await tester.pump();
+        expect(_boxText(tester, box), '4,500');
+        expect(tester.widget<TextField>(_key(box)).controller!.value.composing, const TextRange(start: 0, end: 5),
+            reason: 'CONTROL: the field really holds the composing range the keyboard sent');
+        tester.testTextInput.updateEditingValue(const TextEditingValue(text: '4,5', selection: TextSelection.collapsed(offset: 3), composing: TextRange(start: 0, end: 3)));
+        await tester.pump();
+        expect(_boxText(tester, box), '4,5', reason: 'kept as the keyboard handed it, never turned into 45');
+        expect(_lineAt(tester, lineKey), '$label: $_whole');
+        final int asked = reads.asked.length;
+        await tester.tap(_key('marketFiltersApply'));
+        await tester.pumpAndSettle();
+        expect(reads.asked.length, asked, reason: 'the board is asked for nothing (a COUNT)');
+        await tester.enterText(_key(box), '');
+        await tester.pump();
+        await tester.tap(_key(box));
+        await tester.pump();
+        for (final String text in <String>['4', '45', '450', '4500']) {
+          tester.testTextInput.updateEditingValue(TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length), composing: TextRange(start: 0, end: text.length)));
+          await tester.pump();
+        }
+        expect(_boxText(tester, box), '4,500', reason: 'typing digits while they are composed is written as before');
+        expect(_lineAt(tester, lineKey), isNull);
+      });
+    }
+
+    testWidgets('H3 THE ROW: each held box says ITS OWN line, min first, under the boxes; two held boxes with the SAME sentence are TWO lines; a held box never feeds «من above إلى»',
+        (WidgetTester tester) async {
+      await _pump(tester);
+      await _openDrawer(tester);
+      await _reveal(tester, 'price-min');
+      Future<void> both(String min, String max) async {
+        await tester.enterText(_key('price-min'), '');
+        await tester.enterText(_key('price-max'), '');
+        await tester.pump();
+        await tester.enterText(_key('price-min'), min);
+        await tester.enterText(_key('price-max'), max);
+        await tester.pump();
+      }
+
+      // two different sentences
+      await both('4,5', 'abc');
+      expect(_lineAt(tester, 'market-price-sentence-min'), 'أقل سعر: $_whole');
+      expect(_lineAt(tester, 'market-price-sentence-max'), 'أعلى سعر: $_digitsOnly');
+      expect(tester.getTopLeft(_key('market-price-sentence-min')).dy, greaterThan(tester.getBottomLeft(_key('price-min')).dy), reason: 'under the boxes');
+      expect(tester.getTopLeft(_key('market-price-sentence-max')).dy, greaterThan(tester.getTopLeft(_key('market-price-sentence-min')).dy), reason: 'min first');
+      expect(_red(tester, 'price-min'), isTrue);
+      expect(_red(tester, 'price-max'), isTrue);
+      // the SAME sentence twice: two lines, a label each
+      await both('4,5', '10.5');
+      expect(_lineAt(tester, 'market-price-sentence-min'), 'أقل سعر: $_whole');
+      expect(_lineAt(tester, 'market-price-sentence-max'), 'أعلى سعر: $_whole');
+      expect(find.textContaining(_whole), findsNWidgets(2), reason: 'never one unlabelled line mapped to a box by order');
+      // both over the ceiling
+      await both('100000000001', '200000000000');
+      expect(_lineAt(tester, 'market-price-sentence-min'), 'أقل سعر: $_range');
+      expect(_lineAt(tester, 'market-price-sentence-max'), 'أعلى سعر: $_range');
+      // min held, max readable: the min line only
+      await both('4,5', '9000');
+      expect(_lineAt(tester, 'market-price-sentence-min'), 'أقل سعر: $_whole');
+      expect(_lineAt(tester, 'market-price-sentence-max'), isNull, reason: 'no line for a readable max');
+      expect(_red(tester, 'price-min'), isTrue);
+      expect(_red(tester, 'price-max'), isFalse);
+      expect(find.text(_backwards), findsNothing);
+      expect(_headerCount(tester), '1', reason: 'a held min is no applied filter: the readable max alone is counted');
+      // max held, min readable: the max line only, labelled for the max (a line never takes the other box's label or key)
+      await both('9000', '4,5');
+      expect(_lineAt(tester, 'market-price-sentence-max'), 'أعلى سعر: $_whole');
+      expect(_lineAt(tester, 'market-price-sentence-min'), isNull);
+      expect(_red(tester, 'price-max'), isTrue);
+      expect(_red(tester, 'price-min'), isFalse);
+      expect(find.text(_backwards), findsNothing, reason: 'a held max (4,5 would be 45) is not smaller than a min of 9,000');
+      // a held «10.000» (it would be 10,000) over a readable «5,000»: only its own line, never «من above إلى»
+      await both('10.000', '5,000');
+      expect(_lineAt(tester, 'market-price-sentence-min'), 'أقل سعر: $_whole');
+      expect(_lineAt(tester, 'market-price-sentence-max'), isNull);
+      expect(find.text(_backwards), findsNothing, reason: 'a held box feeds no comparison');
+      expect(_headerCount(tester), '1', reason: 'the held min does not count, the readable max does (the button waits, the count does not)');
+      expect(_canApply(tester), isFalse);
+      // both readable and backwards: the old line only, the old way
+      await both('9,000', '500');
+      expect(find.text(_backwards), findsOneWidget);
+      expect(_lineAt(tester, 'market-price-sentence-min'), isNull);
+      expect(_lineAt(tester, 'market-price-sentence-max'), isNull);
+      expect(_red(tester, 'price-min'), isTrue, reason: 'the pair is red when it is backwards');
+      expect(_red(tester, 'price-max'), isTrue);
+      expect(_canApply(tester), isFalse);
+      // mended: nothing
+      await both('9,000', '9,500');
+      expect(find.text(_backwards), findsNothing);
+      expect(_lineAt(tester, 'market-price-sentence-min'), isNull);
+      expect(_canApply(tester), isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('H3b SAME FRAME: a key that makes a box held, or the pair backwards, and a tap on «عرض النتائج» before the next frame apply nothing and leave the drawer open',
+        (WidgetTester tester) async {
+      for (final (String min, String max, String key, bool held, String why) in <(String, String, String, bool, String)>[
+        ('4,500.', '9,000', '5', true, '«4,500.» is read (a bare trailing point); one more key makes «4,500.5», a fraction, held'),
+        ('950', '9,000', '0', false, '«950» is under «9,000»; one more key makes «9500», over it, backwards'),
+      ]) {
+        await tester.pumpWidget(const SizedBox.shrink());
+        final (_Reads reads, _) = await _pump(tester);
+        await _openDrawer(tester);
+        await _reveal(tester, 'price-min');
+        await _givePrice(tester, 'price-min', min, typed: false);
+        await _givePrice(tester, 'price-max', max, typed: false);
+        expect(_canApply(tester), isTrue, reason: '$why: CONTROL, the button is drawn ready for the text before the key');
+        final int asked = reads.asked.length;
+        await tester.showKeyboard(_key('price-min'));
+        await tester.pump();
+        final String next = _boxText(tester, 'price-min') + key;
+        tester.testTextInput.updateEditingValue(TextEditingValue(text: next, selection: TextSelection.collapsed(offset: next.length)));
+        // NO pump: no frame has run since the key, so the button on screen is still the ready one of the text before it
+        expect(_canApply(tester), isTrue, reason: '$why: CONTROL, still drawn ready (the hole this row closes)');
+        await tester.tap(_key('marketFiltersApply'));
+        await tester.pumpAndSettle();
+        expect(find.text('الفلاتر والترتيب'), findsOneWidget, reason: '$why: the tap applied nothing, the drawer is still open');
+        expect(reads.asked.length, asked, reason: '$why: the board was not asked');
+        expect(_canApply(tester), isFalse, reason: '$why: and after the frame the button waits');
+        if (held) {
+          expect(_lineAt(tester, 'market-price-sentence-min'), 'أقل سعر: $_whole', reason: '$why: the box says why');
+        } else {
+          expect(find.text(_backwards), findsOneWidget, reason: '$why: the pair says why');
+        }
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('H4 «مسح الكل» is enabled by a text the box holds even when nothing is applied: a held text, a typed «0», and the other box; pressed, the boxes and the lines are gone and the button is ready',
+        (WidgetTester tester) async {
+      await _pump(tester);
+      await _openDrawer(tester);
+      await _reveal(tester, 'price-min');
+      expect(_canClear(tester), isFalse, reason: 'CONTROL: empty');
+      for (final (String box, String text) in <(String, String)>[('price-min', 'abc'), ('price-max', '4,5'), ('price-min', '0'), ('price-max', '0')]) {
+        await tester.enterText(_key(box), text);
+        await tester.pump();
+        expect(_canClear(tester), isTrue, reason: '$box «$text»');
+        await tester.tap(_key('marketFiltersClear'));
+        await tester.pumpAndSettle();
+        expect(_boxText(tester, box), '', reason: '$box «$text» cleared');
+        expect(_lineAt(tester, 'market-price-sentence-min'), isNull);
+        expect(_lineAt(tester, 'market-price-sentence-max'), isNull);
+        expect(_canApply(tester), isTrue);
+        expect(_canClear(tester), isFalse, reason: 'nothing left to clear');
+      }
+    });
+
+    testWidgets('H5 THE BOUND: «100,000,000,000» is the largest price a box reads (the board\'s), the 13th digit is named with this board\'s own range, and a text of any length ends named without a throw',
+        (WidgetTester tester) async {
+      // the two pins on the constant itself: moving either by itself fails by name
+      expect(kMarketPriceRangeSentence, 'اكتب مبلغًا من 0 إلى 100,000,000,000 ريال');
+      expect(MarketRanges.maxPrice, 100000000000);
+      for (final (String box, String lineKey, String label, String arg) in boxes) {
+        await tester.pumpWidget(const SizedBox.shrink());
+        final (_Reads reads, _) = await _pump(tester);
+        await _openDrawer(tester);
+        await _reveal(tester, box);
+        await _givePrice(tester, box, '100000000000', typed: true);
+        expect(_boxText(tester, box), '100,000,000,000', reason: '$box: 12 digits typed are all kept (the old box cut them to 11 and applied a tenth)');
+        expect(_lineAt(tester, lineKey), isNull);
+        await _givePrice(tester, box, '1000000000000', typed: true);
+        expect(_boxText(tester, box), '1,000,000,000,000', reason: '$box: the 13th key is kept too');
+        expect(_lineAt(tester, lineKey), '$label: $_range');
+        expect(_canApply(tester), isFalse);
+        await _givePrice(tester, box, '100000000001', typed: false);
+        expect(_lineAt(tester, lineKey), '$label: $_range', reason: '$box: one over the ceiling, pasted');
+        await _givePrice(tester, box, '1234567890123456789012345', typed: true);
+        expect(_lineAt(tester, lineKey), '$label: $_range', reason: '$box: 25 digits typed');
+        await _givePrice(tester, box, '9' * 100000, typed: false);
+        expect(_lineAt(tester, lineKey), '$label: $_range', reason: '$box: 100,000 digits pasted');
+        expect(_boxText(tester, box).length, greaterThan(100000), reason: '$box: nothing of it was dropped');
+        expect(tester.takeException(), isNull);
+        await _givePrice(tester, box, '100000000000', typed: false);
+        expect(_boxText(tester, box), '100,000,000,000', reason: '$box: a 12-digit PASTE is read (the old box refused it whole)');
+        expect(_lineAt(tester, lineKey), isNull);
+        final int asked = reads.asked.length;
+        await _apply(tester);
+        expect(reads.asked.length, asked + 1);
+        expect(_lastRanges(reads), ranges(arg, 100000000000), reason: '$box: applied at the ceiling');
+      }
+    });
+
+    testWidgets('H6 the drawer OPENS on what is applied, grouped, with no line: a price pair that was applied reads back and is applied again unchanged',
+        (WidgetTester tester) async {
+      final (_Reads reads, ListingsCubit cubit) = await _pump(tester);
+      await cubit.loadBoard(offerGroup: ListingOfferGroup.sale, ranges: const MarketRanges(priceMin: 5000, priceMax: 100000000000));
+      await tester.pumpAndSettle();
+      await _openDrawer(tester);
+      await _reveal(tester, 'price-min');
+      expect(_boxText(tester, 'price-min'), '5,000');
+      expect(_boxText(tester, 'price-max'), '100,000,000,000');
+      expect(_lineAt(tester, 'market-price-sentence-min'), isNull);
+      expect(_lineAt(tester, 'market-price-sentence-max'), isNull);
+      expect(_canApply(tester), isTrue);
+      await _apply(tester);
+      expect(_lastRanges(reads), const MarketRanges(priceMin: 5000, priceMax: 100000000000));
+    });
+
+    testWidgets('H7 CONTROLS: the digits are LTR and the unit stays; the quantity box is NOT on K1 («1,5» is still 15 and a 9th digit is still refused)',
+        (WidgetTester tester) async {
+      final (_Reads reads, _) = await _pump(tester);
+      await _openDrawer(tester);
+      await _reveal(tester, 'price-min');
+      for (final String box in <String>['price-min', 'price-max']) {
+        final TextField field = tester.widget<TextField>(_key(box));
+        expect(field.textDirection, TextDirection.ltr, reason: box);
+        expect(field.textAlign, TextAlign.left, reason: box);
+        expect(field.decoration!.suffixText, 'ريال', reason: box);
+        expect(field.keyboardType, TextInputType.number, reason: box);
+      }
+      await _tapIn(tester, 'marketFiltersMore');
+      await _reveal(tester, 'qty-min');
+      await tester.enterText(_key('qty-min'), '1,5');
+      await tester.pump();
+      expect(_boxText(tester, 'qty-min'), '15', reason: 'the quantity box keeps its own reader: the mark is dropped');
+      await tester.enterText(_key('qty-min'), '');
+      await tester.pump();
+      await tester.showKeyboard(_key('qty-min'));
+      for (final int rune in '123456789'.runes) {
+        final String next = _boxText(tester, 'qty-min') + String.fromCharCode(rune);
+        tester.testTextInput.updateEditingValue(TextEditingValue(text: next, selection: TextSelection.collapsed(offset: next.length)));
+        await tester.pump();
+      }
+      expect(_boxText(tester, 'qty-min'), '12,345,678', reason: 'the 9th digit is refused, as before');
+      await tester.enterText(_key('qty-min'), '1,5');
+      await tester.pump();
+      expect(_lineAt(tester, 'market-price-sentence-min'), isNull, reason: 'the quantity box has no sentence');
+      await _apply(tester);
+      expect(_lastRanges(reads), const MarketRanges(qtyMin: 15));
     });
   });
 }
