@@ -1040,6 +1040,29 @@ void main() {
       expect(find.text('بدء المعالجة'), findsNothing, reason: 'the refusal laid the row it was pressed on over the read that came back: the case shows the status it had');
       await _drainToasts(tester);
     });
+    testWidgets('Q3: a LATE PRESS refused while the register\'s NEXT page is out (review SF-1): the refusal still reads the register again, so the row comes back with the status the case holds now and the stale move is no longer offered; the words typed stay', (WidgetTester tester) async {
+      final Completer<http.Response> next = Completer<http.Response>();
+      int tops = 0;
+      final _Server s = _Server(<Map<String, dynamic>>[]);
+      s.rows = (http.Request req) async {
+        if (req.url.queryParameters['cursor'] != null) return await next.future;
+        return ++tops == 1
+            ? http.Response(jsonEncode(<String, dynamic>{'items': <Map<String, dynamic>>[_row(_c1, action: 'adCorrected')], 'nextCursor': 'next-1'}), 200, headers: _json)
+            : http.Response(jsonEncode(<String, dynamic>{'items': <Map<String, dynamic>>[_row(_c1, status: 'inReview', action: 'adCorrected')], 'nextCursor': null}), 200, headers: _json);
+      };
+      s.decision = (Map<String, dynamic> body) => stateChanged();
+      await pump(tester, s);
+      expect(s.said.last, '$_open&cursor=next-1', reason: 'CONTROL: the list end is drawn and its next page is out');
+      await tester.enterText(find.byType(TextField).first, 'ملاحظة المشرف');
+      await tapButton(tester, 'بدء المعالجة');
+      expect(find.text(kComplaintQueueChanged), findsOneWidget, reason: 'CONTROL: the refusal was understood');
+      expect(s.said.where((String l) => l == _open).length, 2, reason: 'the sentence says the register was read again: the next page under way must not swallow that read');
+      next.complete(http.Response(jsonEncode(<String, dynamic>{'items': <Object>[_row(_c2, subject: 'الثانية')], 'nextCursor': null}), 200, headers: _json));
+      await _settle(tester);
+      expect(find.text('بدء المعالجة'), findsNothing, reason: 'the row holds the status the case has now (inReview), not the one the stale page drew');
+      expect(boxOf(tester, 0), 'ملاحظة المشرف', reason: 'nothing was sent, so the words typed are not spent');
+      await _drainToasts(tester);
+    });
 
     testWidgets('A CASE CLOSED SINCE THE PAGE WAS READ (Q9 409 closed: withdrawn, or closed by another moderator) leaves the open half, said in the site\'s words — never the sign-in sentence; the other case stays', (WidgetTester tester) async {
       final _Server s = _Server(<Map<String, dynamic>>[_row(_c1, action: 'adCorrected'), _row(_c2, subject: 'الثانية')]);

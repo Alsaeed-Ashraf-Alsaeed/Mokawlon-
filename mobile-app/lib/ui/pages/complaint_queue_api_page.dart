@@ -497,6 +497,9 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
         // the read). The register is read again quietly: the row that comes back carries the status it holds now, and a file opened on it stays
         // open only where its stages still count the same ([_keepOpenedIn]).
         showAlertToast(kComplaintQueueChanged, context);
+        // A next page still under way would make the quiet read stand down (`_load`'s first line), and the sentence says the register was
+        // read again: the read below starts a new count, so that page's answer is dropped when it lands ([_more] checks it), and the read goes ahead.
+        _loadingMore = false;
         _load(quiet: true);
         return;
       }
