@@ -12,7 +12,8 @@
  * without one is the gap this exists to close.
  *
  * Idempotent. It looks for the marker before writing, so re-running after new
- * files are added stamps only those.
+ * files are added stamps only those. The year a NEW header carries is the fixed `YEAR` below, never the clock, and the
+ * marker accepts any four-digit year, so a file stamped in another year is not stamped again.
  *
  *   SAIP_AUTHOR="…" SAIP_OWNER="…" node backend/tools/copyright_headers.mjs [--check | --help]
  *
@@ -48,7 +49,11 @@ const CHECK = ARGS.includes("--check");
 
 const AUTHOR = process.env.SAIP_AUTHOR || "السيد بدير";
 const OWNER = process.env.SAIP_OWNER || "مؤسسة فوز المدنية";
-const YEAR = new Date().getFullYear();
+// The year of every NEW header: 2026, the year AGENTS.md names for a new file's header. It is a constant and not
+// `new Date().getFullYear()` on purpose: with the clock, the marker changed on 1 January 2027, `--check` called every file
+// headerless and a stamping run put a SECOND header on every file of the set. Changing it later stamps new files with the
+// new year and leaves the stamped ones alone, because the marker below accepts any year.
+const YEAR = 2026;
 
 // Mirrors saip_package.mjs. Kept as its own copy rather than imported because
 // that file does work on import — it renders PDFs.
@@ -64,15 +69,20 @@ const ROOTS = [
 ];
 
 /**
- * The string that says "this file already carries the notice".
+ * What says "this file already carries the notice".
  *
  * It has to be one that cannot occur in the file for any other reason. The
  * first attempt used the platform name and counted fifteen files that merely
  * mention مقاولون in a comment. The second used «جميع الحقوق محفوظة», which is
  * the site footer's own text and appears in the component that renders it. So
- * the marker is the comment line itself, prefix and all.
+ * the marker is the comment line itself, prefix and all: `// © ` and four
+ * digits and the owner and a full stop, at the START of a line. Any year, so a
+ * file stamped in 2025 or 2031 is not stamped again; never the owner's name
+ * alone, and never the phrase alone.
  */
 const NOTICE = `// © ${YEAR} ${OWNER}.`;
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const MARKER = new RegExp(`^// © \\d{4} ${escapeRe(OWNER)}\\.`, "m");
 
 function collect(dir, exts, acc = []) {
   let entries;
@@ -109,7 +119,7 @@ const missing = [];
 
 for (const f of files) {
   const src = readFileSync(f, "utf8");
-  if (src.includes(NOTICE)) { already++; continue; }
+  if (MARKER.test(src)) { already++; continue; }
   if (CHECK) { missing.push(f); continue; }
 
   // A shebang, if any, has to stay on line one or the file stops executing.
