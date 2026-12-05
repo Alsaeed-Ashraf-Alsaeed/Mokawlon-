@@ -655,4 +655,34 @@ void main() {
       }
     });
   });
+
+  // CLOCK-2027 (offrw, pathwalk's review-dates F1): the page counts «today» from the app's clock, `quoteNow`, the one every row above pins. It once read
+  // the phone's own (`DateTime.now()`) through the minute clock, so from 1 January 2027 the period lines above gained a year and 17 rows went red. These
+  // rows pin the clock to a year no real clock stands in (2031), so they are red today without the fix and need no fake clock to prove it.
+  group('CLOCK-2027: the page counts today from the app\'s clock (quoteNow), never the phone\'s', () {
+    final DateTime pinned = DateTime.utc(2031, 6, 10, 9);
+
+    /// The customer's card on [pinned], with the contractor's waiting proposal for [start] to [end] on an offer whose own period is June 2031.
+    Future<void> cardOn2031(WidgetTester tester, {required String start, required String end}) async {
+      terms.quoteNow = () => pinned;
+      userPhone = schedCustomer;
+      final Map<String, dynamic> proposal = schedRow(1, 'proposed', 'contractor',
+          start: start, end: end, note: 'نبدأ بعد الإجازة', more: <String, dynamic>{'at': pinned.subtract(const Duration(hours: 1)).toIso8601String()});
+      final Map<String, dynamic> offer = schedOffer(talk: <Map<String, dynamic>>[proposal], start: '2031-06-01', end: '2031-06-30', stages: false);
+      offer['date'] = pinned.subtract(const Duration(hours: 30)).toIso8601String();
+      await schedPump(tester, schedOwnProject(), SchedCubit(SchedStore(offer), schedCustomer));
+    }
+
+    testWidgets('a proposed period in the pinned year says no year: «من 5 يونيو إلى 25 يونيو», and the offer\'s own period in the path the same', (tester) async {
+      await cardOn2031(tester, start: '2031-06-05', end: '2031-06-25');
+      expect(find.text('اقترح المقاول موعدًا جديدًا: من 5 يونيو إلى 25 يونيو'), findsOneWidget);
+      expect(find.textContaining('من 1 يونيو إلى 30 يونيو'), findsWidgets, reason: 'the offer\'s own period in the path, read on the same clock');
+      expect(find.textContaining('من 5 يونيو 2031'), findsNothing, reason: 'the proposal\'s year is the clock\'s own, so it is never said');
+    });
+
+    testWidgets('CONTROL: a proposed period in ANOTHER year than the clock\'s keeps its year (the rule is not switched off)', (tester) async {
+      await cardOn2031(tester, start: '2030-06-05', end: '2030-06-25');
+      expect(find.text('اقترح المقاول موعدًا جديدًا: من 5 يونيو 2030 إلى 25 يونيو 2030'), findsOneWidget);
+    });
+  });
 }
