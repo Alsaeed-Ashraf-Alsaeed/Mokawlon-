@@ -675,6 +675,81 @@ void main() {
     });
   });
 
+  // ------------------------------------------------------------------------------------------------------ a key and a tap in the same frame
+
+  group('A KEY AND A TAP IN THE SAME FRAME (the button reads its gate when it is DRAWN, and a tap reaches the send with the gate of the frame before; goods met it in IN-5): '
+      'the send asks the whole gate again, the named set first', () {
+    for (final _Surface surface in _surfaces) {
+      testWidgets('${surface.name}: a named text entered and the send tapped with NO frame between, in every box: 0 sends, no confirm, the footer says the sentence once and the '
+          'box\'s own copy steps aside; the next edit gives the box its sentence back and takes the footer\'s away', (WidgetTester tester) async {
+        final _Live live = await surface.open(tester);
+        for (final String key in live.boxes) {
+          expect(_sendEnabled(tester), isTrue, reason: 'CONTROL: the button as it was drawn is on');
+          await tester.enterText(_k(key), '10.5');
+          await tester.tap(_send);
+          await _frames(tester, 3);
+          expect(live.sends(), 0, reason: '«10.5» entered in $key and the send tapped in the same frame: 0 sends');
+          expect(_there('priceConfirm'), isFalse, reason: 'a named text never reaches the confirm');
+          expect(_text(tester, 'priceSheetError'), _s1, reason: 'the footer says what the box holds');
+          expect(find.descendant(of: _k(key), matching: find.text(_s1)), findsNothing, reason: 'and the box\'s own copy steps aside');
+          expect(_sentencesInView(), 1, reason: 'one sentence in view for one box');
+          await _paste(tester, key, '10.55');
+          expect(_there('priceSheetError'), isFalse, reason: 'the next edit takes the footer\'s sentence away');
+          expect(find.descendant(of: _k(key), matching: find.text(_s1)), findsOneWidget, reason: 'and the box says it again');
+          expect(_sentencesInView(), 1);
+          await _paste(tester, key, live.baseline[key]!);
+          expect(live.sends(), 0);
+        }
+      });
+    }
+
+    for (final (int surface, String key, String off) c in <(int, String, String)>[
+      (0, 'priceSheetStage-k2', '19001'),
+      (2, 'priceSheetStage-k2', '19001'),
+      (3, 'priceSheetPart-2', '14251'),
+      (4, 'priceSheetStage-k2', '15001'),
+      (5, 'priceSheetPart-2', '15001'),
+    ]) {
+      testWidgets('${_surfaces[c.$1].name}: the sum made one riyal too much by a key and the send tapped in the same frame: the sums are asked again, 0 sends', (WidgetTester tester) async {
+        final _Live live = await _surfaces[c.$1].open(tester);
+        expect(_sendEnabled(tester), isTrue, reason: 'CONTROL: they add up, the button as drawn is on');
+        await tester.enterText(_k(c.$2), c.$3);
+        await tester.tap(_send);
+        await _frames(tester, 3);
+        expect(live.sends(), 0);
+        expect(_there('priceConfirm'), isFalse);
+        expect(_sendEnabled(tester), isFalse, reason: 'and once drawn again the button is off');
+      });
+    }
+
+    testWidgets('THE VERY SEND THAT WAS REFUSED, made by a key and the send tapped in the same frame: the whole gate is asked again, no confirm, the stuck line comes', (WidgetTester tester) async {
+      userPhone = _customer;
+      final _Store store = _Store(rows: <ServiceApplication>[
+        _quote(asCustomer: true, price: 39000, rounds: <Map<String, dynamic>>[_r('contractor', 'counter', price: 39000, note: _note)]),
+      ]);
+      await _pump(tester, _ownApiRow(), _Cubit(store, _customer));
+      await _tap(tester, find.text('سعر آخر'));
+      store.refusal = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'round_turn'});
+      await tester.enterText(_k('priceSheetPrice'), '38000');
+      await tester.enterText(_k('priceSheetMessage'), 'أقل قليلًا');
+      await _settle(tester);
+      await _tap(tester, _send);
+      await _tap(tester, _k('priceConfirmSend'));
+      expect(_k('priceSheetSend'), findsNothing, reason: 'CONTROL: the refused sheet closed');
+      await _tap(tester, find.text('سعر آخر'));
+      await tester.enterText(_k('priceSheetMessage'), 'أقل قليلًا');
+      await _settle(tester);
+      expect(_sendEnabled(tester), isTrue, reason: 'CONTROL: no price yet, so it is not the send that was refused, and the button as drawn is on');
+      await tester.enterText(_k('priceSheetPrice'), '38000');
+      await tester.tap(_send);
+      await _frames(tester, 3);
+      expect(_there('priceConfirm'), isFalse, reason: 'the very send that was refused is not offered again, even from a stale button');
+      expect(store.rounds, isEmpty);
+      await _settle(tester);
+      expect(_there('offerStuckLine'), isTrue);
+    });
+  });
+
   // ------------------------------------------------------------------------------------------------------ a named box adds up to nothing
 
   group('A NAMED BOX THAT WOULD COMPLETE A SUM if its marks were dropped adds up to nothing: the old box read «19,00» as 1900 and the milestones then summed to the price', () {

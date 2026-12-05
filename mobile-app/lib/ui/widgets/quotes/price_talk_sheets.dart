@@ -915,6 +915,7 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
   Future<void> _sendResplit() async {
     final _Numbers? typed = _numbersOrRefuse();
     if (typed == null) return;
+    // The whole gate again, after the named set, as `_send` does (a key and a tap in the same frame).
     if (!_canSend) return;
     setState(() {
       _sending = true;
@@ -949,6 +950,9 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
     if (widget.resplitting) return _sendResplit();
     final _Numbers? typed = _numbersOrRefuse();
     if (typed == null) return;
+    // The button reads the gate when it is DRAWN: a key and a tap in the same frame reach this with the gate of the frame before (goods met it, IN-5). The whole
+    // gate is asked again here, after the named set: the sums, the very send that was refused, the meter's wait.
+    if (!_canSend) return;
     final num price = typed.price;
     if (!widget.accepting) {
       if (price <= 0 || price > kMaxQuotePrice) {
@@ -968,7 +972,6 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
       setState(() => _error = kMessageTooLongLine);
       return;
     }
-    if (!_stagesOk || !_partsOk) return;
     // A new price is confirmed once, in words (LD-2); an acceptance is a price already on the table and is not.
     if (!widget.accepting) {
       setState(() => _error = null);
