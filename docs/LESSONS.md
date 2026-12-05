@@ -4322,3 +4322,9 @@ The cause is in pathwalk's DATES-2027 section above (review-dates F1). What the 
 7. **EXPLAIN against a copy: an override that never mentions the series variable is evaluated once.** `jsonb_populate_record(... || jsonb_build_object('id',
    gen_random_uuid()))` made 150,000 identical ids (the primary key refused); `md5('r'||g)::uuid` is per row. Generated columns cannot be inserted from a record, so the copy
    lists the plain columns. The whole probe (templates, scratch schema, copies) lives in one transaction that ROLLS BACK: `pathwalk/r5Q3-logs/explain.mjs`.
+8. **A helper that reads a row through a door's «hidden» test is wrong the day another lane invents a new way to hide a row.** MC-S2 (0533) cancels a PUBLISHED project by
+   setting `deleted_at` (with `closed` and the mark `cancelled_by_moderator_at`), so the helper's `deleted_at IS NULL` made a cancelled project «no row» and the stale press
+   fell through to the door's 404 instead of `state_changed`. Found at the rebase by reading the three restated functions on a fresh database, not by a failing test; the
+   mark is what tells «a moderator cancelled it» (a row that moved) from «its customer withdrew it» (still no row). The request kind's `seenStatus` enum gets no value for it:
+   no tab lists a cancelled project. And a case written before that change (a takedown leaves «rejected») failed only in the WHOLE file's run, not in the by-name run of
+   the new cases: run the whole file before the first mutant.
