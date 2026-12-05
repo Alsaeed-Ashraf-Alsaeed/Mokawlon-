@@ -6,9 +6,9 @@
 // are driven here as a seller drives them, to hold what the plan says of them: the box keeps the point it is given («4.5», «٤٫٥»), says «{السؤال}: أدخل رقمًا صحيحًا بلا كسور» under itself, and the form
 // is handed NO answer for a fraction (their lanes' call; null until they move the check into the shared one). The goods form is in goods_number_boxes_test.dart.
 //
-// GOODS IN-4 (R66): the goods form's number boxes now KEEP a comma, a space or a second point and name it (`sendsFraction: true`); the PROJECT form stays byte for byte what it was. The last test drives
-// the REAL project page to the specs step and holds its boxes to today's behaviour, typed and pasted: «4,5» is 45, «1.2.3» is 1.23 (pasted: refused whole), a «ريال» question's «10.000» and a decimal's «2.500» are
-// kept as written and read as 10 and 2.5, and none of the new sentences is drawn. A mutant that gives the shared box the new rule everywhere is killed by it.
+// GOODS IN-4 (R66) AND E10 (R88): the goods form's number boxes KEEP a comma, a space or a second point and name it (`sendsFraction: true`), and since E10 the PROJECT form passes it too, so every form that draws
+// `SpecFieldInput` does. The project page's boxes and its step gate are held in request_form_spec_numbers_test.dart, typed and pasted; the pin that stood here («4,5» is 45 on the real project page, the boxes
+// byte for byte as they were) is replaced there, not deleted: its read rows («4 500», «4،500») have successors in that file.
 // THE PROPERTY FORM MOVED (pwR5-PROPNUM-A): it passes `sendsFraction: true` now, and its gate refuses what the box names, so its IN-4 pin («4,5» is 45) is gone from here: its boxes are held in
 // property_form_numbers_test.dart, typed and pasted, refused at the step.
 // Fixtures: backend/etl/fixtures/known-numbers.txt (+966500000001).
@@ -190,79 +190,7 @@ void main() {
     expect(find.textContaining('الخطوة 2 من 6'), findsOneWidget, reason: 'the specs step, or nothing below proves anything');
     expect(_firstInteger, findsWidgets, reason: 'the step asks an integer question');
     final SpecFieldInput q = _asked(tester);
-    expect(q.sendsFraction, isFalse, reason: 'the project form keeps null for a fraction until its lane moves the check');
+    expect(q.sendsFraction, isTrue, reason: 'the project form moved its check into the shared one (goods E10): the box keeps the fraction and the step refuses it by name');
     await _holdsTheSentence(tester, q);
-  });
-
-  /// What the property and request pages' boxes do TODAY with a mark or a second point (goods IN-4, R66: the new rule is the goods form's alone): for the first question of each kind the page draws.
-  /// [asked] are the questions to hold, by key; each is typed and pasted with each row. Nothing is said under a box but the integer question's fraction sentence, and the answer the PAGE holds for the
-  /// question (what it feeds back to the box as `value`, and sends) is the number the dropped text makes: «4,5» is 45, an integer question's «1.23» is no answer, a «ريال» question's «10.000» is 10.
-  Future<void> holdsTodaysBoxes(WidgetTester tester, List<String> asked) async {
-    for (final String key in asked) {
-      final Finder question = find.byWidgetPredicate((Widget w) => w is SpecFieldInput && w.field.key == key, description: 'the question $key');
-      expect(question, findsOneWidget, reason: 'the page asks «$key»');
-      final SpecFieldInput q = tester.widget<SpecFieldInput>(question);
-      expect(q.sendsFraction, isFalse, reason: '$key: the form keeps the box as it was');
-      final Finder box = _boxOf(q);
-      final bool integer = q.field.kind == SpecKind.integer;
-      final bool riyal = q.field.unit == 'ريال';
-      // (input, the box typed, the answer typed, the box pasted, the answer pasted): a paste with a text the box refuses whole leaves the box empty and the question unanswered.
-      final List<(String, String, Object?, String, Object?)> rows = <(String, String, Object?, String, Object?)>[
-        ('4,5', '45', 45, '45', 45),
-        ('4 500', '4500', 4500, '4500', 4500),
-        ('4،500', '4500', 4500, '', null),
-        ('1.2.3', '1.23', integer ? null : 1.23, '', null),
-        if (!integer) ('2.500', '2.500', 2.5, '2.500', 2.5),
-        if (riyal) ('10.000', '10.000', 10, '10.000', 10),
-      ];
-      Object? held() => tester.widget<SpecFieldInput>(question).value;
-      for (final (String, String, Object?, String, Object?) row in rows) {
-        await tester.ensureVisible(box);
-        await tester.pump();
-        await tester.enterText(box, '');
-        await tester.pump();
-        await _type(tester, box, row.$1);
-        expect(tester.widget<TextField>(box).controller!.text, row.$2, reason: '$key typed «${row.$1}»');
-        expect(find.byKey(ValueKey<String>('spec-marks-$key')), findsNothing, reason: '$key typed «${row.$1}»: no new sentence');
-        expect(held(), row.$3, reason: '$key typed «${row.$1}»: the answer the page holds');
-        await tester.enterText(box, '');
-        await tester.pump();
-        await tester.enterText(box, row.$1);
-        await tester.pump();
-        expect(tester.widget<TextField>(box).controller!.text, row.$4, reason: '$key pasted «${row.$1}»');
-        expect(find.byKey(ValueKey<String>('spec-marks-$key')), findsNothing, reason: '$key pasted «${row.$1}»: no new sentence');
-        expect(held(), row.$5, reason: '$key pasted «${row.$1}»: the answer the page holds');
-      }
-    }
-  }
-
-  testWidgets('IN-4 PROJECT (R66): a solar request keeps its boxes as they were: «4,5» is 45, «1.2.3» is 1.23, «10.000» in the monthly bill stays «10.000» and no new sentence is drawn', (WidgetTester tester) async {
-    final String? wasPhone = userPhone;
-    addTearDown(() => userPhone = wasPhone);
-    userPhone = '+966500000001';
-    tester.view.physicalSize = const Size(1080, 4800);
-    tester.view.devicePixelRatio = 2.625;
-    addTearDown(tester.view.reset);
-    final UsersCubit users = UsersCubit();
-    addTearDown(users.close);
-    final UserModel user = UserModel.fromJson(<String, dynamic>{'phone': '+966500000001', 'name': 'سلطان', 'location': 'الرياض'});
-    SharedPreferences.setMockInitialValues(<String, Object>{
-      'requestFormDraft|+966500000001': jsonEncode(<String, dynamic>{
-        'savedAt': DateTime.now().toString(), 'typeKey': 'solar', 'scope': 'supplyAndInstall', 'specs': <String, dynamic>{},
-        'city': 'الرياض', 'locationUrl': '', 'budgetMin': '200000', 'budgetMax': '400000',
-        'services': <dynamic>[], 'isUrgent': false, 'details': 'تركيب ألواح شمسية لفيلا في الرياض وربطها بالشبكة', 'images': <dynamic>[], 'inspiration': <dynamic>[],
-      }),
-    });
-    await tester.pumpWidget(ScreenUtilInit(
-      designSize: const Size(400, 800),
-      builder: (BuildContext context, Widget? _) => MaterialApp(home: RequestFormPage(cubit: users, user: user)),
-    ));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('التالي'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('الخطوة 2 من 6'), findsOneWidget, reason: 'the specs step, or nothing below proves anything');
-    final Finder bill = find.byWidgetPredicate((Widget w) => w is SpecFieldInput && w.field.key == 'solarMonthlyBill');
-    expect(bill, findsOneWidget, reason: 'a solar request asks the monthly bill, a «ريال» question');
-    await holdsTodaysBoxes(tester, <String>['solarMonthlyBill']);
   });
 }

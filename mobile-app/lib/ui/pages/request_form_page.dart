@@ -1057,6 +1057,9 @@ class _RequestFormPageState extends State<RequestFormPage> {
     );
   }
 
+  /// Whether the form already marks the frame [id]: its sentence is on screen, so the box under it stays silent (R48: one sentence).
+  bool _marked(String id) => _shownNow.any((RequestProblem p) => p.frame == id);
+
   /// The moderator's reason, at the top of the first step of a refused project's edit ([RequestFormRejectedEdit]). In
   /// the step's own scroll rather than pinned over the form: it is read once, at the start, and then leaves the room.
   Widget _rejectionReason(String note) {
@@ -1532,6 +1535,8 @@ class _RequestFormPageState extends State<RequestFormPage> {
           value: _specs[field.key],
           enabled: !_busy,
           allowOther: true,
+          sendsFraction: true,
+          alreadyMarked: _marked('spec:${field.key}'),
           onChanged: (Object? v) => setState(() {
             if (v == null) {
               _specs.remove(field.key);
