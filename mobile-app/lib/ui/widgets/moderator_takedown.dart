@@ -33,6 +33,9 @@ const Map<String, String> kTakedownCopy = <String, String>{
   'done': 'تم إخفاء المحتوى',
   'notElevated': 'فعّل صلاحيات الإشراف أولاً',
   'failed': 'تعذر إخفاء المحتوى',
+  // Q3 (the owner, 28 Nov): the content moved since this screen drew it (a colleague decided it, its owner withdrew it, or it is gone), so
+  // nothing was saved. Passive: true whoever moved it. The app's own sentence; the site keeps its own copy of it.
+  'changed': 'تغيّرت حالة هذا المحتوى قبل قرارك — لم يُحفظ قرارك',
 };
 
 /// The reason's bound, the site's: trimmed, at least 3 characters (account_suspend's floor for a
@@ -46,6 +49,12 @@ String? takedownNote(String raw) {
   if (t.runes.length < kTakedownNoteMin) return null;
   return t.runes.length > kTakedownNoteMax ? String.fromCharCodes(t.runes.take(kTakedownNoteMax)) : t;
 }
+
+/// Q3: a takedown the door refused because the content is no longer what the screen drew: it moved since (409 `conflict`, reason `state_changed`: a
+/// colleague decided it, or its owner changed it), or it is gone (404 `not_found`). Nothing was saved, and either way the screen is out of date: one
+/// sentence, [kTakedownCopy] `changed`, and never `failed`, which tells the moderator to try again at a screen that no longer says what is there.
+bool takedownRowMoved(Object e) =>
+    e is ApiException && ((e.code == 'conflict' && e.reason == 'state_changed') || e.code == 'not_found');
 
 /// What is live, and so taken down from its page: an approved property, listing or ad, and an
 /// open request the API names. Anything waiting is decided in its queue; a hired request is past it.
@@ -93,6 +102,10 @@ class ModeratorTakedownButton extends StatelessWidget {
       if (e.code == 'forbidden') {
         ModeratorSession.instance.clear();
         _askToStepUp(context);
+      } else if (takedownRowMoved(e)) {
+        // Q3: the page shows content that is no longer what it drew, so it is left, as on success, after the sentence.
+        showAlertToast(kTakedownCopy['changed']!, context);
+        Navigator.of(context).maybePop();
       } else {
         showAlertToast(kTakedownCopy['failed']!, context);
       }

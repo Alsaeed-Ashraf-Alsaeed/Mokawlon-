@@ -178,6 +178,13 @@ class _QueueHistoryListState<T> extends State<QueueHistoryList<T>> with ReadsAga
       if (!mounted) return;
       setState(() => _busy.remove(index));
       if (_lapsed(e)) return widget.onLapsed();
+      if (takedownRowMoved(e)) {
+        // Q3: the row moved since this tab drew it (a colleague decided it, or it is gone): nothing was saved, the tab is read again so it says
+        // what is there now. Quietly, and not by the success path's own read: the rows stay drawn while it runs.
+        showAlertToast(kTakedownCopy['changed']!, context);
+        _load(_cursor, quiet: true);
+        return;
+      }
       showAlertToast(kTakedownCopy['failed']!, context);
       return;
     }
