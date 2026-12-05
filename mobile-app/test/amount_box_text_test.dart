@@ -340,6 +340,12 @@ void main() {
         expect(_key(_boxHolding('3,800'), '0').text, '38,000');
         expect(_insert(_boxHolding('1,000'), 0, '2').text, '21,000');
         expect(_insert(_boxHolding('1,234'), 3, '9').text, '12,934');
+        // Digits put in BEFORE a mark that regroup it: the common SUFFIX is what lets the edit through (the mutation round of 5 Dec: with no suffix
+        // taken, the old middle runs into the mark and the text was kept as typed, «3412,800», a text the box itself never writes).
+        expect(_insert(_boxHolding('500,000'), 0, '1').text, '1,500,000');
+        final TextEditingValue early = _insert(_boxHolding('3,800'), 1, '412');
+        expect(early.text, '3,412,800');
+        expect(early.selection, const TextSelection.collapsed(offset: 5), reason: 'after «3,412»: four digits are left of the caret');
         expect(_fmt.formatEditUpdate(_boxHolding('38,000'), const TextEditingValue(text: '38,00', selection: TextSelection.collapsed(offset: 5))).text, '3,800');
         expect(over('1,000', '2,000').text, '2,000', reason: 'one digit selected and replaced by another');
         expect(over('1,234,567', '1,834,567').text, '1,834,567');
