@@ -16,6 +16,7 @@ import '../amount_box_text.dart';
 import '../api/api_client.dart';
 import '../api/api_messages.dart';
 import '../api/photo_uploads.dart';
+import '../catalogue/spec_answer_problem.dart';
 import '../form_number_text.dart' show NumberBoxKind;
 import '../text_cut.dart';
 import 'project_schema.dart';
@@ -258,7 +259,7 @@ List<RequestProblem> requestProblems({
         // Not drawn, not sent, not checked (followUpHidden): a follow-up behind a «لا» never holds a step.
         if (followUpHidden(field, specs)) continue;
         final Object? value = specs[field.key];
-        String? problem = validateSpecField(field, value, allowOther: true);
+        String? problem = specAnswerProblem(field, value);
         if (problem == null && value is String) {
           final String? rude = rejects(value);
           if (rude != null) problem = '${field.label}: $rude';

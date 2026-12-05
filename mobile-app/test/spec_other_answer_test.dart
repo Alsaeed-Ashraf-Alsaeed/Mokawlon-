@@ -210,7 +210,11 @@ void main() {
     expect(code('lib/ui/pages/property_form_page.dart'), contains('allowOther: true,'));
     expect(code('lib/ui/pages/listing_form_page.dart'), contains('allowOther: listingAcceptsOther(f),'));
     expect(RegExp(r'allowOther: true\)').allMatches(code('lib/data/projects/project_schema.dart')).length, 2);
-    expect(RegExp(r'allowOther: true\)').allMatches(code('lib/data/properties/property_schema.dart')).length, 1);
+    // The property and project forms' step gates are ONE function since goods E10 (`specAnswerProblem`, moved out of property_schema.dart): it asks for «أخرى» once, and both forms call it.
+    expect(RegExp(r'allowOther: true\)').allMatches(code('lib/data/catalogue/spec_answer_problem.dart')).length, 1);
+    expect(RegExp(r'allowOther: true\)').allMatches(code('lib/data/properties/property_schema.dart')).length, 0, reason: 'the property gate delegates; the rule has one home');
+    expect(code('lib/data/properties/property_schema.dart'), contains('=> specAnswerProblem(field, value);'));
+    expect(code('lib/data/projects/request_draft_rules.dart'), contains('String? problem = specAnswerProblem(field, value);'));
     // The marketplace check passes it for every question that takes one: once, in the one place the goods checks go through.
     expect(RegExp(r'allowOther: other').allMatches(code('lib/data/marketplace/listing_schema.dart')).length, 1);
   });
