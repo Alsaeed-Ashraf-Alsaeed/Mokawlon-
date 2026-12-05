@@ -4,11 +4,12 @@
 //
 // THE PROJECT FORM'S TWO BUDGET BOXES TAKE ARABIC DIGITS (goods AR-BUDGET; the owner, 4 Dec 2026, first-hand: «add arabic numbers everywhere» = every box where a number is TYPED accepts the Arabic-Indic
 // ٠-٩ and the Persian ۰-۹ digits; input only, the display is unchanged; goods/catalogue/DECISIONS.md R74). `_budgetMin` («من») and `_budgetMax` («إلى») were each a `CustomField` with
-// `FilteringTextInputFormatter.digitsOnly` alone, which is `RegExp(r'[0-9]')`: on an Arabic keyboard every keystroke was deleted, so a seller could not type a budget at all. Both now run `LatinDigitsFormatter` first.
+// `FilteringTextInputFormatter.digitsOnly` alone, which is `RegExp(r'[0-9]')`: on an Arabic keyboard every keystroke was deleted, so a seller could not type a budget at all. Both then ran `LatinDigitsFormatter` first.
 // Driven as a seller drives it, through the real RequestFormPage on the phone's face (1080x2400 at 2.625): typed a digit at a time, pasted whole, then the draft the next step writes and the project «أنشر طلبك» hands
 // the cubit. Every expectation is a literal from the owner's rule («١٢٣٤٥» is 12345), never the output of the folding function under test.
-// NOT here: `digitsOnly` also drops a separator, so «10.5» is 105 and «4,5» is 45 (OPEN B20, planned after IN-4: the budget through IN-4's money reader). That is today's behaviour and is pinned below as such, so the day B20
-// lands this file says so by going red on one row, not by passing over it.
+// B20 (goods, 5 Dec 2026) put both boxes on offrw's K1 (`RiyalAmountFormatter`, `readAmountBox`): the digits still fold, the box now GROUPS them as the offer sheet does («١٢٣٤٥» shows «12,345» and is 12345 in the
+// project), a letter is KEPT and named instead of refused, and there is no nine-digit stop. The rows that pinned today's «10.5 is 105» and the nine-digit cut are rewritten or deleted here; every other row of what the
+// boxes read, hold and refuse is in request_form_budget_riyals_test.dart.
 // Fixtures: backend/etl/fixtures/known-numbers.txt (+966500000001).
 import 'dart:convert';
 
@@ -74,8 +75,8 @@ class _Editor extends UsersCubit {
 
 /// One of the two boxes: the hint the box is found by, and the key its text has in the draft and in the body.
 class _Box {
-  const _Box(this.name, this.hint, this.draftKey, this.otherDraftKey, this.isMin);
-  final String name, hint, draftKey, otherDraftKey;
+  const _Box(this.name, this.hint, this.draftKey, this.otherDraftKey, this.isMin, this.label);
+  final String name, hint, draftKey, otherDraftKey, label;
   final bool isMin;
 
   num bodyOf(AskedService s) => isMin ? s.budgetMin : s.budgetMax;
@@ -83,8 +84,8 @@ class _Box {
 }
 
 const List<_Box> _boxes = <_Box>[
-  _Box('MIN «من»', 'من', 'budgetMin', 'budgetMax', true),
-  _Box('MAX «إلى»', 'إلى', 'budgetMax', 'budgetMin', false),
+  _Box('MIN «من»', 'من', 'budgetMin', 'budgetMax', true, 'أقل ميزانية: '),
+  _Box('MAX «إلى»', 'إلى', 'budgetMax', 'budgetMin', false, 'أعلى ميزانية: '),
 ];
 
 AskedService _project() => AskedService(
@@ -132,6 +133,12 @@ Future<void> _paste(WidgetTester tester, _Box b, String text) async {
   await tester.pump();
   await tester.enterText(_boxFinder(b), text);
   await tester.pump();
+}
+
+/// The text of the budget frame's one line, or null when the frame says nothing.
+String? _line(WidgetTester tester) {
+  final Finder f = find.byKey(const ValueKey<String>('request-error-budget'));
+  return f.evaluate().isEmpty ? null : tester.widget<Text>(f).data;
 }
 
 void main() {
@@ -204,16 +211,16 @@ void main() {
   }
 
   for (final _Box b in _boxes) {
-    testWidgets('${b.name}: «١٢٣٤٥» typed on an Arabic keyboard is 12345 in the box, the draft and the project', (WidgetTester tester) async {
+    testWidgets('${b.name}: «١٢٣٤٥» typed on an Arabic keyboard shows «12,345» in the box and the draft, and is 12345 in the project', (WidgetTester tester) async {
       final _Users users = await openAtBudget(tester);
       await _type(tester, b, '١٢٣٤٥');
-      await carries(tester, users, b, shown: '12345', draft: '12345', body: 12345);
+      await carries(tester, users, b, shown: '12,345', draft: '12,345', body: 12345);
     });
 
-    testWidgets('${b.name}: «۵۰۰۰» typed with the Persian digits is 5000 in the box, the draft and the project', (WidgetTester tester) async {
+    testWidgets('${b.name}: «۵۰۰۰» typed with the Persian digits shows «5,000» in the box and the draft, and is 5000 in the project', (WidgetTester tester) async {
       final _Users users = await openAtBudget(tester);
       await _type(tester, b, '۵۰۰۰');
-      await carries(tester, users, b, shown: '5000', draft: '5000', body: 5000);
+      await carries(tester, users, b, shown: '5,000', draft: '5,000', body: 5000);
     });
 
     testWidgets('${b.name}: «١2٣» pasted, the two alphabets mixed, is 123', (WidgetTester tester) async {
@@ -228,57 +235,66 @@ void main() {
       await carries(tester, users, b, shown: '750', draft: '750', body: 750);
     });
 
-    testWidgets('${b.name}: a letter is still refused, alone and between Arabic digits', (WidgetTester tester) async {
+    testWidgets('${b.name}: a letter is KEPT and named, alone and between Arabic digits: the send is refused', (WidgetTester tester) async {
       final _Users users = await openAtBudget(tester);
       await _type(tester, b, 'abc');
-      expect(_shown(tester, b), '', reason: 'a letter got into a number box');
-      await _type(tester, b, 'ج');
-      expect(_shown(tester, b), '', reason: 'an Arabic letter got into a number box');
+      expect(_shown(tester, b), 'abc', reason: 'a letter is kept as typed, never dropped');
+      expect(_line(tester), '${b.label}اكتب المبلغ بالأرقام فقط', reason: 'a text that is no number is named at once');
+      await _paste(tester, b, '');
+      expect(_line(tester), isNull, reason: 'the line goes with the text');
       await _type(tester, b, '١a٢');
-      await carries(tester, users, b, shown: '12', draft: '12', body: 12);
-    });
-
-    testWidgets('${b.name}: the nine-digit limit holds for Arabic digits: a tenth typed is refused, and ten pasted keep nine', (WidgetTester tester) async {
-      await openAtBudget(tester);
-      await _type(tester, b, '١٢٣٤٥٦٧٨٩');
-      expect(_shown(tester, b), '123456789', reason: 'nine Arabic digits are nine digits');
-      await _type(tester, b, '٠');
-      expect(_shown(tester, b), '123456789', reason: 'a tenth Arabic digit was taken');
-      // Flutter's own length limit refuses a paste outright into a box already at its limit, so the box is emptied between the three.
-      await _paste(tester, b, '');
-      await _paste(tester, b, '٩٨٧٦٥٤٣٢١٠');
-      expect(_shown(tester, b), '987654321', reason: 'ten Arabic digits pasted were not cut to nine');
-      await _paste(tester, b, '');
-      await _paste(tester, b, '۱۲۳۴۵۶۷۸۹۰');
-      expect(_shown(tester, b), '123456789', reason: 'ten Persian digits pasted were not cut to nine');
-      // The limit counts the digits the filter leaves, not the characters pasted (head review A1): a limit run before the
-      // filter would cut «12,500,000» (10 characters) to «12,500,00» and leave 1250000, a tenth of the budget, without a word.
-      await _paste(tester, b, '');
-      await _paste(tester, b, '12,500,000');
-      expect(_shown(tester, b), '12500000', reason: 'the nine-digit limit counted the pasted commas');
+      expect(_shown(tester, b), '1a2', reason: 'the Arabic digits fold, the letter stays');
+      expect(_line(tester), '${b.label}اكتب المبلغ بالأرقام فقط');
+      await tester.tap(find.text('التالي'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('الخطوة 5 من 6'), findsOneWidget, reason: 'a held box does not go on');
+      expect(users.published, isEmpty);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('${b.name}: B20, today\'s behaviour (not the owner\'s rule): a separator is dropped, so «10.5» is 105 and «4,5» is 45', (WidgetTester tester) async {
-      await openAtBudget(tester);
-      await _type(tester, b, '10.5');
-      expect(_shown(tester, b), '105', reason: 'OPEN B20: when the budget moves to IN-4\'s money reader this row changes with it');
-      await _paste(tester, b, '٤,٥');
-      expect(_shown(tester, b), '45', reason: 'OPEN B20: the Arabic digits fold and the separator is dropped, as before');
+    testWidgets('${b.name}: there is no nine-digit stop: nine Arabic digits are over the ceiling and named, a tenth is kept, ten pasted are kept', (WidgetTester tester) async {
+      final _Users users = await openAtBudget(tester);
+      const String tooBig = 'أقل ميزانية أكبر من المسموح — 100,000,000 ريال كحد أقصى';
+      final String tooBigHere = b.isMin ? tooBig : 'أعلى ميزانية أكبر من المسموح — 100,000,000 ريال كحد أقصى';
+      await _type(tester, b, '١٢٣٤٥٦٧٨٩');
+      expect(_shown(tester, b), '123,456,789', reason: 'nine Arabic digits are nine digits, grouped');
+      expect(_line(tester), tooBigHere, reason: '123,456,789 is over the 100,000,000 ceiling');
+      await _type(tester, b, '٠');
+      expect(_shown(tester, b), '1,234,567,890', reason: 'a tenth Arabic digit is KEPT (it used to be refused, then cut to nine)');
+      await _paste(tester, b, '');
+      await _paste(tester, b, '٩٨٧٦٥٤٣٢١٠');
+      expect(_shown(tester, b), '9,876,543,210', reason: 'ten Arabic digits pasted into an empty box are kept (never cut to nine) and grouped as a paste that brings no marks of its own is');
+      expect(_line(tester), tooBigHere);
+      await _paste(tester, b, '');
+      await _paste(tester, b, '۱۲۳۴۵۶۷۸۹۰');
+      expect(_shown(tester, b), '1,234,567,890', reason: 'ten Persian digits pasted are kept, never cut to nine');
+      expect(_line(tester), tooBigHere);
+      await _paste(tester, b, '');
+      await _paste(tester, b, '12,500,000');
+      expect(_shown(tester, b), '12,500,000', reason: 'a pasted grouping the reader reads is kept as it came');
+      expect(_line(tester), isNull, reason: '12,500,000 is within the ceiling');
+      await tester.tap(find.text('التالي'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('الخطوة 6 من 6'), findsOneWidget);
+      await tester.tap(find.text('أنشر طلبك'));
+      await tester.pumpAndSettle();
+      expect(users.published, hasLength(1));
+      expect(b.bodyOf(users.published.single), 12500000, reason: 'the pasted 12,500,000 is the budget, not a tenth of it');
+      expect(tester.takeException(), isNull);
     });
   }
 
-  testWidgets('BOTH BOXES TOGETHER: «٧٥٠٠٠٠» and «۱٥٠٠٠٠٠» typed one after the other are 750000 and 1500000 in the draft and the project', (WidgetTester tester) async {
+  testWidgets('BOTH BOXES TOGETHER: «٧٥٠٠٠٠» and «۱٥٠٠٠٠٠» typed one after the other show «750,000» and «1,500,000» in the boxes and the draft, and are 750000 and 1500000 in the project', (WidgetTester tester) async {
     final _Users users = await openAtBudget(tester);
     await _type(tester, _boxes[0], '٧٥٠٠٠٠');
     await _type(tester, _boxes[1], '۱٥۰۰۰۰۰');
-    expect(_shown(tester, _boxes[0]), '750000');
-    expect(_shown(tester, _boxes[1]), '1500000');
+    expect(_shown(tester, _boxes[0]), '750,000');
+    expect(_shown(tester, _boxes[1]), '1,500,000');
     await tester.tap(find.text('التالي'));
     await tester.pumpAndSettle();
     final Map<String, dynamic> saved = jsonDecode((await SharedPreferences.getInstance()).getString(_key)!) as Map<String, dynamic>;
-    expect(saved['budgetMin'], '750000');
-    expect(saved['budgetMax'], '1500000');
+    expect(saved['budgetMin'], '750,000');
+    expect(saved['budgetMax'], '1,500,000');
     await tester.tap(find.text('أنشر طلبك'));
     await tester.pumpAndSettle();
     expect(users.published, hasLength(1));
@@ -287,14 +303,14 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('AN EDIT of a project shows its stored budget as it was stored, and saves it unchanged', (WidgetTester tester) async {
+  testWidgets('AN EDIT of a project shows its stored budget grouped, and saves it unchanged', (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     final _Editor users = _Editor();
     await pumpForm(tester, users, existing: _project());
     expect(find.textContaining('الخطوة 1 من 6'), findsOneWidget);
     await toStep(tester, 5);
-    expect(_shown(tester, _boxes[0]), '750000', reason: 'the stored minimum, in Latin digits as it was stored');
-    expect(_shown(tester, _boxes[1]), '1500000', reason: 'the stored maximum');
+    expect(_shown(tester, _boxes[0]), '750,000', reason: 'the stored minimum, in Latin digits, grouped as the box writes it');
+    expect(_shown(tester, _boxes[1]), '1,500,000', reason: 'the stored maximum');
     await tester.tap(find.text('التالي'));
     await tester.pumpAndSettle();
     expect(find.textContaining('الخطوة 6 من 6'), findsOneWidget);

@@ -27,11 +27,11 @@ import '../../styles/app_theme.dart';
 import '../../styles/my_style.dart';
 import '../widgets/properties/location_picker.dart';
 import '../widgets/place_picker.dart';
-import '../widgets/auth/auth_widgets.dart' show LatinDigitsFormatter;
 import '../widgets/custom_textformfield.dart';
 import '../widgets/home/profile_section.dart';
 import '../widgets/marked_field.dart';
 import '../widgets/properties/spec_field_input.dart';
+import '../widgets/quotes/riyal_amount_box.dart' show RiyalAmountFormatter;
 import '../widgets/request/site_photos.dart';
 import '../widgets/request/trade_picker.dart';
 import '../widgets/reviews/review_words_limit.dart' show CodePointLimit;
@@ -232,9 +232,9 @@ class _RequestFormPageState extends State<RequestFormPage> {
       locationUrl: existing?.locationUrl ?? '',
     );
     _budgetMin = TextEditingController(
-        text: _money(existing?.budgetMin ?? widget.initialBudgetMin));
+        text: requestBudgetBoxText(existing?.budgetMin ?? widget.initialBudgetMin));
     _budgetMax = TextEditingController(
-        text: _money(existing?.budgetMax ?? widget.initialBudgetMax));
+        text: requestBudgetBoxText(existing?.budgetMax ?? widget.initialBudgetMax));
 
     if (existing != null) {
       if (kProjectTypes.containsKey(existing.projectType)) {
@@ -283,8 +283,6 @@ class _RequestFormPageState extends State<RequestFormPage> {
     _typeSearch.dispose();
     super.dispose();
   }
-
-  static String _money(num value) => value <= 0 ? '' : value.toInt().toString();
 
   // ------------------------------------------------------------------ drafts
 
@@ -400,8 +398,8 @@ class _RequestFormPageState extends State<RequestFormPage> {
           ..lat = (d['lat'] as num).toDouble()
           ..lng = (d['lng'] as num).toDouble();
       }
-      _budgetMin.text = (d['budgetMin'] ?? '').toString();
-      _budgetMax.text = (d['budgetMax'] ?? '').toString();
+      _budgetMin.text = requestBudgetDraftText((d['budgetMin'] ?? '').toString());
+      _budgetMax.text = requestBudgetDraftText((d['budgetMax'] ?? '').toString());
       // Checked against the restored type: the old form could save another type's trades.
       _services = tradesFromSaved(saved: _strings(d['services']), type: kProjectTypes[_typeKey], max: _Limits.trades);
       _isUrgent = d['isUrgent'] == true;
@@ -432,8 +430,8 @@ class _RequestFormPageState extends State<RequestFormPage> {
         ..lat = null
         ..lng = null
         ..locationUrl = '';
-      _budgetMin.text = _money(widget.initialBudgetMin);
-      _budgetMax.text = _money(widget.initialBudgetMax);
+      _budgetMin.text = requestBudgetBoxText(widget.initialBudgetMin);
+      _budgetMax.text = requestBudgetBoxText(widget.initialBudgetMax);
       _services = <String>[...widget.initialServices.take(_Limits.trades)];
       _isUrgent = false;
       _details.text = widget.initialDetails ?? '';
@@ -668,8 +666,8 @@ class _RequestFormPageState extends State<RequestFormPage> {
       applicationsCount: offers,
       views: widget.existing?.views ?? 0,
       services: _services,
-      budgetMin: num.tryParse(_budgetMin.text.trim()) ?? 0,
-      budgetMax: num.tryParse(_budgetMax.text.trim()) ?? 0,
+      budgetMin: budgetBoxValue(_budgetMin.text),
+      budgetMax: budgetBoxValue(_budgetMax.text),
       images: _images.urls,
       inspirationImages: _inspiration.urls,
       isUrgent: _isUrgent,
@@ -1046,9 +1044,11 @@ class _RequestFormPageState extends State<RequestFormPage> {
   /// stays — so a text field inside keeps its state and its cursor as it turns red or back, and the
   /// field does not move under the customer's finger as they fix it.
   Widget _framed(String id, Widget child) {
-    final List<String> said = <String>[
-      for (final RequestProblem p in _shownNow) if (p.frame == id) p.message,
-    ];
+    // The budget frame also says, live, what its two boxes hold that no number can be read from: the same lines the step's gate gives, each once.
+    final List<RequestProblem> here = id == 'budget'
+        ? requestBudgetFrameProblems(shown: _shownNow, budgetMin: _budgetMin.text, budgetMax: _budgetMax.text)
+        : <RequestProblem>[for (final RequestProblem p in _shownNow) if (p.frame == id) p];
+    final List<String> said = <String>[for (final RequestProblem p in here) p.message];
     return MarkedFrame(
       frameKey: _frames.putIfAbsent(id, () => GlobalKey(debugLabel: 'request-$id')),
       message: said.isEmpty ? null : said.join('\n'),
@@ -1648,16 +1648,15 @@ class _RequestFormPageState extends State<RequestFormPage> {
           Expanded(
             child: CustomField(
               height: 52.h,
-              maxLength: 9,
               controller: _budgetMin,
               focusNode: _budgetMinFocus,
               onChanged: (_) => setState(() {}),
               enabled: !_busy,
               keyType: TextInputType.number,
-              inputFormatters: <TextInputFormatter>[
-                const LatinDigitsFormatter(),
-                FilteringTextInputFormatter.digitsOnly,
-              ],
+              inputFormatters: const <TextInputFormatter>[RiyalAmountFormatter()],
+              // Digits stay left-to-right inside the RTL form, as in the offer sheet.
+              textDirection: TextDirection.ltr,
+              textAlign: TextAlign.right,
               hint: 'من',
               onTap: () => adjustCursor(_budgetMin, setState),
             ),
@@ -1666,16 +1665,14 @@ class _RequestFormPageState extends State<RequestFormPage> {
           Expanded(
             child: CustomField(
               height: 52.h,
-              maxLength: 9,
               controller: _budgetMax,
               focusNode: _budgetMaxFocus,
               onChanged: (_) => setState(() {}),
               enabled: !_busy,
               keyType: TextInputType.number,
-              inputFormatters: <TextInputFormatter>[
-                const LatinDigitsFormatter(),
-                FilteringTextInputFormatter.digitsOnly,
-              ],
+              inputFormatters: const <TextInputFormatter>[RiyalAmountFormatter()],
+              textDirection: TextDirection.ltr,
+              textAlign: TextAlign.right,
               hint: 'إلى',
               onTap: () => adjustCursor(_budgetMax, setState),
             ),
