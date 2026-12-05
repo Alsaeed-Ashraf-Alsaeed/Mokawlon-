@@ -6,6 +6,8 @@
 //  - every filter alone, and ANDed with another; a province (regionId) is every city in it, not its seat alone;
 //  - `q` is letters: case, hamza forms of the alef, ى/ي, ة/ه and the short-vowel marks do not matter; the licence and
 //    فال numbers are searched; `%` and `_` match themselves and widen nothing;
+//  - `q` is digits too (owner, 4 Dec 2026, «add arabic numbers everywhere»): ٠-٩ and ۰-۹ are 0-9, in what is typed and
+//    in the title, the owner's name and the two licence numbers, and in the two alphabetical sorts;
 //  - every sort, the alphabetical ones by the search's own fold (أ إ ا are one letter, upper and lower case are one letter), prices with
 //    the unpriced last, and a tie broken by id;
 //  - `total` counts what matches, capped at a thousand with `totalCapped`;
@@ -242,6 +244,80 @@ describe('the pending queue, narrowed (owner, 10 Nov 2026)', () => {
     assert.deepEqual(await ask(q('zzz-no-such')), []);
   });
 
+  // The digits of a script, written out from code points: the fixture's numbers are ASCII and the typing is not.
+  const written = (str: string, zero: number) => str.replace(/[0-9]/g, (d) => String.fromCharCode(zero + Number(d)));
+  const arabicIndic = (str: string) => written(str, 0x0660);
+  const persian = (str: string) => written(str, 0x06F0);
+
+  test('q is digits too: ٠-٩ and ۰-۹ find a licence stored in 0-9 (owner, 4 Dec 2026, «add arabic numbers everywhere»)', async (t) => {
+    if (needDb(t)) return;
+    assert.deepEqual(await ask(q('adv-100')), ['r1'], 'CONTROL: the number as it is stored');
+    // the advert licence, r1 «ADV-100»: Arabic-Indic, Persian, and both with ASCII in one needle
+    assert.deepEqual(await ask(q(`adv-${arabicIndic('100')}`)), ['r1'], 'Arabic-Indic digits');
+    assert.deepEqual(await ask(q(`adv-${persian('100')}`)), ['r1'], 'Persian digits');
+    assert.deepEqual(await ask(q(`ADV-${arabicIndic('1')}0${persian('0')}`)), ['r1'], 'two scripts and ASCII in one needle, and upper case');
+    assert.deepEqual(await ask(q(arabicIndic('100'))), ['r1', 'r4'].sort(), 'the digits alone: the licence and the «100%» title');
+    // the فال licence, r3 «FAL-77»
+    assert.deepEqual(await ask(q(`fal-${arabicIndic('77')}`)), ['r3'], 'Arabic-Indic, in the فال number');
+    assert.deepEqual(await ask(q(`FAL-${persian('77')}`)), ['r3'], 'Persian, in the فال number');
+    // a digit that is not there finds nothing, in any script
+    assert.deepEqual(await ask(q(`adv-${arabicIndic('101')}`)), []);
+    assert.deepEqual(await ask(q(`adv-${persian('101')}`)), []);
+    // a percent sign typed after the number is still a literal percent: no column holds «adv-100%»
+    assert.deepEqual(await ask(q(`adv-${arabicIndic('100')}%`)), [], 'a percent sign after the number is still a literal percent');
+  });
+
+  test('a title or an owner\'s name that HOLDS Arabic-Indic or Persian digits is found by 0-9, and the sorts fold them', async (t) => {
+    if (needDb(t)) return;
+    // The cases are inserted for this test and removed after it, as the cap test does: the fixture's six rows are the
+    // other tests' to count. dg-1 and dg-2 hold digits in a title; dg-3 and dg-4 are told apart by a digit at the start of
+    // the title, and dg-5 and dg-6 by one at the start of the owner's name.
+    await etl(async () => {
+      const acc = async (tag: string, name: string) => (await owner!.query(
+        'INSERT INTO accounts (legacy_phone, name, is_canary) VALUES ($1, $2, true) RETURNING id', [TAG + tag, name])).rows[0].id as string;
+      const low = await acc('dg-owner-low', `${arabicIndic('2')} zzowner`);
+      const high = await acc('dg-owner-high', '3 zzowner');
+      const base = (await owner!.query('SELECT id FROM accounts WHERE legacy_phone = $1', [`${TAG}A`])).rows[0].id as string;
+      const rows: Array<[string, string, string]> = [
+        ['dg-1', `عمارة ${arabicIndic('739')} الشمالية`, base],
+        ['dg-2', `برج ${persian('846')} الغربي`, base],
+        ['dg-3', `${arabicIndic('2')} zzsort`, base],
+        ['dg-4', '3 zzsort', base],
+        ['dg-5', 'عقار الأرقام الأول', low],
+        ['dg-6', 'عقار الأرقام الثاني', high],
+      ];
+      for (const [slug, title, who] of rows) {
+        await owner!.query(
+          `INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group, status, posted_at, updated_at)
+           VALUES ($1, $2, $3, 'apartment', 'wantedBuy', 'wanted', 'pending', now(), now())`, [who, TAG + slug, title]);
+      }
+    });
+    try {
+      // the title, stored in Arabic-Indic and in Persian digits, found by ASCII, by its own script, and by the other one
+      assert.deepEqual(await ask(q('739')), ['dg-1'], 'ASCII finds Arabic-Indic digits in a title');
+      assert.deepEqual(await ask(q(arabicIndic('739'))), ['dg-1'], 'its own script');
+      assert.deepEqual(await ask(q(persian('739'))), ['dg-1'], 'the other script');
+      assert.deepEqual(await ask(q('846')), ['dg-2'], 'ASCII finds Persian digits in a title');
+      assert.deepEqual(await ask(q(persian('846'))), ['dg-2'], 'its own script');
+      assert.deepEqual(await ask(q(arabicIndic('846'))), ['dg-2'], 'the other script');
+      assert.deepEqual(await ask(q(`${arabicIndic('7')}3${persian('9')}`)), ['dg-1'], 'two scripts and ASCII in one needle');
+      assert.deepEqual(await ask(q('740')), [], 'a number that is in no title finds nothing');
+      // the owner's name
+      assert.deepEqual(await ask(q('2 zzowner')), ['dg-5'], 'ASCII finds an owner whose name holds an Arabic-Indic digit');
+      assert.deepEqual(await ask(q(persian('2 zzowner'))), ['dg-5'], 'Persian finds it too');
+      // the sorts: the digit's VALUE orders it, not its code point. Raw in the "C" collation «3» (U+0033) comes before
+      // «٢» (U+0662), the other way round from the fold.
+      assert.deepEqual(await ask(`${q('zzsort')}&sort=titleAsc`), ['dg-3', 'dg-4'], 'titleAsc: ٢ before 3');
+      assert.deepEqual(await ask(`${q('zzsort')}&sort=titleDesc`), ['dg-4', 'dg-3'], 'titleDesc: 3 before ٢');
+      assert.deepEqual(await ask(`${q('zzowner')}&sort=ownerAsc`), ['dg-5', 'dg-6'], 'ownerAsc: ٢ before 3');
+    } finally {
+      await etl(async () => {
+        await owner!.query('DELETE FROM properties WHERE slug LIKE $1', [`${TAG}dg-%`]);
+        await owner!.query('DELETE FROM accounts WHERE legacy_phone LIKE $1', [`${TAG}dg-owner-%`]);
+      });
+    }
+  });
+
   test('LIKE\'s own characters in q match themselves and widen nothing', async (t) => {
     if (needDb(t)) return;
     assert.deepEqual(await ask(q('%')), ['r4'], 'only the title with a percent sign in it');
@@ -373,12 +449,24 @@ describe('what the route refuses', () => {
 describe('the fold', () => {
   test('TypeScript (what was typed) and SQL (the column) fold alike, or a column would match nothing it should', async (t) => {
     if (needDb(t)) return;
-    const samples = ['أَحْمَد', 'إبراهيم', 'آمنة', 'مدرسة', 'على', 'عـــلي', 'SARA ali', 'ميّادة', 'ABC-100', 'شقّة', 'ابراج'];
+    // The digits of both scripts (owner, 4 Dec 2026, «add arabic numbers everywhere»), alone, among letters and marks, and
+    // in the one licence number typed three ways. The two are compared on what the column and the needle each produce.
+    const arabicIndicDigits = String.fromCharCode(...Array.from({ length: 10 }, (_, i) => 0x0660 + i));
+    const persianDigits = String.fromCharCode(...Array.from({ length: 10 }, (_, i) => 0x06F0 + i));
+    const samples = ['أَحْمَد', 'إبراهيم', 'آمنة', 'مدرسة', 'على', 'عـــلي', 'SARA ali', 'ميّادة', 'ABC-100', 'شقّة', 'ابراج',
+      arabicIndicDigits, persianDigits, `${arabicIndicDigits}${persianDigits}0123456789`, '7200012345',
+      'ADV-١٠٠', 'FAL-۷۷', 'عمارة ٧٣٩ الشمالية', 'برج ۸۴۶ الغربي', 'شقّة ٣ غُرف ۴ و 5', 'ٱلْمِلْقَى ١٢', '٪٫٬', 'x۰٠0y'];
     for (const s of samples) {
       const sql = (await owner!.query(`SELECT ${searchKeySql('$1::text')} AS k`, [s])).rows[0].k as string;
       assert.equal(sql, searchKey(s), JSON.stringify(s));
     }
     assert.equal(searchKey('  أَحمَد  '), 'احمد');
+    assert.equal(searchKey(arabicIndicDigits), '0123456789');
+    assert.equal(searchKey(persianDigits), '0123456789');
+    // read from the database itself, not only compared with the needle: the column's fold of each script is 0-9
+    for (const d of [arabicIndicDigits, persianDigits]) {
+      assert.equal((await owner!.query(`SELECT ${searchKeySql('$1::text')} AS k`, [d])).rows[0].k, '0123456789');
+    }
   });
 });
 

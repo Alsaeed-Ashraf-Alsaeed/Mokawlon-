@@ -40,7 +40,7 @@ const EXCEPTIONS = new Map<string, string>([
   // pfields batch 4: the one reading of a board's `spec` filter against the catalogue, the API's for G1 and G3 and
   // the website's when its board calls listProperties in-process — two readers would be two meanings of one filter.
   ['property-spec-filter.ts', 'the one reading of a board\'s spec filter against the catalogue, the API\'s and the website\'s — two readers that check a filter differently are one board with two meanings'],
-  ['search-key.ts', 'the one fold of Arabic letters a search reads with (أ إ آ، ى، ة، the marks, case), in TypeScript for what was typed and as SQL text for the column — two folds that differ are a search that finds nothing it should, so the route and the query share ONE (admin property queue, 10 Nov)'],
+  ['search-key.ts', 'the one fold of Arabic letters and digits a search reads with (أ إ آ، ى، ة، the marks, case, ٠-٩ and ۰-۹ as 0-9), in TypeScript for what was typed and as SQL text for the column — two folds that differ are a search that finds nothing it should, so the route and the query share ONE (admin property queue, 10 Nov)'],
   // `actor.ts` (11a) and `auth.ts` (11b) were declared here until 11c's routes served
   // them, and the both-ways check forced them out. Both now meet the rule: `auth.ts` as a
   // WRITE, `actor.ts` as a served module that runs the transaction's own statements
