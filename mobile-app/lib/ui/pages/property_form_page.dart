@@ -11,6 +11,8 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data.dart';
+import '../../data/arabic_text.dart' show toLatinDigits;
+import '../../data/form_number_text.dart';
 import '../../data/places.dart' show Districts;
 import '../../data/api/api_messages.dart';
 import '../../data/api/photo_uploads.dart';
@@ -19,6 +21,7 @@ import '../../data/models/property_model.dart';
 import '../../data/nafath/nafath_gate.dart';
 import '../../data/nafath/nafath_mfa.dart';
 import '../../data/properties/maps_config.dart';
+import '../../data/properties/property_number_boxes.dart';
 import '../../data/properties/property_schema.dart';
 import '../../data/rega/rega_checks.dart';
 import '../../logic/moderation/content_filter.dart';
@@ -31,6 +34,8 @@ import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/custom_textformfield.dart';
 import '../widgets/home/profile_section.dart';
+import '../widgets/latin_digits_formatter.dart';
+import '../widgets/marketplace/form_number_formatter.dart';
 import '../widgets/properties/location_picker.dart';
 import '../widgets/properties/property_card.dart';
 import '../widgets/properties/spec_field_input.dart';
@@ -165,6 +170,10 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
   /// The account's FAL, as [FalCheckCard] last read or checked it; null until then.
   FalView? _fal;
 
+  /// A licence number as it is checked and sent: the digits of every script as 0-9 (an Arabic keyboard types ٧٠٠…, and the server does not fold them: it refused them), trimmed. The box folds them
+  /// as they are typed ([LatinDigitsFormatter]); a draft or an advert that was stored with others shows as it was stored and is read through here, at the check and at the send.
+  static String _licenceOf(TextEditingController c) => toLatinDigits(c.text).trim();
+
   String get _adKey => '${_adLicense.text.trim()}|$_typeKey|${_location.city.trim()}';
 
   /// The check the edited advertisement already holds stands while the number, the type and the city are its own
@@ -174,7 +183,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
     return e != null &&
         e.adLicenceChecked &&
         !e.isLicenceExpired &&
-        e.adLicenseNumber.trim() == _adLicense.text.trim() &&
+        e.adLicenseNumber.trim() == _licenceOf(_adLicense) &&
         e.propertyType == _typeKey &&
         e.city.trim() == _location.city.trim();
   }
@@ -199,7 +208,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
 
   Future<void> _checkAdLicence() async {
     FocusScope.of(context).unfocus();
-    final String number = _adLicense.text.trim();
+    final String number = _licenceOf(_adLicense);
     if (number.isEmpty || _typeKey == null) {
       setState(() => _adAnswer = 'أدخل رقم ترخيص الإعلان أولًا');
       return;
@@ -296,7 +305,10 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
     final AreaQuestion? q = _areaQuestion;
     if (q == null) return null;
     final String text = _area.text.trim();
-    final num? area = text.isEmpty ? null : num.tryParse(text);
+    // What the box holds and the reader names (a comma, a second point, a third decimal: the column holds two places) is said by name, never read as another number.
+    final String? named = text.isEmpty ? null : propertyBoxSentence(text, NumberBoxKind.measure, q.label, twoPlaces: true);
+    if (named != null) return named;
+    final num? area = text.isEmpty ? null : propertyBoxNumber(text, NumberBoxKind.measure, twoPlaces: true);
     if (text.isNotEmpty && (area == null || area < 0 || area > 10000000)) {
       return 'أدخل مساحة صحيحة بالمتر المربع';
     }
@@ -307,7 +319,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
   /// The area this write sends. A type with no area question sends none, except that an edit of the same type keeps
   /// the area the advert already holds, unseen, as the server keeps the answers a type no longer asks (batch 3a).
   num get _areaToSend {
-    if (_areaQuestion != null) return num.tryParse(_area.text.trim()) ?? 0;
+    if (_areaQuestion != null) return propertyBoxNumber(_area.text, NumberBoxKind.measure, twoPlaces: true) ?? 0;
     final Property? existing = widget.existing;
     return existing != null && existing.propertyType == _typeKey ? existing.area : 0;
   }
@@ -472,24 +484,17 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
     final Property? existing = widget.existing;
     _title = TextEditingController(text: existing?.title ?? '');
     _description = TextEditingController(text: existing?.description ?? '');
-    _price = TextEditingController(
-        text: existing == null || existing.price <= 0
-            ? ''
-            : existing.price.toInt().toString());
-    _area = TextEditingController(
-        text: existing == null || existing.area <= 0
-            ? ''
-            : existing.area.toInt().toString());
+    // With the places the advert holds (the columns hold two): 4500.46 opens as 4500.46, and an edit that does not touch the box sends it back as it was. It was cut to whole riyals and metres.
+    _price = TextEditingController(text: existing == null || existing.price <= 0 ? '' : plainBoxNumber(existing.price));
+    _area = TextEditingController(text: existing == null || existing.area <= 0 ? '' : plainBoxNumber(existing.area));
     // No field asks for it any more (owner, 10 Nov 2026: contact is through the app only): a new
     // advert carries none, and an edit re-sends the stored one.
     _contact = TextEditingController(text: existing?.contactPhone ?? '');
     // A lapsed licence never carries over — see the class doc.
     final bool freshLicence = existing?.isLicenceExpired ?? false;
-    _adLicense = TextEditingController(
-        text: freshLicence ? '' : (existing?.adLicenseNumber ?? ''));
+    _adLicense = TextEditingController(text: freshLicence ? '' : existing?.adLicenseNumber ?? '');
     _falLicense = TextEditingController(text: existing?.falLicenseNumber ?? '');
-    _extraLicense =
-        TextEditingController(text: existing?.extraLicenseNumber ?? '');
+    _extraLicense = TextEditingController(text: existing?.extraLicenseNumber ?? '');
     _rightsNotes = TextEditingController(text: existing?.rightsNotes ?? '');
     if (existing != null) {
       _typeKey =
@@ -751,7 +756,10 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
       case 3:
         final String priceText = _price.text.trim();
         if (priceText.isNotEmpty) {
-          final num? price = num.tryParse(priceText);
+          // What the box holds and the reader names (a comma, a second point, a third decimal of a «ريال» box) is said by name, never read as another number.
+          final String? named = propertyBoxSentence(priceText, NumberBoxKind.money, _priceLabel);
+          if (named != null) return named;
+          final num? price = propertyBoxNumber(priceText, NumberBoxKind.money);
           if (price == null || price < 0 || price > 100000000000) {
             return 'أدخل سعرًا صحيحًا بالريال، أو اتركه فارغًا («على السوم»)';
           }
@@ -896,18 +904,18 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
       lng: _location.lng,
       locationUrl: _location.locationUrl.trim(),
       area: _areaToSend,
-      price: num.tryParse(_price.text.trim()) ?? 0,
+      price: propertyBoxNumber(_price.text, NumberBoxKind.money) ?? 0,
       priceNegotiable: _negotiable,
       images: _isWanted ? <String>[] : _images.urls,
       uploadIds: _isWanted ? const <String?>[] : _images.uploadIds,
       specs: _askedSpecs,
-      adLicenseNumber: _isWanted ? '' : _adLicense.text.trim(),
+      adLicenseNumber: _isWanted ? '' : _licenceOf(_adLicense),
       // REGA's end date comes from the check, on the server; the edit of a standing check names none.
       adLicenseExpiry: '',
       adLicenceCheckId: _isWanted || _adCheckStands || !_adCheckFits ? null : _adCheck!.checkId,
       // A broker's FAL is the account's, checked once; only an old «مفوّض» advertisement sends a typed one.
-      falLicenseNumber: _role == AdvertiserRole.agent ? _falLicense.text.trim() : '',
-      extraLicenseNumber: _extraLicense.text.trim(),
+      falLicenseNumber: _role == AdvertiserRole.agent ? _licenceOf(_falLicense) : '',
+      extraLicenseNumber: _licenceOf(_extraLicense),
       hasDisputes: _hasDisputes,
       rightsNotes: _rightsNotes.text.trim(),
       // An edit keeps its original date — no queue jumping; the run restarts.
@@ -1235,6 +1243,30 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
     );
   }
 
+  /// The price box's own name: the amount of a rent, or the price.
+  String get _priceLabel => _offer?.group == PropertyOfferGroup.rent ? 'قيمة الإيجار' : 'السعر';
+
+  /// The sentence under a number box that KEEPS what it cannot read (a comma, a second point, a third decimal), or nothing: the shared reader's words ([propertyBoxSentence]), the same the step's gate
+  /// refuses with. It reads the box's controller itself, so it is there from the first frame for a restored text and goes the moment the text is mended, whoever rebuilds the page.
+  Widget _numberSentence(TextEditingController controller, NumberBoxKind kind, String label, Key key, {bool twoPlaces = false}) {
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (BuildContext context, Widget? _) {
+        final String? words = propertyBoxSentence(controller.text, kind, label, twoPlaces: twoPlaces);
+        if (words == null) return const SizedBox.shrink();
+        return Padding(
+          padding: EdgeInsets.only(top: 4.h),
+          child: Text(
+            words,
+            key: key,
+            textAlign: TextAlign.start,
+            style: TextStyle(fontSize: 11.5.r, height: 1.5, color: const Color(0xFFB3261E)),
+          ),
+        );
+      },
+    );
+  }
+
   /// The line under the price: what the amount is under the chosen offer, and that an empty one reads «على السوم».
   String get _priceHint {
     final String what =
@@ -1431,6 +1463,9 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
           enabled: !_busy,
           allowOther: true,
           optional: _isWanted,
+          // The box that KEEPS what it cannot read and names it under itself («4,5», «1.2.3», a third decimal of a «ريال» question, a fraction in a whole-number one): the step's gate refuses it by name
+          // ([propertyAnswerProblem]), so nothing is dropped, sent as another number or answered null. The page marks no box of its own (only its banner), so the box says its own sentence.
+          sendsFraction: true,
           // setState, not a bare mutation: [SpecFieldInput] is controlled —
           // it draws its chips and its switch from `widget.value` and keeps no
           // copy of its own. Writing into the map without rebuilding stored
@@ -1480,23 +1515,22 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
           style: TextStyle(fontSize: 11.r, height: 1.5, color: AppTheme.textFaint),
         ),
         SizedBox(height: 8.h),
+        // The column holds two places: «٫» and the digits of every script are read, and what cannot be read, or has a third decimal, is KEPT and named under the box (see the price box).
         CustomField(
           key: const ValueKey<String>('areaField'),
           width: double.infinity,
           height: 52.h,
-          maxLength: 9,
           controller: _area,
           enabled: !_busy,
           perText: 'م²',
-          keyType: TextInputType.number,
-          inputFormatters: <TextInputFormatter>[
-            FilteringTextInputFormatter.digitsOnly,
-          ],
+          keyType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: <TextInputFormatter>[FormNumberFormatter(places: 3, maxLength: 11, keepsMarks: true)],
           textDirection: TextDirection.ltr,
           textAlign: TextAlign.left,
           hint: 'مثال: 180',
           onTap: () => adjustCursor(_area, setState),
         ),
+        _numberSentence(_area, NumberBoxKind.measure, q.label, const ValueKey<String>('property-marks-area'), twoPlaces: true),
       ],
     );
   }
@@ -1505,26 +1539,29 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
 
   Widget _stepPriceAndPhotos() {
     return _stepBody(<Widget>[
-      _label(
-        _offer?.group == PropertyOfferGroup.rent ? 'قيمة الإيجار' : 'السعر',
-        _priceHint,
-      ),
+      _label(_priceLabel, _priceHint),
       SizedBox(height: 8.h),
-      CustomField(
-        width: double.infinity,
-        height: 52.h,
-        maxLength: 12,
-        controller: _price,
-        enabled: !_busy,
-        perText: _offer?.priceUnitLabel ?? 'ريال',
-        keyType: TextInputType.number,
-        inputFormatters: <TextInputFormatter>[
-          FilteringTextInputFormatter.digitsOnly,
+      // Two places (halalas), the digits of every script and «٫» read as they are meant, and what cannot be read KEPT and named under the box, never dropped (a comma was dropped, «4,5» was 45). The formatter is
+      // the only limiter: a `maxLength` of the field would count the marks.
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          CustomField(
+            key: const ValueKey<String>('priceField'),
+            width: double.infinity,
+            height: 52.h,
+            controller: _price,
+            enabled: !_busy,
+            perText: _offer?.priceUnitLabel ?? 'ريال',
+            keyType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: <TextInputFormatter>[FormNumberFormatter(places: 3, maxLength: 15, keepsMarks: true)],
+            textDirection: TextDirection.ltr,
+            textAlign: TextAlign.left,
+            hint: 'مثال: 850000',
+            onTap: () => adjustCursor(_price, setState),
+          ),
+          _numberSentence(_price, NumberBoxKind.money, _priceLabel, const ValueKey<String>('property-marks-price')),
         ],
-        textDirection: TextDirection.ltr,
-        textAlign: TextAlign.left,
-        hint: 'مثال: 850000',
-        onTap: () => adjustCursor(_price, setState),
       ),
       SizedBox(height: 10.h),
       Row(
@@ -1639,6 +1676,8 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
           maxLength: _Limits.licence,
           controller: _adLicense,
           enabled: !_busy,
+          // The digits of every script as 0-9, as they are typed: the check at REGA and the send carry 0-9.
+          inputFormatters: const <TextInputFormatter>[LatinDigitsFormatter()],
           textDirection: TextDirection.ltr,
           textAlign: TextAlign.left,
           hint: 'مثال: 7200012345',
@@ -1670,6 +1709,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
           maxLength: _Limits.licence,
           controller: _falLicense,
           enabled: !_busy,
+          inputFormatters: const <TextInputFormatter>[LatinDigitsFormatter()],
           textDirection: TextDirection.ltr,
           textAlign: TextAlign.left,
           hint: 'مثال: 1100012345',
@@ -1686,6 +1726,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
           maxLength: _Limits.licence,
           controller: _extraLicense,
           enabled: !_busy,
+          inputFormatters: const <TextInputFormatter>[LatinDigitsFormatter()],
           textDirection: TextDirection.ltr,
           textAlign: TextAlign.left,
           hint: 'رقم الترخيص',
@@ -1816,8 +1857,8 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
       offerType: _offer ?? PropertyOfferType.sale,
       city: _location.city,
       district: _location.district,
-      area: num.tryParse(_area.text.trim()) ?? 0,
-      price: num.tryParse(_price.text.trim()) ?? 0,
+      area: propertyBoxNumber(_area.text, NumberBoxKind.measure, twoPlaces: true) ?? 0,
+      price: propertyBoxNumber(_price.text, NumberBoxKind.money) ?? 0,
       images: _images.urls,
       specs: _specs,
       // The number and its badge only once checked at REGA (G9): a typed number is not a licence yet.

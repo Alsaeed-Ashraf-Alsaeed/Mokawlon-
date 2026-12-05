@@ -59,8 +59,6 @@ const Map<String, String?> FRACTION_CONVERTERS = <String, String?>{
 const Map<String, String> PENDING = <String, String>{
   // offers polish lane (offrw): the schedule length box has a number keyboard and no formatter at all.
   'ui/widgets/quotes/schedule_sheets.dart': 'offers polish lane (offrw): the schedule length (days) box',
-  // test lane (pathwalk): area and price are `digitsOnly` with nothing before it; the ad licence and FAL licence boxes are plain text boxes that carry digits.
-  'ui/pages/property_form_page.dart': 'test lane (pathwalk): area, price, ad licence, FAL licence and extra licence boxes',
 };
 
 /// One entry per name in [CONVERTERS]: how to build it, and the digits it should give back for [allArabicIndic] / [allPersian] cut to [take] digits (a

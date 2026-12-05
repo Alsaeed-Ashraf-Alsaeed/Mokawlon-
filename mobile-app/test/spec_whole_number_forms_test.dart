@@ -6,9 +6,11 @@
 // are driven here as a seller drives them, to hold what the plan says of them: the box keeps the point it is given («4.5», «٤٫٥»), says «{السؤال}: أدخل رقمًا صحيحًا بلا كسور» under itself, and the form
 // is handed NO answer for a fraction (their lanes' call; null until they move the check into the shared one). The goods form is in goods_number_boxes_test.dart.
 //
-// GOODS IN-4 (R66): the goods form's number boxes now KEEP a comma, a space or a second point and name it (`sendsFraction: true`); these two forms stay byte for byte what they were. The last two tests drive
-// the REAL pages to the specs step and hold their boxes to today's behaviour, typed and pasted: «4,5» is 45, «1.2.3» is 1.23 (pasted: refused whole), a «ريال» question's «10.000» and a decimal's «2.500» are
-// kept as written and read as 10 and 2.5, and none of the new sentences is drawn. A mutant that gives the shared box the new rule everywhere is killed by them.
+// GOODS IN-4 (R66): the goods form's number boxes now KEEP a comma, a space or a second point and name it (`sendsFraction: true`); the PROJECT form stays byte for byte what it was. The last test drives
+// the REAL project page to the specs step and holds its boxes to today's behaviour, typed and pasted: «4,5» is 45, «1.2.3» is 1.23 (pasted: refused whole), a «ريال» question's «10.000» and a decimal's «2.500» are
+// kept as written and read as 10 and 2.5, and none of the new sentences is drawn. A mutant that gives the shared box the new rule everywhere is killed by it.
+// THE PROPERTY FORM MOVED (pwR5-PROPNUM-A): it passes `sendsFraction: true` now, and its gate refuses what the box names, so its IN-4 pin («4,5» is 45) is gone from here: its boxes are held in
+// property_form_numbers_test.dart, typed and pasted, refused at the step.
 // Fixtures: backend/etl/fixtures/known-numbers.txt (+966500000001).
 import 'dart:convert';
 
@@ -156,7 +158,7 @@ void main() {
     expect(find.text('مواصفات شقة'), findsOneWidget, reason: 'the specs step, or nothing below proves anything');
     expect(_firstInteger, findsWidgets, reason: 'the step asks an integer question');
     final SpecFieldInput q = _asked(tester);
-    expect(q.sendsFraction, isFalse, reason: 'the property form keeps null for a fraction until its lane moves the check');
+    expect(q.sendsFraction, isTrue, reason: 'the property form moved its check into the shared one (pwR5-PROPNUM-A): the box keeps the fraction and the step refuses it by name');
     await _holdsTheSentence(tester, q);
   });
 
@@ -233,67 +235,6 @@ void main() {
       }
     }
   }
-
-  Future<void> openProperty(WidgetTester tester, {required String typeKey, required String offer}) async {
-    final String? wasPhone = userPhone;
-    final bool wasGuest = isGuestUser;
-    addTearDown(() {
-      userPhone = wasPhone;
-      isGuestUser = wasGuest;
-      RegaChecks.debugOverride = null;
-      NafathMfa.debugOverride = null;
-    });
-    RegaChecks.debugOverride = _Rega();
-    NafathMfa.debugOverride = _Nafath();
-    userPhone = '+966500000001';
-    isGuestUser = false;
-    SharedPreferences.setMockInitialValues(<String, Object>{
-      'propertyDraft|+966500000001': jsonEncode(<String, Object?>{
-        'savedAt': DateTime.now().toString(), 'typeKey': typeKey, 'offer': offer, 'city': 'الرياض', 'district': 'النرجس', 'lat': 24.83, 'lng': 46.65, 'specs': <String, dynamic>{},
-      }),
-    });
-    final PropertiesCubit properties = PropertiesCubit(propertiesWrites: _Writes())..bind('+966500000001');
-    properties.mine = <Property>[];
-    final UsersCubit users = UsersCubit();
-    addTearDown(properties.close);
-    addTearDown(users.close);
-    tester.view.physicalSize = const Size(1080, 4800);
-    tester.view.devicePixelRatio = 2.625;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(ScreenUtilInit(
-      designSize: const Size(400, 800),
-      builder: (BuildContext context, Widget? _) => MaterialApp(
-        locale: const Locale('ar'),
-        home: Directionality(
-          textDirection: TextDirection.rtl,
-          child: MultiBlocProvider(
-            providers: <BlocProvider<dynamic>>[BlocProvider<PropertiesCubit>.value(value: properties), BlocProvider<UsersCubit>.value(value: users)],
-            child: PropertyFormPage(user: UserModel.fromJson(<String, dynamic>{'phone': '+966500000001', 'name': 'السعيد', 'location': 'الرياض'}), cubit: users),
-          ),
-        ),
-      ),
-    ));
-    for (int i = 0; i < 6; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-    for (int step = 0; step < 2; step++) {
-      await tester.tap(find.text('التالي'));
-      for (int i = 0; i < 6; i++) {
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-    }
-  }
-
-  testWidgets('IN-4 PROPERTY (R66): a monthly rent of an apartment keeps its boxes as they were: «4,5» is 45, «1.2.3» is 1.23, «10.000» in «التأمين» stays «10.000» and no new sentence is drawn', (WidgetTester tester) async {
-    await openProperty(tester, typeKey: 'apartment', offer: 'monthlyRent');
-    expect(find.text('مواصفات شقة'), findsOneWidget, reason: 'the specs step, or nothing below proves anything');
-    await holdsTodaysBoxes(tester, <String>[tester.widget<SpecFieldInput>(_firstInteger.first).field.key]);
-    // The rent block is drawn below the apartment's own questions, and the list builds only what is near the screen: scroll to the deposit before holding it.
-    final Finder deposit = find.byWidgetPredicate((Widget w) => w is SpecFieldInput && w.field.key == 'deposit', description: 'the deposit question');
-    await tester.scrollUntilVisible(deposit, 400, scrollable: find.byWidgetPredicate((Widget w) => w is Scrollable && w.axisDirection == AxisDirection.down).first);
-    expect(deposit, findsOneWidget, reason: 'a monthly rent asks the deposit, a «ريال» question');
-    await holdsTodaysBoxes(tester, <String>['deposit']);
-  });
 
   testWidgets('IN-4 PROJECT (R66): a solar request keeps its boxes as they were: «4,5» is 45, «1.2.3» is 1.23, «10.000» in the monthly bill stays «10.000» and no new sentence is drawn', (WidgetTester tester) async {
     final String? wasPhone = userPhone;
