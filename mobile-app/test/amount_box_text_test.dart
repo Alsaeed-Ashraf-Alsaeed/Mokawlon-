@@ -421,6 +421,15 @@ void main() {
         expect(_read(comma.text), _is(AmountBoxState.named));
       });
 
+      test('a selection that held digits and is replaced by text WITH A MARK, or that held a mark and is replaced by nothing, is no digit edit: «500» of «4,500» replaced by «5,5» is kept as «4,5,5», and «4,5» cut out of «1,234,567» leaves «1,2367», named (never 455 or 12,367)', () {
+        final TextEditingValue marks = _fmt.formatEditUpdate(_selected('4,500', 2, 5), const TextEditingValue(text: '4,5,5', selection: TextSelection.collapsed(offset: 5)));
+        expect(marks.text, '4,5,5');
+        expect(_read(marks.text), _is(AmountBoxState.named));
+        final TextEditingValue cut = _fmt.formatEditUpdate(_selected('1,234,567', 4, 7), const TextEditingValue(text: '1,2367', selection: TextSelection.collapsed(offset: 4)));
+        expect(cut.text, '1,2367');
+        expect(_read(cut.text), _is(AmountBoxState.named));
+      });
+
       test('a selection the new text does not leave untouched around it is no digit edit either: the text before or after the selection changed', () {
         // «4,500» with «500» selected, and the new text has a different start: not «what replaced the selection», so it is read on its own and «9,5» is named.
         final TextEditingValue out = _fmt.formatEditUpdate(_selected('4,500', 2, 5), const TextEditingValue(text: '9,5', selection: TextSelection.collapsed(offset: 3)));
