@@ -7,6 +7,7 @@
 // like sorting too"), on «قيد المراجعة» only. Every sentence below is one named const, the site's to
 // copy word for word (PropertyQueueApi.tsx, main2's lane).
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/api/places_api.dart';
@@ -15,6 +16,7 @@ import '../../../data/arabic_text.dart';
 import '../../../data/models/property_model.dart';
 import '../../../data/properties/property_schema.dart';
 import '../../../styles/app_theme.dart';
+import '../latin_digits_formatter.dart';
 import '../place_picker.dart';
 
 // ------------------------------------------------------------------------------------- the bar
@@ -445,11 +447,14 @@ class _FilterSheetState extends State<_FilterSheet> {
     InputDecoration deco(String label) => InputDecoration(
         labelText: label, isDense: true, border: OutlineInputBorder(borderRadius: BorderRadius.circular(12.r)));
     final TextInputType keys = TextInputType.numberWithOptions(decimal: !whole);
+    // The digits of every script as 0-9, as they are typed (the owner, 4 Dec 2026: «add arabic numbers everywhere»); a box that takes a fraction reads «٫» as the point too. The sheet's own reader
+    // ([_number]) understands the marks and commas, so nothing else is filtered here.
+    final List<TextInputFormatter> digits = whole ? const <TextInputFormatter>[LatinDigitsFormatter()] : const <TextInputFormatter>[LatinDigitsFormatter(decimal: true)];
     return Row(
       children: <Widget>[
-        Expanded(child: TextField(controller: from, keyboardType: keys, decoration: deco(fromLabel))),
+        Expanded(child: TextField(controller: from, keyboardType: keys, inputFormatters: digits, decoration: deco(fromLabel))),
         SizedBox(width: 8.w),
-        Expanded(child: TextField(controller: to, keyboardType: keys, decoration: deco(toLabel))),
+        Expanded(child: TextField(controller: to, keyboardType: keys, inputFormatters: digits, decoration: deco(toLabel))),
       ],
     );
   }
