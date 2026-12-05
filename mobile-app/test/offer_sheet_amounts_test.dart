@@ -617,6 +617,17 @@ void main() {
       expect(_sentence(tester, 'total'), _s1);
     });
 
+    testWidgets('RV10 THE «STUCK» LINE reads only the drawn set: a named total that «سعر بالبنود» hides does not hide it (the parts\' sum is what is sent, and that is what was refused)',
+        (WidgetTester tester) async {
+      await _open(tester, initial: _values(lines: _twoParts(10000, 5000)), stuck: true);
+      expect(_k('offerStuckLine'), findsOneWidget, reason: 'CONTROL: a readable offer that was refused already');
+      await _paste(tester, 'quote-total', '10.5');
+      expect(_k('offerStuckLine'), findsNothing, reason: 'the named total is ON the screen: its sentence is what the person must read');
+      await _pick(tester, 'سعر بالبنود');
+      expect(_k('quote-total'), findsNothing, reason: 'the total is hidden now');
+      expect(_k('offerStuckLine'), findsOneWidget, reason: 'a total nobody can see holds nothing to read: the line is drawn as for a readable offer');
+    });
+
     testWidgets('O29 THE «وزّع تلقائيًا» OF «حدد السعر» is off while a part is named, on with a readable part (control)', (WidgetTester tester) async {
       await _open(
         tester,
@@ -691,6 +702,156 @@ void main() {
     });
   });
 
+  group('H1 (the review of B1a, 4 Dec): a PASTE OVER A PRICE THE BOX ALREADY WROTE is kept as pasted and named, in the four boxes', () {
+    /// What a person pastes over a price (select all, paste), and the price the box held when they did.
+    const List<(String, String)> over = <(String, String)>[
+      ('1,000', '4,5'),
+      ('1,000', '10,50'),
+      ('1,000', '3,8000'),
+      ('1,000,000', '4,500,5'),
+    ];
+
+    /// The four boxes: where each is, the sentence id under it, how its sheet opens (on [price] in the box), and what sends it.
+    final List<({String name, String key, String id, Future<List<QuoteSheetValues>> Function(WidgetTester, num) open, String send})> boxes =
+        <({String name, String key, String id, Future<List<QuoteSheetValues>> Function(WidgetTester, num) open, String send})>[
+      (
+        name: 'the total',
+        key: 'quote-total',
+        id: 'total',
+        open: (WidgetTester t, num price) => _open(t, initial: _values(total: price)),
+        send: 'إرسال العرض',
+      ),
+      (
+        name: 'a part',
+        key: 'quote-line-amount-0',
+        id: 'line:l1',
+        open: (WidgetTester t, num price) => _open(t, initial: _values(mode: QuotePriceMode.parts, lines: _twoParts(price, 0))),
+        send: 'إرسال العرض',
+      ),
+      (
+        name: 'a stage price',
+        key: 'stage-amount-0',
+        id: 'stage:p1',
+        open: (WidgetTester t, num price) => _open(t, initial: _withStage(stage: price)),
+        send: 'إرسال العرض',
+      ),
+      (
+        name: '«حدد السعر»\'s total',
+        key: 'quote-total',
+        id: 'total',
+        open: (WidgetTester t, num price) => _open(
+              t,
+              initial: QuoteSheetValues(total: price, startsOn: '2026-12-01', endsOn: '2026-12-31', lines: const <QuotePriceLine>[]),
+              mode: QuoteSheetMode.setPrice,
+              offer: _pricelessOffer(),
+            ),
+        send: kSetPriceSend,
+      ),
+    ];
+
+    for (int b = 0; b < 4; b++) {
+      testWidgets('typed into ${<String>['the total', 'a part', 'a stage price', '«حدد السعر»\'s total'][b]}, then pasted over: «4,5», «10,50», «3,8000» over «1,000» and «4,500,5» over «1,000,000» each end named, and onSend is called 0 times',
+          (WidgetTester tester) async {
+        final box = boxes[b];
+        final List<QuoteSheetValues> sent = await box.open(tester, 0);
+        for (final (String old, String pasted) in over) {
+          await _paste(tester, box.key, '');
+          await _paste(tester, box.key, old);
+          expect(_box(tester, box.key), old, reason: 'CONTROL: «$old» is what the box wrote');
+          expect(_sentence(tester, box.id), isNull, reason: 'CONTROL: a price is not named');
+          await _paste(tester, box.key, pasted);
+          expect(_box(tester, box.key), pasted, reason: '«$pasted» over «$old» is kept as pasted, never turned into another number');
+          expect(_sentence(tester, box.id), _s1, reason: '«$pasted» over «$old»');
+          await _send(tester, label: box.send);
+          expect(sent.length, 0, reason: '«$pasted» over «$old»: not sent');
+          expect(find.text(_s1), findsOneWidget, reason: '«$pasted» over «$old»: one sentence in view');
+        }
+        await _paste(tester, box.key, '');
+        await _paste(tester, box.key, '1,000');
+        await _paste(tester, box.key, '4500');
+        expect(_box(tester, box.key), '4,500', reason: 'CONTROL: a paste that reads cleanly over a price is written canonical');
+        expect(_sentence(tester, box.id), isNull);
+      });
+
+      testWidgets('a sheet that OPENS on a price in ${<String>['the total', 'a part', 'a stage price', '«حدد السعر»\'s total'][b]}: «4,5», «10,50» and «3,8000» pasted over it end named, 0 sends',
+          (WidgetTester tester) async {
+        final box = boxes[b];
+        final num price = <num>[20000, 5000, 30000, 30000][b];
+        final String shown = <String>['20,000', '5,000', '30,000', '30,000'][b];
+        for (final String pasted in <String>['4,5', '10,50', '3,8000']) {
+          await tester.pumpWidget(const SizedBox.shrink());
+          final List<QuoteSheetValues> sent = await box.open(tester, price);
+          expect(_box(tester, box.key), shown, reason: 'CONTROL: the sheet opens on the price');
+          await _paste(tester, box.key, pasted);
+          expect(_box(tester, box.key), pasted, reason: '«$pasted» over «$shown»');
+          expect(_sentence(tester, box.id), _s1, reason: '«$pasted» over «$shown»');
+          await _send(tester, label: box.send);
+          expect(sent.length, 0, reason: '«$pasted» over «$shown»: not sent');
+          expect(find.text(_s1), findsOneWidget);
+        }
+      });
+    }
+
+    testWidgets('the footer after a paste over a price says «—», never a number nobody wrote (the old box said «45 ريال» for «4,5» over «1,000»)', (WidgetTester tester) async {
+      await _open(tester, initial: _values(total: 20000));
+      expect(_summary(tester), '20,000 ريال');
+      await _paste(tester, 'quote-total', '4,5');
+      expect(_summary(tester), '—');
+    });
+  });
+
+  group('LOW-2 (the review of B1a): after a refused send the held box is brought into view and outlined, and no copy changes', () {
+    testWidgets('a long sheet: the first part holds «10.5», the person is at the bottom and presses send: the box is in the viewport, red-outlined, 0 sends, one sentence in view',
+        (WidgetTester tester) async {
+      final List<QuoteSheetValues> sent = await _open(
+        tester,
+        initial: _values(
+          mode: QuotePriceMode.parts,
+          startsOn: '2026-12-01',
+          endsOn: '2026-12-31',
+          lines: <QuotePriceLine>[for (int i = 0; i < 6; i++) QuotePriceLine(label: 'بند ${i + 1}', amount: 1000)],
+          stages: <ProposedStage>[for (int i = 1; i <= 3; i++) ProposedStage(id: 'p$i', title: 'مرحلة $i', amount: 2000, endsOn: '2026-12-1$i')],
+        ),
+      );
+      await _paste(tester, 'quote-line-amount-0', '10.5');
+      await tester.ensureVisible(_k('stage-amount-2'));
+      await tester.pumpAndSettle();
+      Rect port() => tester.getRect(find.byType(Scrollable).first);
+      bool inView(String key) {
+        final Rect r = tester.getRect(_k(key));
+        return r.bottom > port().top && r.top < port().bottom;
+      }
+
+      expect(inView('quote-line-amount-0'), isFalse, reason: 'CONTROL: the person is at the bottom, the held box is out of view');
+      expect(inView('stage-amount-2'), isTrue);
+      await _send(tester);
+      await tester.pumpAndSettle();
+      expect(sent.length, 0);
+      expect(find.text(_s1), findsOneWidget, reason: 'the footer says the sentence once; the box\'s own copy stays hidden (R48)');
+      expect(_sentence(tester, 'line:l1'), isNull);
+      expect(inView('quote-line-amount-0'), isTrue, reason: 'the held box is in the viewport after the refused send');
+      BoxDecoration frame(String key) =>
+          tester.widget<Container>(find.ancestor(of: _k(key), matching: find.byType(Container)).first).decoration! as BoxDecoration;
+      expect(frame('quote-line-amount-0').border, isNotNull, reason: 'the held box is outlined');
+      expect((frame('quote-line-amount-0').border! as Border).top.color, Colors.red.shade700);
+      expect(frame('quote-line-amount-1').border, isNull, reason: 'no other box is');
+      expect(frame('stage-amount-2').border, isNull);
+      await _paste(tester, 'quote-line-amount-0', '1000');
+      expect(frame('quote-line-amount-0').border, isNull, reason: 'the first edit clears the footer, and the outline goes with it');
+    });
+
+    testWidgets('the total of a first send is outlined too, and a readable box is never', (WidgetTester tester) async {
+      await _open(tester);
+      await _paste(tester, 'quote-total', '10.5');
+      await _send(tester);
+      await tester.pumpAndSettle();
+      BoxDecoration frame() => tester.widget<Container>(find.ancestor(of: _k('quote-total'), matching: find.byType(Container)).first).decoration! as BoxDecoration;
+      expect(frame().border, isNotNull);
+      await _paste(tester, 'quote-total', '38000');
+      expect(frame().border, isNull);
+    });
+  });
+
   group('CONTROLS the change must not move', () {
     testWidgets('THE SUM RULE and the question before a send whose parts do not add up to its total are unchanged', (WidgetTester tester) async {
       final List<QuoteSheetValues> sent = await _open(tester, initial: _values(total: 50000, lines: _twoParts(10000, 20000)));
@@ -720,6 +881,7 @@ void main() {
       (const Size(1080, 2400), 2.625, 1.0),
       (const Size(360 * 2, 640 * 2), 2.0, 1.3),
       (const Size(320 * 2, 640 * 2), 2.0, 1.0),
+      (const Size(400 * 2, 800 * 2), 2.0, 1.3),
     ]) {
       testWidgets('${window.width / ratio} dp at text x$scale', (WidgetTester tester) async {
         final QuoteSheetValues start = QuoteSheetValues(

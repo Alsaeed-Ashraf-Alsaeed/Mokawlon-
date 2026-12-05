@@ -695,12 +695,31 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
   bool get _stagesHeld => _rowsDrawn && _stages.any((_StageRow r) => _holds(r.amount));
   bool get _priceHeld => _totalDrawn ? _holds(_total) : _partsHeld;
 
+  /// Whether the footer is saying [box]'s sentence right now (the last refused send named it, and nothing was edited since): its own copy under it
+  /// is hidden then, and a red outline and the scroll to it say which box it is.
+  bool _gated(_AmountBox box) => _gate != null && _gate!.id == box.id && _error == _gate!.sentence;
+
+  /// One key per box id, on the box's frame: the refused send scrolls to it.
+  final Map<String, GlobalKey> _boxKeys = <String, GlobalKey>{};
+  GlobalKey _boxKey(String id) => _boxKeys.putIfAbsent(id, () => GlobalKey(debugLabel: 'amount-box-$id'));
+
+  /// Brings the box the refused send named into view, on the next frame (the footer says the sentence and the box's own copy is hidden, so on a long
+  /// sheet the person would read it with no box to fix in sight). No copy is changed.
+  void _showHeldBox(String id) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final BuildContext? at = _boxKeys[id]?.currentContext;
+      if (at == null || !at.mounted) return;
+      Scrollable.ensureVisible(at, alignment: 0.25, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+    });
+  }
+
   /// The sentence under [box], live from the first key that makes it a problem; none while the footer says it (one sentence in view for one box)
   /// and none for a blank or readable box (an empty offer total is valid).
   Widget _amountSentence(_AmountBox box) {
     final String? sentence = amountBoxSentence(_readBox(box.controller).state, zeroValid: box.zeroValid);
     if (sentence == null) return const SizedBox.shrink();
-    if (_gate != null && _gate!.id == box.id && _error == _gate!.sentence) return const SizedBox.shrink();
+    if (_gated(box)) return const SizedBox.shrink();
     return Padding(
       padding: EdgeInsets.only(top: 4.h, right: 4.w),
       child: Text(
@@ -891,6 +910,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
         _error = held.sentence;
         _gate = (id: held.box.id, sentence: held.sentence);
       });
+      _showHeldBox(held.box.id);
       return;
     }
     final QuoteSheetValues v = _values;
@@ -1057,6 +1077,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
         else ...<Widget>[
           _amountField(
             key: const ValueKey<String>('quote-total'),
+            box: _totalBox,
             controller: _total,
             hint: _setting ? 'اكتب السعر الذي تحدده' : 'اتركه فارغًا إذا كان السعر بعد المعاينة',
             prominent: true,
@@ -1207,6 +1228,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
                 flex: 4,
                 child: _amountField(
                   key: ValueKey<String>('quote-line-amount-$i'),
+                  box: _lineBox(row),
                   controller: row.amount,
                   hint: 'المبلغ',
                   enabled: !locked,
@@ -1482,6 +1504,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
                 child: _rowsDrawn
                     ? _amountField(
                         key: ValueKey<String>('stage-amount-$i'),
+                        box: _stageBox(row),
                         controller: row.amount,
                         hint: 'السعر',
                         enabled: !locked,
@@ -1936,6 +1959,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
   /// nothing is refused at the key (offrw MONEY B1a).
   Widget _amountField({
     required Key key,
+    required _AmountBox box,
     required TextEditingController controller,
     required String hint,
     bool prominent = false,
@@ -1943,8 +1967,14 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
     bool white = false,
   }) {
     return Container(
+      key: _boxKey(box.id),
       padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: prominent ? 6.h : 3.h),
-      decoration: BoxDecoration(color: white ? Colors.white : _fill, borderRadius: BorderRadius.circular(12.r)),
+      decoration: BoxDecoration(
+        color: white ? Colors.white : _fill,
+        borderRadius: BorderRadius.circular(12.r),
+        // The box the refused send named (the footer says its sentence, so its own copy is hidden): a red outline says WHICH box it is.
+        border: _gated(box) ? Border.all(color: Colors.red.shade700, width: 1.4) : null,
+      ),
       child: TextField(
         key: key,
         controller: controller,
