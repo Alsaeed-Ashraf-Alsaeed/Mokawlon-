@@ -14,6 +14,7 @@
 //
 // Fixtures: no phone-shaped digit run (the amounts are grouped with «,» or are short).
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -922,7 +923,7 @@ void main() {
   // ------------------------------------------------------------------------------------------------------ the sentence fits
 
   group('THE SENTENCE FITS, whole and inside the screen, under the price and under a row, on a 400, a 360 and a 320 dp phone at text x1.3 (the test font is as wide as it is tall, '
-      'so only «nothing overflows» and «inside the screen» are claimed here)', () {
+      'so only «nothing overflows», «inside the screen» and, on 400 and 360, «not cut to a line» are claimed here)', () {
     for (final double width in <double>[400, 360, 320]) {
       testWidgets('${width.toInt()} dp', (WidgetTester tester) async {
         userPhone = _contractor;
@@ -942,6 +943,11 @@ void main() {
             expect(r.left, greaterThanOrEqualTo(0), reason: '$key «$named»: not cut on the left');
             expect(r.right, lessThanOrEqualTo(width), reason: '$key «$named»: not cut on the right');
             expect(tester.takeException(), isNull, reason: '$key «$named»: nothing overflows');
+            // Whole, not cut to a line: a paragraph that runs past its lines says so (`errorMaxLines` on the field). Claimed on 400 and 360 only: under the test font, which is about
+            // twice as wide as the real one, the longest sentence needs a fourth line on 320, so what the real font does there is not checked (the hand-back says so).
+            if (width >= 360) {
+              expect(tester.renderObject<RenderParagraph>(find.text(sentence)).didExceedMaxLines, isFalse, reason: '$key «$named»: the sentence is shown whole');
+            }
             await _paste(tester, key, '');
           }
         }
