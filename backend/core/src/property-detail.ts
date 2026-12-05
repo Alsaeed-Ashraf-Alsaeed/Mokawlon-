@@ -300,6 +300,7 @@ export const resetSpecCatalogue = () => { catalogue = null; };
 export function filterSpecs(
   cat: Catalogue, propertyType: string | null, offerGroup: string | null,
   specs: unknown,
+  opts: { wholeIntegers?: boolean } = {},
 ): Record<string, unknown> {
   if (propertyType === null) return {};
 
@@ -318,7 +319,10 @@ export function filterSpecs(
   if (allowed === null) return {};
   // «أخرى: …» is a good answer on a property, on the way in and on the way out (owner, 10 Nov 2026); see
   // `otherAnswer` in spec-filter.ts for the shape and what it refuses.
-  return filterValues(allowed, specs, { allowOther: true });
+  // `wholeIntegers` is forwarded as the BOOLEAN and nothing else (`=== true`): a truthy non-true is off, and the default is off, so the public
+  // page (`propertyById`) and the moderators' queue (`queueSpecs`, property-write.ts), which pass nothing, show a fraction already stored.
+  // Only the writer's `check()` (property-write.ts) passes `true`; a narrow option, not a spread, so no caller can override `allowOther`.
+  return filterValues(allowed, specs, { allowOther: true, wholeIntegers: opts.wholeIntegers === true });
 }
 
 /**

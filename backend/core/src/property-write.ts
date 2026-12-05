@@ -299,8 +299,12 @@ async function check(tx: Queryer, draft: PropertyDraft, prior: Prior | null = nu
   // THE SPECS GO THROUGH THE READ SIDE'S OWN FILTER, the one the detail page uses to decide
   // which keys a property type and offer group may carry. If the write side had its own idea,
   // an owner could store a key no page would ever show.
+  // `wholeIntegers: true` is THIS DOOR'S alone (pwR5-PROPNUM; goods' E6S wired its own two): a fraction in a whole-number question is refused
+  // by name (`SpecNotWhole`, which the API answers 400 `spec_not_whole` with the question's key), for the create and the edit alike. NEVER at
+  // a reader: the page (`propertyById`) and `queueSpecs` below read a fraction an older writer stored, and a flagged reader would answer that
+  // read with the same 400. `spec-whole.test.ts` pins who may pass it.
   const specs = filterSpecs(
-    await loadSpecCatalogue(tx), draft.propertyType, offerGroup, draft.specs ?? {});
+    await loadSpecCatalogue(tx), draft.propertyType, offerGroup, draft.specs ?? {}, { wholeIntegers: true });
   return { offerGroup, cityId, regionId, specs, licence };
 }
 
@@ -961,7 +965,9 @@ const PROPERTY_QUEUE_SELECT = `SELECT p.id, p.slug, p.title, p.description, p.pr
  * The queue's rows, each with its `specs` composed as the PAGE composes them: the same two calls (`property-detail.ts`, `propertyById`),
  * the offer group handed to the filter so a rent-only or wanted-only question survives (the goods lesson Q-F1), and a count the type
  * declares published under the key it declares. The catalogue is the page's own cache, read once per process and already warm from the
- * public page, so a queue read adds no statement per row. NOT the licence strip: a moderator reads the numbers here.
+ * public page, so a queue read adds no statement per row. NOT the licence strip: a moderator reads the numbers here. NEVER the whole-number
+ * flag (`filterSpecs`' fifth argument; only `check()` passes it): a moderator reads a fraction an older writer stored, and a flagged queue would
+ * answer that read `400 spec_not_whole` (pwR5-PROPNUM).
  */
 const queueSpecs = async (tx: Queryer) => {
   const cat = await loadSpecCatalogue(tx);

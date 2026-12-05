@@ -210,8 +210,21 @@ describe('THE WRAPPERS: a caller that passes nothing keeps a stored fraction, an
     assert.deepEqual(filterRequestSpecs(projectCat, new Map(), 'bathroom', null, { bathroomCount: 0.5 }, ON), {}, 'below the minimum 1: dropped, not refused');
   });
 
-  test('THE TWO DIRECT CALLERS KEEP A STORED FRACTION: property filterSpecs (pathwalk wires its door later) and the off-board page', () => {
-    assert.deepEqual(filterSpecs(propertyCat, 'apartment', 'sale', { bathrooms: 2.5 }), { bathrooms: 2.5 });
+  test('a property: the same, through filterSpecs (pwR5-PROPNUM)', () => {
+    const fraction = { bathrooms: 2.5 };
+    const call = (opts?: { wholeIntegers?: boolean }) => filterSpecs(propertyCat, 'apartment', 'sale', fraction, opts);
+    assert.deepEqual(filterSpecs(propertyCat, 'apartment', 'sale', fraction), fraction, 'no fifth argument');
+    assert.deepEqual(call({}), fraction);
+    assert.deepEqual(call({ wholeIntegers: false }), fraction);
+    assert.deepEqual(call({ wholeIntegers: 1 as unknown as boolean }), fraction, '`=== true`: a truthy non-true is off');
+    assert.deepEqual(call({ wholeIntegers: 'true' as unknown as boolean }), fraction);
+    assert.throws(() => call({ wholeIntegers: true }), (e: unknown) => e instanceof SpecNotWhole && e.field === 'bathrooms');
+    assert.deepEqual(filterSpecs(propertyCat, 'apartment', 'sale', { bathrooms: 2 }, ON), { bathrooms: 2 });
+    assert.deepEqual(filterSpecs(propertyCat, 'apartment', 'sale', { bathrooms: 100.5 }, ON), {}, 'above the maximum 100: dropped, not refused');
+    assert.deepEqual(filterSpecs(propertyCat, null, 'sale', fraction, ON), {}, 'no type: nothing to refuse');
+  });
+
+  test('THE OFF-BOARD PAGE KEEPS A STORED FRACTION: a stranger reads an off-board project with one, shown and never refused', () => {
     assert.deepEqual(
       publicOffBoardSpecs(projectCat, new Map(), 'bathroom', null, { bathroomCount: 2.5 }), { bathroomCount: 2.5 },
       'a stranger reads an off-board project with a stored fraction: shown, never refused');
@@ -250,12 +263,14 @@ const where = (src: string, re: RegExp) => [...src.matchAll(re)].map((m) => encl
 /**
  * WHO MAY PASS THE FLAG, as the list of every breach found. `files` maps `core/<name>` and `api/<name>` to source text.
  *   * a FORWARDING site (`wholeIntegers: opts.wholeIntegers === true`, the boolean and nothing else) belongs to a wrapper, once,
- *     with its declaration (`wholeIntegers?: boolean`): listing-detail.ts, request-detail.ts, and property-detail.ts once pathwalk
- *     adds the option (0 now, or exactly the pair);
+ *     with its declaration (`wholeIntegers?: boolean`): listing-detail.ts, request-detail.ts and property-detail.ts, each EXACTLY the
+ *     pair (pwR5-PROPNUM wired the property's: it was «0 or the pair» until then, and a «0 or the pair» stays green if the option is
+ *     later removed);
  *   * the literal `wholeIntegers: true` belongs to a WRITE DOOR, in the function that is the door: listing-write.ts `createListing`
  *     and `editListing` (one each; the reader `queueFilter` in the same file passes none), request-write.ts `check` (once, for the
- *     create and the edit), and property-write.ts `check` (0 now, or once; pathwalk tightens this to exactly 1 in its batch: a
- *     «0 or 1» stays green if the flag is later dropped, and `queueSpecs`, the property queue's reader in that file, never carries it);
+ *     create and the edit), and property-write.ts `check` (EXACTLY once, for the create and the edit: it was «0 or once» until
+ *     pwR5-PROPNUM, and a «0 or 1» stays green if the flag is later dropped; `queueSpecs`, the property queue's reader in that file,
+ *     never carries it);
  *   * every mention of the word that is not one of those forms is a breach (a spread, a shorthand, `wholeIntegers: 1`, an alias);
  *   * spec-filter.ts, which declares and reads the option, is the one file left out; the behaviour table above holds it.
  */
@@ -265,7 +280,7 @@ function callerBreaches(files: Record<string, string>): string[] {
   const doors: Record<string, string[][]> = {
     'core/listing-write.ts': [['createListing', 'editListing']],   // one each
     'core/request-write.ts': [['check']],
-    'core/property-write.ts': [[], ['check']],   // 0 or one inside check (see above)
+    'core/property-write.ts': [['check']],   // exactly one, inside check (see above): the empty alternative is gone
   };
   const wrappers: Record<string, string> = {
     'core/listing-detail.ts': 'filterListingSpecs', 'core/request-detail.ts': 'filterRequestSpecs', 'core/property-detail.ts': 'filterSpecs',
@@ -279,11 +294,9 @@ function callerBreaches(files: Record<string, string>): string[] {
     if (bare !== accounted) out.push(`${name}: ${bare} mention(s) of wholeIntegers, ${accounted} of them in an allowed form`);
     const wrapper = wrappers[name];
     if (wrapper !== undefined) {
-      const optional = name === 'core/property-detail.ts';
       const want = [wrapper];
-      const ok = optional && decl.length === 0 && fwd.length === 0
-        || decl.length === 1 && fwd.length === 1 && decl[0] === want[0] && fwd[0] === want[0];
-      if (!ok) out.push(`${name}: the option must be declared and forwarded once, inside ${wrapper}${optional ? ' (or absent until pathwalk adds it)' : ''}`);
+      const ok = decl.length === 1 && fwd.length === 1 && decl[0] === want[0] && fwd[0] === want[0];
+      if (!ok) out.push(`${name}: the option must be declared and forwarded once, inside ${wrapper}`);
     } else if (decl.length + fwd.length > 0) out.push(`${name}: declares or forwards the option, which only a wrapper may`);
     const allowed = doors[name];
     if (allowed === undefined) {
@@ -321,8 +334,11 @@ describe('THE CALLER PIN: only the write doors pass the flag, and only a wrapper
     const at = (name: string, re: RegExp) => where(code(files[name]), re);
     assert.deepEqual(at('core/listing-write.ts', DOOR).sort(), ['createListing', 'editListing']);
     assert.deepEqual(at('core/request-write.ts', DOOR), ['check']);
+    assert.deepEqual(at('core/property-write.ts', DOOR), ['check']);
     assert.deepEqual(at('core/listing-detail.ts', FORWARD), ['filterListingSpecs']);
     assert.deepEqual(at('core/request-detail.ts', FORWARD), ['filterRequestSpecs']);
+    assert.deepEqual(at('core/property-detail.ts', FORWARD), ['filterSpecs']);
+    assert.deepEqual(at('core/property-detail.ts', DECL), ['filterSpecs']);
     // Not a door, not a wrapper: nothing in the API's own files, the routes and the server included.
     for (const name of Object.keys(files).filter((n) => n.startsWith('api/'))) {
       assert.equal([...code(files[name]).matchAll(BARE)].length, 0, `${name} mentions wholeIntegers`);
@@ -347,8 +363,17 @@ describe('THE CALLER PIN: only the write doors pass the flag, and only a wrapper
     assert.ok(callerBreaches(planted('core/request-detail.ts', (s) => s.replace('wholeIntegers: opts.wholeIntegers === true', '...opts'))).length > 0, 'a spread');
     // The door in the API's own files, and in a reader of core.
     assert.ok(callerBreaches(planted('api/server.ts', (s) => s + '\nconst x = { wholeIntegers: true };\n')).length > 0, 'server.ts');
-    // A property reader that always refuses. APPENDED, not a replaced line: pathwalk's wiring edits the wrapper's own return line, and a plant that
-    // matched that line would stop firing (and fail «the plant changed nothing») the day the wiring lands.
+    // pwR5-PROPNUM: the property door DROPPED (the writer's `check` no longer passes the flag: a fraction is stored again, silently), the
+    // door weakened to a truthy non-true, a second door in the queue's reader of the same file, and the wrapper's forwarding line removed.
+    assert.ok(callerBreaches(planted('core/property-write.ts', (s) => s.replace(', { wholeIntegers: true }', ''))).length > 0, 'property check()\'s door dropped');
+    assert.ok(callerBreaches(planted('core/property-write.ts', (s) => s.replace('{ wholeIntegers: true }', '{ wholeIntegers: 1 }'))).length > 0, 'property check(): wholeIntegers: 1');
+    assert.ok(callerBreaches(planted('core/property-write.ts', (s) => s
+      + '\nasync function sneakyQueue(tx: unknown) { return filterSpecs(a, b, c, d, { wholeIntegers: true }); }\n')).length > 0, 'a second door in a reader of property-write.ts');
+    assert.ok(callerBreaches(planted('core/property-detail.ts', (s) => s.replace(', wholeIntegers: opts.wholeIntegers === true', ''))).length > 0, 'the property wrapper no longer forwards');
+    assert.ok(callerBreaches(planted('core/property-detail.ts', (s) => s.replace('opts.wholeIntegers === true', 'opts.wholeIntegers !== false'))).length > 0, 'the property wrapper defaulting on');
+    // A property reader that always refuses. APPENDED, not a replaced line: a plant that matched a line the wiring may rewrite would stop firing
+    // (and fail «the plant changed nothing») the day that line moves. (The four plants above DO match the property wiring's lines, since
+    // pwR5-PROPNUM landed it: they are the ones that go red the day it is taken out.)
     assert.ok(callerBreaches(planted('core/property-detail.ts', (s) => s
       + '\nconst sneakyProperty = (allowed: Map<string, SpecField>, specs: unknown) => filterValues(allowed, specs, { allowOther: true, wholeIntegers: true });\n')).length > 0, 'a reader that always refuses');
   });
