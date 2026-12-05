@@ -23,10 +23,34 @@
 //
 // A WRAPPER the scan does not know is a hole: a class outside [kInputCalls] whose inner text input takes its `keyboardType` / `inputFormatters` from the
 // class's own constructor fields, with no converter of its own, hides every caller from the scan ([InputCall.wrapperGap]).
+//
+// A FORWARDING FUNCTION is the same hole written as a method or a function: its inner text input takes its `keyboardType` / `inputFormatters` from the
+// function's own PARAMETERS (`_box(c, kb: TextInputType.number, f: [digitsOnly])` -> `TextField(keyboardType: kb, inputFormatters: f)`), with no converter of its
+// own. It is listed in [kForwardingCalls]; its CALLS are then judged as input calls, reading the arguments for the parameters it forwards (named or positional,
+// or the parameter's default). One that is not listed fails ([InputCall.forwarderGap]), naming it and saying how to list it.
 
 /// The widgets whose call is a text input: Flutter's own, and the app's wrappers around them. A new wrapper is added HERE, and its CALLS are then judged
 /// (the wrapper's own inner `TextField` has `keyboardType: keyType`, a name and not a number keyboard, so only the calls tell).
 const Set<String> kInputCalls = <String>{'TextField', 'TextFormField', 'CupertinoTextField', 'CustomField', 'AuthField'};
+
+/// The FUNCTIONS and METHODS (not classes: those go in [kInputCalls]) whose inner text input takes its keyboard or its formatters from a parameter and names no
+/// converter of its own, each with the lane that owns it. Keyed `path/under/lib.dart::name`; a private name (`_box`) is read at the calls in its own file, a
+/// public one at the calls in every file. A function listed here has its CALLS judged like a `TextField(`: the arguments it passes for the parameters it
+/// forwards are the call's keyboard and formatters. A function that puts a converter first inside itself needs no line (`complaints_page.dart` `_field` does
+/// that with its `digitsOnly` and `fold` flags). A line whose function no longer forwards anything fails the guard: delete it.
+const Map<String, String> kForwardingCalls = <String, String>{
+  // offers polish lane (offrw): the quote form's message and detail boxes take their formatters from the caller.
+  'ui/widgets/quotes/quote_form.dart::_textField': 'offers polish lane (offrw): the quote form text box takes its formatters from the caller',
+  // offers polish lane (offrw): the offer-details sheet's boxes take their formatters from the caller.
+  'ui/widgets/quotes/offer_details_sheet.dart::_field': 'offers polish lane (offrw): the offer details sheet text box takes its formatters from the caller',
+};
+
+/// The names a scan looks for as input calls: the widgets in [kInputCalls] and the listed functions in [forwarders] (default [kForwardingCalls]).
+Set<String> inputCallNames({Iterable<String>? forwarders}) => <String>{
+      ...kInputCalls,
+      for (final String key in forwarders ?? kForwardingCalls.keys)
+        if (key.contains('::')) key.substring(key.indexOf('::') + 2),
+    };
 
 /// A source with its comments blanked to spaces (offsets and line numbers kept) and a mask of the characters inside a string literal.
 class Lexed {
@@ -333,6 +357,8 @@ class InputCall {
     required this.args,
     this.wrapperClass,
     this.forwardedFields = const <String>[],
+    this.forwardingFunction,
+    this.forwardedParams = const <String>[],
   });
 
   /// Path under `lib/`.
@@ -353,6 +379,11 @@ class InputCall {
   /// input), and the fields. Null when they do not. Judged by [wrapperGap].
   final String? wrapperClass;
   final List<String> forwardedFields;
+
+  /// The function or method this call sits in when its `keyboardType` / `inputFormatters` come from that function's own parameters and the function is not
+  /// in [kForwardingCalls], and the parameters. Null when they do not, or when it is listed. Judged by [forwarderGap].
+  final String? forwardingFunction;
+  final List<String> forwardedParams;
 
   bool get isNumberBox =>
       _numberKeyboard.hasMatch(keyboard) ||
@@ -434,6 +465,19 @@ class InputCall {
         '$constructor and is not in kInputCalls (test/digits/number_box_scan.dart): a caller can give it a number keyboard and `digitsOnly` alone and no scan '
         'reads that caller. Add `$owner` to kInputCalls so its calls are judged (or put a converter first inside it).';
   }
+
+  /// Why this call hides its callers from the scan, or null: it sits in a function or method outside [kForwardingCalls] and takes its keyboard or its
+  /// formatters from that function's parameters while naming no converter itself, so whatever a caller passes (a number keyboard and `digitsOnly` alone) is
+  /// never read. The same hole as [wrapperGap], written as a method (`_box(c, kb: TextInputType.number, f: [digitsOnly])`).
+  String? forwarderGap(Set<String> converters) {
+    final String? owner = forwardingFunction;
+    if (owner == null) return null;
+    final RegExp named = RegExp('\\b(?:${converters.map(RegExp.escape).join('|')})\\b');
+    if (named.hasMatch(formatters)) return null;
+    return '$file:$line  the function `$owner` hands its parameter${forwardedParams.length > 1 ? 's' : ''} ${forwardedParams.map((String f) => '`$f`').join(', ')} to a '
+        '$constructor and is not in kForwardingCalls (test/digits/number_box_scan.dart): a caller can give it a number keyboard and `digitsOnly` alone and no scan '
+        'reads that caller. List it: add `\'$file::$owner\': \'<the lane that owns it>\'` to kForwardingCalls so its calls are judged (or put a converter first inside it).';
+  }
 }
 
 class _ClassSpan {
@@ -459,32 +503,311 @@ List<_ClassSpan> _classSpans(Lexed l) {
   return spans;
 }
 
-/// Every input call in [source] (the text of the lib file [file]); [lib] is every lib file by path, for a `kName` constant that lives in another file.
-List<InputCall> inputCallsIn(String file, String source, {Map<String, String> lib = const <String, String>{}}) {
+/// A parameter of a function or method: where a caller puts the argument for it.
+class _Param {
+  _Param(this.name, {required this.index, this.defaultValue});
+
+  final String name;
+
+  /// Its position among the positional parameters, or -1 for a named one.
+  final int index;
+  final String? defaultValue;
+
+  bool get named => index < 0;
+}
+
+/// A function or method written in [source], with the span of its body.
+class _Fn {
+  _Fn(this.source, this.name, this.params, this.bodyStart, this.bodyEnd);
+
+  final Lexed source;
+  final String name;
+  final List<_Param> params;
+  final int bodyStart;
+  final int bodyEnd;
+
+  bool contains(int offset) => bodyStart <= offset && offset < bodyEnd;
+}
+
+/// The parameters a function hands to a text input as its keyboard and as its formatters.
+class _Roles {
+  final List<_Param> keyboard = <_Param>[];
+  final List<_Param> formatters = <_Param>[];
+}
+
+/// What the app's text-input widgets are given a keyboard and formatters by.
+final _Roles _standardRoles = _Roles()
+  ..keyboard.addAll(<_Param>[_Param('keyboardType', index: -1), _Param('keyType', index: -1)])
+  ..formatters.add(_Param('inputFormatters', index: -1));
+
+const Set<String> _notAFunction = <String>{
+  'if', 'for', 'while', 'switch', 'catch', 'return', 'assert', 'super', 'this', 'await', 'yield', 'throw', 'new', 'const', 'else', 'case', 'when', //
+};
+
+/// The end of the expression that starts at [from] (an arrow body): its `;`, or the bracket that closes what holds it.
+int _expressionEnd(Lexed l, int from) {
+  int depth = 0;
+  for (int i = from; i < l.text.length; i++) {
+    if (l.inString[i]) continue;
+    final String c = l.text[i];
+    if (c == '(' || c == '[' || c == '{') {
+      depth++;
+    } else if (c == ')' || c == ']' || c == '}') {
+      depth--;
+      if (depth < 0) return i;
+    } else if (c == ';' && depth == 0) {
+      return i;
+    }
+  }
+  return l.text.length;
+}
+
+/// Whether the call whose `)` is at [close] is a DECLARATION (`name(...) {`, `name(...) =>`, `name(...) async {`): a call is never followed by a body.
+bool _isDeclaration(Lexed l, int close) {
+  int at = close + 1;
+  while (at < l.text.length && l.text[at].trim().isEmpty) {
+    at++;
+  }
+  if (at >= l.text.length) return false;
+  if (l.text[at] == '{' || l.text.startsWith('=>', at)) return true;
+  return RegExp(r'(?:async|sync)\s*\*?\s*(?:\{|=>)').matchAsPrefix(l.text, at) != null;
+}
+
+/// The parameters written between [open] `(` and [close]: named ones inside `{}`, positional ones before it or inside `[]`, each with its default.
+List<_Param> _params(Lexed l, int open, int close) {
+  final List<_Param> out = <_Param>[];
+  bool named = false;
+  bool group = false;
+  int positional = 0;
+  int depth = 0;
+  int from = open + 1;
+  void flush(int to) {
+    final String piece = l.text.substring(from, to).trim();
+    if (piece.isEmpty) return;
+    final int eq = RegExp(r'=(?![=>])').firstMatch(piece)?.start ?? -1;
+    final String decl = eq < 0 ? piece : piece.substring(0, eq);
+    final Iterable<RegExpMatch> names = RegExp(r'[A-Za-z_]\w*').allMatches(decl);
+    if (names.isEmpty) return;
+    out.add(_Param(names.last.group(0)!, index: named ? -1 : positional++, defaultValue: eq < 0 ? null : piece.substring(eq + 1).trim()));
+  }
+
+  for (int i = open + 1; i < close; i++) {
+    if (l.inString[i]) continue;
+    final String c = l.text[i];
+    if (depth == 0 && (c == '{' || c == '[') && l.text.substring(from, i).trim().isEmpty) {
+      named = c == '{';
+      group = true;
+      from = i + 1;
+    } else if (depth == 0 && group && (c == '}' || c == ']')) {
+      flush(i);
+      group = false;
+      named = false;
+      from = i + 1;
+    } else if (c == '(' || c == '[' || c == '{' || c == '<') {
+      depth++;
+    } else if (c == ')' || c == ']' || c == '}' || (c == '>' && !(i > 0 && l.text[i - 1] == '='))) {
+      depth--;
+    } else if (c == ',' && depth == 0) {
+      flush(i);
+      from = i + 1;
+    }
+  }
+  flush(close);
+  return out;
+}
+
+/// Every named function and method written in [l] (closures have no name and are not read), nested ones too.
+List<_Fn> _functions(Lexed l) {
+  final List<_Fn> found = <_Fn>[];
+  for (final RegExpMatch m in RegExp(r'(?<![\w$.])([A-Za-z_]\w*)\s*(?:<[^<>(){};]*>)?\s*\(').allMatches(l.text)) {
+    if (l.inString[m.start] || _notAFunction.contains(m.group(1))) continue;
+    final int open = m.end - 1;
+    final int close = closeOf(l, open);
+    if (close < 0) continue;
+    int at = close + 1;
+    while (at < l.text.length && l.text[at].trim().isEmpty) {
+      at++;
+    }
+    at = RegExp(r'(?:async|sync)\s*\*?\s*').matchAsPrefix(l.text, at)?.end ?? at;
+    if (at >= l.text.length) continue;
+    final int bodyStart;
+    final int bodyEnd;
+    if (l.text[at] == '{') {
+      bodyStart = at;
+      bodyEnd = closeOf(l, at);
+      if (bodyEnd < 0) continue;
+    } else if (l.text.startsWith('=>', at)) {
+      bodyStart = at + 2;
+      bodyEnd = _expressionEnd(l, bodyStart);
+    } else {
+      continue;
+    }
+    found.add(_Fn(l, m.group(1)!, _params(l, open, close), bodyStart, bodyEnd));
+  }
+  return found;
+}
+
+/// Whether the `?` at [i] in [code] is a conditional's, and not `??`, `?.`, `?..`, `...?`, `?[` or a nullable type.
+bool _isTernary(String code, int i) {
+  final String prev = i > 0 ? code[i - 1] : ' ';
+  final String next = i + 1 < code.length ? code[i + 1] : ' ';
+  return prev != '?' && prev != '.' && next != '?' && next != '.' && next != '[' && next != '>' && next != ',' && next != ')';
+}
+
+/// [code] with the CONDITION of every ternary blanked (`digitsOnly ? a : b` -> `            a : b`): what the condition names does not become the value.
+String _withoutConditions(String code) {
+  final List<int> out = code.codeUnits.toList();
+  for (int i = 0; i < code.length; i++) {
+    if (code[i] != '?' || !_isTernary(code, i)) continue;
+    int depth = 0;
+    int j = i - 1;
+    for (; j >= 0; j--) {
+      final String c = code[j];
+      if (c == ')' || c == ']' || c == '}') {
+        depth++;
+      } else if (c == '(' || c == '[' || c == '{') {
+        if (depth == 0) break;
+        depth--;
+      } else if (depth == 0 && (c == ',' || c == ';' || c == ':' || (c == '?' && _isTernary(code, j)))) {
+        break;
+      }
+    }
+    for (int k = j + 1; k < i; k++) {
+      out[k] = 0x20;
+    }
+  }
+  return String.fromCharCodes(out);
+}
+
+/// The names [expr] can EVALUATE to: not inside a string, not inside a call's arguments (`LengthLimitingTextInputFormatter(maxChars)`,
+/// `numberWithOptions(decimal: places > 0)`: the call itself is what the scan reads) and not in a ternary's condition (`digitsOnly ? a : b`: the flag
+/// picks the value, it is not the value). `member` is true for `widget.x` / `this.x`, a field and not a parameter.
+List<({String name, bool member})> _valueNames(String expr) {
+  final Lexed e = lex(expr);
+  final String code = _withoutConditions(String.fromCharCodes(<int>[for (int i = 0; i < e.text.length; i++) e.inString[i] ? 0x20 : e.text.codeUnitAt(i)]));
+  return <({String name, bool member})>[
+    for (final RegExpMatch id in RegExp(r'(?<![\w$.])((?:widget|this)\s*\.\s*)?([A-Za-z_]\w*)\b').allMatches(code))
+      if (!_insideCall(code, id.start)) (name: id.group(2)!, member: id.group(1) != null),
+  ];
+}
+
+/// The argument a call [parts] gives for [specs]: by name, by position, or the parameter's default when the call leaves it out. Several specs are joined.
+String _argFor(List<String> parts, List<_Param> specs) {
+  final List<String> positional = <String>[
+    for (final String p in parts)
+      if (!RegExp(r'^\s*\w+\s*:(?!:)').hasMatch(p)) p.trim(),
+  ];
+  final List<String> found = <String>[];
+  for (final _Param p in specs) {
+    String? value;
+    if (p.named) {
+      for (final String part in parts) {
+        final RegExpMatch? kv = RegExp(r'^\s*(\w+)\s*:\s*([\s\S]*?)\s*$').firstMatch(part);
+        if (kv != null && kv.group(1) == p.name) value = kv.group(2);
+      }
+    } else if (p.index < positional.length) {
+      value = positional[p.index];
+    }
+    value ??= p.defaultValue;
+    if (value != null && value.trim().isNotEmpty) found.add(value);
+  }
+  return found.join(' ');
+}
+
+/// For each listed function in [keys] (`path::name`) that a scan of [file] can see calls of (a private name only in its own file): which of its parameters it
+/// hands to a text input as the keyboard and as the formatters. Read from the function's body: an inner call of a widget in [kInputCalls], or of another
+/// listed function, repeated until nothing new is found (a function that only forwards to a forwarder is read too).
+Map<String, _Roles> _listedRoles(String file, Lexed local, List<_Fn> localFns, Map<String, String> lib, Iterable<String> keys) {
+  final Map<String, List<_Fn>> declared = <String, List<_Fn>>{};
+  final Map<String, List<_Fn>> byFile = <String, List<_Fn>>{file: localFns};
+  for (final String key in keys) {
+    final int sep = key.indexOf('::');
+    if (sep < 0) continue;
+    final String declFile = key.substring(0, sep);
+    final String name = key.substring(sep + 2);
+    if (name.startsWith('_') && declFile != file) continue;
+    if (!byFile.containsKey(declFile)) {
+      final String? src = lib[declFile];
+      if (src == null) continue;
+      byFile[declFile] = _functions(lex(src));
+    }
+    declared.putIfAbsent(name, () => <_Fn>[]).addAll(byFile[declFile]!.where((_Fn f) => f.name == name));
+  }
+  final Map<String, _Roles> roles = <String, _Roles>{for (final String n in declared.keys) n: _Roles()};
+  for (int pass = 0; pass <= declared.length; pass++) {
+    bool changed = false;
+    final RegExp callee = RegExp('(?<![\\w.\\\$])(${<String>[...kInputCalls, ...roles.keys].join('|')})\\s*\\(');
+    for (final MapEntry<String, List<_Fn>> e in declared.entries) {
+      for (final _Fn fn in e.value) {
+        for (final RegExpMatch m in callee.allMatches(fn.source.text, fn.bodyStart)) {
+          if (m.start >= fn.bodyEnd) break;
+          if (fn.source.inString[m.start]) continue;
+          final int open = m.end - 1;
+          final int close = closeOf(fn.source, open);
+          if (close < 0 || _isDeclaration(fn.source, close)) continue;
+          final List<String> parts = topLevelParts(fn.source, open, close);
+          final _Roles its = roles[m.group(1)] ?? _standardRoles;
+          for (final (List<_Param> specs, List<_Param> into) in <(List<_Param>, List<_Param>)>[
+            (its.keyboard, roles[e.key]!.keyboard),
+            (its.formatters, roles[e.key]!.formatters),
+          ]) {
+            for (final ({String name, bool member}) n in _valueNames(_argFor(parts, specs))) {
+              if (n.member) continue;
+              for (final _Param p in fn.params) {
+                if (p.name == n.name && !into.any((_Param q) => q.name == p.name)) {
+                  into.add(p);
+                  changed = true;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    if (!changed) break;
+  }
+  return roles;
+}
+
+/// What the listed function [key] (`path/under/lib.dart::name`) hands to a text input, as the names of its parameters: empty when it hands none (a stale
+/// line), null when its file declares no function of that name (a stale line too).
+List<String>? forwardedBy(String key, Map<String, String> lib, {Iterable<String>? forwarders}) {
+  final int sep = key.indexOf('::');
+  final String? src = sep < 0 ? null : lib[key.substring(0, sep)];
+  if (src == null) return null;
+  final String name = key.substring(sep + 2);
+  final Lexed l = lex(src);
+  final List<_Fn> fns = _functions(l);
+  if (!fns.any((_Fn f) => f.name == name)) return null;
+  final _Roles? roles = _listedRoles(key.substring(0, sep), l, fns, lib, forwarders ?? kForwardingCalls.keys)[name];
+  return roles == null ? const <String>[] : <String>{...roles.keyboard.map((_Param p) => p.name), ...roles.formatters.map((_Param p) => p.name)}.toList()..sort();
+}
+
+/// Every input call in [source] (the text of the lib file [file]); [lib] is every lib file by path, for a `kName` constant that lives in another file and
+/// for the declaration of a listed function [forwarders] (default [kForwardingCalls]) that is called from another file.
+List<InputCall> inputCallsIn(String file, String source, {Map<String, String> lib = const <String, String>{}, Iterable<String>? forwarders}) {
   final Lexed l = lex(source);
   final List<InputCall> calls = <InputCall>[];
   final List<_ClassSpan> spans = _classSpans(l);
-  final RegExp start = RegExp('(?<![\\w.\$])(${kInputCalls.join('|')})\\s*\\(');
+  final List<_Fn> fns = _functions(l);
+  final Set<String> listedKeys = (forwarders ?? kForwardingCalls.keys).toSet();
+  final Map<String, _Roles> listed = _listedRoles(file, l, fns, lib, listedKeys);
+  final RegExp start = RegExp('(?<![\\w.\\\$])(${<String>[...kInputCalls, ...listed.keys].join('|')})\\s*\\(');
   for (final RegExpMatch m in start.allMatches(l.text)) {
     if (l.inString[m.start]) continue;
     final int open = m.end - 1;
     final int close = closeOf(l, open);
     if (close < 0) continue;
+    // A declaration (`Widget _box(...) =>`, `const AuthField({... this.keyboardType ...})`) is not a call.
+    if (_isDeclaration(l, close)) continue;
     final String args = l.text.substring(open + 1, close);
-    // A constructor's own declaration (`const AuthField({... this.keyboardType ...})`) is not a call.
     if (RegExp(r'\bthis\s*\.\s*\w+').hasMatch(args)) continue;
     final List<String> parts = topLevelParts(l, open, close);
-    String rawOf(List<String> names) {
-      for (final String part in parts) {
-        final RegExpMatch? kv = RegExp(r'^\s*(\w+)\s*:\s*([\s\S]*?)\s*$').firstMatch(part);
-        if (kv != null && names.contains(kv.group(1))) return kv.group(2)!;
-      }
-      return '';
-    }
-
-    final String rawKeyboard = rawOf(<String>['keyboardType', 'keyType']);
-    final String rawFormatters = rawOf(<String>['inputFormatters']);
+    final _Roles roles = listed[m.group(1)] ?? _standardRoles;
+    final String rawKeyboard = _argFor(parts, roles.keyboard);
+    final String rawFormatters = _argFor(parts, roles.formatters);
     final ({String? owner, List<String> fields}) forwarded = _forwardedFields(l, spans, m.start, <String>[rawKeyboard, rawFormatters]);
+    final ({String? owner, List<String> fields}) forwardedByFunction = _forwardedParams(file, fns, listedKeys, m.start, <String>[rawKeyboard, rawFormatters]);
     calls.add(InputCall(
       file: file,
       line: l.lineAt(m.start),
@@ -494,6 +817,8 @@ List<InputCall> inputCallsIn(String file, String source, {Map<String, String> li
       args: args,
       wrapperClass: forwarded.owner,
       forwardedFields: forwarded.fields,
+      forwardingFunction: forwardedByFunction.owner,
+      forwardedParams: forwardedByFunction.fields,
     ));
   }
   return calls;
@@ -538,16 +863,31 @@ bool _insideCall(String code, int offset) {
   };
   final Set<String> used = <String>{};
   for (final String expr in exprs) {
-    final Lexed e = lex(expr);
-    final String code = String.fromCharCodes(<int>[for (int i = 0; i < e.text.length; i++) e.inString[i] ? 0x20 : e.text.codeUnitAt(i)]);
-    for (final RegExpMatch id in RegExp(r'(?<![\w$.])(?:(?:widget|this)\s*\.\s*)?([A-Za-z_]\w*)\b').allMatches(code)) {
-      // Only a field that IS the value (or a branch of it: `f ?? x`, `...?f`) hands the box its keyboard or formatters. A field inside a call
-      // (`LengthLimitingTextInputFormatter(maxChars)`, `numberWithOptions(decimal: places > 0)`) is an argument: the call itself is what the scan reads.
-      if (fields.contains(id.group(1)) && !_insideCall(code, id.start)) used.add(id.group(1)!);
+    // Only a field that IS the value (or a branch of it: `f ?? x`, `...?f`) hands the box its keyboard or formatters: `_valueNames` leaves out a field inside a
+    // call (`LengthLimitingTextInputFormatter(maxChars)`, `numberWithOptions(decimal: places > 0)`) and a field that only picks a branch (`digitsOnly ? a : b`).
+    for (final ({String name, bool member}) id in _valueNames(expr)) {
+      if (fields.contains(id.name)) used.add(id.name);
     }
   }
   if (used.isEmpty) return (owner: null, fields: const <String>[]);
   return (owner: widgetClass.name, fields: used.toList()..sort());
+}
+
+/// The function or method a call at [offset] sits in (the innermost one that hands over a parameter), when it is not listed in [listed] (`path::name` keys) and
+/// one of the [exprs] (the call's keyboard and formatters values) names one of ITS parameters; and those parameters. A field (`widget.x`) is not a parameter.
+({String? owner, List<String> fields}) _forwardedParams(String file, List<_Fn> fns, Set<String> listed, int offset, List<String> exprs) {
+  final List<_Fn> around = fns.where((_Fn f) => f.contains(offset)).toList()..sort((_Fn a, _Fn b) => b.bodyStart.compareTo(a.bodyStart));
+  final List<({String name, bool member})> names = <({String name, bool member})>[for (final String e in exprs) ..._valueNames(e)];
+  for (final _Fn fn in around) {
+    final Set<String> used = <String>{
+      for (final ({String name, bool member}) n in names)
+        if (!n.member && fn.params.any((_Param p) => p.name == n.name)) n.name,
+    };
+    if (used.isEmpty) continue;
+    if (listed.contains('$file::${fn.name}')) return (owner: null, fields: const <String>[]);
+    return (owner: fn.name, fields: used.toList()..sort());
+  }
+  return (owner: null, fields: const <String>[]);
 }
 
 /// [expr], and when it is one bare name (`_priceFormatters`, `keys`, `widget.formatters`), what that name is set to in the same file, or, for a `kName`

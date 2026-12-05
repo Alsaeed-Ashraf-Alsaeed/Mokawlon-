@@ -12,6 +12,8 @@
 // puts it AFTER an ASCII-only filter.
 //
 // A NEW BOX: put `const LatinDigitsFormatter()` FIRST in its `inputFormatters` (`LatinDigitsFormatter(decimal: true)` for a fraction).
+// A NEW HELPER that hands its keyboard or formatters PARAMETERS to a text input (`_box(c, kb: ..., f: ...)` -> `TextField(keyboardType: kb, inputFormatters: f)`):
+// list it in `kForwardingCalls` (`test/digits/number_box_scan.dart`), and its calls are judged like a `TextField(`; unlisted, the guard names it and fails.
 // ignore_for_file: constant_identifier_names (the set and the map are named CONVERTERS and PENDING in every message and note about this guard)
 import 'dart:io';
 
@@ -93,7 +95,7 @@ Map<String, String> _lib() {
 ({List<InputCall> calls, Map<String, String> lib}) _scan() {
   final Map<String, String> lib = _lib();
   final List<InputCall> calls = <InputCall>[];
-  final RegExp mentions = RegExp('\\b(?:${kInputCalls.join('|')})\\s*\\(');
+  final RegExp mentions = RegExp('\\b(?:${inputCallNames().join('|')})\\s*\\(');
   for (final MapEntry<String, String> f in lib.entries) {
     if (!mentions.hasMatch(f.value)) continue;
     calls.addAll(inputCallsIn(f.key, f.value, lib: lib));
@@ -304,6 +306,147 @@ void main() {
       ''').wrapperGap(CONVERTERS), isNull, reason: 'a local variable is read through its declaration, not a constructor field');
     });
 
+    test('a function or method that forwards its keyboard or formatters PARAMETERS hides its callers: it must be listed (review plant R8)', () {
+      InputCall inner(String src, {List<String> listed = const <String>[]}) =>
+          inputCallsIn('x.dart', src, forwarders: listed).singleWhere((InputCall c) => c.constructor == 'TextField');
+      // The reviewer's plant: a METHOD, named parameters, called with a number keyboard and `digitsOnly` alone.
+      const String method = '''
+        class _PlantState {
+          Widget _reviewBox(TextEditingController c, {TextInputType? kb, List<TextInputFormatter>? f}) => TextField(controller: c, keyboardType: kb, inputFormatters: f);
+          Widget reviewPlantH(TextEditingController c) => _reviewBox(c, kb: TextInputType.number, f: <TextInputFormatter>[FilteringTextInputFormatter.digitsOnly]);
+        }
+      ''';
+      final InputCall hole = inner(method);
+      expect(hole.isNumberBox, isFalse, reason: 'the inner box alone shows no number keyboard: that is the hole');
+      expect(
+          hole.forwarderGap(CONVERTERS),
+          allOf(contains('`_reviewBox`'), contains('`kb`'), contains('`f`'), contains('not in kForwardingCalls'), contains("'x.dart::_reviewBox'"), contains('to a TextField')),
+          reason: 'it names the function and says how to list it');
+      expect(hole.wrapperGap(CONVERTERS), isNull, reason: 'it is not a class: that is the other rule');
+      // A top-level function with POSITIONAL parameters, and a function whose body is a block.
+      expect(
+          inner('''
+            Widget plantBox(TextEditingController c, TextInputType kb, List<TextInputFormatter> f) {
+              return TextField(controller: c, keyboardType: kb, inputFormatters: f);
+            }
+            Widget plantCall(TextEditingController c) => plantBox(c, TextInputType.number, <TextInputFormatter>[FilteringTextInputFormatter.digitsOnly]);
+          ''').forwarderGap(CONVERTERS),
+          allOf(contains('`plantBox`'), contains('`kb`'), contains('`f`')));
+      // Only the keyboard, only the formatters, an `async` method, a local function inside a method (the innermost one that hands a parameter over is named).
+      expect(inner('Widget a(TextInputType kb) => TextField(keyboardType: kb ?? TextInputType.text);').forwarderGap(CONVERTERS), contains('`kb`'));
+      expect(inner('Widget a(List<TextInputFormatter>? f) => TextField(inputFormatters: <TextInputFormatter>[...?f]);').forwarderGap(CONVERTERS), contains('`f`'));
+      expect(inner('Future<Widget> a(List<TextInputFormatter> f) async { return TextField(inputFormatters: f); }').forwarderGap(CONVERTERS), contains('`a`'));
+      expect(
+          inner('''
+            Widget outer(BuildContext context, TextInputType kb) {
+              Widget local(List<TextInputFormatter> f) => TextField(keyboardType: TextInputType.number, inputFormatters: f);
+              return local(const <TextInputFormatter>[]);
+            }
+          ''').forwarderGap(CONVERTERS),
+          allOf(contains('`local`'), contains('`f`'), isNot(contains('`kb`'))));
+      // NOT a hole: the function is listed; it puts a converter first itself; the parameter only picks a branch, sits inside a call, or goes to the decoration;
+      // a field and a local variable are not parameters.
+      expect(inner(method, listed: <String>['x.dart::_reviewBox']).forwarderGap(CONVERTERS), isNull, reason: 'listed: its callers are judged');
+      expect(
+          inner('Widget a(TextInputType kb) => TextField(keyboardType: kb, inputFormatters: <TextInputFormatter>[const LatinDigitsFormatter(), FilteringTextInputFormatter.digitsOnly]);')
+              .forwarderGap(CONVERTERS),
+          isNull,
+          reason: 'a converter of its own');
+      expect(
+          inner('''
+            Widget a(bool digits) => TextField(
+                keyboardType: digits ? TextInputType.number : TextInputType.text,
+                inputFormatters: digits ? <TextInputFormatter>[const LatinDigitsFormatter(), FilteringTextInputFormatter.digitsOnly] : null);
+          ''').forwarderGap(CONVERTERS),
+          isNull,
+          reason: 'a flag that only picks the branch is not the keyboard or the formatters handed through');
+      expect(
+          inner('''
+            Widget a(int maxChars, bool fraction, String title) => TextField(
+                keyboardType: TextInputType.numberWithOptions(decimal: fraction),
+                inputFormatters: <TextInputFormatter>[LengthLimitingTextInputFormatter(maxChars)],
+                decoration: InputDecoration(hintText: title));
+          ''').forwarderGap(CONVERTERS),
+          isNull,
+          reason: 'a parameter used as an ARGUMENT of a call (a length, a decimal flag) or in the decoration is not handed through');
+      expect(inner('class A { final TextInputType kb = TextInputType.number; Widget a() => TextField(keyboardType: kb); }').forwarderGap(CONVERTERS), isNull);
+      expect(inner('Widget a() { final TextInputType kb = TextInputType.number; return TextField(keyboardType: kb); }').forwarderGap(CONVERTERS), isNull);
+      // The same flag on a CLASS: it picks the branch, it is not a field handed through.
+      expect(
+          inner('''
+            class Flag extends StatelessWidget {
+              const Flag({super.key, this.digits = false});
+              final bool digits;
+              Widget build(BuildContext context) => TextField(keyboardType: digits ? TextInputType.number : TextInputType.text);
+            }
+          ''').wrapperGap(CONVERTERS),
+          isNull);
+    });
+
+    test('a listed function\'s CALLS are judged like an input call: the arguments for the parameters it forwards, by name, by position, or by default (review plant R8)', () {
+      const String decl = '''
+        Widget _box(TextEditingController c, {TextInputType? kb, List<TextInputFormatter>? f, String? hint}) => TextField(controller: c, keyboardType: kb, inputFormatters: f);
+      ''';
+      const List<String> listed = <String>['x.dart::_box'];
+      List<InputCall> boxes(String body, {String declaration = decl}) =>
+          inputCallsIn('x.dart', '$declaration\nWidget use(TextEditingController c) => $body;', forwarders: listed).where((InputCall c) => c.constructor == '_box').toList();
+      String? gapOf(String body) => boxes(body).single.gap(CONVERTERS, fraction: FRACTION_CONVERTERS);
+      const String latin = 'const LatinDigitsFormatter()';
+      const String ascii = 'FilteringTextInputFormatter.digitsOnly';
+      // The declaration is not a call; the inner box is not judged as a number box (it names parameters); the call sites are.
+      final List<InputCall> all = inputCallsIn('x.dart', '$decl\nWidget use(TextEditingController c) => _box(c, kb: TextInputType.number, f: <TextInputFormatter>[$ascii]);', forwarders: listed);
+      expect(all.map((InputCall c) => c.constructor), <String>['TextField', '_box']);
+      expect(all.first.isNumberBox, isFalse);
+      expect(all.last.isNumberBox, isTrue);
+      // The plant: a number keyboard and `digitsOnly` alone.
+      expect(gapOf('_box(c, kb: TextInputType.number, f: <TextInputFormatter>[$ascii])'), contains('names no converter'));
+      expect(gapOf('_box(c, kb: TextInputType.number, f: <TextInputFormatter>[$latin, $ascii])'), isNull);
+      expect(gapOf('_box(c, kb: TextInputType.number, f: <TextInputFormatter>[$ascii, $latin])'), contains('AFTER an ASCII-only filter'));
+      expect(gapOf('_box(c, f: <TextInputFormatter>[$ascii])'), contains('names no converter'), reason: 'an ASCII-only filter makes it a number box without a keyboard');
+      expect(gapOf('_box(c, kb: TextInputType.number)'), contains('names no converter'), reason: 'a number keyboard and no formatters at all');
+      // The rules are the input call's: every branch, every filter, the fraction.
+      expect(gapOf('_box(c, kb: TextInputType.number, f: digits ? <TextInputFormatter>[$ascii] : <TextInputFormatter>[$latin])'), contains('no unconditional converter before it'));
+      expect(gapOf("_box(c, f: <TextInputFormatter>[FilteringTextInputFormatter.allow(RegExp(r'\\d'))])"), contains('names no converter'));
+      expect(gapOf('_box(c, kb: TextInputType.numberWithOptions(decimal: true), f: <TextInputFormatter>[$latin])'), contains('takes a fraction'));
+      expect(gapOf('_box(c, kb: TextInputType.numberWithOptions(decimal: true), f: <TextInputFormatter>[const LatinDigitsFormatter(decimal: true)])'), isNull);
+      // A call that is not a number box is not judged: a text box with a length limit.
+      expect(boxes('_box(c, hint: "x", f: <TextInputFormatter>[LengthLimitingTextInputFormatter(40)])').single.isNumberBox, isFalse);
+      // The formatters held in a variable are followed.
+      expect(
+          inputCallsIn('x.dart', '$decl\nfinal List<TextInputFormatter> _fmts = <TextInputFormatter>[$ascii];\nWidget use(TextEditingController c) => _box(c, kb: TextInputType.number, f: _fmts);',
+                  forwarders: listed)
+              .singleWhere((InputCall c) => c.constructor == '_box')
+              .gap(CONVERTERS, fraction: FRACTION_CONVERTERS),
+          contains('names no converter'));
+      // POSITIONAL parameters, and a DEFAULT the call leaves out.
+      const String positional = 'Widget _box(TextEditingController c, TextInputType kb, [List<TextInputFormatter> f = const <TextInputFormatter>[]]) => TextField(keyboardType: kb, inputFormatters: f);';
+      String? positionalGap(String body) => boxes(body, declaration: positional).single.gap(CONVERTERS, fraction: FRACTION_CONVERTERS);
+      expect(positionalGap('_box(c, TextInputType.number, <TextInputFormatter>[$ascii])'), contains('names no converter'));
+      expect(positionalGap('_box(c, TextInputType.number, <TextInputFormatter>[$latin, $ascii])'), isNull);
+      expect(positionalGap('_box(c, TextInputType.number)'), contains('names no converter'), reason: 'the default formatters are none');
+      const String defaulted = 'Widget _box(TextEditingController c, {List<TextInputFormatter> f = const <TextInputFormatter>[FilteringTextInputFormatter.digitsOnly]}) => TextField(inputFormatters: f);';
+      expect(boxes('_box(c)', declaration: defaulted).single.gap(CONVERTERS, fraction: FRACTION_CONVERTERS), contains('names no converter'), reason: 'the default is read when the call leaves it out');
+      expect(boxes('_box(c, f: <TextInputFormatter>[$latin, $ascii])', declaration: defaulted).single.gap(CONVERTERS, fraction: FRACTION_CONVERTERS), isNull);
+      // A function that forwards to a LISTED function is a hole until it is listed too, and then ITS calls are judged.
+      const String chain = '''
+        $decl
+        Widget _outer(TextEditingController c, List<TextInputFormatter> fmts) => _box(c, kb: TextInputType.number, f: fmts);
+        Widget use(TextEditingController c) => _outer(c, <TextInputFormatter>[$ascii]);
+      ''';
+      final InputCall viaOuter = inputCallsIn('x.dart', chain, forwarders: listed).singleWhere((InputCall c) => c.constructor == '_box');
+      expect(viaOuter.forwarderGap(CONVERTERS), allOf(contains('`_outer`'), contains('`fmts`')));
+      final List<InputCall> both = inputCallsIn('x.dart', chain, forwarders: <String>[...listed, 'x.dart::_outer']);
+      expect(both.where((InputCall c) => c.forwarderGap(CONVERTERS) != null), isEmpty);
+      expect(both.singleWhere((InputCall c) => c.constructor == '_outer').gap(CONVERTERS, fraction: FRACTION_CONVERTERS), contains('names no converter'));
+      // A private name is read in its own file only; a public one in every file.
+      const String caller = 'Widget use(TextEditingController c) => _box(c, kb: TextInputType.number, f: <TextInputFormatter>[FilteringTextInputFormatter.digitsOnly]);';
+      expect(inputCallsIn('b.dart', caller, lib: <String, String>{'a.dart': decl}, forwarders: <String>['a.dart::_box']), isEmpty);
+      final List<InputCall> publicCalls = inputCallsIn('b.dart', caller.replaceAll('_box', 'box'),
+          lib: <String, String>{'a.dart': decl.replaceAll('_box', 'box')}, forwarders: <String>['a.dart::box']);
+      expect(publicCalls.map((InputCall c) => c.constructor), <String>['box']);
+      expect(publicCalls.single.gap(CONVERTERS, fraction: FRACTION_CONVERTERS), contains('names no converter'));
+    });
+
     test('a wrapper call is a box and a wrapper\'s own declaration is not; a hint that shows a number makes a plain text box a number box', () {
       final List<InputCall> calls = scan('''
         class AuthField extends StatelessWidget {
@@ -386,6 +529,32 @@ void main() {
           if (c.wrapperGap(CONVERTERS) != null) c.wrapperGap(CONVERTERS)!,
       ];
       expect(holes, isEmpty, reason: '\n${holes.join('\n')}\n');
+    });
+
+    test('no function or method outside kForwardingCalls hands its keyboard or formatters to a text input, in any file (PENDING files included)', () {
+      final List<String> holes = <String>[
+        for (final InputCall c in _scan().calls)
+          if (c.forwarderGap(CONVERTERS) != null) c.forwarderGap(CONVERTERS)!,
+      ];
+      expect(holes, isEmpty, reason: '\n${holes.join('\n')}\n');
+    });
+
+    test('kForwardingCalls lists only functions that exist and still hand a parameter to a text input, and the scan reads their calls', () {
+      final ({List<InputCall> calls, Map<String, String> lib}) scan = _scan();
+      final List<String> stale = <String>[];
+      for (final String key in kForwardingCalls.keys) {
+        final List<String>? params = forwardedBy(key, scan.lib);
+        if (params == null) {
+          stale.add('$key: no function of that name is declared in that file under lib/ any more. Delete its line in kForwardingCalls (test/digits/number_box_scan.dart).');
+        } else if (params.isEmpty) {
+          stale.add('$key: it hands no parameter to a text input as its keyboard or formatters any more. Delete its line in kForwardingCalls (test/digits/number_box_scan.dart).');
+        }
+        final String name = key.substring(key.indexOf('::') + 2);
+        expect(scan.calls.where((InputCall c) => c.constructor == name && c.file == key.substring(0, key.indexOf('::'))), isNotEmpty,
+            reason: '$key is listed and the scan found no call of it: a scanner that reads no calls is green for the wrong reason');
+      }
+      expect(stale, isEmpty, reason: '\n${stale.join('\n')}\n');
+      expect(kForwardingCalls.values.every((String lane) => lane.isNotEmpty), isTrue, reason: 'each line names the lane that owns the function');
     });
 
     test('PENDING lists only files that still have a gap, and files that exist', () {
