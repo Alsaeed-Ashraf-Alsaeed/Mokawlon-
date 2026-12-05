@@ -73,8 +73,11 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
       locationUrl: { type: 'string', maxLength: 500 },
       nationalAddress: { type: 'string', maxLength: 20 },
       area: { type: 'number', minimum: 0, maximum: 10000000 },
-      // NULL is unpriced and 0 is not a price (0216), so the floor is exclusive.
-      price: { type: ['number', 'null'], exclusiveMinimum: 0, maximum: 100000000000 },
+      // NULL is unpriced and 0 is not a price (0216). The column keeps two places and rounds, so the floor is the smallest price it can keep, a
+      // halala: 0.004 passed an exclusive zero, was rounded to 0.00 and failed `properties_price_check` as a 500. `minimum`, not `multipleOf`:
+      // `multipleOf: 0.01` refuses real prices over doubles (0.07, 19.99) and would also refuse the third decimal the column rounds today
+      // (4500.456), which is no 500. The same line as the goods' (listing-routes.ts), for the same column shape.
+      price: { type: ['number', 'null'], minimum: 0.01, maximum: 100000000000 },
       priceNegotiable: { type: 'boolean' },
       // THE LICENCES. Shape only here — whether one is REQUIRED depends on the offer group and
       // the advertiser's role, and whether it is still valid depends on Riyadh's date. Both of
