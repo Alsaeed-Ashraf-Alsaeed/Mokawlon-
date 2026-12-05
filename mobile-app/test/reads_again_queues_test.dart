@@ -32,6 +32,7 @@ import 'package:real_state/data/api/property_queue_filter.dart';
 import 'package:real_state/data/api/queue_tabs.dart';
 import 'package:real_state/data/api/report_queue_api.dart';
 import 'package:real_state/data/api/request_queue_api.dart';
+import 'package:real_state/data/marketplace/listing_schema.dart' show kListingDurationDays;
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/content_report_model.dart' show ReportStatus;
 import 'package:real_state/data/models/listing_model.dart';
@@ -92,6 +93,16 @@ class _Reads<T> {
   Object? fail;
   final List<String> decided = <String>[];
 
+  /// What a decision is answered with, when it is refused: 409 `state_changed`, a colleague decided the item first (Q3).
+  Object? decideFails;
+
+  /// A decision reached the queue: recorded, then refused when [decideFails] is set.
+  void decide(String id) {
+    decided.add(id);
+    final Object? refusal = decideFails;
+    if (refusal != null) throw refusal;
+  }
+
   Future<List<T>> next() async {
     final int n = ++reads;
     final Completer<void>? h = hold;
@@ -121,7 +132,7 @@ class _AdQueue implements AdQueueApi {
   }
 
   @override
-  Future<void> decide(String id, {required bool approve, required String seen, String note = '', int? runDays}) async => pendingReads.decided.add(id);
+  Future<void> decide(String id, {required bool approve, required String seen, String note = '', int? runDays}) async => pendingReads.decide(id);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -141,6 +152,10 @@ class _ListingQueue implements ListingQueueApi {
   Future<List<Listing>> pending() => pendingReads.next();
 
   @override
+  Future<void> decide(String id, {required bool approve, required String seen, int runDays = 0, String note = ''}) async =>
+      pendingReads.decide(id);
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
@@ -156,6 +171,9 @@ class _RequestQueue implements RequestQueueApi {
 
   @override
   Future<List<AskedService>> pending() => pendingReads.next();
+
+  @override
+  Future<void> decide(String id, {required bool publish, required String seen, String note = ''}) async => pendingReads.decide(id);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -181,7 +199,7 @@ class _PropertyQueue implements PropertyQueueApi {
 
   @override
   Future<void> decide(String id, {required bool approve, required String seen, int runDays = 0, String note = ''}) async =>
-      pendingReads.decided.add(id);
+      pendingReads.decide(id);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -202,7 +220,7 @@ class _ReportQueue implements ReportQueueApi {
       ReportQueuePage(await pendingReads.next(), null);
 
   @override
-  Future<void> decide(String id, {required bool resolved, required String seen, String note = ''}) async => pendingReads.decided.add(id);
+  Future<void> decide(String id, {required bool resolved, required String seen, String note = ''}) async => pendingReads.decide(id);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -402,6 +420,128 @@ void main() {
     await more();
     expect(queue.asked, <String?>[null, null, 'c2']);
     expect(find.text('بلاغ بعد c2'), findsOneWidget);
+  });
+
+  // Q3 (pwR5-Q3b). A press refused 409 `state_changed` (a colleague decided the item first) while a quiet read of the queue is out: the row leaves
+  // at once, the sentence is said, and the queue is read again; neither the read that was out (which listed the row) nor the one the refusal
+  // asks for brings it back. The server's truth is modelled: from the read the refusal asked for, the item is no longer waiting.
+  group('a press refused as «decided first» while a read again is out', () {
+    const ApiException stateChanged = ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'state_changed'});
+
+    testWidgets('the sponsored adverts\' queue', (WidgetTester tester) async {
+      final _Reads<SponsoredAd> reads = _Reads<SponsoredAd>((int n) => <SponsoredAd>[if (n < 3) _ad('a1', 'إعلان أول'), _ad('a2', 'إعلان ثان')])
+        ..decideFails = stateChanged;
+      await _open(tester, AdQueueApiPage(queue: _AdQueue(reads)));
+      await _cover(tester);
+      reads.hold = Completer<void>();
+      await _uncover(tester);
+      expect(reads.reads, 2, reason: 'the read again is out, and lists the row');
+      await tester.tap(find.text('اعتماد ونشر').first);
+      await _settle(tester);
+      await tester.tap(find.text('30 يومًا'));
+      await _settle(tester);
+      expect(reads.decided, <String>['a1']);
+      expect(find.text('إعلان أول'), findsNothing, reason: 'refused: the row leaves at once');
+      expect(find.text(kAdQueueChanged), findsOneWidget);
+      expect(reads.reads, 3, reason: 'the refusal asks for its own read');
+      reads.hold!.complete();
+      await _settle(tester);
+      expect(find.text('إعلان أول'), findsNothing, reason: 'the read that was out listed it: it must not come back');
+      expect(find.text('إعلان ثان'), findsOneWidget);
+      await _drainToasts(tester);
+    });
+
+    testWidgets('the goods\' queue', (WidgetTester tester) async {
+      final _Reads<Listing> reads = _Reads<Listing>((int n) => <Listing>[if (n < 3) _listing('l1', 'سلعة أولى'), _listing('l2', 'سلعة ثانية')])
+        ..decideFails = stateChanged;
+      await _open(tester, ListingQueueApiPage(queue: _ListingQueue(reads)));
+      await _cover(tester);
+      reads.hold = Completer<void>();
+      await _uncover(tester);
+      expect(reads.reads, 2);
+      await tester.tap(find.text('اعتماد ونشر').first);
+      await _settle(tester);
+      await tester.tap(find.text('$kListingDurationDays يومًا'));
+      await _settle(tester);
+      expect(reads.decided, <String>['l1']);
+      expect(find.text('سلعة أولى'), findsNothing);
+      expect(find.text(kListingQueueChanged), findsOneWidget);
+      expect(reads.reads, 3);
+      reads.hold!.complete();
+      await _settle(tester);
+      expect(find.text('سلعة أولى'), findsNothing, reason: 'the read that was out listed it: it must not come back');
+      expect(find.text('سلعة ثانية'), findsOneWidget);
+      await _drainToasts(tester);
+    });
+
+    testWidgets('the projects\' queue', (WidgetTester tester) async {
+      final _Reads<AskedService> reads = _Reads<AskedService>(
+          (int n) => <AskedService>[if (n < 3) _project('p1', 'مشروع أول'), _project('p2', 'مشروع ثان')])
+        ..decideFails = stateChanged;
+      await _open(tester, RequestQueueApiPage(queue: _RequestQueue(reads)));
+      await _cover(tester);
+      reads.hold = Completer<void>();
+      await _uncover(tester);
+      expect(reads.reads, 2);
+      await tester.tap(find.text('اعتماد ونشر').first);
+      await _settle(tester);
+      expect(reads.decided, <String>['p1']);
+      expect(find.textContaining('مشروع أول'), findsNothing);
+      expect(find.text(kRequestQueueChanged), findsOneWidget);
+      expect(reads.reads, 3);
+      reads.hold!.complete();
+      await _settle(tester);
+      expect(find.textContaining('مشروع أول'), findsNothing, reason: 'the read that was out listed it: it must not come back');
+      expect(find.textContaining('مشروع ثان'), findsWidgets);
+      await _drainToasts(tester);
+    });
+
+    testWidgets('the properties\' queue, and its count with it', (WidgetTester tester) async {
+      final _Reads<Property> reads = _Reads<Property>(
+          (int n) => <Property>[if (n < 3) _property('r1', 'عقار أول'), _property('r2', 'عقار ثان')])
+        ..decideFails = stateChanged;
+      await _open(tester, PropertyQueueApiPage(queue: _PropertyQueue(reads, total: (int n) => n < 3 ? 5 : 4)));
+      await _cover(tester);
+      reads.hold = Completer<void>();
+      await _uncover(tester);
+      expect(reads.reads, 2);
+      await tester.tap(find.text('اعتماد ونشر').first);
+      await _settle(tester);
+      await tester.tap(find.text('60 يومًا'));
+      await _settle(tester);
+      expect(reads.decided, <String>['r1']);
+      expect(find.text('عقار أول'), findsNothing);
+      expect(find.text(kPropertyQueueChanged), findsOneWidget);
+      expect(reads.reads, 3);
+      reads.hold!.complete();
+      await _settle(tester);
+      expect(find.text('عقار أول'), findsNothing, reason: 'the read that was out listed it: it must not come back');
+      expect(find.text('عقار ثان'), findsOneWidget);
+      expect(find.text(propertyQueueShowing(1, 4)), findsOneWidget, reason: 'the count is the server\'s, as the read again says it');
+      await _drainToasts(tester);
+    });
+
+    testWidgets('the reports\' queue', (WidgetTester tester) async {
+      final _Reads<QueuedReport> reads = _Reads<QueuedReport>(
+          (int n) => <QueuedReport>[if (n < 3) _report('o1', 'بلاغ أول', open: 2), _report('o2', 'بلاغ ثان', open: 2)])
+        ..decideFails = stateChanged;
+      await _open(tester, ReportQueueApiPage(queue: _ReportQueue(reads)));
+      await _cover(tester);
+      reads.hold = Completer<void>();
+      await _uncover(tester);
+      expect(reads.reads, 2);
+      await tester.tap(find.text('صرف النظر').first);
+      await _settle(tester);
+      expect(reads.decided, <String>['o1']);
+      expect(find.text('بلاغ أول'), findsNothing);
+      expect(find.text(kReportQueueChanged), findsOneWidget);
+      expect(reads.reads, 3);
+      reads.hold!.complete();
+      await _settle(tester);
+      expect(find.text('بلاغ أول'), findsNothing, reason: 'the read that was out listed it: it must not come back');
+      expect(find.text('بلاغ ثان'), findsOneWidget);
+      await _drainToasts(tester);
+    });
   });
 
   group('a moderation push heard while the queue is shown (pathwalk item 5)', () {

@@ -30,6 +30,7 @@ import 'package:real_state/ui/pages/each_worker_page.dart';
 import 'package:real_state/ui/pages/report_queue_api_page.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart';
 import 'package:real_state/data/api/page.dart';
+import 'stale_press_support.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
 const String _r1 = '01a0c1d2-0000-7000-8000-00000000e001';
@@ -832,6 +833,38 @@ void main() {
       await _settle(tester);
       expect(<int>[find.text('بلاغ آخر').evaluate().length, find.text(kReportQueueGone).evaluate().length], <int>[0, 1]);
       expect(find.text('يطلب تحويل المبلغ خارج المنصة'), findsOneWidget, reason: 'the routed row is another moderator\'s and stays');
+      await _drainToasts(tester);
+    });
+
+    // Q3 (pwR5-Q3b). A colleague decided the item between this screen's read and the press: the door refuses 409 `state_changed` (the item is
+    // held as `approved` now, the screen drew `pending`) and writes nothing. The fake server is the OPT-IN door: a press that names no `seenStatus`
+    // would be answered 200, so a client that forgot the field meets no refusal and this test is red.
+    testWidgets('Q3: A LATE PRESS (409 state_changed): the report leaves, the owner\'s sentence is said, no done toast, the tab is read again, the other row stays', (WidgetTester tester) async {
+      WidgetController.hitTestWarningShouldBeFatal = true;
+      addTearDown(() => WidgetController.hitTestWarningShouldBeFatal = false);
+      bool movedOn = false;
+      final _Server s = _Server(<Map<String, dynamic>>[]);
+      s.rows = (http.Request _) => http.Response(
+          jsonEncode(<String, dynamic>{'items': <Map<String, dynamic>>[if (!movedOn) _row(_r1), _row(_r2, details: 'بلاغ آخر')], 'nextCursor': null}), 200,
+          headers: _json);
+      s.decision = () {
+        final http.Response r = stalePress(s.requests.last, held: 'dismissed', ok: () => http.Response(jsonEncode(<String, dynamic>{'report': <String, dynamic>{}}), 200, headers: _json));
+        if (r.statusCode == 409) movedOn = true;
+        return r;
+      };
+      await pump(tester, s);
+      await tester.tap(find.text('صرف النظر').first);
+      await _settle(tester);
+      final List<http.Request> posts = <http.Request>[for (final http.Request r in s.requests) if (r.method == 'POST') r];
+      expect(posts, hasLength(1));
+      expect(posts.single.url.path, endsWith('/admin/reports/$_r1/resolve'));
+      expect(jsonDecode(posts.single.body), <String, dynamic>{'status': 'dismissed', 'note': null, 'seenStatus': 'pending'},
+          reason: 'no `takedown` beside `seenStatus`: the server\'s `same` answer ignores it');
+      expect(find.text('بُتّ في هذا البلاغ قبل قرارك — لم يُحفظ قرارك وأُعيد تحميل القائمة'), findsOneWidget, reason: 'the owner\'s sentence (COPY-FINAL, Q3), word for word');
+      expect(<int>[find.text('يطلب تحويل المبلغ خارج المنصة').evaluate().length, find.text('بلاغ آخر').evaluate().length], <int>[0, 1]);
+      expect(find.text('تم صرف البلاغ'), findsNothing, reason: 'nothing was saved: no done toast');
+      expect(find.text('تعذر حفظ القرار، حاول مرة أخرى'), findsNothing, reason: 'a refusal the page understands is not «failed»');
+      expect(s.said.where((String l) => l == _read).length, 2, reason: 'the tab was read again');
       await _drainToasts(tester);
     });
 

@@ -28,6 +28,7 @@ import 'package:real_state/data/images/private_image.dart';
 import 'package:real_state/ui/pages/admin_hub_page.dart';
 import 'package:real_state/ui/pages/verification_queue_api_page.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
+import 'stale_press_support.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
 const String _a1 = '01a0c1d2-0000-7000-8000-00000000cd01';
@@ -587,6 +588,33 @@ void main() {
       expect(route, contains("fail(reply, 409, 'conflict', { reason: 'party' })"));
       expect(<bool>[core.contains('verification_routed'), route.contains('verification_routed'), route.contains("reason: 'routed'")], <bool>[false, false, false]);
       expect(File('lib/data/api/verification_queue_api.dart').readAsStringSync(), contains("own: m['own'] == true,"));
+    });
+
+    // Q3 (pwR5-Q3b). A colleague decided the item between this screen's read and the press: the door refuses 409 `state_changed` (the item is
+    // held as `approved` now, the screen drew `pending`) and writes nothing. The fake server is the OPT-IN door: a press that names no `seenStatus`
+    // would be answered 200, so a client that forgot the field meets no refusal and this test is red.
+    testWidgets('Q3: A LATE PRESS (409 state_changed): the request leaves, the owner\'s sentence is said, no done toast, the list is read again, the other row stays', (WidgetTester tester) async {
+      WidgetController.hitTestWarningShouldBeFatal = true;
+      addTearDown(() => WidgetController.hitTestWarningShouldBeFatal = false);
+      final _Server s = _Server(<http.Response Function()>[
+        _page(<Map<String, dynamic>>[_row(_a1), _row(_a2, name: 'مقاول ثان')]),
+        _page(<Map<String, dynamic>>[_row(_a2, name: 'مقاول ثان')]),
+      ]);
+      s.decision = () => stalePress(s.requests.last, held: 'rejected', ok: () => http.Response(jsonEncode(_row(_a1)), 200, headers: _json));
+      await pump(tester, s);
+      await tester.tap(find.text('توثيق الحساب').first);
+      await _settle(tester);
+      await tester.tap(find.text('نعم، وثّق الحساب'));
+      await _settle(tester);
+      final List<http.Request> posts = <http.Request>[for (final http.Request r in s.requests) if (r.method == 'POST') r];
+      expect(posts, hasLength(1));
+      expect(jsonDecode(posts.single.body), <String, dynamic>{'status': 'verified', 'submissions': 1, 'note': null, 'seenStatus': 'pending'});
+      expect(find.text('بُتّ في هذا الطلب قبل قرارك — لم يُحفظ قرارك وأُعيد تحميل القائمة'), findsOneWidget, reason: 'the owner\'s sentence (COPY-FINAL, Q3), word for word');
+      expect(<int>[find.text('مقاول التجربة').evaluate().length, find.text('مقاول ثان').evaluate().length], <int>[0, 1]);
+      expect(find.text('تم توثيق الحساب وإبلاغ صاحبه'), findsNothing, reason: 'nothing was saved: no done toast');
+      expect(find.text('تعذر حفظ القرار، حاول مرة أخرى'), findsNothing, reason: 'a refusal the page understands is not «failed»');
+      expect(s.said.where((String l) => l.startsWith('GET /admin/verification?')).length, 2, reason: 'the list was read again');
+      await _drainToasts(tester);
     });
 
     testWidgets('THE STEP-UP LAPSED on a verdict (403): the elevation is forgotten and the page leaves', (WidgetTester tester) async {
@@ -1235,6 +1263,30 @@ void main() {
           await _settle(tester);
           expect(reads(s, 'pending'), 2, reason: 'CONTROL: the quiet read is out');
           await approve(tester);
+          again.complete(_page(<Map<String, dynamic>>[_row(_a1, name: 'مقاول أول'), _row(_a2, name: 'مقاول ثان')])());
+          await _settle(tester);
+          expect(find.text('مقاول أول'), findsNothing, reason: 'a read started before the refusal brought the row back');
+          expect(find.text('مقاول ثان'), findsOneWidget);
+          await _drainToasts(tester);
+        });
+
+        // Q3 (pwR5-Q3b): the same window for «decided first» (409 state_changed). The refusal reads the list again itself; the read that was out, which
+        // listed the row, is dropped (the refusal's read is the newer), and what stands now does not list it.
+        testWidgets('a request refused as «decided first» (409 state_changed) while the waiting list\'s quiet read is out stays out when that read lands, and the refusal reads the list again', (WidgetTester tester) async {
+          final Completer<http.Response> again = Completer<http.Response>();
+          final _Server s = _Server(<FutureOr<http.Response> Function()>[
+            _page(<Map<String, dynamic>>[_row(_a1, name: 'مقاول أول'), _row(_a2, name: 'مقاول ثان')]),
+            () => again.future,
+            _page(<Map<String, dynamic>>[_row(_a2, name: 'مقاول ثان')]),
+          ]);
+          s.decision = () => _refusal(409, 'conflict', 'state_changed');
+          await pump(tester, s);
+          ShownPageNudge.pushHeard();
+          await _settle(tester);
+          expect(reads(s, 'pending'), 2, reason: 'CONTROL: the quiet read is out');
+          await approve(tester);
+          expect(find.text('بُتّ في هذا الطلب قبل قرارك — لم يُحفظ قرارك وأُعيد تحميل القائمة'), findsOneWidget);
+          expect(reads(s, 'pending'), 3, reason: 'the refusal read the list again');
           again.complete(_page(<Map<String, dynamic>>[_row(_a1, name: 'مقاول أول'), _row(_a2, name: 'مقاول ثان')])());
           await _settle(tester);
           expect(find.text('مقاول أول'), findsNothing, reason: 'a read started before the refusal brought the row back');

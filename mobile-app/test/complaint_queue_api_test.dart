@@ -32,6 +32,7 @@ import 'package:real_state/ui/pages/complaint_queue_api_page.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart';
 import 'package:real_state/ui/pages/report_queue_api_page.dart' show kReportQueueNoPage;
 import 'package:real_state/data/api/page.dart';
+import 'stale_press_support.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
 const String _c1 = 'MK-2026-000101';
@@ -895,6 +896,98 @@ void main() {
       s.decision = (_) => _refusal(404, 'not_found');
       await tapButton(tester, 'بدء المعالجة');
       expect(<int>[find.text(_c1).evaluate().length, find.text(kComplaintQueueGone).evaluate().length], <int>[0, 1]);
+      await _drainToasts(tester);
+    });
+
+    // Q3 (pwR5-Q3b, SF-5). A colleague moved the case (or the complainant answered) between this screen's read and the press: the door refuses 409
+    // `state_changed` and writes nothing. The case is still OPEN, so unlike a closed or a vanished one it STAYS, with the words typed; the register
+    // is read again and the row comes back with the status it holds now. The fake is the OPT-IN door: a body that names no `seenStatus` is answered
+    // 200, so a client that forgot the field meets no refusal and these are red.
+    http.Response okMove(Map<String, dynamic> body) => http.Response(
+        jsonEncode(<String, dynamic>{'complaint': _case(_c1, status: body['status'] as String, open: body['status'] != 'resolved' && body['status'] != 'rejected',
+            action: body['action'] as String, note: (body['note'] as String?) ?? '')}),
+        200,
+        headers: _json);
+
+    testWidgets('Q3: A LATE PRESS (409 state_changed) on an OPEN case: the case STAYS with the words typed, the owner\'s sentence is said, the register is read again and the row comes back as it stands now; nothing is spent, and the next press sends the new status', (WidgetTester tester) async {
+      WidgetController.hitTestWarningShouldBeFatal = true;
+      addTearDown(() => WidgetController.hitTestWarningShouldBeFatal = false);
+      bool moved = false;
+      final _Server s = _Server(<Map<String, dynamic>>[]);
+      s.rows = (http.Request _) => http.Response(
+          jsonEncode(<String, dynamic>{'items': <Map<String, dynamic>>[moved ? _row(_c1, status: 'inReview', action: 'adCorrected') : _row(_c1, action: 'adCorrected')], 'nextCursor': null}),
+          200,
+          headers: _json);
+      s.decision = (Map<String, dynamic> body) {
+        final http.Response r = stalePress(s.requests.last, held: 'inReview', ok: () => okMove(body));
+        if (r.statusCode == 409) moved = true;
+        return r;
+      };
+      await pump(tester, s);
+      await tester.enterText(find.byType(TextField).first, 'يرجى توضيح تاريخ الواقعة');
+      await tapButton(tester, 'بدء المعالجة');
+      List<http.Request> posts() => <http.Request>[for (final http.Request r in s.requests) if (r.method == 'POST') r];
+      expect(posts(), hasLength(1));
+      expect(jsonDecode(posts().single.body), <String, dynamic>{'status': 'inReview', 'action': 'adCorrected', 'note': 'يرجى توضيح تاريخ الواقعة', 'seenStatus': 'received'});
+      expect(find.text('تغيّرت حالة هذه الشكوى قبل قرارك — لم يُحفظ قرارك وأُعيد تحميل السجل'), findsOneWidget, reason: 'the owner\'s sentence (COPY-FINAL, Q3), word for word');
+      expect(find.text(_c1), findsOneWidget, reason: 'the case is still open: it STAYS');
+      expect(boxOf(tester, 0), 'يرجى توضيح تاريخ الواقعة', reason: 'nothing was sent, so nothing is spent: the words typed stay');
+      expect(s.said.where((String l) => l == _open).length, 2, reason: 'the register was read again');
+      expect(find.text('بدء المعالجة'), findsNothing, reason: 'the row came back InReview: it no longer offers the move it already is');
+      expect(find.text('تم حفظ القرار'), findsNothing, reason: 'nothing was saved: no done toast');
+      expect(find.text(kComplaintQueueClosed), findsNothing, reason: 'the case is not closed');
+      expect(find.text(_failed), findsNothing, reason: 'a refusal the page understands is not «failed»');
+      await _drainToasts(tester);
+      // The moderator corrects and presses again: what is sent is what the card draws now.
+      await tapButton(tester, 'طلب إيضاح');
+      expect(posts(), hasLength(2));
+      expect(jsonDecode(posts().last.body), <String, dynamic>{'status': 'awaitingComplainant', 'action': 'adCorrected', 'note': 'يرجى توضيح تاريخ الواقعة', 'seenStatus': 'inReview'});
+      await _drainToasts(tester);
+    });
+
+    testWidgets('Q3: A LATE PRESS on a case whose FILE is open: the file stays open while the case still counts the same stages and files, and closes when it moved (a stage was added)', (WidgetTester tester) async {
+      for (final bool added in <bool>[false, true]) {
+        bool moved = false;
+        final _Server s = _Server(<Map<String, dynamic>>[]);
+        // The file `_case` holds two stages and two completed files.
+        s.rows = (http.Request _) => http.Response(
+            jsonEncode(<String, dynamic>{'items': <Map<String, dynamic>>[_row(_c1, status: moved ? 'inReview' : 'received', action: 'adCorrected', stages: moved && added ? 3 : 2, evidence: 2)], 'nextCursor': null}),
+            200,
+            headers: _json);
+        s.decision = (Map<String, dynamic> body) {
+          final http.Response r = stalePress(s.requests.last, held: 'inReview', ok: () => okMove(body));
+          if (r.statusCode == 409) moved = true;
+          return r;
+        };
+        await pump(tester, s);
+        await openFile(tester);
+        expect(find.text('السعر في الإعلان أقل من السعر الحقيقي'), findsOneWidget, reason: 'CONTROL: the file is open (added: $added)');
+        await tester.enterText(find.byType(TextField).first, 'ملاحظة');
+        await tapButton(tester, 'طلب إيضاح');
+        expect(find.text('تغيّرت حالة هذه الشكوى قبل قرارك — لم يُحفظ قرارك وأُعيد تحميل السجل'), findsOneWidget, reason: 'added: $added');
+        expect(find.text('السعر في الإعلان أقل من السعر الحقيقي'), added ? findsNothing : findsOneWidget,
+            reason: added ? 'a stage was added since: the file on screen is out of date, and is closed' : 'the case counts the same: the file stays open');
+        await _drainToasts(tester);
+        await tester.pumpWidget(const SizedBox.shrink());
+        ModeratorSession.instance.forget();
+      }
+    });
+
+    testWidgets('Q3: the server answers state_changed BEFORE routed for an open case: the owner\'s sentence is the toast, and the card that comes back routed says its own sentence once', (WidgetTester tester) async {
+      bool moved = false;
+      final _Server s = _Server(<Map<String, dynamic>>[]);
+      s.rows = (http.Request _) => http.Response(
+          jsonEncode(<String, dynamic>{'items': <Map<String, dynamic>>[moved ? _row(_c1, status: 'inReview', routed: true) : _row(_c1, action: 'adCorrected')], 'nextCursor': null}),
+          200,
+          headers: _json);
+      s.decision = (Map<String, dynamic> body) {
+        moved = true;
+        return stateChanged();
+      };
+      await pump(tester, s);
+      await tapButton(tester, 'بدء المعالجة');
+      expect(find.text('تغيّرت حالة هذه الشكوى قبل قرارك — لم يُحفظ قرارك وأُعيد تحميل السجل'), findsOneWidget, reason: 'the case moved: that is what the toast says');
+      expect(find.text(kComplaintQueueRouted), findsOneWidget, reason: 'the card says «routed» once (the row as read); a routed TOAST would make it two');
       await _drainToasts(tester);
     });
 

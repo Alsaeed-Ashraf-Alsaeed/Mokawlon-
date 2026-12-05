@@ -341,6 +341,36 @@ void main() {
       await _drainToasts(tester);
     });
 
+    // Q3 (pwR5-Q3b). A colleague decided the item between this screen's read and the press: the door refuses 409 `state_changed` (the item is
+    // held as `approved` now, the screen drew `pending`) and writes nothing. The fake server is the OPT-IN door: a press that names no `seenStatus`
+    // would be answered 200, so a client that forgot the field meets no refusal and this test is red.
+    testWidgets('Q3: A LATE PRESS (409 state_changed): the row leaves, the owner\'s sentence is said, no done toast, the list is read again, the other row stays', (WidgetTester tester) async {
+      WidgetController.hitTestWarningShouldBeFatal = true;
+      addTearDown(() => WidgetController.hitTestWarningShouldBeFatal = false);
+      bool movedOn = false;
+      late final _Server s;
+      s = _Server(() => _items(<Map<String, dynamic>>[if (!movedOn) _row(_l1), _row(_l2, title: 'عرض ثان')])());
+      s.decision = () {
+        final http.Response r = stalePress(s.requests.last, held: 'approved', ok: () => http.Response(jsonEncode(<String, dynamic>{'status': 'approved'}), 200, headers: _json));
+        if (r.statusCode == 409) movedOn = true;
+        return r;
+      };
+      await pump(tester, s);
+      await tester.tap(find.text('اعتماد ونشر').first);
+      await _settle(tester);
+      await tester.tap(find.text('$kListingDurationDays يومًا'));
+      await _settle(tester);
+      final List<http.Request> posts = <http.Request>[for (final http.Request r in s.requests) if (r.method == 'POST') r];
+      expect(posts, hasLength(1));
+      expect(jsonDecode(posts.single.body), <String, dynamic>{'status': 'approved', 'runDays': kListingDurationDays, 'seenStatus': 'pending'});
+      expect(find.text('بُتّ في هذا العرض قبل قرارك — لم يُحفظ قرارك وأُعيد تحميل القائمة'), findsOneWidget, reason: 'the owner\'s sentence (COPY-FINAL, Q3), word for word');
+      expect(<int>[find.text('أسمنت التجربة').evaluate().length, find.text('عرض ثان').evaluate().length], <int>[0, 1]);
+      expect(find.textContaining('تم اعتماد'), findsNothing, reason: 'nothing was saved: no done toast');
+      expect(find.text('تعذر اعتماد العرض'), findsNothing, reason: 'a refusal the page understands is not «failed»');
+      expect(s.said.where((String l) => l == _read).length, 2, reason: 'the list was read again');
+      await _drainToasts(tester);
+    });
+
     testWidgets('THE STEP-UP LAPSED on a verdict (403): the elevation is forgotten and the page leaves', (WidgetTester tester) async {
       ModeratorSession.instance.elevatedUntil(DateTime.now().add(const Duration(hours: 1)));
       final _Server s = _Server(_items(<Map<String, dynamic>>[_row(_l1)]));
