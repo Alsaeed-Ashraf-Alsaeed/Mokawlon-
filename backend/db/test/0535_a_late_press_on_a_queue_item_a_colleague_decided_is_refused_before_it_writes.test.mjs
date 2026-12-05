@@ -11,6 +11,7 @@
 //   K  each of the seven kinds answers for ITS OWN table: holds, changed, no row, a withdrawn item, and the kind swap (an ad's id asked as a listing is no row)
 //   N  `p_seen` NULL is «not asked»: holds, and no lock is taken
 //   S  `same`: it moved to exactly what the caller asks for AND he decided it (a press whose answer was lost); a COLLEAGUE's equal decision is `changed`
+//   D  `same` for a project the caller CANCELLED through the request door (a refusal of a published project): his own refusal again is `same`; a colleague's, his own approval, and a cancel the REPORT door made are `changed`
 //   C  the complaint: a closed case passes through, an open one that moved is `changed`, `same` is the door's own «same decision twice» test plus the decider
 //   L  the lock: a late press WAITS for the colleague's commit and then reads his status (the racing call itself is the waiter), on each of the seven kinds
 //   W  it writes nothing, in any branch
@@ -350,6 +351,78 @@ describe('S  `same`: it holds exactly what he asks for AND he decided it: a pres
     await KIND.verification.press(M, a);
     await db.query('UPDATE verification_requests SET decided_by = NULL WHERE account_id = $1', [a.id]);
     assert.equal(await ask(M, 'verification', a.key, 'pending', 'verified'), 'changed');
+  });
+});
+
+// ======================================================================================================================================
+describe('D  a published project the caller CANCELLED through the request door, refused again: `same` only for that moderator, through that door, with that decision', () => {
+  // The lead, 5 Dec 2026 (step 3 of Q3-a, decision 2). The request door's cancel (0533) writes `reviewed_by = me, reviewed_at = now()` and, in the same transaction, `project_cancel_by_moderator` writes
+  // `cancelled_by_moderator_at = now()`: ONE clock. So a cancelled row whose mark equals its `reviewed_at` AND whose `reviewed_by` is the caller is the caller's own refusal through THIS door. The report door's
+  // takedown never writes `reviewed_at`, so there it is the earlier approval's, and the pair does not meet.
+  const reportTakedown = async (mod, k) => {
+    const reporter = await account('مبلّغ');
+    const rid = (await db.query(`INSERT INTO reports (reporter_id, reported_id, kind, content_id, reason, content_summary) VALUES ($1, $2, 'askedService', $3, 'offensive', 'محتوى مسيء') RETURNING id`, [reporter, k.owner, k.id])).rows[0].id;
+    await asMod(mod, (c) => c.query(`SELECT report_resolve($1, 'resolved'::report_status, 'مسيء', true)`, [rid]));
+  };
+  const cancelRow = async (k) => (await db.query(
+    `SELECT status::text AS s, cancelled_by_moderator_at IS NOT NULL AS marked, reviewed_by AS by, reviewed_at = cancelled_by_moderator_at AS one_clock FROM requests WHERE id = $1`, [k.id])).rows[0];
+
+  test('A approves and then refuses (the cancel): the refusal again, as he saw it open or waiting, is `same`; B\'s equal refusal is `changed`; A\'s own APPROVAL is `changed`; asking for nothing is `changed`', async () => {
+    await world();
+    const A = await moderator(), B = await moderator();
+    const k = await item('request');
+    await KIND.request.press(A, k, 'open');
+    await KIND.request.press(A, k, 'rejected');
+    assert.deepEqual(await cancelRow(k), { s: 'closed', marked: true, by: A, one_clock: true }, 'CONTROL: the cancel is A\'s, through the request door, from one clock');
+    assert.equal(await ask(A, 'request', k.key, 'open', 'rejected'), 'same', 'his refusal landed and its answer was lost');
+    assert.equal(await ask(A, 'request', k.key, 'pending', 'rejected'), 'same', 'the same, from the row of a project that was sent back to waiting');
+    assert.equal(await ask(B, 'request', k.key, 'open', 'rejected'), 'changed', 'WRONG PICK (b): the same words from a colleague: somebody else cancelled it');
+    assert.equal(await ask(B, 'request', k.key, 'pending', 'rejected'), 'changed');
+    assert.equal(await ask(A, 'request', k.key, 'open', 'open'), 'changed', 'WRONG PICK (d): A cancelled it and now presses APPROVE: not the decision he made');
+    assert.equal(await ask(A, 'request', k.key, 'pending', 'open'), 'changed');
+    assert.equal(await ask(A, 'request', k.key, 'open', null), 'changed', 'asking for nothing is not asking for what he did');
+    assert.equal(await ask(A, 'request', k.key, 'closed', 'rejected'), 'holds', 'CONTROL: a press that saw it closed holds (the door then answers its own 404): the order is unchanged');
+  });
+
+  test('a cancel the REPORT door made is nobody\'s refusal in this queue: `changed` for the moderator who approved the project, for the one who resolved the report, and for the one who is both', async () => {
+    await world();
+    const A = await moderator(), B = await moderator();
+    // (c) A approved it; B resolved the report with a takedown.
+    const k1 = await item('request');
+    await KIND.request.press(A, k1, 'open');
+    await reportTakedown(B, k1);
+    assert.deepEqual(await cancelRow(k1), { s: 'closed', marked: true, by: A, one_clock: false }, 'CONTROL: the report door cancelled it and left A\'s approval as the last review: the pair does not meet');
+    assert.equal(await ask(A, 'request', k1.key, 'open', 'rejected'), 'changed', 'WRONG PICK (c): A, whose name is on the row, never refused it here');
+    assert.equal(await ask(B, 'request', k1.key, 'open', 'rejected'), 'changed', 'B resolved the report, not the request');
+    // A approved it AND resolved the report: even then it is not a refusal he pressed in the request queue.
+    const k2 = await item('request');
+    await KIND.request.press(A, k2, 'open');
+    await reportTakedown(A, k2);
+    assert.deepEqual(await cancelRow(k2), { s: 'closed', marked: true, by: A, one_clock: false });
+    assert.equal(await ask(A, 'request', k2.key, 'open', 'rejected'), 'changed', 'WRONG PICK (c): approver AND resolver is still not the cancel\'s author through this door');
+    // B approved it; A resolved the report.
+    const k3 = await item('request');
+    await KIND.request.press(B, k3, 'open');
+    await reportTakedown(A, k3);
+    assert.equal(await ask(A, 'request', k3.key, 'open', 'rejected'), 'changed');
+    assert.equal(await ask(B, 'request', k3.key, 'open', 'rejected'), 'changed');
+  });
+
+  test('each leg of the key is needed: with the row\'s pair broken (the review time off the mark, gone, or another decider) the refusal is `changed`', async () => {
+    await world();
+    const A = await moderator(), B = await moderator();
+    const k = await item('request');
+    await KIND.request.press(A, k, 'open');
+    await KIND.request.press(A, k, 'rejected');
+    assert.equal(await ask(A, 'request', k.key, 'open', 'rejected'), 'same', 'CONTROL: unbroken');
+    await db.query("UPDATE requests SET reviewed_at = reviewed_at - interval '1 second' WHERE id = $1", [k.id]);
+    assert.equal(await ask(A, 'request', k.key, 'open', 'rejected'), 'changed', 'the review time one second off the mark');
+    await db.query('UPDATE requests SET reviewed_at = NULL WHERE id = $1', [k.id]);
+    assert.equal(await ask(A, 'request', k.key, 'open', 'rejected'), 'changed', 'no review time at all: NULL is not the mark');
+    await db.query('UPDATE requests SET reviewed_at = cancelled_by_moderator_at, reviewed_by = $2 WHERE id = $1', [k.id, B]);
+    assert.equal(await ask(A, 'request', k.key, 'open', 'rejected'), 'changed', 'the pair meets but the decider is B');
+    await db.query('UPDATE requests SET reviewed_by = NULL WHERE id = $1', [k.id]);
+    assert.equal(await ask(A, 'request', k.key, 'open', 'rejected'), 'changed', 'no decider at all');
   });
 });
 

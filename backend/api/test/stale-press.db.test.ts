@@ -603,6 +603,9 @@ describe('complaint', () => {
 //   2  report           the report whose project a moderator CANCELLED: a stale verdict is 409 state_changed, the restore is a DIFFERENT 409 (restore_cancelled): two reasons the app maps apart.
 //                       The restore door takes no `seenStatus` (no app caller; unguarded by design, plan review R-Q3 §251), so «a restore carrying a stale seenStatus» cannot be sent: the wire says 400
 //   3  cancelled project a moderator-cancelled project (closed, hidden by the cancel, marked) is a row the helper sees, so the press that saw it earlier is 409 state_changed, not the door's 404
+//   4  own cancel      the moderator who made a cancel THROUGH THIS DOOR (a refusal of a published project) and sends the same refusal again, as he saw it, gets the door's own 200 with nothing written (the row, its
+//                       offers and visits, the owner's and every offer holder's inbox, the outbox); a colleague's equal refusal, the report door's takedown (even by the moderator who approved the project or
+//                       resolved the report) and his own APPROVAL after his cancel are 409 state_changed
 describe('MC-S2 (0533) beside Q3-a: the order of the two refusals, and the project a moderator cancelled', () => {
   const projectRow = async (id: string) => (await owner!.query(
     `SELECT status::text AS status, review_note, reviewed_by, reviewed_at, published_at, cancelled_at, cancelled_by_moderator_at, deleted_at FROM requests WHERE id = $1`, [id])).rows[0];
@@ -691,9 +694,9 @@ describe('MC-S2 (0533) beside Q3-a: the order of the two refusals, and the proje
         { status: 'rejected', seenStatus: 'open' }, { status: 'rejected', note: '', seenStatus: 'pending' }]) {
         assert.deepEqual(refusal(await press(app, 'request', m2, it.key, body)), STALE, JSON.stringify(body));
       }
-      // A's own cancel sent again (its answer lost): refused too, because the row now says «closed», which is not the «rejected» he asked for; nothing is written, and the queue he refreshes no longer lists it.
-      assert.deepEqual(refusal(await press(app, 'request', m1, it.key, { status: 'rejected', note: 'مخالف للشروط', seenStatus: 'open' })), STALE);
       assert.deepEqual(await fingerprint(it), before, 'the late presses wrote nothing and told nobody');
+      // A's OWN cancel sent again (its answer lost) is no longer in this list: it is the door's quiet success, written out with its row, its offers, its inboxes and the outbox in
+      // «a moderator's own cancel sent again» below (step 3, decision 2).
       // The opt-in: a press that said nothing meets the door as it always did, and a cancelled project is no row to it.
       assert.deepEqual(refusal(await press(app, 'request', m2, it.key, { status: 'rejected', note: 'x' })), { status: 404, code: 'not_found' });
       // The enum has no value for «ملغي»: no queue tab lists a cancelled project (the history reads deleted_at IS NULL), so no press can have SEEN it; a caller that says so is wrong on the wire.
@@ -705,6 +708,120 @@ describe('MC-S2 (0533) beside Q3-a: the order of the two refusals, and the proje
       const ids = await listed();
       assert.ok(ids.includes(live.id), 'CONTROL: a published project is listed in «الكل»');
       assert.ok(!ids.includes(it.id), 'a project a moderator cancelled is listed in no tab');
+    } finally { await app.close(); }
+  });
+
+  // ---- 4: a moderator's own cancel sent again -------------------------------------------------------------------------------------------------------------------------------------------------------
+  // The request door's cancel (0533) writes `reviewed_by = me, reviewed_at = now()` and the cancel's mark from the same now(). THE KEY of `same` is: the row is marked, `reviewed_by` is the caller, `reviewed_at`
+  // IS the mark, and the press is the refusal. The report door's takedown never writes `reviewed_at`, so a project it cancelled carries the earlier approval's review time and never meets the key.
+  const NOTE = 'مخالف للشروط';
+  /** History planted the way the loader writes it (no notice is written in ETL mode): the offers and the invitation come BEFORE the cancel, so the cancel is what tells them. */
+  const etl = async (sql: string, params: unknown[] = []) => {
+    await owner!.query('BEGIN');
+    try { await owner!.query("SELECT set_config('app.role', 'etl', true)"); const r = await owner!.query(sql, params); await owner!.query('COMMIT'); return r; }
+    catch (e) { await owner!.query('ROLLBACK'); throw e; }
+  };
+  type Published = { it: Item; holders: string[]; people: string[] };
+  /** A project `m1` PUBLISHED (the route, not an UPDATE), with two waiting offers (one with a booked visit) and a contractor invited who never quoted. */
+  const published = async (app: Server): Promise<Published> => {
+    const it = await MAKE.request!();
+    assert.equal((await press(app, 'request', m1, it.key, { status: 'open', seenStatus: 'pending' })).statusCode, 200);
+    const [c1, c2, c3] = [await newOwner('مقاول ١'), await newOwner('مقاول ٢'), await newOwner('مقاول ٣')];
+    for (const c of [c1, c2, c3]) await etl('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [c.id]);
+    await etl(`INSERT INTO applications (request_id, contractor_id, message, price, filed_price, status, visit_status, visit_at) VALUES ($1, $2, 'عرض', 250000, 250000, 'pending', 'proposed', now() + interval '1 day')`, [it.id, c1.id]);
+    await etl(`INSERT INTO applications (request_id, contractor_id, message, price, filed_price, status) VALUES ($1, $2, 'عرض', 260000, 260000, 'pending')`, [it.id, c2.id]);
+    await etl('INSERT INTO request_invitations (request_id, contractor_id) VALUES ($1, $2)', [it.id, c3.id]);
+    return { it, holders: [c1.id, c2.id, c3.id], people: [it.ownerId, c1.id, c2.id, c3.id] };
+  };
+  /** EVERYTHING a press could touch, as ONE string: the project row (every column, so a touched `updated_at` shows), its offers and visits, its engagements, its invitations, the inbox of the owner and of each offer holder, and the outbox. */
+  const whole = async (p: Published) => JSON.stringify({
+    project: (await owner!.query('SELECT to_jsonb(r) AS j FROM requests r WHERE id = $1', [p.it.id])).rows[0].j,
+    offers: (await owner!.query('SELECT to_jsonb(a) AS j FROM applications a WHERE request_id = $1 ORDER BY id', [p.it.id])).rows.map((r) => r.j),
+    engagements: (await owner!.query('SELECT to_jsonb(e) AS j FROM engagements e WHERE request_id = $1 ORDER BY id', [p.it.id])).rows.map((r) => r.j),
+    invitations: (await owner!.query('SELECT to_jsonb(i) AS j FROM request_invitations i WHERE request_id = $1 ORDER BY contractor_id', [p.it.id])).rows.map((r) => r.j),
+    inboxes: await Promise.all(p.people.map(async (id) => (await owner!.query('SELECT to_jsonb(n) AS j FROM notifications n WHERE account_id = $1 ORDER BY created_at, id', [id])).rows.map((r) => r.j))),
+    outbox: (await owner!.query('SELECT count(*)::int AS n, coalesce(md5(string_agg(o::text, \'|\' ORDER BY o.id)), \'\') AS h FROM outbox o')).rows[0],
+  });
+  const REFUSE_BODY = (seen: string) => ({ status: 'rejected', note: NOTE, seenStatus: seen });
+  const filedReport = async (p: Published) => {
+    const reporter = await newOwner('مبلّغ');
+    return (await owner!.query(
+      `INSERT INTO reports (reporter_id, reported_id, kind, content_id, reason, content_summary) VALUES ($1, $2, 'askedService', $3, 'offensive', 'محتوى مسيء') RETURNING id`,
+      [reporter.id, p.it.ownerId, p.it.id])).rows[0].id as string;
+  };
+
+  test('(a) A refuses a published project with a note (the cancel) and sends the SAME refusal again, as he saw it: the door\'s own 200, byte for byte what the first answered, and nothing is written, nobody is told', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const p = await published(app);
+      const first = await press(app, 'request', m1, p.it.key, REFUSE_BODY('open'));
+      assert.equal(first.statusCode, 200, first.body);
+      const done = await whole(p);
+      // CONTROLS: it is a cancel A made through this door, from one clock, and everybody was told once.
+      const row = await projectRow(p.it.id);
+      assert.deepEqual([row.status, row.deleted_at !== null, row.cancelled_by_moderator_at !== null, row.reviewed_by], ['closed', true, true, m1.id]);
+      assert.equal(row.reviewed_at.getTime(), row.cancelled_by_moderator_at.getTime(), 'one clock: the review time IS the mark');
+      const offers = (await owner!.query('SELECT status::text AS s, visit_status::text AS v FROM applications WHERE request_id = $1 ORDER BY contractor_id', [p.it.id])).rows;
+      assert.deepEqual(offers.map((o) => [o.s, o.v]).sort(), [['rejected', 'none'], ['rejected', 'none']], 'both offers ended, the booked visit with them');
+      for (const id of p.holders) assert.equal((await inbox(id)).filter((n) => n.type === 'moderation').length, 1, 'each offer holder and the invited contractor were told once, by the cancel');
+      assert.equal((await inbox(p.it.ownerId)).filter((n) => n.type === 'moderation').length, 2, 'the owner: A\'s approval and the cancel');
+      // THE REPLAY, as he saw it open and as a project sent back to waiting.
+      for (const seen of ['open', 'pending']) {
+        const again = await press(app, 'request', m1, p.it.key, REFUSE_BODY(seen));
+        assert.equal(again.statusCode, 200, `${seen}: ${again.body}`);
+        assert.deepEqual(again.json(), first.json(), `${seen}: the same status and body the door answered for the original cancel`);
+        assert.equal(await whole(p), done, `${seen}: the row, the offers, the visits, the engagements, the owner's and the offer holders' notifications and the outbox are byte for byte as the cancel left them`);
+      }
+    } finally { await app.close(); }
+  });
+
+  test('(b) B presses that refusal after A\'s cancel: 409 state_changed, whatever he saw, and nothing is written', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const p = await published(app);
+      assert.equal((await press(app, 'request', m1, p.it.key, REFUSE_BODY('open'))).statusCode, 200);
+      const done = await whole(p);
+      for (const seen of ['open', 'pending']) {
+        assert.deepEqual(refusal(await press(app, 'request', m2, p.it.key, REFUSE_BODY(seen))), STALE, `B, saw ${seen}`);
+        assert.equal(await whole(p), done, `B, saw ${seen}: nothing written`);
+      }
+      // CONTROL: the same words from A are the quiet success, so the 409 above is B's alone.
+      assert.equal((await press(app, 'request', m1, p.it.key, REFUSE_BODY('open'))).statusCode, 200);
+      assert.equal(await whole(p), done);
+    } finally { await app.close(); }
+  });
+
+  test('(c) a REPORT\'s takedown cancels the project; A, who approved it, presses a stale refusal: 409 state_changed, even when A is the one who resolved the report', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      for (const resolver of [m2, m1]) {
+        const p = await published(app);                                       // A (m1) approved it
+        const report = await filedReport(p);
+        const down = await press(app, 'report', resolver, report, { status: 'resolved', note: 'مسيء', takedown: true, seenStatus: 'pending' });
+        assert.equal(down.statusCode, 200, down.body);
+        const row = await projectRow(p.it.id);
+        assert.deepEqual([row.status, row.cancelled_by_moderator_at !== null, row.reviewed_by], ['closed', true, m1.id], 'CONTROL: the report door cancelled it, and A\'s approval is still the last review');
+        assert.notEqual(row.reviewed_at.getTime(), row.cancelled_by_moderator_at.getTime(), 'CONTROL: the report door wrote no review time, so the pair does not meet');
+        const done = await whole(p);
+        for (const seen of ['open', 'pending']) {
+          assert.deepEqual(refusal(await press(app, 'request', m1, p.it.key, REFUSE_BODY(seen))), STALE, `A, saw ${seen}, report resolved by ${resolver === m1 ? 'A himself' : 'B'}`);
+          assert.equal(await whole(p), done, 'nothing written');
+        }
+      }
+    } finally { await app.close(); }
+  });
+
+  test('(d) A cancels, then A presses APPROVE as he saw it: 409 state_changed, the cancel stands, nothing is written', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const p = await published(app);
+      assert.equal((await press(app, 'request', m1, p.it.key, REFUSE_BODY('open'))).statusCode, 200);
+      const done = await whole(p);
+      for (const seen of ['open', 'pending']) {
+        assert.deepEqual(refusal(await press(app, 'request', m1, p.it.key, { status: 'open', seenStatus: seen })), STALE, `A approves, saw ${seen}`);
+        assert.equal(await whole(p), done);
+      }
+      assert.equal((await projectRow(p.it.id)).status, 'closed');
     } finally { await app.close(); }
   });
 });
