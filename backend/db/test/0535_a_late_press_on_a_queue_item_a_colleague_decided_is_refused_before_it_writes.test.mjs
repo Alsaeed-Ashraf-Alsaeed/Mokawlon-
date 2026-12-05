@@ -279,6 +279,25 @@ describe('K  each of the seven kinds answers for its own table', () => {
     assert.equal(await ask(M, 'request', k.key, 'open'), 'changed');
     assert.equal(await ask(M, 'request', k.key, 'inProgress'), 'holds');
   });
+
+  test('a project a MODERATOR CANCELLED (0533, MC-S2: closed, hidden by the cancel, marked) is a row and answers `changed`: the colleague who cancelled it acted. One its CUSTOMER withdrew is still no row', async () => {
+    await world();
+    const A = await moderator(), B = await moderator();
+    const k = await item('request');
+    await KIND.request.press(A, k, 'open');                                  // published
+    assert.equal(await ask(B, 'request', k.key, 'open'), 'holds', 'CONTROL: published, as B saw it');
+    await KIND.request.press(A, k, 'rejected');                              // a PUBLISHED project refused, with its reason: CANCELLED
+    const row = (await db.query('SELECT status::text AS s, deleted_at IS NOT NULL AS hidden, cancelled_by_moderator_at IS NOT NULL AS marked FROM requests WHERE id = $1', [k.id])).rows[0];
+    assert.deepEqual(row, { s: 'closed', hidden: true, marked: true }, 'CONTROL: the cancel made it closed, hidden and marked');
+    assert.equal(await ask(B, 'request', k.key, 'open'), 'changed', 'B saw it open: a colleague cancelled it');
+    assert.equal(await ask(B, 'request', k.key, 'pending'), 'changed', 'B saw it waiting (a project sent back to review): a colleague cancelled it');
+    assert.equal(await ask(B, 'request', k.key, 'closed'), 'holds', 'a press that saw it closed holds: the door answers its own 404');
+    assert.equal(await ask(B, 'request', k.key, 'rejected', 'rejected'), 'changed', 'and a decision of his own asks for a state a cancelled project never holds');
+    const w = await item('request');
+    await KIND.request.press(A, w, 'open');
+    await KIND.request.withdraw(w);                                           // the customer's own withdrawal: deleted, not marked
+    assert.equal(await ask(B, 'request', w.key, 'open'), null, 'a project its customer withdrew is no row: the door answers 404');
+  });
 });
 
 // ======================================================================================================================================

@@ -24,6 +24,9 @@
 -- 'changed' BEFORE `complaint_routed`, so a tied moderator on a stale row now meets `state_changed` first, and the register read again shows the tie.
 --
 -- A PROJECT is compared on any live row, not only the three states its door admits: a project that moved on to `inProgress` or `closed` answers 'changed' (409 `state_changed`), where a press with no `seenStatus` still meets the door's 404 `request_reviewable`.
+-- A project a MODERATOR CANCELLED (0533, MC-S2: status `closed`, `cancelled_at`, the mark `cancelled_by_moderator_at`, and `deleted_at` set by the cancel itself) is a row here too, and answers 'changed': the colleague who cancelled it acted, so a press that saw it
+-- `pending` or `open` is `state_changed`, never the door's 404. A project its CUSTOMER withdrew (`deleted_at` and no mark) stays «no row». No queue tab lists a cancelled project (every tab reads `deleted_at IS NULL`), so no caller can have SEEN that state and
+-- the route's `seenStatus` set needs no value for it.
 --
 -- NOTHING ELSE CHANGES: no table, no index (every probe is by primary key, the complaint's by its unique case number), no door is restated, so no door loses a grant. This function is new, so both grant lines are plain: the event trigger
 -- `mokawlon_functions_not_public` strips EXECUTE only from a REPLACED definer. The app role is the only caller; the worker and the read-only login are not.
@@ -48,6 +51,7 @@ BEGIN
 
   me := app_account_id();
   -- `deleted_at IS NULL` is each door's own predicate (the queue's): a withdrawn item is «no row» here and the door answers its 404.
+  -- The one exception is a project a moderator cancelled (MC-S2): the cancel hides it by `deleted_at`, and it is still what a colleague just did.
   CASE p_kind
     WHEN 'listing' THEN
       SELECT status::text, reviewed_by INTO s, by_ FROM listings WHERE id = p_key::uuid AND deleted_at IS NULL FOR UPDATE;
@@ -56,7 +60,7 @@ BEGIN
     WHEN 'ad' THEN
       SELECT status::text, reviewed_by INTO s, by_ FROM sponsored_ads WHERE id = p_key::uuid AND deleted_at IS NULL FOR UPDATE;
     WHEN 'request' THEN
-      SELECT status::text, reviewed_by INTO s, by_ FROM requests WHERE id = p_key::uuid AND deleted_at IS NULL FOR UPDATE;
+      SELECT status::text, reviewed_by INTO s, by_ FROM requests WHERE id = p_key::uuid AND (deleted_at IS NULL OR cancelled_by_moderator_at IS NOT NULL) FOR UPDATE;
     WHEN 'report' THEN
       SELECT status::text, resolved_by INTO s, by_ FROM reports WHERE id = p_key::uuid FOR UPDATE;
     WHEN 'verification' THEN

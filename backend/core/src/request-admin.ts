@@ -141,8 +141,10 @@ export async function decideRequest(
 ): Promise<DecideRequestOutcome | { outcome: 'state_changed' }> {
   await tx.query('SAVEPOINT request_decision');
   try {
-    // pwR5-Q3a: the press says what the moderator SAW. A project that moved since (a colleague decided it, it left review, the customer withdrew it) is
-    // refused before the door writes; his own earlier press that landed is answered as done. Inside the savepoint, as the door's own refusals are.
+    // pwR5-Q3a: the press says what the moderator SAW. A project that moved since (a colleague decided it, it left review, a moderator cancelled it
+    // (0533, MC-S2)) is refused before the door writes; his own earlier press that landed is answered as done. A project its customer withdrew is
+    // «no row» to the helper and meets the door's 404. Inside the savepoint, as the door's own refusals are, and BEFORE request_review's
+    // note_required, so a stale press with an empty note is 409 state_changed, never 422.
     if (seen !== undefined) {
       const held = await moderationState(tx, 'request', id, seen, { status });
       if (held === 'changed' || held === 'same') {
