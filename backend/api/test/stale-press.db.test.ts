@@ -581,3 +581,115 @@ describe('complaint', () => {
     } finally { await app.close(); }
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// MC-S2 (0533) landed under Q3-a's helper. Three ORDERS the rebase must keep, each over HTTP with the row, the owner's inbox and the outbox read back after a refusal.
+//   1  request door     a STALE press with an empty note on a project published meanwhile is 409 state_changed (the helper first), never 422 note_required; a FRESH one is 422 note_required
+//   2  report           the report whose project a moderator CANCELLED: a stale verdict is 409 state_changed, the restore is a DIFFERENT 409 (restore_cancelled): two reasons the app maps apart.
+//                       The restore door takes no `seenStatus` (no app caller; unguarded by design, plan review R-Q3 §251), so «a restore carrying a stale seenStatus» cannot be sent: the wire says 400
+//   3  cancelled project a moderator-cancelled project (closed, hidden by the cancel, marked) is a row the helper sees, so the press that saw it earlier is 409 state_changed, not the door's 404
+describe('MC-S2 (0533) beside Q3-a: the order of the two refusals, and the project a moderator cancelled', () => {
+  const projectRow = async (id: string) => (await owner!.query(
+    `SELECT status::text AS status, review_note, reviewed_by, reviewed_at, published_at, cancelled_at, cancelled_by_moderator_at, deleted_at FROM requests WHERE id = $1`, [id])).rows[0];
+  const fingerprint = async (it: Item) => ({ row: await projectRow(it.id), told: await inbox(it.ownerId), out: await outboxCount() });
+  const NOTE_REQUIRED = { status: 422, code: 'note_required', field: 'note' };
+  const EMPTY_NOTES: (string | null | undefined)[] = [undefined, '', '   ', null];
+  const withNote = (base: object, note: string | null | undefined) => (note === undefined ? base : { ...base, note });
+
+  test('ORDER 1: a project published since B looked: his refusal with an empty note is 409 state_changed (never 422 note_required); the same press that saw it open is 422 note_required; with a note it is the cancel', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const it = await MAKE.request!();
+      assert.equal((await press(app, 'request', m1, it.key, { status: 'open', seenStatus: 'pending' })).statusCode, 200);
+      const before = await fingerprint(it);
+      assert.equal(before.row.status, 'open');
+      assert.ok(before.row.published_at, 'CONTROL: A published it, so a refusal now is a cancel, and a cancel needs the reason the customer reads');
+      // B's screen still says «pending»: to him this is the FIRST refusal, which needs no note. Stale, so the helper answers before the door's own note check does.
+      for (const note of EMPTY_NOTES) {
+        const body = withNote({ status: 'rejected', seenStatus: 'pending' }, note);
+        assert.deepEqual(refusal(await press(app, 'request', m2, it.key, body)), STALE, JSON.stringify(body));
+      }
+      assert.deepEqual(await fingerprint(it), before, 'the stale presses wrote nothing and told nobody');
+      // CONTROL (the opt-in): a press that said nothing meets the door as it always did, and the door says note_required.
+      assert.deepEqual(refusal(await press(app, 'request', m2, it.key, { status: 'rejected' })), NOTE_REQUIRED, 'with no seenStatus the door\'s own order');
+      // FRESH: B saw it published («المنشورة»), so he is not stale and the door's own refusal stands.
+      for (const note of EMPTY_NOTES) {
+        const body = withNote({ status: 'rejected', seenStatus: 'open' }, note);
+        assert.deepEqual(refusal(await press(app, 'request', m2, it.key, body)), NOTE_REQUIRED, JSON.stringify(body));
+      }
+      assert.deepEqual(await fingerprint(it), before, 'the fresh presses with no note cancelled nothing');
+      // CONTROL: a fresh press WITH the reason is the cancel (a 200 with the status he asked for), and it is B's.
+      const done = await press(app, 'request', m2, it.key, { status: 'rejected', note: 'الصور غير واضحة', seenStatus: 'open' });
+      assert.equal(done.statusCode, 200, done.body);
+      const after = await projectRow(it.id);
+      assert.equal(after.status, 'closed'); assert.ok(after.cancelled_by_moderator_at, 'the mark'); assert.ok(after.deleted_at, 'hidden by the cancel'); assert.equal(after.reviewed_by, m2.id);
+    } finally { await app.close(); }
+  });
+
+  test('ORDER 2: a report whose project a moderator CANCELLED: the stale verdict is 409 state_changed and the restore is 409 restore_cancelled (two reasons); neither writes or tells; a restore cannot carry a seenStatus', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const customer = await newOwner('عميل المشروع');
+      const reporter = await newOwner('مبلّغ');
+      const projectId = (await owner!.query(
+        `INSERT INTO requests (customer_id, slug, details, status, city_id, published_at, reviewed_at) VALUES ($1, $2, 'ترميم فيلا من طابقين', 'open', $3, now() - interval '1 day', now() - interval '1 day') RETURNING id`,
+        [customer.id, `rq-${process.pid}-${++seq}`, city])).rows[0].id as string;
+      const report = (await owner!.query(
+        `INSERT INTO reports (reporter_id, reported_id, kind, content_id, reason, content_summary) VALUES ($1, $2, 'askedService', $3, 'offensive', 'محتوى مسيء') RETURNING id`,
+        [reporter.id, customer.id, projectId])).rows[0].id as string;
+      const state = async () => ({
+        report: (await owner!.query('SELECT status::text AS s, resolved_by AS by, took_down, resolution_note AS n FROM reports WHERE id = $1', [report])).rows[0],
+        project: await projectRow(projectId), reporterTold: await inbox(reporter.id), customerTold: await inbox(customer.id), out: await outboxCount(),
+      });
+      const restore = (who: Who, body: object) => app.inject({ method: 'POST', url: `/api/v1/admin/reports/${report}/restore`, headers: who.headers, payload: body });
+      // A's takedown of the PUBLISHED project cancels it (0533).
+      const a = await press(app, 'report', m1, report, { status: 'resolved', note: 'مسيء', takedown: true, seenStatus: 'pending' });
+      assert.equal(a.statusCode, 200, a.body);
+      const before = await state();
+      assert.deepEqual([before.project.status, before.project.deleted_at !== null, before.project.cancelled_by_moderator_at !== null], ['closed', true, true], 'CONTROL: the takedown of a published project is a cancel');
+      assert.deepEqual([before.report.s, before.report.took_down, before.report.by], ['resolved', true, m1.id]);
+      // B's screen still says «pending»: any verdict of his is refused as stale, and no matter which one.
+      for (const body of [{ status: 'dismissed', note: 'لا شيء', seenStatus: 'pending' }, { status: 'resolved', note: 'مسيء', takedown: true, seenStatus: 'pending' }, { status: 'resolved', seenStatus: 'pending' }]) {
+        assert.deepEqual(refusal(await press(app, 'report', m2, report, body)), STALE, JSON.stringify(body));
+      }
+      assert.deepEqual(await state(), before, 'the stale verdicts wrote nothing and told nobody');
+      // The restore (no seenStatus, so never stale): MC-S2's own refusal, a DIFFERENT reason on the same 409.
+      assert.deepEqual(refusal(await restore(m2, { note: 'أُعيد' })), { status: 409, code: 'conflict', reason: 'restore_cancelled' });
+      assert.deepEqual(await state(), before, 'the refused restore un-hid nothing, wrote nothing and told nobody');
+      // A restore does not carry the field: the route is closed over its body, so a stale press cannot be sent there.
+      assert.equal((await restore(m2, { note: 'أُعيد', seenStatus: 'resolved' })).statusCode, 400);
+      assert.deepEqual(await state(), before);
+    } finally { await app.close(); }
+  });
+
+  test('ORDER 3: a project a moderator CANCELLED («ملغي») is a row that moved: the press that saw it pending or open is 409 state_changed, whatever it asks and whatever the note; no seenStatus is the door\'s 404; no queue lists it', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const it = await MAKE.request!();
+      assert.equal((await press(app, 'request', m1, it.key, { status: 'open', seenStatus: 'pending' })).statusCode, 200);
+      const cancel = await press(app, 'request', m1, it.key, { status: 'rejected', note: 'مخالف للشروط', seenStatus: 'open' });
+      assert.equal(cancel.statusCode, 200, cancel.body);
+      const before = await fingerprint(it);
+      assert.deepEqual([before.row.status, before.row.deleted_at !== null, before.row.cancelled_by_moderator_at !== null], ['closed', true, true], 'CONTROL: A cancelled it');
+      // B looked while it was waiting («قيد المراجعة») or published («المنشورة»): both screens are stale now.
+      for (const body of [{ status: 'open', seenStatus: 'pending' }, { status: 'rejected', note: 'x', seenStatus: 'pending' }, { status: 'rejected', note: 'x', seenStatus: 'open' },
+        { status: 'rejected', seenStatus: 'open' }, { status: 'rejected', note: '', seenStatus: 'pending' }]) {
+        assert.deepEqual(refusal(await press(app, 'request', m2, it.key, body)), STALE, JSON.stringify(body));
+      }
+      // A's own cancel sent again (its answer lost): refused too, because the row now says «closed», which is not the «rejected» he asked for; nothing is written, and the queue he refreshes no longer lists it.
+      assert.deepEqual(refusal(await press(app, 'request', m1, it.key, { status: 'rejected', note: 'مخالف للشروط', seenStatus: 'open' })), STALE);
+      assert.deepEqual(await fingerprint(it), before, 'the late presses wrote nothing and told nobody');
+      // The opt-in: a press that said nothing meets the door as it always did, and a cancelled project is no row to it.
+      assert.deepEqual(refusal(await press(app, 'request', m2, it.key, { status: 'rejected', note: 'x' })), { status: 404, code: 'not_found' });
+      // The enum has no value for «ملغي»: no queue tab lists a cancelled project (the history reads deleted_at IS NULL), so no press can have SEEN it; a caller that says so is wrong on the wire.
+      assert.equal((await press(app, 'request', m2, it.key, { status: 'rejected', note: 'x', seenStatus: 'closed' })).statusCode, 400);
+      assert.deepEqual(await fingerprint(it), before);
+      const listed = async () => ((await app.inject({ method: 'GET', url: '/api/v1/admin/requests?status=all&limit=50', headers: m2.headers })).json().items as { id: string }[]).map((x) => x.id);
+      const live = await MAKE.request!();
+      assert.equal((await press(app, 'request', m1, live.key, { status: 'open', seenStatus: 'pending' })).statusCode, 200);
+      const ids = await listed();
+      assert.ok(ids.includes(live.id), 'CONTROL: a published project is listed in «الكل»');
+      assert.ok(!ids.includes(it.id), 'a project a moderator cancelled is listed in no tab');
+    } finally { await app.close(); }
+  });
+});
