@@ -300,11 +300,63 @@ void main() {
       expect(_fmt.formatEditUpdate(TextEditingValue.empty, _boxHolding('۳۸۰۰۰')).text, '38,000', reason: 'Persian digits too');
     });
 
-    test('O10 L1 typed «3,8000» key by key goes through the canonical «3,800» and ends at «38,000»; PASTED «3,8000» is kept as typed and named: the asymmetry is stated, not hidden', () {
+    test('O10 L1 typed «3,8000» key by key goes through the canonical «3,800» and ends at «38,000»', () {
       expect(_typed('3,8000').text, '38,000');
+    });
+
+    test('L1 PASTED «3,8000» into an EMPTY box is kept as typed and named: the asymmetry with the keys is stated, not hidden (over a price the box already wrote: the H1 group below)', () {
       final TextEditingValue pasted = _fmt.formatEditUpdate(TextEditingValue.empty, _boxHolding('3,8000'));
       expect(pasted.text, '3,8000');
       expect(_read(pasted.text), _is(AmountBoxState.named));
+    });
+
+    group('H1 (the review of B1a, 4 Dec): a PASTE OVER A PRICE THE BOX WROTE is no digit edit, however its marks line up with the old text\'s', () {
+      /// [old] replaced whole by [pasted], the way a select-all and a paste hand it to the box: the old value is what the box wrote.
+      TextEditingValue over(String old, String pasted) => _fmt.formatEditUpdate(_boxHolding(old), _boxHolding(pasted));
+
+      test('«4,5», «10,50», «3,8000» over «1,000», and «4,500,5» over «1,000,000»: each is kept as pasted and named, never turned into 45, 1,050, 38,000 or 45,005', () {
+        for (final (String old, String pasted) in <(String, String)>[
+          ('1,000', '4,5'),
+          ('1,000', '10,50'),
+          ('1,000', '3,8000'),
+          ('1,000,000', '4,500,5'),
+          ('20,000', '4,5'),
+          ('5,000', '10,50'),
+        ]) {
+          final TextEditingValue out = over(old, pasted);
+          expect(out.text, pasted, reason: '«$pasted» over «$old»');
+          expect(_read(out.text), _is(AmountBoxState.named), reason: '«$pasted» over «$old»');
+        }
+      });
+
+      test('CONTROL: a paste that reads cleanly over a price is written canonical, as over an empty box', () {
+        expect(over('1,000', '4500').text, '4,500');
+        expect(over('1,000', '4,500').text, '4,500');
+        expect(over('1,000,000', '38000').text, '38,000');
+        expect(over('1,000', '٤٥٠٠').text, '4,500', reason: 'Arabic-Indic digits are folded first');
+      });
+
+      test('CONTROL: the edits that ARE a digit edit at one place still regroup: a key at the end or in the middle, a backspace over a digit, a digit selected and replaced', () {
+        expect(_key(_boxHolding('3,800'), '0').text, '38,000');
+        expect(_insert(_boxHolding('1,000'), 0, '2').text, '21,000');
+        expect(_insert(_boxHolding('1,234'), 3, '9').text, '12,934');
+        expect(_fmt.formatEditUpdate(_boxHolding('38,000'), const TextEditingValue(text: '38,00', selection: TextSelection.collapsed(offset: 5))).text, '3,800');
+        expect(over('1,000', '2,000').text, '2,000', reason: 'one digit selected and replaced by another');
+        expect(over('1,234,567', '1,834,567').text, '1,834,567');
+        expect(_fmt.formatEditUpdate(_boxHolding('1,000'), const TextEditingValue(text: ',000', selection: TextSelection.collapsed(offset: 0))).text, ',000', reason: 'V2: the «1» deleted');
+      });
+
+      test('the lead\'s decision (5 Dec): «500» of «4,500» selected and «5» typed is «45», a digits-only edit at one place, like backspacing «00»; the same text pasted over the whole price is the same', () {
+        final TextEditingValue out = _fmt.formatEditUpdate(_boxHolding('4,500'), const TextEditingValue(text: '45', selection: TextSelection.collapsed(offset: 2)));
+        expect(out.text, '45');
+        expect(over('4,500', '45').text, '45');
+      });
+
+      test('a mark that is brought in is not a digit edit: «1,000» with a comma typed in the middle, or a point, or a letter, is kept as typed', () {
+        expect(_insert(_boxHolding('1,000'), 2, ',').text, '1,,000');
+        expect(_insert(_boxHolding('1,000'), 5, '.').text, '1,000.');
+        expect(_insert(_boxHolding('1,000'), 5, '5,').text, '1,0005,');
+      });
     });
 
     test('PASTED, a text that reads cleanly is written canonical, and one that does not is kept', () {

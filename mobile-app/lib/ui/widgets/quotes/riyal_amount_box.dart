@@ -57,14 +57,32 @@ int _offsetAfterDigits(String grouped, int digits) {
   return grouped.length;
 }
 
+/// Whether [after] is [before] with digits taken out or put in at ONE place, and nothing else: the two texts share a prefix and a suffix, and what is
+/// left between them, on each side, is digits only. A paste or a replace that brings marks of its own is no digit edit, however its marks happen to line
+/// up with the old text's («4,5» pasted over «1,000» is not one: the marks line up, the digits are the person's, and the box must not guess).
+bool _onlyDigitsChanged(String before, String after) {
+  int p = 0;
+  while (p < before.length && p < after.length && before.codeUnitAt(p) == after.codeUnitAt(p)) {
+    p++;
+  }
+  int q = 0;
+  while (q < before.length - p && q < after.length - p && before.codeUnitAt(before.length - 1 - q) == after.codeUnitAt(after.length - 1 - q)) {
+    q++;
+  }
+  bool digits(String t) => t.runes.every((int r) => r >= 0x30 && r <= 0x39);
+  return digits(before.substring(p, before.length - q)) && digits(after.substring(p, after.length - q));
+}
+
 /// Writes a whole-riyal box, key by key and paste by paste; see the file's top for what it does and never does.
 ///
 /// In this order, on the new text:
 /// * R1: empty: kept.
 /// * R2: the digits of every script and «٫» are folded to 0-9 and «.» one to one. A text that then holds anything but digits and marks (a point, a
 ///   letter, a unit word, an invisible mark), or a space at either end, is returned with ONLY that fold: its selection and composition kept.
-/// * R3: the text the box held was canonical (blank, or exactly its digits grouped) and the edit changed digits only: the digits are grouped again
-///   («3,800» + «0» is «38,000»; a pasted «38000» into a blank box is «38,000»).
+/// * R3: the text the box held was canonical (blank, or exactly its digits grouped) and the edit took digits out or put digits in at ONE place, and
+///   nothing else: the digits are grouped again («3,800» + «0» is «38,000»; a pasted «38000» into a blank box is «38,000»). A paste or a replace that
+///   brings marks of its own is not that, even over a canonical text whose marks line up with it: «4,5» over «1,000» is read like any other text (R4), and
+///   named.
 /// * R4: any other text of digits and marks is grouped only when goods' reader reads it as a clean grouping («4500» is «4,500»; a backspace over
 ///   a comma brings it back); a text it names («4,5», «3,8000», «,000») is kept as typed.
 ///
@@ -83,7 +101,7 @@ class RiyalAmountFormatter extends TextInputFormatter {
     if (!_regroupableText(folded)) return kept;
     final String digits = amountDigits(folded);
     if (!regroupableAmountDigits(digits)) return kept;
-    final bool digitEdit = isCanonicalAmountText(oldValue.text) && amountNonDigits(oldValue.text) == amountNonDigits(folded);
+    final bool digitEdit = isCanonicalAmountText(oldValue.text) && amountNonDigits(oldValue.text) == amountNonDigits(folded) && _onlyDigitsChanged(oldValue.text, folded);
     if (!digitEdit) {
       final FormNumberReading reading = readFormNumber(folded, NumberBoxKind.whole);
       if (reading.value == null || reading.problem != null) return kept;
