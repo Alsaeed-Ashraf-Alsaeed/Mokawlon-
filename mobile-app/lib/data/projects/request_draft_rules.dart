@@ -164,8 +164,9 @@ Map<String, dynamic> requestSpecsToSend(ProjectTypeSpec spec, ProjectScope scope
 }
 
 /// What a budget box holds, read by the one reader every door uses (goods B20, 5 Dec 2026; offrw's K1, lib/data/amount_box_text.dart): whole riyals, up to the API's
-/// ceiling. The rules, the wire, the draft's restore, the compare key and the focus jump all ask THIS, so the screen and the send can never read a text two ways
-/// («38,000» is 38000 here, never 0 as `num.tryParse` made it).
+/// ceiling. The rules (the gate at «التالي» and the live line in the frame) and the wire all ask THIS, so the screen and the send can never read a text two ways
+/// («38,000» is 38000 here, never 0 as `num.tryParse` made it). The draft keeps the TEXT and only regroups an old digits-only one (requestBudgetDraftText), the
+/// opener only groups a stored number (requestBudgetBoxText), and the compare key and the focus jump read texts and fields, not numbers.
 AmountBoxReading readBudgetBox(String text) => readAmountBox(text, NumberBoxKind.whole, max: kRequestBudgetCeiling);
 
 /// The one number a budget box sends: its own where it is readable, 0 for a blank box and 0 for a held one (the gate has refused the send by name before any
