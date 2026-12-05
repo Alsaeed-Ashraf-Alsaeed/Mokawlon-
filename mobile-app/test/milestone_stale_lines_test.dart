@@ -315,7 +315,7 @@ void main() {
         ], agreedPrice: price);
         expect(find.text(line), findsOneWidget, reason: name);
         expect(_in('milestonesMoney', line), findsOneWidget);
-        expect(find.textContaining('777'), findsOneWidget, reason: 'CONTROL: the proposal is drawn (its own card), and only there: not in the sum');
+        expect(_key('milestone-sP'), findsOneWidget, reason: 'CONTROL: the proposal is drawn (its own card), and its 777.77 is not in the sum line');
       });
     }
 
