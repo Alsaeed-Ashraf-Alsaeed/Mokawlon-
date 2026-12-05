@@ -252,7 +252,7 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
           if (!ownHeld && !_own)
             ModeratorTakedownButton(
               live: propertyIsLive(property),
-              hide: (String note) => PropertyQueueApi.fromEnvironment().decide(property.id, approve: false, note: note),
+              hide: (String note) => PropertyQueueApi.fromEnvironment().decide(property.id, approve: false, seen: property.status.name, note: note),
             ),
           // By the property's id (REPORT-BY-CONTENT): the row names no author, and the server finds whom. None on
           // your own, by the row or by the server's word ([_mineOnServer]).

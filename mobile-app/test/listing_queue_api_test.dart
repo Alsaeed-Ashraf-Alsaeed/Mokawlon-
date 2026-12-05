@@ -149,21 +149,21 @@ void main() {
 
     test('H11: an approval sends its run and no note; a refusal its note — trimmed, cut within the route\'s 300 CODE POINTS, none when empty — and no run', () async {
       final _Server s = _Server(_items(<Map<String, dynamic>>[]));
-      await s.api.decide(_l1, approve: true, runDays: 30);
-      await s.api.decide(_l1, approve: true);
-      await s.api.decide(_l1, approve: false, note: '  ${kListingRejectReasons.first}  ');
-      await s.api.decide(_l1, approve: false, note: '😀' * 301);
-      await s.api.decide(_l1, approve: false);
-      await s.api.decide(_l1, approve: false, note: '${' ' * 5}${'😀' * 300}');
+      await s.api.decide(_l1, approve: true, seen: 'pending', runDays: 30);
+      await s.api.decide(_l1, approve: true, seen: 'pending');
+      await s.api.decide(_l1, approve: false, seen: 'pending', note: '  ${kListingRejectReasons.first}  ');
+      await s.api.decide(_l1, approve: false, seen: 'pending', note: '😀' * 301);
+      await s.api.decide(_l1, approve: false, seen: 'pending');
+      await s.api.decide(_l1, approve: false, seen: 'pending', note: '${' ' * 5}${'😀' * 300}');
       expect(s.said, List<String>.filled(6, 'POST /admin/listings/$_l1/decision'));
       final List<Object?> bodies = <Object?>[for (final http.Request r in s.requests) jsonDecode(r.body)];
       expect(bodies.sublist(0, 3), <Object>[
-        <String, dynamic>{'status': 'approved', 'runDays': 30},
-        <String, dynamic>{'status': 'approved', 'runDays': kListingDurationDays},
-        <String, dynamic>{'status': 'rejected', 'note': kListingRejectReasons.first},
+        <String, dynamic>{'status': 'approved', 'runDays': 30, 'seenStatus': 'pending'},
+        <String, dynamic>{'status': 'approved', 'runDays': kListingDurationDays, 'seenStatus': 'pending'},
+        <String, dynamic>{'status': 'rejected', 'note': kListingRejectReasons.first, 'seenStatus': 'pending'},
       ]);
       expect((bodies[3]! as Map<String, dynamic>)['note'], '😀' * 300, reason: 'each emoji is ONE code point (two UTF-16 units): the 301st crosses 300, and the route counts code points');
-      expect(bodies[4], <String, dynamic>{'status': 'rejected', 'note': null});
+      expect(bodies[4], <String, dynamic>{'status': 'rejected', 'note': null, 'seenStatus': 'pending'});
       expect((bodies[5]! as Map<String, dynamic>)['note'], '😀' * 300, reason: 'TRIMMED first, then cut: five spaces and 300 emoji send the 300 emoji whole (a direct caller, the takedown, does not trim; review N2)');
     });
   });
@@ -271,7 +271,7 @@ void main() {
       await tester.tap(find.text('30 يومًا'));
       await _settle(tester);
       expect(s.said.last, 'POST /admin/listings/$_l1/decision');
-      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'approved', 'runDays': 30});
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'approved', 'runDays': 30, 'seenStatus': 'pending'});
       expect(<int>[find.text('أسمنت التجربة').evaluate().length, find.text('عرض ثان').evaluate().length], <int>[0, 1]);
       expect(find.text('تم اعتماد العرض'), findsOneWidget);
       expect(find.textContaining('ونشره'), findsNothing);
@@ -305,7 +305,7 @@ void main() {
       await _settle(tester);
       await tester.tap(find.text('رفض العرض'));
       await _settle(tester);
-      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'rejected', 'note': kListingRejectReasons[2]});
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'rejected', 'note': kListingRejectReasons[2], 'seenStatus': 'pending'});
       expect(find.text('أسمنت التجربة'), findsNothing);
       expect(find.text('تم رفض العرض وإبلاغ صاحبه'), findsOneWidget);
       await _drainToasts(tester);

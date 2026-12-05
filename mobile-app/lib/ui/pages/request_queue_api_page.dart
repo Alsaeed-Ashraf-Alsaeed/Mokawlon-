@@ -170,7 +170,7 @@ class _RequestQueueApiPageState extends State<RequestQueueApiPage> with ReadsAga
   Future<void> _decide(AskedService project, {required bool publish, String note = ''}) async {
     setState(() => _busy.add(project.apiId));
     try {
-      await _queue.decide(project.apiId, publish: publish, note: note);
+      await _queue.decide(project.apiId, publish: publish, seen: project.status.name, note: note);
     } catch (e) {
       if (!mounted) return;
       setState(() => _busy.remove(project.apiId));
@@ -294,7 +294,7 @@ class _RequestQueueApiPageState extends State<RequestQueueApiPage> with ReadsAga
         isRejected: (AskedService r) => r.status == AskedServiceStatus.rejected,
         noteOf: (AskedService r) => r.reviewNote,
         open: _openRequest,
-        hide: (AskedService r, String note) => _queue.decide(r.apiId, publish: false, note: note),
+        hide: (AskedService r, String note) => _queue.decide(r.apiId, publish: false, seen: r.status.name, note: note),
         // W7: this takedown cancels the project, its offers and its booked visits, and the box says so before «إخفاء».
         hideWarning: kProjectTakedownWarning,
         onLapsed: _stepUp,

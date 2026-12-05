@@ -175,13 +175,18 @@ class VerificationQueueApi {
   /// Refused by name: 404 `not_found` (no request), 409 `conflict` with reason
   /// `replaced` (a newer submission) or `party` (the request is this moderator's
   /// own: another moderator decides it; no tie routes a request away since 0524),
-  /// 403 `forbidden` (no longer stepped up).
-  Future<void> decide(VerificationRow row, {required bool approve, String note = ''}) async {
+  /// 403 `forbidden` (no longer stepped up), 409 `conflict` reason `state_changed` (a colleague decided it, or the
+  /// automatic check did, since the page was read: nothing is saved).
+  ///
+  /// [seen] is the status the screen DREW the request in, as the wire says it ([VerificationTab.wire] of the tab the row stood in):
+  /// the server refuses the press when the request is no longer in it. Required, with no default.
+  Future<void> decide(VerificationRow row, {required bool approve, required String seen, String note = ''}) async {
     final String cut = cutText(note.trim(), noteMax);
     await _client.postJson('/admin/verification/${row.accountId}/decision', <String, dynamic>{
       'status': approve ? 'verified' : 'rejected',
       'submissions': row.submissions,
       'note': cut.isEmpty ? null : cut,
+      'seenStatus': seen,
     }, auth: true);
   }
 

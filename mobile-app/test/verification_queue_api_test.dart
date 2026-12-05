@@ -144,19 +144,17 @@ void main() {
       // The family is one character of eight units: at 492 it fits, at 493 it is left out whole.
       const String family = '👨‍👩‍👧';
       expect(family.length, 8);
-      await s.api.decide(row, approve: true);
-      await s.api.decide(row, approve: false, note: '  ${'ب' * 492}$family  ');
-      await s.api.decide(row, approve: false, note: '${'ب' * 493}$family');
-      await s.api.decide(row, approve: false, note: '   ');
+      await s.api.decide(row, approve: true, seen: 'pending');
+      await s.api.decide(row, approve: false, seen: 'pending', note: '  ${'ب' * 492}$family  ');
+      await s.api.decide(row, approve: false, seen: 'pending', note: '${'ب' * 493}$family');
+      await s.api.decide(row, approve: false, seen: 'pending', note: '   ');
       expect(s.said, List<String>.filled(4, 'POST /admin/verification/$_a1/decision'));
-      List<Object?> body(int i) {
-        final Map<String, dynamic> b = jsonDecode(s.requests[i].body) as Map<String, dynamic>;
-        return <Object?>[b['status'], b['submissions'], b['note']];
-      }
-      expect(body(0), <Object?>['verified', 3, null]);
-      expect(body(1), <Object?>['rejected', 3, '${'ب' * 492}$family']);
-      expect(body(2), <Object?>['rejected', 3, 'ب' * 493]);
-      expect(body(3), <Object?>['rejected', 3, null]);
+      // Q3: the WHOLE body, `seenStatus` with it (the status the screen drew the request in).
+      Map<String, dynamic> body(int i) => jsonDecode(s.requests[i].body) as Map<String, dynamic>;
+      expect(body(0), <String, dynamic>{'status': 'verified', 'submissions': 3, 'note': null, 'seenStatus': 'pending'});
+      expect(body(1), <String, dynamic>{'status': 'rejected', 'submissions': 3, 'note': '${'ب' * 492}$family', 'seenStatus': 'pending'});
+      expect(body(2), <String, dynamic>{'status': 'rejected', 'submissions': 3, 'note': 'ب' * 493, 'seenStatus': 'pending'});
+      expect(body(3), <String, dynamic>{'status': 'rejected', 'submissions': 3, 'note': null, 'seenStatus': 'pending'});
     });
 
     test('0531 P4 by status: the verified list reads `status=verified&limit=20` (and a cursor), the waiting list is read exactly as it was; a row carries when it was decided, null where the server sent none, and asOwn keeps it', () async {

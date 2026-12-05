@@ -235,12 +235,17 @@ class ReportQueueApi {
   /// `routed` (this moderator is related to a party AND another moderator is
   /// free; with none free the server lets the decision through and records
   /// it, 0519) or `party` (this moderator IS a party of it: never decided,
-  /// 0519), 403 `forbidden` (no longer stepped up).
-  Future<void> decide(String id, {required bool resolved, String note = ''}) async {
+  /// 0519), 403 `forbidden` (no longer stepped up), 409 `conflict` reason `state_changed`.
+  ///
+  /// [seen] is the report's status as the screen DREW it (`report.status.name`): the server refuses the press with `state_changed` when the
+  /// report has moved (Q3: nothing is saved, nobody is told). Required, with no default. NEVER send `takedown` with it: the server's `same`
+  /// answer ignores the flag (Q3-a head review N-1), so a repeated press that asked for a takedown would answer 200 and take nothing down.
+  Future<void> decide(String id, {required bool resolved, required String seen, String note = ''}) async {
     final String cut = cutText(note.trim(), noteMax);
     await _client.postJson('/admin/reports/${Uri.encodeComponent(id)}/resolve', <String, dynamic>{
       'status': resolved ? ReportStatus.resolved.name : ReportStatus.dismissed.name,
       'note': cut.isEmpty ? null : cut,
+      'seenStatus': seen,
     }, auth: true);
   }
 }

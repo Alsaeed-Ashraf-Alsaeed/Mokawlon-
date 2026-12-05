@@ -121,7 +121,7 @@ class _AdQueue implements AdQueueApi {
   }
 
   @override
-  Future<void> decide(String id, {required bool approve, String note = '', int? runDays}) async => pendingReads.decided.add(id);
+  Future<void> decide(String id, {required bool approve, required String seen, String note = '', int? runDays}) async => pendingReads.decided.add(id);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -180,7 +180,7 @@ class _PropertyQueue implements PropertyQueueApi {
   }
 
   @override
-  Future<void> decide(String id, {required bool approve, int runDays = 0, String note = ''}) async =>
+  Future<void> decide(String id, {required bool approve, required String seen, int runDays = 0, String note = ''}) async =>
       pendingReads.decided.add(id);
 
   @override
@@ -202,7 +202,7 @@ class _ReportQueue implements ReportQueueApi {
       ReportQueuePage(await pendingReads.next(), null);
 
   @override
-  Future<void> decide(String id, {required bool resolved, String note = ''}) async => pendingReads.decided.add(id);
+  Future<void> decide(String id, {required bool resolved, required String seen, String note = ''}) async => pendingReads.decided.add(id);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

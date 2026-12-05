@@ -466,7 +466,8 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey<String>('takedown-hide')));
     await _settle(tester);
-    expect(s.bodies, <String>[jsonEncode(<String, dynamic>{'status': 'rejected', 'note': 'مخالف لشروط النشر'})]);
+    expect(s.bodies, <String>[jsonEncode(<String, dynamic>{'status': 'rejected', 'note': 'مخالف لشروط النشر', 'seenStatus': 'approved'})],
+        reason: 'Q3: a takedown from «المنشورة» says it saw the advert published');
     // Past the toast, which lies over the tabs while it shows.
     await tester.pump(const Duration(seconds: 6));
 

@@ -175,7 +175,7 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> with ReadsAga
   Future<bool> _decide(Listing listing, {required bool approve, int runDays = kListingDurationDays, String note = ''}) async {
     setState(() => _busy.add(listing.id));
     try {
-      await _queue.decide(listing.id, approve: approve, runDays: runDays, note: note);
+      await _queue.decide(listing.id, approve: approve, seen: listing.status.name, runDays: runDays, note: note);
     } catch (e) {
       if (!mounted) return false;
       setState(() => _busy.remove(listing.id));
@@ -326,7 +326,7 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> with ReadsAga
         isRejected: (Listing l) => l.status == ListingStatus.rejected,
         noteOf: (Listing l) => l.reviewNote,
         open: (Listing l) => openListingPage(context, l),
-        hide: (Listing l, String note) => _queue.decide(l.id, approve: false, note: note),
+        hide: (Listing l, String note) => _queue.decide(l.id, approve: false, seen: l.status.name, note: note),
         onLapsed: _stepUp,
       );
 

@@ -70,13 +70,18 @@ class AdQueueApi {
   /// approval that gives the advert its run (`SponsoredAd.awaitsItsRun`); none, and the API
   /// takes its default, thirty days (0100), where the run is already held and the server
   /// keeps it (0253). Refused by name: 404 `not_found` (the ad is no longer there to
-  /// decide), 403 `forbidden` (no longer stepped up).
-  Future<void> decide(String id, {required bool approve, String note = '', int? runDays}) async {
+  /// decide), 403 `forbidden` (no longer stepped up), 409 `conflict` reason `state_changed`.
+  ///
+  /// [seen] is the status the screen DREW, as the wire says it (`ad.status.name`): the server refuses the press with 409 `conflict` reason
+  /// `state_changed` when the row is no longer in it (Q3: nothing is saved, nobody is told). Required, with no default: a caller that forgot
+  /// it would compile and overwrite a colleague's decision.
+  Future<void> decide(String id, {required bool approve, required String seen, String note = '', int? runDays}) async {
     final String cut = cutText(note.trim(), noteMax);
     await _client.postJson('/admin/ads/${Uri.encodeComponent(id)}/decision', <String, dynamic>{
       'status': approve ? 'approved' : 'rejected',
       'note': cut.isEmpty ? null : cut,
       if (approve && runDays != null) 'runDays': runDays,
+      'seenStatus': seen,
     }, auth: true);
   }
 }

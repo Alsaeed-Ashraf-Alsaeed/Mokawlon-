@@ -244,7 +244,7 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> with ReadsAgainWhenSh
           if (!ownHeld && !_own)
             ModeratorTakedownButton(
               live: adIsLive(ad),
-              hide: (String note) => AdQueueApi.fromEnvironment().decide(ad.id, approve: false, note: note),
+              hide: (String note) => AdQueueApi.fromEnvironment().decide(ad.id, approve: false, seen: ad.status.name, note: note),
             ),
           if (_canDelete)
             IconButton(

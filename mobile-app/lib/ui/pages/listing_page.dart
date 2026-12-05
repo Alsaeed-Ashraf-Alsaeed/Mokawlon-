@@ -216,7 +216,7 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
           if (!ownHeld && !_own)
             ModeratorTakedownButton(
               live: listingIsLive(listing),
-              hide: (String note) => ListingQueueApi.fromEnvironment().decide(listing.id, approve: false, note: note),
+              hide: (String note) => ListingQueueApi.fromEnvironment().decide(listing.id, approve: false, seen: listing.status.name, note: note),
             ),
           // By the listing's id (REPORT-BY-CONTENT): the row names no author, and the server finds whom. None on
           // your own, by the row or by the server's word ([_mineOnServer]).

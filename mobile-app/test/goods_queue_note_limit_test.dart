@@ -212,6 +212,7 @@ void main() {
       expect(body['status'], 'rejected');
       expect(body['note'], 'بَ' * 150);
       expect((body['note'] as String).runes.length, 300);
+      expect(body['seenStatus'], 'pending', reason: 'Q3: the refusal from the waiting tab says it saw the listing waiting');
     });
 
     testWidgets('G11 THE NOTE SENT OF A BOX TYPED PAST THE STOP is the 300 code points the box kept, whole: 200 letters with a fatha are kept as 150 of them (300 code points) and sent as 150 of them (a letter with its fatha is two UTF-16 units too, so the unit of the send\'s cut cannot show here: the emoji test below can)', (WidgetTester tester) async {
@@ -222,9 +223,11 @@ void main() {
       await tester.tap(find.text('رفض العرض'));
       await _settle(tester);
       await tester.pump(const Duration(seconds: 6));
-      final String sent = (jsonDecode(s.requests.last.body) as Map<String, dynamic>)['note'] as String;
+      final Map<String, dynamic> body = jsonDecode(s.requests.last.body) as Map<String, dynamic>;
+      final String sent = body['note'] as String;
       expect(sent, 'بَ' * 150);
       expect(sent.runes.length, 300);
+      expect(body['seenStatus'], 'pending');
     });
 
     testWidgets('G11 300 EMOJI TYPED ARE SENT WHOLE: the box keeps 300 code points (600 UTF-16 units) and the send does not cut them again in the old unit (it sent 150 emoji); a 301st is refused by the box', (WidgetTester tester) async {
@@ -236,9 +239,11 @@ void main() {
       await tester.tap(find.text('رفض العرض'));
       await _settle(tester);
       await tester.pump(const Duration(seconds: 6));
-      final String sent = (jsonDecode(s.requests.last.body) as Map<String, dynamic>)['note'] as String;
+      final Map<String, dynamic> body = jsonDecode(s.requests.last.body) as Map<String, dynamic>;
+      final String sent = body['note'] as String;
       expect(sent, '😀' * 300, reason: 'what the box accepts the wire carries whole: 300 emoji, not 150');
       expect(sent.runes.length, 300);
+      expect(body['seenStatus'], 'pending');
     });
   });
 

@@ -115,16 +115,20 @@ void main() {
 
     test('D21: a publication sends `open` and no note; a refusal its reason — trimmed, cut within the column\'s 500', () async {
       final _Server s = _Server(_items(<Map<String, dynamic>>[]));
-      await s.api.decide(_r1, publish: true);
-      await s.api.decide(_r1, publish: false, note: '  ${kProjectRejectReasons.first}  ');
-      await s.api.decide(_r1, publish: false, note: 'س' * 501);
-      expect(s.said, List<String>.filled(3, 'POST /admin/requests/$_r1/decision'));
+      await s.api.decide(_r1, publish: true, seen: 'pending');
+      await s.api.decide(_r1, publish: false, seen: 'pending', note: '  ${kProjectRejectReasons.first}  ');
+      await s.api.decide(_r1, publish: false, seen: 'pending', note: 'س' * 501);
+      // Q3: a takedown of a PUBLISHED project says it saw it OPEN (the project's own word for published).
+      await s.api.decide(_r1, publish: false, seen: 'open', note: 'مخالف');
+      expect(s.said, List<String>.filled(4, 'POST /admin/requests/$_r1/decision'));
       final List<Object?> bodies = <Object?>[for (final http.Request r in s.requests) jsonDecode(r.body)];
       expect(bodies.sublist(0, 2), <Object>[
-        <String, dynamic>{'status': 'open'},
-        <String, dynamic>{'status': 'rejected', 'note': kProjectRejectReasons.first},
+        <String, dynamic>{'status': 'open', 'seenStatus': 'pending'},
+        <String, dynamic>{'status': 'rejected', 'note': kProjectRejectReasons.first, 'seenStatus': 'pending'},
       ]);
       expect((bodies[2]! as Map<String, dynamic>)['note'], 'س' * 500);
+      expect((bodies[2]! as Map<String, dynamic>)['seenStatus'], 'pending');
+      expect(bodies[3], <String, dynamic>{'status': 'rejected', 'note': 'مخالف', 'seenStatus': 'open'}, reason: 'a takedown says it saw the project open');
     });
   });
 
@@ -173,7 +177,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey<String>('takedown-hide')));
       await _settle(tester);
       expect(jsonDecode(s.requests.firstWhere((http.Request r) => r.url.path.endsWith('/decision')).body),
-          <String, dynamic>{'status': 'rejected', 'note': 'مخالف لشروط النشر'});
+          <String, dynamic>{'status': 'rejected', 'note': 'مخالف لشروط النشر', 'seenStatus': 'open'});
       await _drainToasts(tester);
     });
 
@@ -226,7 +230,7 @@ void main() {
       await tester.tap(find.text('اعتماد ونشر').first);
       await _settle(tester);
       expect(<Object?>[s.said.last, jsonDecode(s.requests.last.body)],
-          <Object?>['POST /admin/requests/$_r1/decision', <String, dynamic>{'status': 'open'}]);
+          <Object?>['POST /admin/requests/$_r1/decision', <String, dynamic>{'status': 'open', 'seenStatus': 'pending'}]);
       expect(<int>[find.text('عميل التجربة').evaluate().length, find.text('عميل ثان').evaluate().length], <int>[0, 1]);
       expect(find.text('تم نشر المشروع'), findsOneWidget);
       await _drainToasts(tester);
@@ -258,7 +262,7 @@ void main() {
       expect(find.text(_needsReason), findsNothing, reason: 'a chosen reason still says none was chosen');
       await tester.tap(find.text('رفض المشروع'));
       await _settle(tester);
-      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'rejected', 'note': kProjectRejectReasons[3]});
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'rejected', 'note': kProjectRejectReasons[3], 'seenStatus': 'pending'});
       expect(find.text('عميل التجربة'), findsNothing);
       expect(find.text('تم رفض المشروع'), findsOneWidget);
       await _drainToasts(tester);

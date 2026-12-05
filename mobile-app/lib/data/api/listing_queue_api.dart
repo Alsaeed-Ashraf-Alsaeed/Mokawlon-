@@ -77,14 +77,20 @@ class ListingQueueApi {
   /// to at most [noteMax] CODE POINTS (the route's unit; the cut had counted
   /// UTF-16 units, so a note of 151 to 300 emoji went out as 150), none when empty. Refused by name: 404
   /// `not_found` (no longer there to decide), 403 `forbidden` (no longer
-  /// stepped up).
-  Future<void> decide(String id, {required bool approve, int runDays = kListingDurationDays, String note = ''}) async {
+  /// stepped up), 409 `conflict` reason `state_changed` (the row moved since the screen drew it: Q3,
+  /// nothing was saved).
+  ///
+  /// [seen] is the status the screen DREW, as the wire says it (`listing.status.name`): the server refuses
+  /// the press when the row is no longer in it. Required, with no default: a caller that forgot it would
+  /// compile and overwrite a colleague's decision.
+  Future<void> decide(String id,
+      {required bool approve, required String seen, int runDays = kListingDurationDays, String note = ''}) async {
     final String cut = cutTextToCodePoints(note.trim(), noteMax);
     await _client.postJson(
         '/admin/listings/${Uri.encodeComponent(id)}/decision',
         approve
-            ? <String, dynamic>{'status': 'approved', 'runDays': runDays}
-            : <String, dynamic>{'status': 'rejected', 'note': cut.isEmpty ? null : cut},
+            ? <String, dynamic>{'status': 'approved', 'runDays': runDays, 'seenStatus': seen}
+            : <String, dynamic>{'status': 'rejected', 'note': cut.isEmpty ? null : cut, 'seenStatus': seen},
         auth: true);
   }
 }

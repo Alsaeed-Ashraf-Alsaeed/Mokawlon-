@@ -291,7 +291,7 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
 
     setState(() => _busy.add(row.accountId));
     try {
-      await _queue.decide(row, approve: approve, note: note);
+      await _queue.decide(row, approve: approve, seen: VerificationTab.pending.wire, note: note);
     } catch (e) {
       if (!mounted) return;
       setState(() => _busy.remove(row.accountId));

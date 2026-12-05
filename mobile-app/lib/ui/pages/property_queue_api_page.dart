@@ -242,7 +242,7 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> with ReadsA
   Future<bool> _decide(Property property, {required bool approve, int runDays = kPropertyDurationDays, String note = ''}) async {
     setState(() => _busy.add(property.id));
     try {
-      await _queue.decide(property.id, approve: approve, runDays: runDays, note: note);
+      await _queue.decide(property.id, approve: approve, seen: property.status.name, runDays: runDays, note: note);
     } catch (e) {
       if (!mounted) return false;
       setState(() => _busy.remove(property.id));
@@ -439,7 +439,7 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> with ReadsA
         isRejected: (Property p) => p.status == PropertyStatus.rejected,
         noteOf: (Property p) => p.reviewNote,
         open: (Property p) => openPropertyPage(context, p),
-        hide: (Property p, String note) => _queue.decide(p.id, approve: false, note: note),
+        hide: (Property p, String note) => _queue.decide(p.id, approve: false, seen: p.status.name, note: note),
         onLapsed: _stepUp,
       );
 

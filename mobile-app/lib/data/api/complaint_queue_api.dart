@@ -306,13 +306,17 @@ class ComplaintQueueApi {
   /// trimmed and cut within [noteMax]; an empty one sends none, and the door
   /// keeps the text the complainant has been reading. Refused by name: 404
   /// `not_found`, 409 `conflict` reason `routed` (this moderator is connected
-  /// to a party), 403 `forbidden`, 400 `validation_failed`.
+  /// to a party), `closed` (the case was closed since) or `state_changed` (an OPEN case moved to another
+  /// stage since the screen drew it: Q3, nothing was saved), 403 `forbidden`, 400 `validation_failed`.
+  ///
+  /// [seen] is the case's status as the screen DREW it, as the wire says it (`row.status.key`: `received`, `inReview`,
+  /// `awaitingComplainant` or `appealed`). Required, with no default.
   Future<ComplaintCase> decide(String caseNumber,
-      {required ComplaintStatus status, required ComplaintAction action, String note = ''}) async {
+      {required ComplaintStatus status, required ComplaintAction action, required String seen, String note = ''}) async {
     final String cut = cutText(note.trim(), noteMax);
     final Map<String, dynamic> json = await _client.postJson(
         '/admin/complaints/${Uri.encodeComponent(caseNumber)}/decision',
-        <String, dynamic>{'status': status.key, 'action': action.key, 'note': cut.isEmpty ? null : cut},
+        <String, dynamic>{'status': status.key, 'action': action.key, 'note': cut.isEmpty ? null : cut, 'seenStatus': seen},
         auth: true);
     final Object? complaint = json['complaint'];
     return _case(caseNumber, complaint is Map ? Map<String, dynamic>.from(complaint) : <String, dynamic>{});

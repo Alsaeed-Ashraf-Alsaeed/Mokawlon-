@@ -184,7 +184,7 @@ class _AdQueueApiPageState extends State<AdQueueApiPage> with ReadsAgainWhenShow
   Future<bool> _decide(SponsoredAd ad, {required bool approve, String note = '', int? runDays}) async {
     setState(() => _busy.add(ad.id));
     try {
-      await _queue.decide(ad.id, approve: approve, note: note, runDays: runDays);
+      await _queue.decide(ad.id, approve: approve, seen: ad.status.name, note: note, runDays: runDays);
     } catch (e) {
       if (!mounted) return false;
       setState(() => _busy.remove(ad.id));
@@ -330,7 +330,7 @@ class _AdQueueApiPageState extends State<AdQueueApiPage> with ReadsAgainWhenShow
         isRejected: (SponsoredAd a) => a.status == SponsoredAdStatus.rejected,
         noteOf: (SponsoredAd a) => a.reviewNote,
         open: _openPublished,
-        hide: (SponsoredAd a, String note) => _queue.decide(a.id, approve: false, note: note),
+        hide: (SponsoredAd a, String note) => _queue.decide(a.id, approve: false, seen: a.status.name, note: note),
         onLapsed: _stepUp,
       );
 

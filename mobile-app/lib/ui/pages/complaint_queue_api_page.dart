@@ -476,7 +476,7 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
     });
     final ComplaintCase got;
     try {
-      got = await _queue.decide(n, status: status, action: action, note: note);
+      got = await _queue.decide(n, status: status, action: action, seen: c.status.key, note: note);
     } catch (e) {
       if (!mounted) return;
       setState(() => _busy.remove(n));

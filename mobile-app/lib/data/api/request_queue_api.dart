@@ -80,13 +80,17 @@ class RequestQueueApi {
   /// characters within the column's cap. The page sends none without one, as
   /// the site refuses to and the Firebase page did. Refused by name: 404
   /// `not_found` (no longer there to decide), 403 `forbidden` (no longer
-  /// stepped up).
-  Future<void> decide(String id, {required bool publish, String note = ''}) async {
+  /// stepped up), 409 `conflict` reason `state_changed`.
+  ///
+  /// [seen] is the status the screen DREW, as the wire says it (`project.status.name`: `pending`, `open` or `rejected`): the server refuses the press with 409 `conflict` reason
+  /// `state_changed` when the row is no longer in it (Q3: nothing is saved, nobody is told). Required, with no default: a caller that forgot
+  /// it would compile and overwrite a colleague's decision.
+  Future<void> decide(String id, {required bool publish, required String seen, String note = ''}) async {
     await _client.postJson(
         '/admin/requests/${Uri.encodeComponent(id)}/decision',
         publish
-            ? const <String, dynamic>{'status': 'open'}
-            : <String, dynamic>{'status': 'rejected', 'note': cutText(note.trim(), noteMax)},
+            ? <String, dynamic>{'status': 'open', 'seenStatus': seen}
+            : <String, dynamic>{'status': 'rejected', 'note': cutText(note.trim(), noteMax), 'seenStatus': seen},
         auth: true);
   }
 }

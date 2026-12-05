@@ -188,20 +188,23 @@ void main() {
 
     test('G14: an approval sends its run and no note; a refusal its note — trimmed, cut within the route\'s 300, none when empty — and no run', () async {
       final _Server s = _Server(_items(<Map<String, dynamic>>[]));
-      await s.api.decide(_p1, approve: true, runDays: 14);
-      await s.api.decide(_p1, approve: true);
-      await s.api.decide(_p1, approve: false, note: '  ${kPropertyRejectReasons.first}  ');
-      await s.api.decide(_p1, approve: false, note: 'س' * 301);
-      await s.api.decide(_p1, approve: false);
-      expect(s.said, List<String>.filled(5, 'POST /admin/properties/$_p1/decision'));
+      await s.api.decide(_p1, approve: true, seen: 'pending', runDays: 14);
+      await s.api.decide(_p1, approve: true, seen: 'pending');
+      await s.api.decide(_p1, approve: false, seen: 'pending', note: '  ${kPropertyRejectReasons.first}  ');
+      await s.api.decide(_p1, approve: false, seen: 'pending', note: 'س' * 301);
+      await s.api.decide(_p1, approve: false, seen: 'pending');
+      // Q3: a takedown of a PUBLISHED advert says it saw it published.
+      await s.api.decide(_p1, approve: false, seen: 'approved', note: 'مخالف');
+      expect(s.said, List<String>.filled(6, 'POST /admin/properties/$_p1/decision'));
       final List<Object?> bodies = <Object?>[for (final http.Request r in s.requests) jsonDecode(r.body)];
       expect(bodies.sublist(0, 3), <Object>[
-        <String, dynamic>{'status': 'approved', 'runDays': 14},
-        <String, dynamic>{'status': 'approved', 'runDays': 60},
-        <String, dynamic>{'status': 'rejected', 'note': kPropertyRejectReasons.first},
+        <String, dynamic>{'status': 'approved', 'runDays': 14, 'seenStatus': 'pending'},
+        <String, dynamic>{'status': 'approved', 'runDays': 60, 'seenStatus': 'pending'},
+        <String, dynamic>{'status': 'rejected', 'note': kPropertyRejectReasons.first, 'seenStatus': 'pending'},
       ]);
       expect((bodies[3]! as Map<String, dynamic>)['note'], 'س' * 300);
-      expect(bodies[4], <String, dynamic>{'status': 'rejected', 'note': null});
+      expect(bodies[4], <String, dynamic>{'status': 'rejected', 'note': null, 'seenStatus': 'pending'});
+      expect(bodies[5], <String, dynamic>{'status': 'rejected', 'note': 'مخالف', 'seenStatus': 'approved'}, reason: 'a takedown says it saw the advert published');
     });
   });
 
@@ -280,7 +283,7 @@ void main() {
       await tester.tap(find.text(_runChips[90]!));
       await _settle(tester);
       expect(s.said.last, 'POST /admin/properties/$_p1/decision');
-      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'approved', 'runDays': 90});
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'approved', 'runDays': 90, 'seenStatus': 'pending'});
       expect(<int>[find.text('فيلا التجربة').evaluate().length, find.text('فيلا ثانية').evaluate().length], <int>[0, 1]);
       expect(find.text('تم اعتماد الإعلان'), findsOneWidget);
       expect(find.textContaining('ونشره'), findsNothing);
@@ -301,7 +304,7 @@ void main() {
       await _settle(tester);
       await tester.tap(find.text('رفض الإعلان'));
       await _settle(tester);
-      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'rejected', 'note': kPropertyRejectReasons[1]});
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'rejected', 'note': kPropertyRejectReasons[1], 'seenStatus': 'pending'});
       expect(find.text('فيلا التجربة'), findsNothing);
       expect(find.text('تم رفض الإعلان وإبلاغ صاحبه'), findsOneWidget);
       await _drainToasts(tester);
@@ -310,7 +313,7 @@ void main() {
       await tester.tap(find.text('رفض الإعلان'));
       await _settle(tester);
       expect(<Object?>[s.said.last, jsonDecode(s.requests.last.body)],
-          <Object?>['POST /admin/properties/$_p2/decision', <String, dynamic>{'status': 'rejected', 'note': null}]);
+          <Object?>['POST /admin/properties/$_p2/decision', <String, dynamic>{'status': 'rejected', 'note': null, 'seenStatus': 'pending'}]);
       expect(find.text('فيلا ثانية'), findsNothing);
       await _drainToasts(tester);
     });

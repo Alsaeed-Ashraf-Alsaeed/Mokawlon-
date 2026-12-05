@@ -121,30 +121,33 @@ void main() {
 
     test('I11: the verdict and the note — trimmed, cut between characters within the route\'s 300 (cutText counts UTF-16 units, so it never passes the cap), none when empty', () async {
       final _Server s = _Server(_items(<Map<String, dynamic>>[]));
-      await s.api.decide(_ad1, approve: true);
-      await s.api.decide(_ad1, approve: false, note: '  الصورة لا تخص الإعلان  ');
-      await s.api.decide(_ad1, approve: false, note: '😀' * 301);
-      await s.api.decide(_ad1, approve: false, note: '   ');
-      await s.api.decide(_ad1, approve: true, runDays: 60);
-      await s.api.decide(_ad1, approve: false, note: 'لا', runDays: 60);
-      expect(s.said, List<String>.filled(6, 'POST /admin/ads/$_ad1/decision'));
+      await s.api.decide(_ad1, approve: true, seen: 'pending');
+      await s.api.decide(_ad1, approve: false, seen: 'pending', note: '  الصورة لا تخص الإعلان  ');
+      await s.api.decide(_ad1, approve: false, seen: 'pending', note: '😀' * 301);
+      await s.api.decide(_ad1, approve: false, seen: 'pending', note: '   ');
+      await s.api.decide(_ad1, approve: true, seen: 'pending', runDays: 60);
+      await s.api.decide(_ad1, approve: false, seen: 'pending', note: 'لا', runDays: 60);
+      // Q3: a takedown of a PUBLISHED advert says it saw it published.
+      await s.api.decide(_ad1, approve: false, seen: 'approved', note: 'مخالف');
+      expect(s.said, List<String>.filled(7, 'POST /admin/ads/$_ad1/decision'));
       final List<Object?> bodies = <Object?>[for (final http.Request r in s.requests) jsonDecode(r.body)];
-      expect(bodies[0], <String, dynamic>{'status': 'approved', 'note': null});
-      expect(bodies[1], <String, dynamic>{'status': 'rejected', 'note': 'الصورة لا تخص الإعلان'});
+      expect(bodies[0], <String, dynamic>{'status': 'approved', 'note': null, 'seenStatus': 'pending'});
+      expect(bodies[1], <String, dynamic>{'status': 'rejected', 'note': 'الصورة لا تخص الإعلان', 'seenStatus': 'pending'});
       expect((bodies[2]! as Map<String, dynamic>)['note'], '😀' * 150, reason: 'each emoji is two units: the 151st crosses 300');
-      expect(bodies[3], <String, dynamic>{'status': 'rejected', 'note': null});
+      expect(bodies[3], <String, dynamic>{'status': 'rejected', 'note': null, 'seenStatus': 'pending'});
       // The run chosen goes with an approval and only with one (item 39): I11 takes `runDays`, 1 to 365, thirty when none.
-      expect(bodies[4], <String, dynamic>{'status': 'approved', 'note': null, 'runDays': 60});
-      expect(bodies[5], <String, dynamic>{'status': 'rejected', 'note': 'لا'}, reason: 'a refusal carried a run');
+      expect(bodies[4], <String, dynamic>{'status': 'approved', 'note': null, 'runDays': 60, 'seenStatus': 'pending'});
+      expect(bodies[5], <String, dynamic>{'status': 'rejected', 'note': 'لا', 'seenStatus': 'pending'}, reason: 'a refusal carried a run');
+      expect(bodies[6], <String, dynamic>{'status': 'rejected', 'note': 'مخالف', 'seenStatus': 'approved'}, reason: 'a takedown says it saw the advert published');
       expect(s.requests.every((http.Request r) => r.headers['authorization'] == 'Bearer acc'), isTrue);
     });
 
     test('a refusal is the API\'s code, for the page to read: 404 not_found, 403 forbidden', () async {
       final _Server s = _Server(_items(<Map<String, dynamic>>[]));
       s.decision = () => _refusal(404, 'not_found');
-      await expectLater(s.api.decide(_ad1, approve: true), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'not_found')));
+      await expectLater(s.api.decide(_ad1, approve: true, seen: 'pending'), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'not_found')));
       s.decision = () => _refusal(403, 'forbidden', 'not_elevated');
-      await expectLater(s.api.decide(_ad1, approve: true), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'forbidden')));
+      await expectLater(s.api.decide(_ad1, approve: true, seen: 'pending'), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'forbidden')));
     });
   });
 
@@ -236,7 +239,7 @@ void main() {
       expect(s.said, <String>[_read], reason: 'an approval went out before the run was chosen');
       await _pickRun(tester, 90);
       expect(s.said.last, 'POST /admin/ads/$_ad1/decision');
-      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'approved', 'note': null, 'runDays': 90});
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'approved', 'note': null, 'runDays': 90, 'seenStatus': 'pending'});
       expect(<int>[find.text('إعلان التجربة').evaluate().length, find.text('إعلان ثان').evaluate().length], <int>[0, 1]);
       expect(find.text('تم اعتماد الإعلان'), findsOneWidget);
       await _drainToasts(tester);
@@ -267,7 +270,7 @@ void main() {
       await tester.tap(find.text('اعتماد ونشر').first);
       await _settle(tester);
       expect(find.text('مدة النشر'), findsNothing, reason: 'a run the server will not change was asked for');
-      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'approved', 'note': null});
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'approved', 'note': null, 'seenStatus': 'pending'});
       await _drainToasts(tester);
       // CONTROL: the other row, which holds none, asks.
       await tester.tap(find.text('اعتماد ونشر'));
@@ -289,7 +292,7 @@ void main() {
       await tester.enterText(find.byType(TextField), ' الصورة لا تخص الإعلان ');
       await tester.tap(find.text('رفض الإعلان'));
       await _settle(tester);
-      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'rejected', 'note': 'الصورة لا تخص الإعلان'});
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'rejected', 'note': 'الصورة لا تخص الإعلان', 'seenStatus': 'pending'});
       expect(find.text('إعلان التجربة'), findsNothing);
       expect(find.text('تم رفض الإعلان وإبلاغ صاحبه'), findsOneWidget);
       await _drainToasts(tester);

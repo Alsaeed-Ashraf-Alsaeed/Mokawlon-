@@ -206,7 +206,7 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> with ReadsAgain
 
     setState(() => _busyIds.add(report.id));
     try {
-      await _queue.decide(report.id, resolved: resolved, note: note);
+      await _queue.decide(report.id, resolved: resolved, seen: report.status.name, note: note);
     } catch (e) {
       if (!mounted) return;
       setState(() => _busyIds.remove(report.id));

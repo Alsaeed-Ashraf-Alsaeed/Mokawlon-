@@ -318,13 +318,17 @@ void main() {
     test('Q9: the move by the vocabularies\' keys, the note trimmed, cut between characters within 1000, none when empty; the case as the door answers it', () async {
       final _Server s = _Server(<Map<String, dynamic>>[]);
       final ComplaintCase got =
-          await s.api.decide(_c1, status: ComplaintStatus.awaitingComplainant, action: ComplaintAction.clarificationRequested, note: '  أرسل صورة الإعلان  ');
-      await s.api.decide(_c1, status: ComplaintStatus.inReview, action: ComplaintAction.underStudy);
-      await s.api.decide(_c1, status: ComplaintStatus.resolved, action: ComplaintAction.adRemoved, note: '😀' * 501);
-      expect(s.said, List<String>.filled(3, 'POST /admin/complaints/$_c1/decision'));
+          await s.api.decide(_c1, status: ComplaintStatus.awaitingComplainant, action: ComplaintAction.clarificationRequested, seen: 'received', note: '  أرسل صورة الإعلان  ');
+      await s.api.decide(_c1, status: ComplaintStatus.inReview, action: ComplaintAction.underStudy, seen: 'awaitingComplainant');
+      await s.api.decide(_c1, status: ComplaintStatus.resolved, action: ComplaintAction.adRemoved, seen: 'inReview', note: '😀' * 501);
+      // Q3: a move sends the status the row was DRAWN in, each of the four open ones.
+      await s.api.decide(_c1, status: ComplaintStatus.inReview, action: ComplaintAction.underStudy, seen: ComplaintStatus.appealed.key);
+      expect(s.said, List<String>.filled(4, 'POST /admin/complaints/$_c1/decision'));
       final List<Object?> bodies = <Object?>[for (final http.Request r in s.requests) jsonDecode(r.body)];
-      expect(bodies[0], <String, dynamic>{'status': 'awaitingComplainant', 'action': 'clarificationRequested', 'note': 'أرسل صورة الإعلان'});
-      expect(bodies[1], <String, dynamic>{'status': 'inReview', 'action': 'underStudy', 'note': null});
+      expect(bodies[0], <String, dynamic>{'status': 'awaitingComplainant', 'action': 'clarificationRequested', 'note': 'أرسل صورة الإعلان', 'seenStatus': 'received'});
+      expect(bodies[1], <String, dynamic>{'status': 'inReview', 'action': 'underStudy', 'note': null, 'seenStatus': 'awaitingComplainant'});
+      expect((bodies[2]! as Map<String, dynamic>)['seenStatus'], 'inReview');
+      expect(bodies[3], <String, dynamic>{'status': 'inReview', 'action': 'underStudy', 'note': null, 'seenStatus': 'appealed'});
       expect((bodies[2]! as Map<String, dynamic>)['note'], '😀' * 500, reason: 'each emoji is two units: the 501st crosses 1000');
       expect(<Object>[got.row.status, got.row.lastAction, got.file.resolutionNote],
           <Object>[ComplaintStatus.awaitingComplainant, ComplaintAction.clarificationRequested, 'أرسل صورة الإعلان']);
@@ -332,7 +336,7 @@ void main() {
 
     test('a refusal is the API\'s code, for the page to read: 404 not_found, 409 conflict routed, 409 conflict closed, 403 forbidden', () async {
       final _Server s = _Server(<Map<String, dynamic>>[]);
-      Future<ComplaintCase> move() => s.api.decide(_c1, status: ComplaintStatus.inReview, action: ComplaintAction.underStudy);
+      Future<ComplaintCase> move() => s.api.decide(_c1, status: ComplaintStatus.inReview, action: ComplaintAction.underStudy, seen: 'received');
       s.decision = (_) => _refusal(404, 'not_found');
       await expectLater(move(), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'not_found')));
       s.decision = (_) => _refusal(409, 'conflict', 'routed');
@@ -694,7 +698,7 @@ void main() {
         expect(find.text(kComplaintQueuePickAction), findsNothing);
         await tapButton(tester, 'تمت المعالجة');
         expect(s.said, <String>[_open, 'POST /admin/complaints/$_c1/decision']);
-        expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'resolved', 'action': 'adRemoved', 'note': 'حُذف الإعلان المخالف'});
+        expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'resolved', 'action': 'adRemoved', 'note': 'حُذف الإعلان المخالف', 'seenStatus': 'inReview'});
         await _drainToasts(tester);
       });
     }
@@ -710,7 +714,7 @@ void main() {
       expect(<int>[find.text('إزالة الإعلان من المنصة').evaluate().length, find.text(kComplaintQueuePickAction).evaluate().length], <int>[1, 0]);
       await tester.enterText(find.byType(TextField), 'حُذف الإعلان المخالف');
       await tapButton(tester, 'إغلاق دون إجراء');
-      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'rejected', 'action': 'adRemoved', 'note': 'حُذف الإعلان المخالف'});
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'rejected', 'action': 'adRemoved', 'note': 'حُذف الإعلان المخالف', 'seenStatus': 'received'});
       await _drainToasts(tester);
 
       final _Server fresh = _Server(<Map<String, dynamic>>[_row(_c2)]);
@@ -736,7 +740,7 @@ void main() {
       await _settle(tester);
       await tapButton(tester, 'طلب إيضاح');
       expect(jsonDecode(s.requests.last.body),
-          <String, dynamic>{'status': 'awaitingComplainant', 'action': 'clarificationRequested', 'note': 'أرسل صورة الإعلان'});
+          <String, dynamic>{'status': 'awaitingComplainant', 'action': 'clarificationRequested', 'note': 'أرسل صورة الإعلان', 'seenStatus': 'inReview'});
       expect(find.text(kComplaintQueuePickAction), findsOneWidget, reason: 'the case now stands on the ask: the next move picks again');
       await _drainToasts(tester);
     });
@@ -750,7 +754,7 @@ void main() {
       await _settle(tester);
       await tapButton(tester, 'بدء المعالجة');
       expect(s.said, <String>[_open, 'POST /admin/complaints/$_c1/decision']);
-      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'inReview', 'action': 'underStudy', 'note': null});
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'inReview', 'action': 'underStudy', 'note': null, 'seenStatus': 'received'});
       expect(<int>[
         find.text('قيد المعالجة').evaluate().length,
         find.text('2026-11-01 15:00 · قيد المعالجة · بدء دراسة الشكوى', skipOffstage: false).evaluate().length,
@@ -766,7 +770,7 @@ void main() {
       await pump(tester, s);
       await tester.enterText(find.byType(TextField).first, 'حُذف الإعلان المخالف');
       await tapButton(tester, 'تمت المعالجة');
-      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'resolved', 'action': 'adRemoved', 'note': 'حُذف الإعلان المخالف'});
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'resolved', 'action': 'adRemoved', 'note': 'حُذف الإعلان المخالف', 'seenStatus': 'received'});
       expect(<int>[find.text(_c1).evaluate().length, find.text(_c2).evaluate().length, find.text('تم حفظ القرار').evaluate().length], <int>[0, 1, 1]);
       await _drainToasts(tester);
     });
@@ -858,7 +862,7 @@ void main() {
       await tester.enterText(find.byType(TextField).first, 'حُذف الإعلان المخالف');
       await tester.enterText(find.byType(TextField, skipOffstage: false).at(1), 'مسودة الثانية بعد التعديل');
       await tapButton(tester, 'تمت المعالجة');
-      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'resolved', 'action': 'adCorrected', 'note': 'حُذف الإعلان المخالف'});
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'resolved', 'action': 'adCorrected', 'note': 'حُذف الإعلان المخالف', 'seenStatus': 'awaitingComplainant'});
       expect(<int>[find.text(_c1).evaluate().length, find.text(_c2).evaluate().length], <int>[0, 1], reason: 'the first case left');
       expect(boxOf(tester, 0), 'مسودة الثانية بعد التعديل', reason: 'the closing of the first took the second\'s draft');
       await _drainToasts(tester);

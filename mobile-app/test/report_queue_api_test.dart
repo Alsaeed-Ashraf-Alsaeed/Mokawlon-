@@ -314,28 +314,30 @@ void main() {
 
     test('O3: the verdict and the note — trimmed, cut between characters within the route\'s 300, none when empty; no takedown is asked', () async {
       final _Server s = _Server(<Map<String, dynamic>>[]);
-      await s.api.decide(_r1, resolved: true, note: '  تم حذف الرسالة  ');
-      await s.api.decide(_r1, resolved: false);
-      await s.api.decide(_r1, resolved: true, note: '😀' * 301);
-      await s.api.decide(_r1, resolved: true, note: '   ');
+      await s.api.decide(_r1, resolved: true, seen: 'pending', note: '  تم حذف الرسالة  ');
+      await s.api.decide(_r1, resolved: false, seen: 'pending');
+      await s.api.decide(_r1, resolved: true, seen: 'pending', note: '😀' * 301);
+      await s.api.decide(_r1, resolved: true, seen: 'pending', note: '   ');
       expect(s.said, List<String>.filled(4, 'POST /admin/reports/$_r1/resolve'));
       final List<Object?> bodies = <Object?>[for (final http.Request r in s.requests) jsonDecode(r.body)];
-      expect(bodies[0], <String, dynamic>{'status': 'resolved', 'note': 'تم حذف الرسالة'});
-      expect(bodies[1], <String, dynamic>{'status': 'dismissed', 'note': null});
+      // Q3: the report's status as the card drew it, and NO `takedown` beside it (the server's `same` answer ignores that flag: Q3-a head review N-1).
+      expect(bodies[0], <String, dynamic>{'status': 'resolved', 'note': 'تم حذف الرسالة', 'seenStatus': 'pending'});
+      expect(bodies[1], <String, dynamic>{'status': 'dismissed', 'note': null, 'seenStatus': 'pending'});
       expect((bodies[2]! as Map<String, dynamic>)['note'], '😀' * 150, reason: 'each emoji is two units: the 151st crosses 300');
-      expect(bodies[3], <String, dynamic>{'status': 'resolved', 'note': null});
+      expect(bodies[3], <String, dynamic>{'status': 'resolved', 'note': null, 'seenStatus': 'pending'});
+      expect(<bool>[for (final Object? b in bodies) (b! as Map<String, dynamic>).containsKey('takedown')], <bool>[false, false, false, false]);
       expect(s.requests.every((http.Request r) => r.headers['authorization'] == 'Bearer acc'), isTrue);
     });
 
     test('a refusal is the API\'s code, for the page to read: 404 not_found, 409 conflict routed, 403 forbidden', () async {
       final _Server s = _Server(<Map<String, dynamic>>[]);
       s.decision = () => _refusal(404, 'not_found');
-      await expectLater(s.api.decide(_r1, resolved: true), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'not_found')));
+      await expectLater(s.api.decide(_r1, resolved: true, seen: 'pending'), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'not_found')));
       s.decision = () => _refusal(409, 'conflict', 'routed');
-      await expectLater(s.api.decide(_r1, resolved: true),
+      await expectLater(s.api.decide(_r1, resolved: true, seen: 'pending'),
           throwsA(isA<ApiException>().having((ApiException e) => '${e.code} ${e.reason}', 'code', 'conflict routed')));
       s.decision = () => _refusal(403, 'forbidden', 'not_elevated');
-      await expectLater(s.api.decide(_r1, resolved: true), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'forbidden')));
+      await expectLater(s.api.decide(_r1, resolved: true, seen: 'pending'), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'forbidden')));
     });
   });
 
@@ -542,7 +544,7 @@ void main() {
       await tester.tap(find.text('إغلاق البلاغ'));
       await _settle(tester);
       expect(s.said.last, 'POST /admin/reports/$_r1/resolve');
-      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'resolved', 'note': 'تم حذف الرسالة'});
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'resolved', 'note': 'تم حذف الرسالة', 'seenStatus': 'pending'});
       expect(<int>[find.text('يطلب تحويل المبلغ خارج المنصة').evaluate().length, find.text('بلاغ ثان').evaluate().length], <int>[0, 1]);
       expect(find.text('تم إغلاق البلاغ'), findsOneWidget);
       await _drainToasts(tester);
@@ -554,7 +556,7 @@ void main() {
       await tester.tap(find.text('صرف النظر'));
       await _settle(tester);
       expect(find.text('ما الذي تم عمله؟'), findsNothing);
-      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'dismissed', 'note': null});
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'dismissed', 'note': null, 'seenStatus': 'pending'});
       expect(find.text('يطلب تحويل المبلغ خارج المنصة'), findsNothing);
       expect(find.text('تم صرف البلاغ'), findsOneWidget);
       await _drainToasts(tester);

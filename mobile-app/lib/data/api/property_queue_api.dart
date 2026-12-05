@@ -105,14 +105,19 @@ class PropertyQueueApi {
   /// within the route's cap, none when empty, as the Firebase page allowed and
   /// the site allows (the owner is then told it was not accepted and may edit
   /// it). Refused by name: 404 `not_found` (no longer there to decide), 403
-  /// `forbidden` (no longer stepped up).
-  Future<void> decide(String id, {required bool approve, int runDays = kPropertyDurationDays, String note = ''}) async {
+  /// `forbidden` (no longer stepped up), 409 `conflict` reason `state_changed`.
+  ///
+  /// [seen] is the status the screen DREW, as the wire says it (`property.status.name`): the server refuses the press with 409 `conflict` reason
+  /// `state_changed` when the row is no longer in it (Q3: nothing is saved, nobody is told). Required, with no default: a caller that forgot
+  /// it would compile and overwrite a colleague's decision.
+  Future<void> decide(String id,
+      {required bool approve, required String seen, int runDays = kPropertyDurationDays, String note = ''}) async {
     final String cut = cutText(note.trim(), noteMax);
     await _client.postJson(
         '/admin/properties/${Uri.encodeComponent(id)}/decision',
         approve
-            ? <String, dynamic>{'status': 'approved', 'runDays': runDays}
-            : <String, dynamic>{'status': 'rejected', 'note': cut.isEmpty ? null : cut},
+            ? <String, dynamic>{'status': 'approved', 'runDays': runDays, 'seenStatus': seen}
+            : <String, dynamic>{'status': 'rejected', 'note': cut.isEmpty ? null : cut, 'seenStatus': seen},
         auth: true);
   }
 }
