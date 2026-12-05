@@ -21,7 +21,7 @@ import '../../data/riyadh_time.dart' show riyadhDate;
 import '../../styles/app_theme.dart';
 import '../widgets/milestones/milestone_sheets.dart';
 import '../widgets/notifications/arabic_relative_time.dart' show arabicMonth, arabicRelativeTime;
-import '../widgets/project_plan/plan_widgets.dart' show formatRiyals;
+import '../widgets/quotes/price_talk_sheets.dart' show priceLabelOf;
 import '../widgets/quotes/quote_terms.dart' show offerMovedHint;
 import '../widgets/reads_again_when_shown.dart';
 
@@ -522,7 +522,7 @@ class _ProjectMilestonesPageState extends State<ProjectMilestonesPage> with Read
           SizedBox(height: 6.h),
           Align(alignment: AlignmentDirectional.centerStart, child: _chipView(m.id, chip, needsMe: needsMe && page.live)),
           SizedBox(height: 6.h),
-          Text('${_range(m.values)} · ${formatRiyals(m.values.amount)}',
+          Text('${_range(m.values)} · ${priceLabelOf(m.values.amount)}',
               key: ValueKey<String>('milestoneWhen-${m.id}'),
               style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.w600, color: AppTheme.textPrimary)),
           // Its dates moved with the hire (an offer accepted after its start, 0503): why, beside them.
@@ -626,17 +626,20 @@ class _ProjectMilestonesPageState extends State<ProjectMilestonesPage> with Read
   }
 
   Widget _money(List<ProjectMilestone> agreed) {
-    num sum = 0;
+    // Added in whole halalas and divided once: 1000.10 + 2000.20 in doubles is 3000.3000000000002, and each amount is said with its halalas, as the card says it
+    // (offrw MONEY B2b).
+    int halalas = 0;
     for (final ProjectMilestone m in agreed) {
-      sum += m.values.amount;
+      halalas += (m.values.amount * 100).round();
     }
+    final num sum = halalas / 100;
     final num? price = widget.agreedPrice;
     return Padding(
       padding: EdgeInsets.only(top: 6.h),
       child: Text(
         price == null
-            ? 'مجموع المراحل المتفق عليها ${formatRiyals(sum)}'
-            : 'مجموع المراحل المتفق عليها ${formatRiyals(sum)} من السعر المتفق عليه ${formatRiyals(price)}',
+            ? 'مجموع المراحل المتفق عليها ${priceLabelOf(sum)}'
+            : 'مجموع المراحل المتفق عليها ${priceLabelOf(sum)} من السعر المتفق عليه ${priceLabelOf(price)}',
         key: const ValueKey<String>('milestonesMoney'),
         textAlign: TextAlign.center,
         style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary),

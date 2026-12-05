@@ -15,7 +15,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/models/project_milestones.dart';
 import '../../../styles/app_theme.dart';
-import '../project_plan/plan_widgets.dart' show formatRiyals;
+import '../quotes/price_talk_sheets.dart' show priceLabelOf;
 import '../quotes/quote_terms.dart' show offerMovedHint, quoteDayLabel;
 import '../reviews/review_widgets.dart' show kStarGold;
 import 'milestone_sheets.dart';
@@ -163,7 +163,7 @@ class MilestoneAskCard extends StatelessWidget {
                 if (shown != null) ...<Widget>[
                   Text(shown.title, style: TextStyle(fontSize: 13.5.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
                   SizedBox(height: 2.h),
-                  Text('${milestoneRange(shown.startsOn, shown.endsOn, thisYear: thisYear)} · ${formatRiyals(shown.amount)}',
+                  Text('${milestoneRange(shown.startsOn, shown.endsOn, thisYear: thisYear)} · ${priceLabelOf(shown.amount)}',
                       style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
                 ],
                 if (ask.kind == ProjectAskKind.add && to != null && to.details.isNotEmpty) ...<Widget>[
@@ -371,7 +371,7 @@ class OfferMilestonesCard extends StatelessWidget {
                   style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
             ),
             SizedBox(width: 8.w),
-            Text(formatRiyals(m.amount),
+            Text(priceLabelOf(m.amount),
                 key: ValueKey<String>('offerMilestoneAmount-${m.id}'),
                 style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.w600, color: AppTheme.textPrimary)),
           ],
