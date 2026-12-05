@@ -93,7 +93,7 @@ class _Server {
   /// Q7's answer to each read, by its request.
   FutureOr<http.Response> Function(http.Request) rows;
   FutureOr<http.Response> Function(String caseNumber) file = (String n) => http.Response(jsonEncode(_case(n)), 200, headers: _json);
-  http.Response Function(Map<String, dynamic> body) decision = (Map<String, dynamic> body) => http.Response(
+  FutureOr<http.Response> Function(Map<String, dynamic> body) decision = (Map<String, dynamic> body) => http.Response(
       jsonEncode(<String, dynamic>{'complaint': _case(_c1, status: body['status'] as String, open: body['status'] != 'resolved' && body['status'] != 'rejected',
           action: body['action'] as String, note: (body['note'] as String?) ?? '')}),
       200,
@@ -988,6 +988,56 @@ void main() {
       await tapButton(tester, 'بدء المعالجة');
       expect(find.text('تغيّرت حالة هذه الشكوى قبل قرارك — لم يُحفظ قرارك وأُعيد تحميل السجل'), findsOneWidget, reason: 'the case moved: that is what the toast says');
       expect(find.text(kComplaintQueueRouted), findsOneWidget, reason: 'the card says «routed» once (the row as read); a routed TOAST would make it two');
+      await _drainToasts(tester);
+    });
+
+    // Q3 (pwR5-Q3b), the mutants S3 and S2: what a refusal on an OPEN case does while its quiet read is out, and what it lays over a read that began earlier.
+    testWidgets('Q3: while the register is read again after a LATE PRESS, the case is still drawn with the words typed: the refusal takes nothing off the page, the read that comes back replaces it', (WidgetTester tester) async {
+      final Completer<http.Response> again = Completer<http.Response>();
+      int reads = 0;
+      final _Server s = _Server(<Map<String, dynamic>>[]);
+      s.rows = (http.Request _) async => ++reads == 1
+          ? http.Response(jsonEncode(<String, dynamic>{'items': <Map<String, dynamic>>[_row(_c1, action: 'adCorrected')], 'nextCursor': null}), 200, headers: _json)
+          : await again.future;
+      s.decision = (Map<String, dynamic> body) => stateChanged();
+      await pump(tester, s);
+      await tester.enterText(find.byType(TextField).first, 'يرجى توضيح تاريخ الواقعة');
+      await tapButton(tester, 'بدء المعالجة');
+      expect(reads, 2, reason: 'CONTROL: the register is being read again, and that read is still out');
+      expect(find.text('تغيّرت حالة هذه الشكوى قبل قرارك — لم يُحفظ قرارك وأُعيد تحميل السجل'), findsOneWidget);
+      expect(find.text(_c1), findsOneWidget, reason: 'the refusal took the case off the page before the read came back (a closed case leaves, a moved one does not)');
+      expect(boxOf(tester, 0), 'يرجى توضيح تاريخ الواقعة', reason: 'the words typed went with it');
+      again.complete(http.Response(jsonEncode(<String, dynamic>{'items': <Map<String, dynamic>>[_row(_c1, status: 'inReview', action: 'adCorrected')], 'nextCursor': null}), 200, headers: _json));
+      await _settle(tester);
+      expect(find.text(_c1), findsOneWidget);
+      expect(find.text('بدء المعالجة'), findsNothing, reason: 'the row that came back is the one drawn: it holds the status the case has now');
+      await _drainToasts(tester);
+    });
+
+    testWidgets('Q3: a LATE PRESS refused while the open half is being read afresh (the moderator went to the closed half and back while the press was out): no change is laid over that read, so the row it brings, the status the case holds now, is the one drawn', (WidgetTester tester) async {
+      final Completer<http.Response> verdict = Completer<http.Response>(), afresh = Completer<http.Response>();
+      int opens = 0;
+      final _Server s = _Server(<Map<String, dynamic>>[]);
+      s.rows = (http.Request req) async {
+        if (req.url.queryParameters['open'] == 'false') return http.Response(jsonEncode(<String, dynamic>{'items': <Object>[], 'nextCursor': null}), 200, headers: _json);
+        return ++opens == 1
+            ? http.Response(jsonEncode(<String, dynamic>{'items': <Map<String, dynamic>>[_row(_c1, action: 'adCorrected')], 'nextCursor': null}), 200, headers: _json)
+            : await afresh.future;
+      };
+      s.decision = (Map<String, dynamic> body) => verdict.future;
+      await pump(tester, s);
+      await tapButton(tester, 'بدء المعالجة');
+      expect(s.said.last, 'POST /admin/complaints/$_c1/decision', reason: 'CONTROL: the press is out');
+      await tapText(tester, 'المغلقة');
+      await tapText(tester, 'المفتوحة');
+      expect(opens, 2, reason: 'CONTROL: the open half is being read afresh, the press still out');
+      verdict.complete(stateChanged());
+      await _settle(tester);
+      expect(opens, 2, reason: 'a read is out, so the refusal asks for none: the one out is let finish');
+      afresh.complete(http.Response(jsonEncode(<String, dynamic>{'items': <Map<String, dynamic>>[_row(_c1, status: 'inReview', action: 'adCorrected')], 'nextCursor': null}), 200, headers: _json));
+      await _settle(tester);
+      expect(find.text(_c1), findsOneWidget);
+      expect(find.text('بدء المعالجة'), findsNothing, reason: 'the refusal laid the row it was pressed on over the read that came back: the case shows the status it had');
       await _drainToasts(tester);
     });
 

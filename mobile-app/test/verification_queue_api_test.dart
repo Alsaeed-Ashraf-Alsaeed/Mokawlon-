@@ -1293,6 +1293,53 @@ void main() {
           expect(find.text('مقاول ثان'), findsOneWidget);
           await _drainToasts(tester);
         });
+
+        // Q3 (pwR5-Q3b), the mutant D3: the row leaves AT ONCE, not when the refusal's own read comes back; and when that read cannot be asked (one is
+        // already out) it still stays out of the read that is.
+        testWidgets('a request refused as «decided first» (409 state_changed) leaves at once: while the refusal\'s own read is still out, the other request is drawn and this one is not', (WidgetTester tester) async {
+          final Completer<http.Response> again = Completer<http.Response>();
+          final _Server s = _Server(<FutureOr<http.Response> Function()>[
+            _page(<Map<String, dynamic>>[_row(_a1, name: 'مقاول أول'), _row(_a2, name: 'مقاول ثان')]),
+            () => again.future,
+          ]);
+          s.decision = () => _refusal(409, 'conflict', 'state_changed');
+          await pump(tester, s);
+          await approve(tester);
+          expect(reads(s, 'pending'), 2, reason: 'CONTROL: the refusal read the list again and that read is still out');
+          expect(find.text('بُتّ في هذا الطلب قبل قرارك — لم يُحفظ قرارك وأُعيد تحميل القائمة'), findsOneWidget);
+          expect(find.text('مقاول أول'), findsNothing, reason: 'the refused request stayed drawn until the read came back');
+          expect(find.text('مقاول ثان'), findsOneWidget);
+          again.complete(_page(<Map<String, dynamic>>[_row(_a2, name: 'مقاول ثان')])());
+          await _settle(tester);
+          expect(find.text('مقاول أول'), findsNothing);
+          expect(find.text('مقاول ثان'), findsOneWidget);
+          await _drainToasts(tester);
+        });
+
+        testWidgets('a request refused as «decided first» (409 state_changed) while the waiting list is being read afresh (the other tab and back, the verdict out meanwhile): the refusal asks for no read, and the read that is out, which began before it and lists the request, does not bring it back', (WidgetTester tester) async {
+          final Completer<http.Response> verdict = Completer<http.Response>(), afresh = Completer<http.Response>();
+          final _Server s = _Server(<FutureOr<http.Response> Function()>[
+            _page(<Map<String, dynamic>>[_row(_a1, name: 'مقاول أول'), _row(_a2, name: 'مقاول ثان')]),
+            () => afresh.future,
+          ], verifiedPages: <http.Response Function()>[_page(<Map<String, dynamic>>[])]);
+          s.decision = () => verdict.future;
+          await pump(tester, s);
+          await approve(tester);
+          expect(s.said.last, 'POST /admin/verification/$_a1/decision', reason: 'CONTROL: the verdict is out');
+          await tester.tap(verifiedTab);
+          await _settle(tester);
+          await tester.tap(pendingTab);
+          await _settle(tester);
+          expect(reads(s, 'pending'), 2, reason: 'CONTROL: the waiting list is being read afresh, the verdict still out');
+          verdict.complete(_refusal(409, 'conflict', 'state_changed'));
+          await _settle(tester);
+          expect(reads(s, 'pending'), 2, reason: 'a read is out, so the refusal asks for none');
+          afresh.complete(_page(<Map<String, dynamic>>[_row(_a1, name: 'مقاول أول'), _row(_a2, name: 'مقاول ثان')])());
+          await _settle(tester);
+          expect(find.text('مقاول أول'), findsNothing, reason: 'a read that began before the refusal brought the refused request back');
+          expect(find.text('مقاول ثان'), findsOneWidget);
+          await _drainToasts(tester);
+        });
       });
 
       test('the sentences are the owner\'s, whole: a button, a dialog, a toast, a refusal, a tab', () {
