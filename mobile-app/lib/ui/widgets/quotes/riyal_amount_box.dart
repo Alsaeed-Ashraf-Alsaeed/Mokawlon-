@@ -73,6 +73,32 @@ bool _onlyDigitsChanged(String before, String after) {
   return digits(before.substring(p, before.length - q)) && digits(after.substring(p, after.length - q));
 }
 
+/// The range the edit from [old] replaced, when the platform says so: what the person had SELECTED (a key, a paste or a cut over a selection replaces exactly
+/// it), or, with a bare caret, the text an IME was still COMPOSING (a keyboard that re-writes its in-progress word replaces exactly that). Null for a bare
+/// caret with nothing composing: then only the two texts are known.
+TextRange? _replacedRange(TextEditingValue old) {
+  final TextSelection s = old.selection;
+  if (s.isValid && !s.isCollapsed && s.end <= old.text.length) return TextRange(start: s.start, end: s.end);
+  final TextRange c = old.composing;
+  if (c.isValid && !c.isCollapsed && c.end <= old.text.length) return c;
+  return null;
+}
+
+/// Whether the edit from [old] to [after] took digits out or put digits in at ONE place, and nothing else. Where the platform says what was replaced (a
+/// selection, or a composing range: [_replacedRange]) THAT is the place: the text outside it must be untouched, and what it held and what came in instead
+/// must both be digits only. Judging it from the two texts alone is not enough: «4,5» pasted over a selected «4,500» shares the prefix «4,5», so the texts
+/// alone call it a backspace of «00» and write 45 (the recheck of fix round 1, 5 Dec; reproduced through Flutter's own select-all and toolbar paste). With
+/// a bare caret, and nothing composing, the place is found by the common prefix and suffix ([_onlyDigitsChanged]).
+bool _oneDigitsEdit(TextEditingValue old, String after) {
+  final String before = old.text;
+  final TextRange? replaced = _replacedRange(old);
+  if (replaced == null) return _onlyDigitsChanged(before, after);
+  final String head = before.substring(0, replaced.start), tail = before.substring(replaced.end);
+  if (after.length < head.length + tail.length || !after.startsWith(head) || !after.endsWith(tail)) return false;
+  bool digits(String t) => t.runes.every((int r) => r >= 0x30 && r <= 0x39);
+  return digits(before.substring(replaced.start, replaced.end)) && digits(after.substring(head.length, after.length - tail.length));
+}
+
 /// Writes a whole-riyal box, key by key and paste by paste; see the file's top for what it does and never does.
 ///
 /// In this order, on the new text:
@@ -82,7 +108,10 @@ bool _onlyDigitsChanged(String before, String after) {
 /// * R3: the text the box held was canonical (blank, or exactly its digits grouped) and the edit took digits out or put digits in at ONE place, and
 ///   nothing else: the digits are grouped again («3,800» + «0» is «38,000»; a pasted «38000» into a blank box is «38,000»). A paste or a replace that
 ///   brings marks of its own is not that, even over a canonical text whose marks line up with it: «4,5» over «1,000» is read like any other text (R4), and
-///   named.
+///   named. Where the platform says what the edit replaced (a SELECTION, or the range an IME was COMPOSING) that range is the place, and what it held and
+///   what came in must both be digits only: «4,5» pasted over a selected «4,500», or an IME that re-writes a composing «4,500» as «4,5», is read (R4) and
+///   named, while «500» of «4,500» selected and «5» typed is «45». A composing range holding a mark therefore never makes a digit edit: a keyboard that
+///   composes across the box's own commas has its next digit named, never guessed at (a sentence under the box, not a wrong price).
 /// * R4: any other text of digits and marks is grouped only when goods' reader reads it as a clean grouping («4500» is «4,500»; a backspace over
 ///   a comma brings it back); a text it names («4,5», «3,8000», «,000») is kept as typed.
 ///
@@ -101,7 +130,7 @@ class RiyalAmountFormatter extends TextInputFormatter {
     if (!_regroupableText(folded)) return kept;
     final String digits = amountDigits(folded);
     if (!regroupableAmountDigits(digits)) return kept;
-    final bool digitEdit = isCanonicalAmountText(oldValue.text) && amountNonDigits(oldValue.text) == amountNonDigits(folded) && _onlyDigitsChanged(oldValue.text, folded);
+    final bool digitEdit = isCanonicalAmountText(oldValue.text) && amountNonDigits(oldValue.text) == amountNonDigits(folded) && _oneDigitsEdit(oldValue, folded);
     if (!digitEdit) {
       final FormNumberReading reading = readFormNumber(folded, NumberBoxKind.whole);
       if (reading.value == null || reading.problem != null) return kept;

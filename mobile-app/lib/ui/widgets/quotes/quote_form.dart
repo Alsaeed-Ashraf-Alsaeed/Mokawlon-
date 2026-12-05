@@ -571,6 +571,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
     setState(() {
       change();
       _error = null;
+      _gate = null;
     });
     _keepDraftSoon();
   }

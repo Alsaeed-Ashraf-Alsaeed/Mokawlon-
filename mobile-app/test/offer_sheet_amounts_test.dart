@@ -12,6 +12,7 @@
 //
 // Fixtures: no phone-shaped digit run (the amounts are grouped with «,» or are 1s, 3s and the like).
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
@@ -112,6 +113,7 @@ Future<List<QuoteSheetValues>> _open(
   Size window = const Size(1080, 2400),
   double ratio = 2.625,
   double scale = 1,
+  Future<void> Function(QuoteSheetValues)? sendWith,
 }) async {
   tester.view.physicalSize = window;
   tester.view.devicePixelRatio = ratio;
@@ -137,7 +139,10 @@ Future<List<QuoteSheetValues>> _open(
                 mode: mode,
                 offer: offer,
                 refusedAlready: stuck ? (QuoteSheetValues _) => true : null,
-                onSend: (QuoteSheetValues v) async => sent.add(v),
+                onSend: (QuoteSheetValues v) async {
+                  sent.add(v);
+                  if (sendWith != null) await sendWith(v);
+                },
               ),
             ),
           ),
@@ -216,6 +221,44 @@ const List<(String, String, String)> _rows = <(String, String, String)>[
   ('ريال', 'ريال', _s2),
   ('ريال سعودي', 'ريال سعودي', _s2),
   ('4500 ر س', '4500 ر س', _s2),
+];
+
+/// The four boxes of riyals (shared by the groups H1 and H2): where each is, the sentence id under it, how its sheet opens (on [price] in the box), and what sends it.
+final List<({String name, String key, String id, Future<List<QuoteSheetValues>> Function(WidgetTester, num) open, String send})> _boxCases =
+    <({String name, String key, String id, Future<List<QuoteSheetValues>> Function(WidgetTester, num) open, String send})>[
+  (
+    name: 'the total',
+    key: 'quote-total',
+    id: 'total',
+    open: (WidgetTester t, num price) => _open(t, initial: _values(total: price)),
+    send: 'إرسال العرض',
+  ),
+  (
+    name: 'a part',
+    key: 'quote-line-amount-0',
+    id: 'line:l1',
+    open: (WidgetTester t, num price) => _open(t, initial: _values(mode: QuotePriceMode.parts, lines: _twoParts(price, 0))),
+    send: 'إرسال العرض',
+  ),
+  (
+    name: 'a stage price',
+    key: 'stage-amount-0',
+    id: 'stage:p1',
+    open: (WidgetTester t, num price) => _open(t, initial: _withStage(stage: price)),
+    send: 'إرسال العرض',
+  ),
+  (
+    name: '«حدد السعر»\'s total',
+    key: 'quote-total',
+    id: 'total',
+    open: (WidgetTester t, num price) => _open(
+          t,
+          initial: QuoteSheetValues(total: price, startsOn: '2026-12-01', endsOn: '2026-12-31', lines: const <QuotePriceLine>[]),
+          mode: QuoteSheetMode.setPrice,
+          offer: _pricelessOffer(),
+        ),
+    send: kSetPriceSend,
+  ),
 ];
 
 void main() {
@@ -711,43 +754,7 @@ void main() {
       ('1,000,000', '4,500,5'),
     ];
 
-    /// The four boxes: where each is, the sentence id under it, how its sheet opens (on [price] in the box), and what sends it.
-    final List<({String name, String key, String id, Future<List<QuoteSheetValues>> Function(WidgetTester, num) open, String send})> boxes =
-        <({String name, String key, String id, Future<List<QuoteSheetValues>> Function(WidgetTester, num) open, String send})>[
-      (
-        name: 'the total',
-        key: 'quote-total',
-        id: 'total',
-        open: (WidgetTester t, num price) => _open(t, initial: _values(total: price)),
-        send: 'إرسال العرض',
-      ),
-      (
-        name: 'a part',
-        key: 'quote-line-amount-0',
-        id: 'line:l1',
-        open: (WidgetTester t, num price) => _open(t, initial: _values(mode: QuotePriceMode.parts, lines: _twoParts(price, 0))),
-        send: 'إرسال العرض',
-      ),
-      (
-        name: 'a stage price',
-        key: 'stage-amount-0',
-        id: 'stage:p1',
-        open: (WidgetTester t, num price) => _open(t, initial: _withStage(stage: price)),
-        send: 'إرسال العرض',
-      ),
-      (
-        name: '«حدد السعر»\'s total',
-        key: 'quote-total',
-        id: 'total',
-        open: (WidgetTester t, num price) => _open(
-              t,
-              initial: QuoteSheetValues(total: price, startsOn: '2026-12-01', endsOn: '2026-12-31', lines: const <QuotePriceLine>[]),
-              mode: QuoteSheetMode.setPrice,
-              offer: _pricelessOffer(),
-            ),
-        send: kSetPriceSend,
-      ),
-    ];
+    final boxes = _boxCases;
 
     for (int b = 0; b < 4; b++) {
       testWidgets('typed into ${<String>['the total', 'a part', 'a stage price', '«حدد السعر»\'s total'][b]}, then pasted over: «4,5», «10,50», «3,8000» over «1,000» and «4,500,5» over «1,000,000» each end named, and onSend is called 0 times',
@@ -797,6 +804,134 @@ void main() {
       expect(_summary(tester), '20,000 ريال');
       await _paste(tester, 'quote-total', '4,5');
       expect(_summary(tester), '—');
+    });
+  });
+
+  group('H2 (the recheck of fix round 1, 5 Dec): a paste over a REAL SELECTION of a price is kept as pasted and named, in the four boxes: through Flutter\'s own select-all and toolbar paste, and through a selection the field holds', () {
+    /// The clipboard answers [text] for the rest of the test (Flutter's toolbar paste reads it).
+    void clipboard(WidgetTester tester, String text) {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (MethodCall call) async {
+        if (call.method == 'Clipboard.getData') return <String, dynamic>{'text': text};
+        if (call.method == 'Clipboard.hasStrings') return <String, dynamic>{'value': true};
+        return null;
+      });
+    }
+
+    EditableTextState editable(WidgetTester tester, String key) => tester.state<EditableTextState>(find.descendant(of: _k(key), matching: find.byType(EditableText)));
+    TextEditingValue valueOf(WidgetTester tester, String key) => tester.widget<TextField>(_k(key)).controller!.value;
+
+    /// The field focused (a tap), the controller's selection set to [from]..[to], then the keyboard hands over [text] as the new text: a key or a paste over that selection.
+    Future<void> handOver(WidgetTester tester, String key, int from, int to, String text) async {
+      await tester.ensureVisible(_k(key));
+      await tester.tap(_k(key));
+      await tester.pump();
+      tester.widget<TextField>(_k(key)).controller!.selection = TextSelection(baseOffset: from, extentOffset: to);
+      await tester.pump();
+      tester.testTextInput.updateEditingValue(TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length)));
+      await tester.pump();
+    }
+
+    /// What the price was, how the box shows it, what is pasted over all of it, and what the box then holds (the digits of every script folded, nothing else touched).
+    const List<(num, String, String, String)> rows = <(num, String, String, String)>[
+      (4500, '4,500', '4,5', '4,5'),
+      (4500, '4,500', '4,50', '4,50'),
+      (4500, '4,500', '٤,٥', '4,5'),
+      (1000, '1,000', '1,0000', '1,0000'),
+    ];
+    const List<String> names = <String>['the total', 'a part', 'a stage price', '«حدد السعر»\'s total'];
+
+    for (int b = 0; b < 4; b++) {
+      testWidgets('TOOLBAR: select all, then paste over the price in ${names[b]}: «4,5», «4,50», «٤,٥» over «4,500» and «1,0000» over «1,000» each end named (the box says what was pasted), and onSend is called 0 times',
+          (WidgetTester tester) async {
+        addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+        final box = _boxCases[b];
+        for (final (num price, String shown, String pasted, String kept) in rows) {
+          await tester.pumpWidget(const SizedBox.shrink());
+          clipboard(tester, pasted);
+          final List<QuoteSheetValues> sent = await box.open(tester, price);
+          expect(_box(tester, box.key), shown, reason: 'CONTROL: the sheet opens on the price');
+          await tester.ensureVisible(_k(box.key));
+          await tester.tap(_k(box.key));
+          await tester.pump();
+          final EditableTextState state = editable(tester, box.key);
+          state.selectAll(SelectionChangedCause.toolbar);
+          await tester.pump();
+          expect(valueOf(tester, box.key).selection, TextSelection(baseOffset: 0, extentOffset: shown.length), reason: 'CONTROL: the whole price is REALLY selected, as the toolbar leaves it');
+          await state.pasteText(SelectionChangedCause.toolbar);
+          await tester.pump();
+          expect(_box(tester, box.key), kept, reason: '«$pasted» pasted over the selected «$shown»');
+          expect(_sentence(tester, box.id), _s1, reason: '«$pasted» over the selected «$shown» is named under the box');
+          await _send(tester, label: box.send);
+          expect(sent.length, 0, reason: '«$pasted» over the selected «$shown»: not sent');
+          expect(find.text(_s1), findsOneWidget, reason: '«$pasted» over the selected «$shown»: one sentence in view');
+        }
+      });
+
+      testWidgets('CONTROLS the selection must not break, in ${names[b]}: «500» of «4,500» selected and «5» typed is «45»; «38000» pasted over the whole price is «38,000»; «50» selected and «7» typed is «4,700»',
+          (WidgetTester tester) async {
+        final box = _boxCases[b];
+        await box.open(tester, 4500);
+        await handOver(tester, box.key, 2, 5, '4,5');
+        expect(_box(tester, box.key), '45', reason: 'a digits-only edit at one place, as the lead decided');
+        expect(_sentence(tester, box.id), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await box.open(tester, 4500);
+        await handOver(tester, box.key, 0, 5, '38000');
+        expect(_box(tester, box.key), '38,000', reason: 'a paste that reads cleanly over a price is written canonical');
+        expect(_sentence(tester, box.id), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await box.open(tester, 4500);
+        await handOver(tester, box.key, 2, 4, '4,700');
+        expect(_box(tester, box.key), '4,700');
+        expect(_sentence(tester, box.id), isNull);
+      });
+    }
+
+    testWidgets('an IME that RE-WRITES a composing «4,500» as «4,5» (the box holds the composing range): named, 0 sends; and digits typed while the keyboard composes them are written as before',
+        (WidgetTester tester) async {
+      final List<QuoteSheetValues> sent = await _open(tester);
+      await tester.ensureVisible(_k('quote-total'));
+      await tester.tap(_k('quote-total'));
+      await tester.pump();
+      tester.testTextInput.updateEditingValue(const TextEditingValue(text: '4,500', selection: TextSelection.collapsed(offset: 5), composing: TextRange(start: 0, end: 5)));
+      await tester.pump();
+      expect(_box(tester, 'quote-total'), '4,500');
+      expect(tester.widget<TextField>(_k('quote-total')).controller!.value.composing, const TextRange(start: 0, end: 5), reason: 'CONTROL: the field really holds the composing range the keyboard sent');
+      tester.testTextInput.updateEditingValue(const TextEditingValue(text: '4,5', selection: TextSelection.collapsed(offset: 3), composing: TextRange(start: 0, end: 3)));
+      await tester.pump();
+      expect(_box(tester, 'quote-total'), '4,5', reason: 'kept as the keyboard handed it, never turned into 45');
+      expect(_sentence(tester, 'total'), _s1);
+      await _send(tester);
+      expect(sent.length, 0);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await _open(tester);
+      await tester.ensureVisible(_k('quote-total'));
+      await tester.tap(_k('quote-total'));
+      await tester.pump();
+      for (final String text in <String>['4', '45', '450', '4500']) {
+        tester.testTextInput.updateEditingValue(TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length), composing: TextRange(start: 0, end: text.length)));
+        await tester.pump();
+      }
+      expect(_box(tester, 'quote-total'), '4,500', reason: 'typing digits while they are composed is written as before');
+      expect(_sentence(tester, 'total'), isNull);
+    });
+
+    testWidgets('NIT: the gate is cleared by the next edit: a total named over range, refused, then made readable and sent, whose refusal says the SAME sentence again, is not outlined (the old gate does not come back)',
+        (WidgetTester tester) async {
+      final List<QuoteSheetValues> sent = await _open(tester, sendWith: (QuoteSheetValues _) async => throw StateError(_s3));
+      BoxDecoration frame() => tester.widget<Container>(find.ancestor(of: _k('quote-total'), matching: find.byType(Container)).first).decoration! as BoxDecoration;
+      await _paste(tester, 'quote-total', '100000001');
+      await _send(tester);
+      await tester.pumpAndSettle();
+      expect(sent.length, 0);
+      expect(frame().border, isNotNull, reason: 'CONTROL: the refused send outlines the box it named');
+      await _paste(tester, 'quote-total', '5000');
+      expect(frame().border, isNull);
+      await _send(tester);
+      await tester.pumpAndSettle();
+      expect(sent.length, 1, reason: 'the offer reached onSend, which refused it with the sentence of row 3');
+      expect(find.text(_s3), findsOneWidget, reason: 'the footer says what the send answered');
+      expect(frame().border, isNull, reason: 'the total is readable now: a sentence that merely equals the old gate\'s is not its gate');
     });
   });
 

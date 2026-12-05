@@ -47,6 +47,13 @@ TextEditingValue _insert(TextEditingValue old, int at, String insert) {
   return _fmt.formatEditUpdate(old, TextEditingValue(text: text, selection: TextSelection.collapsed(offset: at + insert.length)));
 }
 
+/// What the box held when the person had [from]..[to] of it SELECTED (a select-all is 0..length), the caret at the end of the selection.
+TextEditingValue _selected(String text, int from, int to) => TextEditingValue(text: text, selection: TextSelection(baseOffset: from, extentOffset: to));
+
+/// What an IME hands over: [text] with the range [from]..[to] still being COMPOSED, the caret after it.
+TextEditingValue _composing(String text, int from, int to) =>
+    TextEditingValue(text: text, selection: TextSelection.collapsed(offset: to), composing: TextRange(start: from, end: to));
+
 TextEditingValue _boxHolding(String text) => TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
 
 /// The lines of [path] that are code: the comments taken out, so a pin on the code is not fooled by a sentence about it.
@@ -362,6 +369,100 @@ void main() {
         expect(_insert(_boxHolding('1,000'), 2, ',').text, '1,,000');
         expect(_insert(_boxHolding('1,000'), 5, '.').text, '1,000.');
         expect(_insert(_boxHolding('1,000'), 5, '5,').text, '1,0005,');
+      });
+    });
+
+    group('H2 (the recheck of fix round 1, 5 Dec): what the platform says was REPLACED (a selection, or a range an IME was composing) is the place of the edit, not the two texts\' common prefix', () {
+      /// The edit a paste, a key or a cut makes over [old]'s selection: the whole new text, the caret after it.
+      TextEditingValue pasteOver(TextEditingValue old, String pasted) => _fmt.formatEditUpdate(old, _boxHolding(pasted));
+
+      test('a text that SHARES ITS START with the selected price is a paste, not a backspace: «4,5», «4,50», «4,5000», «٤,٥» and «۴,۵۰» over a selected «4,500» are kept (folded) and named, never 45, 450, 45,000', () {
+        // Each row: what the box held with all of it selected, what was pasted, and the text the box holds after (the digits of every script folded, nothing else touched).
+        for (final (String old, String pasted, String kept) in <(String, String, String)>[
+          ('4,500', '4,5', '4,5'),
+          ('4,500', '4,50', '4,50'),
+          ('4,500', '4,5000', '4,5000'),
+          ('4,500', '٤,٥', '4,5'),
+          ('4,500', '۴,۵۰', '4,50'),
+          ('12,345', '12,3', '12,3'),
+          ('1,000', '1,0000', '1,0000'),
+        ]) {
+          final TextEditingValue out = pasteOver(_selected(old, 0, old.length), pasted);
+          expect(out.text, kept, reason: '«$pasted» pasted over the selected «$old»');
+          expect(_read(out.text), _is(AmountBoxState.named), reason: '«$pasted» over the selected «$old» is named, never a number nobody wrote');
+        }
+      });
+
+      test('the same texts with a bare caret are what they were (a key or a backspace at the end): «4,500» with «0» typed at the end is «45,000», and with a backspace «450»', () {
+        expect(_key(_boxHolding('4,500'), '0').text, '45,000');
+        expect(_fmt.formatEditUpdate(_boxHolding('4,500'), const TextEditingValue(text: '4,50', selection: TextSelection.collapsed(offset: 4))).text, '450');
+      });
+
+      test('CONTROL: «500» of «4,500» selected and «5» typed is «45» (the lead\'s decision, now with the selection the platform really hands over); «00» selected and deleted is «45»; «50» selected and «7» typed is «4,700»', () {
+        final TextEditingValue five = pasteOver(_selected('4,500', 2, 5), '4,5');
+        expect(five.text, '45');
+        expect(five.selection, const TextSelection.collapsed(offset: 2), reason: 'the caret stays after what was typed');
+        expect(_fmt.formatEditUpdate(_selected('4,500', 3, 5), const TextEditingValue(text: '4,5', selection: TextSelection.collapsed(offset: 3))).text, '45');
+        expect(_fmt.formatEditUpdate(_selected('4,500', 2, 4), const TextEditingValue(text: '4,700', selection: TextSelection.collapsed(offset: 3))).text, '4,700');
+        expect(_fmt.formatEditUpdate(_selected('1,000', 0, 1), const TextEditingValue(text: '2,000', selection: TextSelection.collapsed(offset: 1))).text, '2,000');
+      });
+
+      test('CONTROL: a paste that reads cleanly over a selected price is written canonical: «38000» over a selected «1,000» is «38,000», and «4500» over «4,500»', () {
+        expect(pasteOver(_selected('1,000', 0, 5), '38000').text, '38,000');
+        expect(pasteOver(_selected('4,500', 0, 5), '4500').text, '4,500');
+        expect(pasteOver(_selected('4,500', 0, 5), '٣٨٠٠٠').text, '38,000');
+        expect(pasteOver(_selected('4,500', 0, 5), '4,500').text, '4,500');
+      });
+
+      test('a selection that crosses a mark is not a digit edit, and what comes in is read on its own: «,0» of «1,000» replaced by «5» reads «1500» (written «1,500»); replaced by «,» it is «1,00», named', () {
+        expect(_fmt.formatEditUpdate(_selected('1,000', 1, 3), const TextEditingValue(text: '1500', selection: TextSelection.collapsed(offset: 2))).text, '1,500');
+        final TextEditingValue comma = _fmt.formatEditUpdate(_selected('1,000', 1, 3), const TextEditingValue(text: '1,00', selection: TextSelection.collapsed(offset: 2)));
+        expect(comma.text, '1,00');
+        expect(_read(comma.text), _is(AmountBoxState.named));
+      });
+
+      test('a selection the new text does not leave untouched around it is no digit edit either: the text before or after the selection changed', () {
+        // «4,500» with «500» selected, and the new text has a different start: not «what replaced the selection», so it is read on its own and «9,5» is named.
+        final TextEditingValue out = _fmt.formatEditUpdate(_selected('4,500', 2, 5), const TextEditingValue(text: '9,5', selection: TextSelection.collapsed(offset: 3)));
+        expect(out.text, '9,5');
+        expect(_read(out.text), _is(AmountBoxState.named));
+      });
+
+      test('a range an IME is still COMPOSING is the place of the edit too: «4,500» re-written as «4,5» (and as «4,50», «٤,٥») is kept and named; «1,000» composed as a whole and given one more digit is named too, and says so rather than guess', () {
+        for (final (String old, String now, String kept) in <(String, String, String)>[
+          ('4,500', '4,5', '4,5'),
+          ('4,500', '4,50', '4,50'),
+          ('4,500', '٤,٥', '4,5'),
+          ('1,000', '1,0000', '1,0000'),
+        ]) {
+          final TextEditingValue out = _fmt.formatEditUpdate(_composing(old, 0, old.length), _composing(now, 0, now.length));
+          expect(out.text, kept, reason: '«$now» re-written over the composing «$old»');
+          expect(_read(out.text), _is(AmountBoxState.named), reason: '«$now» over the composing «$old»');
+        }
+      });
+
+      test('CONTROL: typing digits normally while the keyboard composes them is unchanged: «45» composing then «450» then «4500» is «4,500»; a backspace in a composing «450» is «45»; a composing «000» after «1,» given one more is «10,000»', () {
+        TextEditingValue v = _fmt.formatEditUpdate(TextEditingValue.empty, _composing('4', 0, 1));
+        expect(v.text, '4');
+        v = _fmt.formatEditUpdate(v, _composing('45', 0, 2));
+        expect(v.text, '45');
+        v = _fmt.formatEditUpdate(v, _composing('450', 0, 3));
+        expect(v.text, '450');
+        v = _fmt.formatEditUpdate(v, _composing('4500', 0, 4));
+        expect(v.text, '4,500');
+        expect(_fmt.formatEditUpdate(_composing('450', 0, 3), _composing('45', 0, 2)).text, '45');
+        expect(_fmt.formatEditUpdate(_composing('1,000', 2, 5), _composing('1,0000', 2, 6)).text, '10,000');
+        expect(_fmt.formatEditUpdate(_composing('45', 0, 2), _composing('4', 0, 1)).text, '4');
+      });
+
+      test('a SELECTION wins over a composing range when both are there: «500» of «4,500» selected inside a composing «4,500» and «5» typed is «45»', () {
+        const TextEditingValue old = TextEditingValue(text: '4,500', selection: TextSelection(baseOffset: 2, extentOffset: 5), composing: TextRange(start: 0, end: 5));
+        expect(_fmt.formatEditUpdate(old, const TextEditingValue(text: '4,5', selection: TextSelection.collapsed(offset: 3))).text, '45');
+      });
+
+      test('a selection or a composing range that does not fit the old text (stale, past its end) is no range at all: the two texts decide, as with a caret', () {
+        expect(_fmt.formatEditUpdate(_selected('4,500', 0, 9), _boxHolding('4,5')).text, '45', reason: 'a selection past the end of the text is not trusted: the old rule reads «4,5» as «00» taken out');
+        expect(_fmt.formatEditUpdate(_composing('4,500', 0, 9), _boxHolding('4,5')).text, '45');
       });
     });
 
