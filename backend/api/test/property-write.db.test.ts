@@ -1220,7 +1220,7 @@ async function cleanModerator(): Promise<void> {
 }
 
 const wire = (field: string) => ({ error: { code: 'spec_not_whole', field } });
-/** The photograph limit is 100 an hour per account and the file above has spent most of it: these tests start from a fresh hour (as `clean()` does). */
+/** The photograph limit is 100 a Riyadh day per account (0295:76, `p_per_day`) and the file above has spent most of it: these tests start from an unspent day (as `clean()` does). */
 const freshHour = () => owner!.query('DELETE FROM rate_limits WHERE key = $1', [me.id]);
 const put = (app: ReturnType<typeof buildServer>, id: string, payload: object) =>
   app.inject({ method: 'PUT', url: `/api/v1/properties/${id}`, payload, headers: me.headers });
