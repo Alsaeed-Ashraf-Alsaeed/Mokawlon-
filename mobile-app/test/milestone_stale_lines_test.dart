@@ -13,6 +13,8 @@
 //       two lines at once is a failure.
 //
 // Fixtures: no phone-shaped digit run anywhere (a 5 followed by 8 digits); the amounts are grouped with «,» and the long ones are made of 1s, 2s and 4s.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -207,7 +209,7 @@ Future<void> _pickEnd(WidgetTester tester) async {
 
 /// The sheet over a host page, opened the way the page opens it: «تعديل المرحلة» of a milestone at 4500, titled «التبليط», with details, from the 20th to the 25th of
 /// December. Every send is recorded; each answers the next of [failures] (then a generic error), which keeps the sheet open, so one sheet can be sent many times.
-Future<List<MilestoneValues>> _openSheet(WidgetTester tester, {List<Object> failures = const <Object>[]}) async {
+Future<List<MilestoneValues>> _openSheet(WidgetTester tester, {List<Object> failures = const <Object>[], Completer<ProjectMilestones>? gate}) async {
   tester.view
     ..physicalSize = const Size(1080, 2400)
     ..devicePixelRatio = 2.625;
@@ -239,6 +241,8 @@ Future<List<MilestoneValues>> _openSheet(WidgetTester tester, {List<Object> fail
                   clock: () => DateTime(2026, 12, 15, 10),
                   send: (MilestoneValues v) async {
                     sent.add(v);
+                    // A [gate] holds the send in flight until the test lands it.
+                    if (gate != null) return gate.future;
                     throw queue.isEmpty ? StateError('the sheet stays open') : queue.removeAt(0);
                   },
                 ),
@@ -304,6 +308,10 @@ void main() {
       ('halves add to a whole', <num>[1000.50, 2000.50], null, 'مجموع المراحل المتفق عليها 3,001 ريال'),
       ('a tenth and two tenths', <num>[0.10, 0.20], null, 'مجموع المراحل المتفق عليها 0.30 ريال'),
       ('half a riyal and a quarter', <num>[0.5, 0.25], 0.75, 'مجموع المراحل المتفق عليها 0.75 ريال من السعر المتفق عليه 0.75 ريال'),
+      ('REAL TWO-DECIMAL AMOUNTS the box accepts: 4500.40 sums to 4,500.40 (4500.4 * 100 is 450039.99999999994, so a truncation says 4,500.39)', <num>[4500.40], null, 'مجموع المراحل المتفق عليها 4,500.40 ريال'),
+      ('4500.40 and a whole 1000 sum to 5,500.40', <num>[4500.40, 1000], null, 'مجموع المراحل المتفق عليها 5,500.40 ريال'),
+      ('0.29 and 0.57 sum to 0.86 (0.29 * 100 is 28.999999999999996)', <num>[0.29, 0.57], null, 'مجموع المراحل المتفق عليها 0.86 ريال'),
+      ('1.15 and 0.29 sum to 1.44 (1.15 * 100 is 114.99999999999999), over a price with halalas', <num>[1.15, 0.29], 1.44, 'مجموع المراحل المتفق عليها 1.44 ريال من السعر المتفق عليه 1.44 ريال'),
       ('THE SUM IS WHAT THE CARDS SAY, ADDED: two cards at 0.006 each say «0.01 ريال» (a halala each), so the sum says «0.02 ريال», where doubles say 0.012 and one halala', <num>[0.006, 0.006], null, 'مجموع المراحل المتفق عليها 0.02 ريال'),
     ];
     for (final (String name, List<num> amounts, num? price, String line) in sums) {
@@ -313,6 +321,7 @@ void main() {
           // A proposal that was never agreed is not in the sum.
           _m('sP', state: 'proposed', amount: 777.77, ask: _openAsk('aP', 'add')),
         ], agreedPrice: price);
+        expect(_said(tester, 'milestonesMoney'), line, reason: name);
         expect(find.text(line), findsOneWidget, reason: name);
         expect(_in('milestonesMoney', line), findsOneWidget);
         expect(_key('milestone-sP'), findsOneWidget, reason: 'CONTROL: the proposal is drawn (its own card), and its 777.77 is not in the sum line');
@@ -356,6 +365,125 @@ void main() {
         'hiredOn': '2026-12-06', 'milestones': <Object?>[_offerOne('o1', 4500.50), _offerOne('o2', 4500), _offerOne('o3', 0.5)],
       })!, today: '2026-12-15'));
       expect(<String>[for (final String id in <String>['o1', 'o2', 'o3']) _said(tester, 'offerMilestoneAmount-$id')], <String>['4,500.50 ريال', '4,500 ريال', '0.50 ريال']);
+    });
+  });
+
+  // ----------------------------------------------------------------------------------------------------------------------------------------------------
+  group('F1 (fix round 1): the boxes are HELD while the send is in flight, as the day buttons are, so a refusal that lands is about the text that was sent', () {
+    // The sheet opens on «التبليط», «تمديدات المياه», 4500; the amount is made 4600 so the send is a change, and the send waits on [gate].
+    Future<(List<MilestoneValues>, Completer<ProjectMilestones>)> inFlight(WidgetTester tester) async {
+      final Completer<ProjectMilestones> gate = Completer<ProjectMilestones>();
+      final List<MilestoneValues> sent = await _openSheet(tester, gate: gate);
+      await _type(tester, _amountBox, '4600');
+      await tester.ensureVisible(_key('milestoneSheetSend'));
+      await tester.pump();
+      await tester.tap(_key('milestoneSheetSend'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(CircularProgressIndicator), findsOneWidget, reason: 'CONTROL: the send is in flight');
+      expect(sent.length, 1, reason: 'CONTROL: it reached the door once');
+      return (sent, gate);
+    }
+
+    Future<void> land(WidgetTester tester, Completer<ProjectMilestones> gate, Object error) async {
+      gate.completeError(error);
+      await _frames(tester);
+      expect(find.byType(CircularProgressIndicator), findsNothing, reason: 'CONTROL: the send landed');
+    }
+
+    String boxText(WidgetTester tester, Finder box) => tester.widget<TextField>(box).controller!.text;
+
+    for (final (String name, Finder box, String sentText, String typed) in <(String, Finder, String, String)>[
+      ('the title', _titleBox, 'التبليط', 'التبليط والسباكة'),
+      ('the details', _detailsBox, 'تمديدات المياه', 'تمديدات المياه والصرف'),
+      ('the amount', _amountBox, '4600', '4700'),
+    ]) {
+      testWidgets('HELD: typing into $name while the send is in flight changes nothing (the text stays, no line moves); once the send has landed, typing works again and takes the foot away', (WidgetTester tester) async {
+        final (List<MilestoneValues> sent, Completer<ProjectMilestones> gate) = await inFlight(tester);
+        expect(tester.widget<TextField>(box).readOnly, isTrue, reason: '$name is held while sending');
+        await _type(tester, box, typed);
+        expect(boxText(tester, box), sentText, reason: 'typing into $name in flight changes nothing');
+        expect(_inView(), isEmpty, reason: 'no line moved');
+        expect(sent.length, 1, reason: 'typing sends nothing');
+        await land(tester, gate, _conflict('open_ask'));
+        expect(_inView(), <String>[_openAskFoot], reason: 'the refusal\'s one line, about what was sent');
+        expect(boxText(tester, box), sentText, reason: '$name still holds the text that was sent');
+        expect(tester.widget<TextField>(box).readOnly, isFalse, reason: 'held only while sending');
+        await _type(tester, box, typed);
+        expect(boxText(tester, box), typed, reason: 'after the send, typing into $name works again');
+        expect(_inView(), isEmpty, reason: 'and takes the foot away, as before');
+      });
+    }
+
+    testWidgets('P0 CONTROL: while the send is in flight the three boxes and both day buttons are held; before it and after it the boxes are free', (WidgetTester tester) async {
+      final Completer<ProjectMilestones> gate = Completer<ProjectMilestones>();
+      await _openSheet(tester, gate: gate);
+      for (final Finder box in <Finder>[_titleBox, _detailsBox, _amountBox]) {
+        expect(tester.widget<TextField>(box).readOnly, isFalse, reason: 'CONTROL: free before the send');
+      }
+      await _type(tester, _amountBox, '4600');
+      await tester.ensureVisible(_key('milestoneSheetSend'));
+      await tester.pump();
+      await tester.tap(_key('milestoneSheetSend'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      for (final Finder box in <Finder>[_titleBox, _detailsBox, _amountBox]) {
+        expect(tester.widget<TextField>(box).readOnly, isTrue, reason: 'held in flight');
+      }
+      expect(tester.widget<OutlinedButton>(_key('milestoneStarts')).onPressed, isNull);
+      expect(tester.widget<OutlinedButton>(_key('milestoneEnds')).onPressed, isNull);
+      await _frames(tester);
+      gate.completeError(_conflict('open_ask'));
+      await _frames(tester);
+      for (final Finder box in <Finder>[_titleBox, _detailsBox, _amountBox]) {
+        expect(tester.widget<TextField>(box).readOnly, isFalse, reason: 'free again after the send');
+      }
+    });
+
+    testWidgets('P1 A LINE THE PERSON STILL NEEDS: «4,5» typed in flight is not taken, so the box holds 4600 and says nothing, and the door\'s bad_title lands as the one line, under the title that was sent', (WidgetTester tester) async {
+      final (_, Completer<ProjectMilestones> gate) = await inFlight(tester);
+      await _type(tester, _amountBox, '4,5');
+      expect(boxText(tester, _amountBox), '4600', reason: '«4,5» was not taken');
+      expect(_inView(), isEmpty, reason: 'so no sentence stands for it');
+      await land(tester, gate, _field('bad_title', 'title'));
+      expect(_inView(), <String>[_badTitle]);
+      expect(_under(tester, _titleBox), _badTitle);
+      expect(boxText(tester, _titleBox), 'التبليط', reason: 'the refusal is about the title that was sent, which is the title in the box');
+      expect(boxText(tester, _amountBox), '4600');
+      expect(_under(tester, _amountBox), isNull);
+    });
+
+    testWidgets('P2 A STALE FIELD REFUSAL cannot happen: the title typed in flight is not taken, and the door\'s bad_title lands under the title that was sent', (WidgetTester tester) async {
+      final (List<MilestoneValues> sent, Completer<ProjectMilestones> gate) = await inFlight(tester);
+      await _type(tester, _titleBox, 'التبليط والسباكة');
+      await land(tester, gate, _field('bad_title', 'title'));
+      expect(_inView(), <String>[_badTitle]);
+      expect(boxText(tester, _titleBox), sent.single.title, reason: 'the title in the box is the title the refusal is about');
+    });
+
+    testWidgets('P3 A STALE FOOT cannot happen: the amount typed in flight is not taken, and the 409 lands at the foot about the 4600 that was sent and still stands in the box', (WidgetTester tester) async {
+      final (List<MilestoneValues> sent, Completer<ProjectMilestones> gate) = await inFlight(tester);
+      await _type(tester, _amountBox, '4700');
+      await land(tester, gate, _conflict('open_ask'));
+      expect(_inView(), <String>[_openAskFoot]);
+      expect(sent.single.amount, 4600);
+      expect(boxText(tester, _amountBox), '4600', reason: 'the foot is about the values in the boxes');
+    });
+
+    testWidgets('P4 NEVER TWO LINES AT ONCE: «4,5» typed in flight is not taken, so when the 409 lands the foot is the one line (no sentence under the box)', (WidgetTester tester) async {
+      final (_, Completer<ProjectMilestones> gate) = await inFlight(tester);
+      await _type(tester, _amountBox, '4,5');
+      await land(tester, gate, _conflict('open_ask'));
+      expect(_inView(), <String>[_openAskFoot]);
+      expect(_under(tester, _amountBox), isNull);
+    });
+
+    testWidgets('P5 CONTROL (no edit in flight): a 409 lands, the foot is the one line; the first edit after it takes it away', (WidgetTester tester) async {
+      final (_, Completer<ProjectMilestones> gate) = await inFlight(tester);
+      await land(tester, gate, _conflict('open_ask'));
+      expect(_inView(), <String>[_openAskFoot]);
+      await _type(tester, _amountBox, '4700');
+      expect(_inView(), isEmpty);
     });
   });
 
