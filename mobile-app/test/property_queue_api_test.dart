@@ -6,6 +6,7 @@
 // rows, and the page — what a row shows (the compliance facts the review
 // checks), the run an approval picks, the refusal's reason, the refusals by
 // code, the step-up's lapse, and a full page said as full.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -22,6 +23,7 @@ import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/models/property_model.dart';
 import 'package:real_state/data/properties/property_schema.dart';
 import 'package:real_state/ui/pages/property_queue_api_page.dart';
+import 'package:real_state/ui/widgets/moderation/property_queue_filters.dart';
 import 'stale_press_support.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
@@ -66,7 +68,7 @@ class _Server {
   _Server(this.rows);
 
   /// G13's answer, read again at every read.
-  http.Response Function() rows;
+  FutureOr<http.Response> Function() rows;
   http.Response Function() decision = () => http.Response(jsonEncode(<String, dynamic>{'status': 'approved'}), 200, headers: _json);
   final List<String> said = <String>[];
   final List<http.Request> requests = <http.Request>[];
@@ -373,6 +375,29 @@ void main() {
       expect(find.textContaining('تم اعتماد'), findsNothing, reason: 'nothing was saved: no done toast');
       expect(find.text('تعذر اعتماد الإعلان'), findsNothing, reason: 'a refusal the page understands is not «failed»');
       expect(s.said.where((String l) => l == _read).length, 2, reason: 'the list was read again');
+      await _drainToasts(tester);
+    });
+
+    // Q3 (pwR5-Q3b), the mutant D4b: the waiting count the page draws above its rows goes down with the row, at once, while the list's own read is out.
+    testWidgets('Q3: A LATE PRESS takes the waiting count down with the row AT ONCE: «2 of 5» is «1 of 4» while the read again is still out', (WidgetTester tester) async {
+      final Completer<http.Response> again = Completer<http.Response>();
+      int reads = 0;
+      final _Server s = _Server(() async => ++reads == 1
+          ? http.Response(jsonEncode(<String, dynamic>{'items': <Map<String, dynamic>>[_row(_p1), _row(_p2, title: 'فيلا ثانية')], 'total': 5}), 200, headers: _json)
+          : await again.future);
+      s.decision = () => stateChanged();
+      await pump(tester, s);
+      expect(find.text(propertyQueueShowing(2, 5)), findsOneWidget, reason: 'CONTROL: two rows of five waiting are drawn');
+      await tester.tap(find.text('اعتماد ونشر').first);
+      await _settle(tester);
+      await tester.tap(find.text(_runChips[kPropertyDurationDays]!));
+      await _settle(tester);
+      expect(reads, 2, reason: 'CONTROL: the list is being read again and that read is still out');
+      expect(find.text('فيلا التجربة'), findsNothing);
+      expect(find.text(propertyQueueShowing(1, 4)), findsOneWidget, reason: 'the row left but the count kept saying five until the read came back');
+      again.complete(http.Response(jsonEncode(<String, dynamic>{'items': <Map<String, dynamic>>[_row(_p2, title: 'فيلا ثانية')], 'total': 4}), 200, headers: _json));
+      await _settle(tester);
+      expect(find.text(propertyQueueShowing(1, 4)), findsOneWidget);
       await _drainToasts(tester);
     });
 
