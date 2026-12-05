@@ -58,6 +58,8 @@ class ListingQueueApiPage extends StatefulWidget {
 /// The sentences only the API's queue says (the site's, word for word).
 const String kListingQueueGone = 'لم يعد هذا العرض بانتظار المراجعة';
 const String kListingNeedsReason = 'اختر سبب الرفض — يصل صاحب العرض كما هو.';
+/// Q3 (the owner, 28 Nov): a colleague decided it first. Passive: true whoever moved it, and no verdict is named.
+const String kListingQueueChanged = 'بُتّ في هذا العرض قبل قرارك — لم يُحفظ قرارك وأُعيد تحميل القائمة';
 String listingQueueTruncated(int shown) =>
     'يعرض هذا الجدول ${offersCountLabel(shown)} فقط، وقد يكون هناك المزيد. راجع المعروض لتظهر البقية.';
 
@@ -187,9 +189,18 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> with ReadsAga
         setState(() => _listings = _without(listing));
         showAlertToast(kListingQueueGone, context);
         _readAgainIfEmptied();
-      } else {
-        showAlertToast(approve ? 'تعذر اعتماد العرض' : 'تعذر رفض العرض', context);
+        // The row is gone, so the page opened on it goes too: a decided or withdrawn listing keeps no live «اعتماد».
+        return true;
       }
+      if (e is ApiException && e.code == 'conflict' && e.reason == 'state_changed') {
+        // Q3: the listing moved since this screen drew it. Nothing was written. The row leaves, is remembered as decided here (a read already
+        // out cannot bring it back), the sentence says so, and the list is read again quietly for what is there now.
+        setState(() => _listings = _without(listing));
+        showAlertToast(kListingQueueChanged, context);
+        _load(quiet: true);
+        return true;
+      }
+      showAlertToast(approve ? 'تعذر اعتماد العرض' : 'تعذر رفض العرض', context);
       return false;
     }
     if (!mounted) return true;

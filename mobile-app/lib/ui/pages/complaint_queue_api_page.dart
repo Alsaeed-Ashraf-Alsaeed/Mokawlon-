@@ -61,6 +61,9 @@ const String kComplaintQueueRouted = 'لا يمكنك البت في هذه ال�
 const String kComplaintQueueGone = 'لا توجد شكوى بهذا الرقم';
 /// Q9's 409 `closed`, in the site's words (CLOSED-DECIDE).
 const String kComplaintQueueClosed = 'أُغلقت هذه الشكوى قبل قرارك — لا يُتخذ قرار في شكوى مغلقة';
+/// Q3's 409 `state_changed` on an OPEN case (SF-5): it moved since this screen drew it (a colleague's move, or the complainant's reply). Passive, as the
+/// queues' sentences are: true whoever moved it. The case stays, so the sentence says the register was read again.
+const String kComplaintQueueChanged = 'تغيّرت حالة هذه الشكوى قبل قرارك — لم يُحفظ قرارك وأُعيد تحميل السجل';
 const String kComplaintQueueOpenFile = 'ملف الشكوى';
 /// The picker's hint while no action is chosen for a case whose last action must be chosen afresh.
 const String kComplaintQueuePickAction = 'اختر الإجراء';
@@ -487,6 +490,15 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
         // the same buttons again (an older server that never sent the flag, or a tie made since the read). What was typed stays in
         // its box ([_notes]), for the day the tie is lifted and the moves come back; nothing was sent, so nothing was spent.
         return _routedSince(n);
+      }
+      if (e is ApiException && e.code == 'conflict' && e.reason == 'state_changed') {
+        // Q3 (SF-5): the case moved since this screen drew it, and it is still open. Nothing was saved, so unlike a closed or a vanished case it
+        // STAYS, with the words the moderator typed (nothing was sent, so nothing is spent; and it is no change made here, so it is not laid over
+        // the read). The register is read again quietly: the row that comes back carries the status it holds now, and a file opened on it stays
+        // open only where its stages still count the same ([_keepOpenedIn]).
+        showAlertToast(kComplaintQueueChanged, context);
+        _load(quiet: true);
+        return;
       }
       return _say(n, e is ApiException && e.isNetwork ? apiMessage(e) : 'تعذر حفظ القرار — تأكد أنك مسجل الدخول بحساب مشرف.');
     }

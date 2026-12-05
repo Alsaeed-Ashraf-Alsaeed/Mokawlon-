@@ -59,6 +59,8 @@ class PropertyQueueApiPage extends StatefulWidget {
 
 /// The sentences only the API's queue says (the site's, word for word).
 const String kPropertyQueueGone = 'لم يعد هذا الإعلان بانتظار المراجعة';
+/// Q3 (the owner, 28 Nov): a colleague decided it first. Passive: true whoever moved it, and no verdict is named.
+const String kPropertyQueueChanged = 'بُتّ في هذا الإعلان قبل قرارك — لم يُحفظ قرارك وأُعيد تحميل القائمة';
 const String kPropertyQueueContact = 'رقم التواصل';
 String propertyQueueTruncated(int shown) =>
     'يعرض هذا الجدول $shown إعلاناً فقط، وقد يكون هناك المزيد. راجع المعروض لتظهر البقية.';
@@ -257,9 +259,21 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> with ReadsA
         });
         showAlertToast(kPropertyQueueGone, context);
         _readAgainIfEmptied();
-      } else {
-        showAlertToast(approve ? 'تعذر اعتماد الإعلان' : 'تعذر رفض الإعلان', context);
+        // The row is gone, so the page opened on it goes too: a decided or withdrawn advert keeps no live «اعتماد».
+        return true;
       }
+      if (e is ApiException && e.code == 'conflict' && e.reason == 'state_changed') {
+        // Q3: the advert moved since this screen drew it. Nothing was written. The row leaves, is remembered as decided here (a read already
+        // out cannot bring it back), the sentence says so, and the list is read again quietly for what is there now.
+        setState(() {
+          _properties = _without(property);
+          _countOneOut();
+        });
+        showAlertToast(kPropertyQueueChanged, context);
+        _load(quiet: true);
+        return true;
+      }
+      showAlertToast(approve ? 'تعذر اعتماد الإعلان' : 'تعذر رفض الإعلان', context);
       return false;
     }
     if (!mounted) return true;

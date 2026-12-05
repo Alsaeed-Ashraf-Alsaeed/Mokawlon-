@@ -53,6 +53,8 @@ class VerificationQueueApiPage extends StatefulWidget {
 /// The sentences only the API's queue says (the site's, word for word).
 const String kQueueMalformed = '⚠ رقم الوثيقة ليس بصيغة هذا النوع من الوثائق';
 const String kQueueGone = 'لم يعد هذا الطلب بانتظار المراجعة';
+/// Q3 (the owner, 28 Nov): a colleague decided it first. Passive: true whoever moved it, and no verdict is named.
+const String kQueueChanged = 'بُتّ في هذا الطلب قبل قرارك — لم يُحفظ قرارك وأُعيد تحميل القائمة';
 const String kQueueReplaced = 'أرسل المقاول طلباً جديداً منذ فتحت الصفحة — أُعيد تحميل القائمة، راجعه ثم قرّر';
 
 /// The sentence on a request that is the moderator's OWN, a moderator who is also a contractor (owner, 27 Nov 2026, «1-a»: any moderator decides any
@@ -301,6 +303,13 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
         _decided.add((list: VerificationTab.pending, id: row.accountId));
         setState(() => _rows = _without(row, VerificationTab.pending));
         showAlertToast(kQueueGone, context);
+      } else if (reason == 'state_changed') {
+        // Q3: the request moved since this screen drew it. Nothing was written. The row leaves, is remembered as decided here (a read already
+        // out cannot bring it back), the sentence says so, and the list is read again quietly for what is there now.
+        _decided.add((list: VerificationTab.pending, id: row.accountId));
+        setState(() => _rows = _without(row, VerificationTab.pending));
+        showAlertToast(kQueueChanged, context);
+        await _load(quiet: true);
       } else if (reason == 'replaced') {
         showAlertToast(kQueueReplaced, context);
         await _load();

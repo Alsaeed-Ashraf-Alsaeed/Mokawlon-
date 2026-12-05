@@ -70,6 +70,8 @@ class RequestQueueApiPage extends StatefulWidget {
 
 /// The sentences only the API's queue says (the site's, word for word).
 const String kRequestQueueGone = 'لم يعد هذا المشروع بانتظار المراجعة';
+/// Q3 (the owner, 28 Nov): a colleague decided it first. Passive: true whoever moved it, and no verdict is named.
+const String kRequestQueueChanged = 'بُتّ في هذا المشروع قبل قرارك — لم يُحفظ قرارك وأُعيد تحميل القائمة';
 const String kRequestNeedsReason = 'اكتب سبب الرفض أولاً — يصل نصه لصاحب المشروع';
 String requestQueueTruncated(int shown) =>
     'يعرض هذا الجدول $shown مشروعاً فقط، وقد يكون هناك المزيد. راجع المعروض لتظهر البقية.';
@@ -179,6 +181,12 @@ class _RequestQueueApiPageState extends State<RequestQueueApiPage> with ReadsAga
         setState(() => _projects = _without(project));
         showAlertToast(kRequestQueueGone, context);
         _readAgainIfEmptied();
+      } else if (e is ApiException && e.code == 'conflict' && e.reason == 'state_changed') {
+        // Q3: the project moved since this screen drew it. Nothing was written. The row leaves, is remembered as decided here (a read already
+        // out cannot bring it back), the sentence says so, and the list is read again quietly for what is there now.
+        setState(() => _projects = _without(project));
+        showAlertToast(kRequestQueueChanged, context);
+        _load(quiet: true);
       } else {
         showAlertToast('تعذر حفظ القرار، حاول مرة أخرى', context);
       }

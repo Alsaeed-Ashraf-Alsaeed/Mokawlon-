@@ -45,6 +45,8 @@ class ReportQueueApiPage extends StatefulWidget {
 
 /// The sentences only the API's queue says (the site's, word for word).
 const String kReportQueueGone = 'لم يعد هذا البلاغ في الانتظار';
+/// Q3 (the owner, 28 Nov): a colleague decided it first. Passive: true whoever moved it, and no verdict is named.
+const String kReportQueueChanged = 'بُتّ في هذا البلاغ قبل قرارك — لم يُحفظ قرارك وأُعيد تحميل القائمة';
 const String kReportQueueRouted = 'لا يمكنك البت في هذا البلاغ لصلتك بأحد طرفيه — يبت فيه مشرف آخر';
 
 /// The sentence on a report the moderator is himself a PARTY of, the reported or the reporter (0519: a party never decides, deadlock or not).
@@ -214,6 +216,12 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> with ReadsAgain
       if (e is ApiException && e.code == 'not_found') {
         _decided(report);
         showAlertToast(kReportQueueGone, context);
+      } else if (e is ApiException && e.code == 'conflict' && e.reason == 'state_changed') {
+        // Q3: the report moved since this screen drew it. Nothing was written. The row leaves, is remembered as decided here (a read already
+        // out cannot bring it back), the sentence says so, and the tab is read again quietly for what is there now.
+        _decided(report);
+        showAlertToast(kReportQueueChanged, context);
+        _load(quiet: true);
       } else if (e is ApiException && e.code == 'conflict' && e.reason == 'party') {
         // The moderator is a party of this report himself (0519): the row stays, and now says THAT, not «another moderator decides».
         setState(() {
