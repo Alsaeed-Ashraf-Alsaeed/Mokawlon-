@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data.dart';
 import '../../data/places.dart' show Districts;
+import '../../data/text_cut.dart' show codePointCount;
 import '../../data/api/photo_uploads.dart';
 import '../../data/form_number_text.dart';
 import '../../data/marketplace/listing_form_plan.dart';
@@ -33,7 +34,7 @@ import '../widgets/custom_textformfield.dart';
 import '../widgets/marketplace/form_number_formatter.dart';
 import '../widgets/marketplace/goods_date_field.dart';
 import '../widgets/quotes/quote_terms.dart' show quoteDate, riyadhToday;
-import '../widgets/reviews/review_words_limit.dart' show CodePointLimit;
+import '../widgets/reviews/review_words_limit.dart' show CodePointCounter, CodePointLimit;
 import '../widgets/home/profile_section.dart';
 import '../widgets/properties/spec_field_input.dart';
 import '../widgets/request/site_photos.dart';
@@ -44,6 +45,10 @@ import '../widgets/nafath/nafath_guard.dart';
 ///
 /// ALL THREE MUST STAY IN SYNC — a form that accepts more than the API does
 /// produces a publish that fails at the last step with nothing useful to say.
+///
+/// Every number here is a count of CODE POINTS, which is what the server counts (`title` 5 to 80 and `description` to 2000, Ajv; `CHECK (length(title) BETWEEN 1 AND 80)`,
+/// 0090_listings.sql): the boxes carry a [CodePointLimit] and the description a [CodePointCounter], never a text field's own `maxLength` (it counts what a reader sees as one
+/// letter, so 80 letters typed with their fatha passed the field and were refused by the server at the send), and the step's gate counts them the same way, of the trimmed text.
 class _Limits {
   _Limits._();
 
@@ -711,22 +716,31 @@ class _ListingFormPageState extends State<ListingFormPage> {
         final String title = _title.text.trim();
         // The same Guideline 1.2 gate every public field passes through, said on the field that holds the word.
         String? filtered(TextEditingController c) => ContentFilter.rejectionReason(c.text);
-        if (title.length < _Limits.titleMin) {
+        // In CODE POINTS of the trimmed text, which is what the server counts and what is sent (title 5 to 80, description to 2000, brand and model to 40). The boxes stop typing at the limit, so the
+        // «too long» sentences are for a text the boxes did not stop: a draft an older build saved, where a letter with its fatha counted as one.
+        final int titlePoints = codePointCount(title);
+        if (titlePoints < _Limits.titleMin) {
           problems.add((
             field: ListingFieldIds.title,
             message: listingTitleTooShort(_mode, _Limits.titleMin),
           ));
+        } else if (titlePoints > _Limits.title) {
+          problems.add((field: ListingFieldIds.title, message: listingTitleTooLong(_Limits.title)));
         } else if (filtered(_title) != null) {
           problems.add((field: ListingFieldIds.title, message: filtered(_title)!));
         }
-        for (final (String, TextEditingController) f in <(String, TextEditingController)>[
-          (ListingFieldIds.description, _description),
-          (ListingFieldIds.brand, _brand),
+        for (final (String, TextEditingController, int, String) f in <(String, TextEditingController, int, String)>[
+          (ListingFieldIds.description, _description, _Limits.description, listingDescriptionTooLong(_Limits.description)),
+          (ListingFieldIds.brand, _brand, _Limits.brand, listingBrandTooLong(_Limits.brand)),
           // A model the form does not draw is not sent, so it is not read either.
-          if (_showsModel) (ListingFieldIds.model, _model),
+          if (_showsModel) (ListingFieldIds.model, _model, kListingModelMaxLength, listingModelTooLong(kListingModelMaxLength)),
         ]) {
           final String? obscene = filtered(f.$2);
-          if (obscene != null) problems.add((field: f.$1, message: obscene));
+          if (codePointCount(f.$2.text.trim()) > f.$3) {
+            problems.add((field: f.$1, message: f.$4));
+          } else if (obscene != null) {
+            problems.add((field: f.$1, message: obscene));
+          }
         }
         // The حي is picked from the city's list in step 4, so the gate reads it for the banner alone.
         final String? district = filtered(_district);
@@ -2083,7 +2097,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
             key: const ValueKey<String>('goods-title'),
             width: double.infinity,
             height: 56.h,
-            maxLength: _Limits.title,
+            inputFormatters: const <TextInputFormatter>[CodePointLimit(_Limits.title)],
             controller: _title,
             focusNode: _focus[ListingFieldIds.title],
             enabled: !_busy,
@@ -2098,12 +2112,15 @@ class _ListingFormPageState extends State<ListingFormPage> {
         ListingFieldIds.description,
         _question(
           _label('الوصف', listingDescriptionHint(mode)),
+          // The counter is the field's own counter slot (under the border, hugging the box as Flutter's own did) and reads CODE POINTS (the server's unit); the box's own `maxLength` counted
+          // letters as a reader sees them and is gone.
           CustomField(
             key: const ValueKey<String>('goods-description'),
             width: double.infinity,
             height: 130.h,
             maxLines: 6,
-            maxLength: _Limits.description,
+            inputFormatters: const <TextInputFormatter>[CodePointLimit(_Limits.description)],
+            counter: CodePointCounter(key: const ValueKey<String>('goods-description-counter'), controller: _description, max: _Limits.description),
             controller: _description,
             focusNode: _focus[ListingFieldIds.description],
             enabled: !_busy,

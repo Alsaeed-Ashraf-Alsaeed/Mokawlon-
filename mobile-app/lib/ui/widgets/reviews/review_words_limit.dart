@@ -1,7 +1,9 @@
 // منصة مقاولون
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/models/rate__model.dart' show kMaxReviewBodyChars;
 import '../../../data/text_cut.dart';
@@ -11,7 +13,8 @@ import '../../../data/text_cut.dart';
 // reader sees as one letter instead, so a body of letters with their marks (every Arabic letter typed with a shadda or a
 // fatha is two code points) or of emoji (a skin tone, a heart's selector) could pass the field at 400 "letters" and be
 // refused by the server at 450 or 800 code points, after the sheet had closed. The field below keeps the count itself.
-// The counter under a field still counts letters as a reader sees them; only the stop is in code points.
+// A text field's own counter (the one `maxLength` draws) still counts letters as a reader sees them; only the stop is in code points. A box that wants its
+// counter in the server's unit too draws a [CodePointCounter] instead of `maxLength`'s.
 
 /// Stops a text at [max] CODE POINTS, and keeps the letters that were already there. What decides is WHAT THE EDIT ADDED, found
 /// from the old selection ([fitEditToCodePoints]), never the end of the new text:
@@ -64,3 +67,34 @@ class ReviewWordsLimit extends CodePointLimit {
 
 /// [ReviewWordsLimit] as a field takes it, so a screen needs no import for the type.
 const List<TextInputFormatter> kReviewWordsFormatters = <TextInputFormatter>[ReviewWordsLimit()];
+
+/// «N / max» for a box that stops at [max] CODE POINTS ([CodePointLimit]): N is what the server counts of what the box holds, so a letter with its fatha reads 2 and an emoji 1,
+/// and the number a reader sees under the box is the one the server will judge. A text field's own counter (the one `maxLength` draws) counts what a reader sees as one letter,
+/// and is gone with `maxLength`. Left-to-right as the quote message's counter is (in a right-to-left column it read «500 / 49» for 49 of 500), grey, and bold red past the limit,
+/// which only a text that was LOADED over it (a restored draft) can be: the box itself never grows past [max].
+///
+/// It reads the controller, so a text set from outside the field (a restored draft, an old row's title) is counted too; and it counts the RAW text, the same count that stops the
+/// box, which is never less than what is sent (the app sends the trimmed text). It is a bare line of text: the caller places it, under a box in a column or as an
+/// `InputDecoration.counter`.
+class CodePointCounter extends StatelessWidget {
+  const CodePointCounter({super.key, required this.controller, required this.max});
+
+  final TextEditingController controller;
+  final int max;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: controller,
+      builder: (BuildContext context, TextEditingValue value, Widget? _) {
+        final int n = codePointCount(value.text);
+        final bool over = n > max;
+        return Text(
+          '$n / $max',
+          textDirection: TextDirection.ltr,
+          style: TextStyle(fontSize: 10.r, color: over ? Colors.red.shade700 : Colors.black38, fontWeight: over ? FontWeight.bold : FontWeight.normal),
+        );
+      },
+    );
+  }
+}

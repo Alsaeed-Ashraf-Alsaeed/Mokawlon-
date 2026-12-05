@@ -26,6 +26,7 @@ class CustomField extends StatelessWidget {
         this.inputFormatters,
         this.focusNode,
         this.pill,
+        this.counter,
       })
       : super(key: key);
   final String hint;
@@ -67,6 +68,11 @@ class CustomField extends StatelessWidget {
   /// is per («ريال / طن»). Not [perText]: `prefixText` is hidden by Flutter until the field has focus or text, so a unit that was only a prefix said
   /// nothing on a field nobody had touched. Null (every other form) draws exactly what the field always drew: no icon, no constraints.
   final String? pill;
+
+  /// A counter of the caller's own, drawn in the field's own counter slot: under the border, at its end, in the row the field's error sentence shares. Null (every other form) draws exactly
+  /// what the field always drew. Given, it replaces Flutter's «N/max» (so [maxLength] should be null: the caller's counter counts in its own unit), and `counterText` is left null beside it: Flutter
+  /// ignores `counterText` when a [counter] is given (it does not assert), so that null only says so. The goods description passes a code-point counter.
+  final Widget? counter;
   @override
   Widget build(BuildContext context) {
     return SizedBox(
@@ -94,7 +100,8 @@ class CustomField extends StatelessWidget {
         decoration: InputDecoration(
           // The counter is noise on a short single-line field; it only earns
           // its place where the user is writing enough to approach the cap.
-          counterText: (maxLength != null && (maxLines ?? 1) > 1) ? null : '',
+          counter: counter,
+          counterText: counter != null ? null : ((maxLength != null && (maxLines ?? 1) > 1) ? null : ''),
           contentPadding: EdgeInsets.symmetric(
             horizontal: 5.w,
             vertical: 5.h

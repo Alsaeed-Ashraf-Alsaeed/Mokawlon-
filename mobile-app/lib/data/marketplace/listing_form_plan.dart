@@ -582,6 +582,14 @@ String listingTitleLabel(ListingMode? mode) => mode != null && mode.isWanted ? '
 /// The sentence under the title box when it is shorter than [min] characters (§3.5): a sale and a hire put something on offer («للعرض»), a wish asks for it («للطلب»), as the label over the box does.
 String listingTitleTooShort(ListingMode? mode, int min) => 'اكتب عنوانًا واضحًا ${mode != null && mode.isWanted ? 'للطلب' : 'للعرض'} — $min أحرف على الأقل';
 
+/// The sentences under a box whose text is longer than the server takes, in CODE POINTS (IN-2). The three short boxes (the title, «الماركة», «الموديل») draw no counter, and these sentences only
+/// fire for a draft saved by an older build, where a letter typed with its fatha or shadda counted as one letter and is two code points: so a seller who sees 45 letters is told why they are
+/// too many, «مع التشكيل». The description draws a counter that reads code points, so its sentence does not say it. [max] is the number of the box, so a sentence and its limit cannot part.
+String listingTitleTooLong(int max) => 'العنوان أطول من $max حرفًا مع التشكيل';
+String listingBrandTooLong(int max) => 'الماركة أطول من $max حرفًا مع التشكيل';
+String listingModelTooLong(int max) => 'الموديل أطول من $max حرفًا مع التشكيل';
+String listingDescriptionTooLong(int max) => 'الوصف أطول من $max حرف';
+
 /// The title of the page (§3.5): a sale and a hire are «أضف عرضًا للسوق» (new) and «تعديل العرض» (an edit), a wish «أضف طلبًا للسوق» and «تعديل الطلب». [wanted] is whether the seller has chosen
 /// «مطلوب» in step 1, or null while no choice is made (a new form, or an edit whose family or group was just changed, which clears the choice). It follows the choice when the seller changes it. With
 /// no choice, a NEW form says «أضف عرضًا للسوق» and an EDIT keeps the mode it opened with ([openedWanted]: an edit opened over a wish stays «تعديل الطلب» until the seller picks «للبيع» or
