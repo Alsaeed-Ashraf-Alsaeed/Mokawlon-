@@ -592,10 +592,11 @@ void main() {
     await _tap(tester, _key('milestoneStarts'));
     await _tap(tester, find.text('15').hitTestable());
     await _tap(tester, find.text('تم'));
-    // Arabic digits and a thousands mark, read as the number.
+    // Arabic digits and a thousands mark, read as the number: the digits are folded one to one and the mark is kept as typed (offrw MONEY B2, 5 Dec 2026: the box
+    // used to drop the mark and show 12500); what is sent below is still 12500.
     await tester.enterText(_key('milestoneAmount'), '١٢٬٥٠٠');
     await tester.pump();
-    expect(tester.widget<TextField>(_key('milestoneAmount')).controller!.text, '12500');
+    expect(tester.widget<TextField>(_key('milestoneAmount')).controller!.text, '12٬500');
     store.refuse = const ApiException(400, 'validation_failed', extra: <String, dynamic>{'reason': 'dates_reversed', 'field': 'endsOn'});
     await _tap(tester, _key('milestoneSheetSend'));
     expect(_in('milestoneDatesError', 'تاريخ النهاية قبل تاريخ البداية'), findsOneWidget, reason: 'under its input');

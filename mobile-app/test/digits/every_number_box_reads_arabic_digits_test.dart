@@ -35,7 +35,7 @@ const Set<String> CONVERTERS = <String>{
   'LatinDigitsFormatter',
   'FormNumberFormatter',
   'GroupedDigitsFormatter',
-  // Already on origin and already converting (`toLatinDigits` first): the milestone amount box.
+  // The milestone amount box: since offrw MONEY B2 (5 Dec 2026) it folds both digit sets and «٫» one for one (`asciiNumber`), keeps every mark as typed and never refuses a key.
   'MilestoneAmountFormatter',
   // offrw MONEY B1a (4 Dec 2026): the offer sheet's four whole-riyal boxes. It folds both digit sets and «٫» one for one, keeps a text it cannot read as typed, and never refuses a key.
   'RiyalAmountFormatter',
@@ -77,7 +77,8 @@ final Map<String, _Converter> _converterTable = <String, _Converter>{
   'LatinDigitsFormatter': _Converter(() => const LatinDigitsFormatter(), '0123456789', buildFraction: () => const LatinDigitsFormatter(decimal: true)),
   'FormNumberFormatter': _Converter(() => FormNumberFormatter(places: 0, maxLength: 15), '0123456789', buildFraction: () => FormNumberFormatter(places: 2, maxLength: 15)),
   'GroupedDigitsFormatter': _Converter(() => GroupedDigitsFormatter(15), '123456789'),
-  'MilestoneAmountFormatter': _Converter(() => const MilestoneAmountFormatter(), '012345678', take: 9),
+  // offrw MONEY B2 (5 Dec 2026): the 9-digit cap is gone (a box never refuses a key); ten digits starting with 0 are kept as typed, the digits come back whole.
+  'MilestoneAmountFormatter': _Converter(() => const MilestoneAmountFormatter(), '0123456789', take: 10),
   // Ten digits starting with 0 are kept as typed (a digit string that starts with 0 is never grouped): the digits come back whole.
   'RiyalAmountFormatter': _Converter(() => const RiyalAmountFormatter(), '0123456789'),
 };

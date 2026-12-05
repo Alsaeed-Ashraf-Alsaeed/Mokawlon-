@@ -15,7 +15,7 @@
 // NO `int.parse` and NO `toInt` on a box's text anywhere: no key limit exists (a box never refuses a key, never drops what it was given), so a text
 // can be a hundred thousand digits long, and a number type would throw or answer with one nobody typed. The grouping and the range are decided on
 // the DIGIT STRING.
-import 'form_number_text.dart' show FormNumberReading, NumberBoxKind, asciiNumber, readFormNumber;
+import 'form_number_text.dart' show FormNumberReading, NumberBoxKind, NumberTextProblem, asciiNumber, readFormNumber;
 
 /// What an amount box holds.
 enum AmountBoxState {
@@ -37,6 +37,10 @@ enum AmountBoxState {
 
 /// The answer [readAmountBox] gives: the state, and the number only where the state is [AmountBoxState.readable].
 typedef AmountBoxReading = ({AmountBoxState state, num? value});
+
+/// What [readAmountBoxWhy] gives: the same two, and goods' own problem for a text that is [AmountBoxState.named] (null for every other state, and for a lone point,
+/// which no problem names).
+typedef AmountBoxFinding = ({AmountBoxState state, num? value, NumberTextProblem? problem});
 
 /// Whether the box holds something it cannot send as the number the person meant: the sheet refuses by name while any box it draws does.
 bool amountBoxHoldsProblem(AmountBoxState state) =>
@@ -173,16 +177,23 @@ bool _beyondMax(String folded, num max) {
 /// [AmountBoxState.readable] otherwise. The number is taken ONLY when the reader reports no problem: a reader's value is also given for «10.000» (ten), and
 /// sending it is the ÷1000.
 AmountBoxReading readAmountBox(String text, NumberBoxKind kind, {required num max}) {
+  final AmountBoxFinding found = readAmountBoxWhy(text, kind, max: max);
+  return (state: found.state, value: found.value);
+}
+
+/// [readAmountBox] with the reason a text is [AmountBoxState.named]: goods' problem for it, for a box (the milestone sheet's) that says WHICH way the text is
+/// written two ways. It is the one reading: [readAmountBox] is this with the problem dropped, so the state and the number can never differ between them.
+AmountBoxFinding readAmountBoxWhy(String text, NumberBoxKind kind, {required num max}) {
   final String clean = stripBidi(text).trim();
-  if (clean.isEmpty) return (state: AmountBoxState.empty, value: null);
+  if (clean.isEmpty) return (state: AmountBoxState.empty, value: null, problem: null);
   final ({String rest, bool hadUnit}) split = _withoutUnit(clean);
-  if (split.hadUnit && split.rest.isEmpty) return (state: AmountBoxState.notNumber, value: null);
+  if (split.hadUnit && split.rest.isEmpty) return (state: AmountBoxState.notNumber, value: null, problem: null);
   final String folded = asciiNumber(split.rest).trim();
-  if (folded == '.') return (state: AmountBoxState.named, value: null);
+  if (folded == '.') return (state: AmountBoxState.named, value: null, problem: null);
   final FormNumberReading reading = readFormNumber(split.rest, kind);
-  if (reading.problem != null) return (state: AmountBoxState.named, value: null);
+  if (reading.problem != null) return (state: AmountBoxState.named, value: null, problem: reading.problem);
   final num? value = reading.value;
-  if (value == null) return (state: AmountBoxState.notNumber, value: null);
-  if (_beyondMax(folded, max)) return (state: AmountBoxState.overRange, value: null);
-  return (state: AmountBoxState.readable, value: value);
+  if (value == null) return (state: AmountBoxState.notNumber, value: null, problem: null);
+  if (_beyondMax(folded, max)) return (state: AmountBoxState.overRange, value: null, problem: null);
+  return (state: AmountBoxState.readable, value: value, problem: null);
 }

@@ -6,20 +6,19 @@
 // amount — and the reason a «no» carries. Each sends through the call it is given, so a refusal is said where it belongs (under its
 // input, or at the foot of the sheet) and the sheet stays open with what was typed; each answers the page the send answered, or
 // null when it was closed without sending. Every bound is the door's, counted as the door counts it: in CODE POINTS (0481).
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../data/amount_box_text.dart';
 import '../../../data/api/milestones_api.dart';
-import '../../../data/arabic_text.dart' show toLatinDigits;
+import '../../../data/form_number_text.dart' show NumberBoxKind, NumberTextProblem, asciiNumber, numberBoxSentence;
 import '../../../data/models/project_milestones.dart';
 import '../../../data/riyadh_time.dart' show riyadhDate;
 import '../../../data/text_cut.dart';
 import '../../../styles/app_theme.dart';
 import '../notifications/arabic_relative_time.dart' show arabicMonth;
-import '../project_plan/plan_widgets.dart' show formatRiyals;
+import '../quotes/price_talk_sheets.dart' show priceLabelOf;
 import '../reviews/review_words_limit.dart' show CodePointLimit;
 
 /// A request still open when the hire ended ([AskState.ended]): nobody answered it, and nobody can now — on its card in the
@@ -52,7 +51,7 @@ List<String> milestoneChangeLines(MilestoneValues to, MilestoneValues was, {requ
     if (to.title != was.title) 'العنوان: «${to.title}» بدلًا من «${was.title}»',
     if (!to.sameDays(was)) 'التاريخ: ${range(to)} بدلًا من ${range(was)}',
     if ((to.amount * 100).round() != (was.amount * 100).round())
-      'المبلغ: ${formatRiyals(to.amount)} بدلًا من ${formatRiyals(was.amount)}',
+      'المبلغ: ${priceLabelOf(to.amount)} بدلًا من ${priceLabelOf(was.amount)}',
     if (to.details != was.details) to.details.isEmpty ? 'التفاصيل: تُحذف' : 'التفاصيل: ${to.details}',
   ];
 }
@@ -124,28 +123,56 @@ class MilestoneSheet extends StatefulWidget {
   State<MilestoneSheet> createState() => _MilestoneSheetState();
 }
 
-/// The amount as typed: Western or Arabic digits, one decimal point, at most two places after it.
+/// The amount box's keyboard half (offrw MONEY B2, 5 Dec 2026; the owner, first-hand, 4 Dec: «1-a», «4-yes approved»: every money field keeps what it cannot
+/// read, shows its message, and does not send). It folds the digits of every script (٠-٩, ۰-۹) and the Arabic decimal mark «٫» to 0-9 and «.» ONE TO ONE, so the
+/// caret, the selection and an open composition stay where they were, and touches nothing else: a mark, a letter, a unit word, an invisible mark stay as typed.
+/// It never regroups (so a paste over a written or selected amount is never read as a new number), never returns `oldValue` and never refuses a key: no length
+/// limit, no digit cap, no shape. What the text MEANS is [milestoneAmountOf]'s and [milestoneAmountSentence]'s, on goods' reader, and the sheet names a text
+/// it cannot read under the box and does not send it.
 class MilestoneAmountFormatter extends TextInputFormatter {
   const MilestoneAmountFormatter();
 
-  static final RegExp _shape = RegExp(r'^\d{0,9}([.]\d{0,2})?$');
-
   @override
   TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
-    final String text = toLatinDigits(newValue.text).replaceAll('٫', '.').replaceAll(RegExp('[,٬\\s]'), '');
-    if (!_shape.hasMatch(text)) return oldValue;
-    if (text == newValue.text) return newValue;
-    final int at = math.min(text.length, newValue.selection.extentOffset < 0 ? text.length : newValue.selection.extentOffset);
-    return TextEditingValue(text: text, selection: TextSelection.collapsed(offset: at));
+    final String folded = asciiNumber(newValue.text);
+    return folded == newValue.text ? newValue : newValue.copyWith(text: folded);
   }
 }
 
-/// The amount [text] says, in riyals; null for none.
+/// The amount [text] says, in riyals, halalas kept («4500.5», «4,500.50», «٤٥٠٠٫٥», «SAR 4,500.00»); null for none: a blank box, a text the reader cannot send as the
+/// number it looks like («4,5», «10.000», «1.000.000»), a text that is no number, and a number above [kMilestoneAmountMax]. A thin call on [readAmountBox], so the
+/// box, its sentence and the send cannot disagree.
 num? milestoneAmountOf(String text) {
-  final String t = toLatinDigits(text).replaceAll('٫', '.').replaceAll(RegExp('[,٬\\s]'), '');
-  if (t.isEmpty) return null;
-  final num? n = num.tryParse(t);
-  return n != null && n.isFinite ? n : null;
+  final AmountBoxReading reading = readAmountBox(text, NumberBoxKind.money, max: kMilestoneAmountMax);
+  return reading.state == AmountBoxState.readable ? reading.value : null;
+}
+
+/// The sentence for a text goods' reader NAMED, one per problem, the owner's words (4 Dec 2026; the sentence table, row 5), goods' own (`numberBoxSentence`, the
+/// money kind): a mark that is no clean grouping, or one a money box does not accept ([NumberTextProblem.mark]); a second point ([NumberTextProblem.point]); a
+/// third decimal ([NumberTextProblem.thousandDot]). [NumberTextProblem.fraction] is a whole-number box's and [NumberTextProblem.trailingZero] a measure box's: a money
+/// box cannot have them, and if goods' reader ever gave one it says the mark's sentence. So does a lone point, which no problem names (null).
+String milestoneProblemSentence(NumberTextProblem? problem) => switch (problem) {
+      NumberTextProblem.point => numberBoxSentence(NumberTextProblem.point, NumberBoxKind.money)!,
+      NumberTextProblem.thousandDot => numberBoxSentence(NumberTextProblem.thousandDot, NumberBoxKind.money)!,
+      NumberTextProblem.mark ||
+      NumberTextProblem.fraction ||
+      NumberTextProblem.trailingZero ||
+      null =>
+        numberBoxSentence(NumberTextProblem.mark, NumberBoxKind.money)!,
+    };
+
+/// The one sentence the amount box says for [text], null where it has none to say (blank, or a number it can send): a named text says its problem's sentence
+/// ([milestoneProblemSentence]), a text that is no number says «اكتب المبلغ بالأرقام فقط», and a number above [kMilestoneAmountMax] says the sentence the door
+/// ships (`bad_amount`, «اكتب مبلغًا من 0 إلى 100,000,000 ريال»). It is the box's `errorText` as the person types and at the send, in the same slot as any other
+/// refusal of the amount, so the box never shows two.
+String? milestoneAmountSentence(String text) {
+  final AmountBoxFinding found = readAmountBoxWhy(text, NumberBoxKind.money, max: kMilestoneAmountMax);
+  return switch (found.state) {
+    AmountBoxState.empty || AmountBoxState.readable => null,
+    AmountBoxState.named => milestoneProblemSentence(found.problem),
+    AmountBoxState.notNumber => kAmountNotNumberSentence,
+    AmountBoxState.overRange => kMilestoneFieldMessages['bad_amount']!,
+  };
 }
 
 String _amountText(num amount) {
@@ -213,14 +240,31 @@ class _MilestoneSheetState extends State<MilestoneSheet> {
         ends.isAfter(_today.add(const Duration(days: kMilestoneDaysAway - 10)))) {
       errors['dates'] = kMilestoneFieldMessages['bad_dates']!;
     }
+    // A text the box cannot read has no amount (named, no number, over the door's bound) and says its own sentence, the one already under the box; a blank box
+    // says the door's («اكتب مبلغًا من 0 إلى …»). Nothing named is ever sent.
     final num? amount = milestoneAmountOf(_amount.text);
-    if (amount == null || amount < 0 || amount > kMilestoneAmountMax) errors['amount'] = kMilestoneFieldMessages['bad_amount']!;
+    if (amount == null) errors['amount'] = milestoneAmountSentence(_amount.text) ?? kMilestoneFieldMessages['bad_amount']!;
     setState(() {
       _errors = errors;
       _failure = null;
     });
     if (errors.isNotEmpty) return null;
     return MilestoneValues(title: title, details: details, startsOn: starts!, endsOn: ends!, amount: amount!);
+  }
+
+  /// The amount box's sentence as the person types: the sentence for what the box holds now, or none. It goes into the SAME slot every other refusal of the amount
+  /// uses (`_errors['amount']`), replacing whatever stood there, so one sentence is in view and a stale one never outlives the text it was about.
+  void _onAmountChanged(String text) {
+    final String? said = milestoneAmountSentence(text);
+    setState(() {
+      final Map<String, String> errors = Map<String, String>.of(_errors);
+      if (said == null) {
+        errors.remove('amount');
+      } else {
+        errors['amount'] = said;
+      }
+      _errors = errors;
+    });
   }
 
   bool _unchanged(MilestoneValues v) {
@@ -351,6 +395,7 @@ class _MilestoneSheetState extends State<MilestoneSheet> {
               controller: _amount,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               inputFormatters: const <TextInputFormatter>[MilestoneAmountFormatter()],
+              onChanged: _onAmountChanged,
               textDirection: TextDirection.ltr,
               decoration: _decoration('0', _errors['amount']),
             ),
