@@ -73,14 +73,23 @@ bool _onlyDigitsChanged(String before, String after) {
   return digits(before.substring(p, before.length - q)) && digits(after.substring(p, after.length - q));
 }
 
+/// Whether the old value's own selection or composing range lies past the end of its text: a value that does not agree with itself (K1-STALE, 5 Dec; the
+/// recheck of fix round 2, NIT N1). A range like that says nothing true about what the edit replaced, and the text alone cannot say it either, so no digit
+/// edit is judged from it: «4,5» pasted over «4,500» with a stale selection 0..9 was «45», a guess the texts alone make. An invalid range (-1..-1, which is what
+/// setting `controller.text` leaves) is NOT stale: its end is -1, it means no range, and a bare caret is judged as it always was.
+bool _rangeIsStale(TextEditingValue old) {
+  final int end = old.text.length;
+  return old.selection.end > end || old.composing.end > end;
+}
+
 /// The range the edit from [old] replaced, when the platform says so: what the person had SELECTED (a key, a paste or a cut over a selection replaces exactly
 /// it), or, with a bare caret, the text an IME was still COMPOSING (a keyboard that re-writes its in-progress word replaces exactly that). Null for a bare
-/// caret with nothing composing: then only the two texts are known.
+/// caret with nothing composing: then only the two texts are known. Called only when [_rangeIsStale] is false, so a range here always fits the old text.
 TextRange? _replacedRange(TextEditingValue old) {
   final TextSelection s = old.selection;
-  if (s.isValid && !s.isCollapsed && s.end <= old.text.length) return TextRange(start: s.start, end: s.end);
+  if (s.isValid && !s.isCollapsed) return TextRange(start: s.start, end: s.end);
   final TextRange c = old.composing;
-  if (c.isValid && !c.isCollapsed && c.end <= old.text.length) return c;
+  if (c.isValid && !c.isCollapsed) return c;
   return null;
 }
 
@@ -88,9 +97,11 @@ TextRange? _replacedRange(TextEditingValue old) {
 /// selection, or a composing range: [_replacedRange]) THAT is the place: the text outside it must be untouched, and what it held and what came in instead
 /// must both be digits only. Judging it from the two texts alone is not enough: «4,5» pasted over a selected «4,500» shares the prefix «4,5», so the texts
 /// alone call it a backspace of «00» and write 45 (the recheck of fix round 1, 5 Dec; reproduced through Flutter's own select-all and toolbar paste). With
-/// a bare caret, and nothing composing, the place is found by the common prefix and suffix ([_onlyDigitsChanged]).
+/// a bare caret, and nothing composing, the place is found by the common prefix and suffix ([_onlyDigitsChanged]). A range that lies past the old text's end
+/// ([_rangeIsStale]) is no digit edit at all, and is never read as «no range»: the text is read on its own (R4) and, if it cannot be read cleanly, kept as typed and named.
 bool _oneDigitsEdit(TextEditingValue old, String after) {
   final String before = old.text;
+  if (_rangeIsStale(old)) return false;
   final TextRange? replaced = _replacedRange(old);
   if (replaced == null) return _onlyDigitsChanged(before, after);
   final String head = before.substring(0, replaced.start), tail = before.substring(replaced.end);
@@ -111,7 +122,9 @@ bool _oneDigitsEdit(TextEditingValue old, String after) {
 ///   named. Where the platform says what the edit replaced (a SELECTION, or the range an IME was COMPOSING) that range is the place, and what it held and
 ///   what came in must both be digits only: «4,5» pasted over a selected «4,500», or an IME that re-writes a composing «4,500» as «4,5», is read (R4) and
 ///   named, while «500» of «4,500» selected and «5» typed is «45». A composing range holding a mark therefore never makes a digit edit: a keyboard that
-///   composes across the box's own commas has its next digit named, never guessed at (a sentence under the box, not a wrong price).
+///   composes across the box's own commas has its next digit named, never guessed at (a sentence under the box, not a wrong price). A selection or a
+///   composing range that lies past the end of the old text (a value that does not agree with itself) is no digit edit either: the text is read (R4) and
+///   named or written as any other, so «4,5» over a «4,500» holding such a range is kept, never 45 (K1-STALE).
 /// * R4: any other text of digits and marks is grouped only when goods' reader reads it as a clean grouping («4500» is «4,500»; a backspace over
 ///   a comma brings it back); a text it names («4,5», «3,8000», «,000») is kept as typed.
 ///

@@ -469,9 +469,65 @@ void main() {
         expect(_fmt.formatEditUpdate(old, const TextEditingValue(text: '4,5', selection: TextSelection.collapsed(offset: 3))).text, '45');
       });
 
-      test('a selection or a composing range that does not fit the old text (stale, past its end) is no range at all: the two texts decide, as with a caret', () {
-        expect(_fmt.formatEditUpdate(_selected('4,500', 0, 9), _boxHolding('4,5')).text, '45', reason: 'a selection past the end of the text is not trusted: the old rule reads «4,5» as «00» taken out');
-        expect(_fmt.formatEditUpdate(_composing('4,500', 0, 9), _boxHolding('4,5')).text, '45');
+      // K1-STALE (5 Dec; the lead's decision on the NIT N1 of the recheck of fix round 2). Each of these is an OLD value whose own selection or composing range lies
+      // past the end of its text «4,500» (five characters). The sheet cannot reach such a value (a text set through the controller has NO range, which is -1,
+      // and a composing range past the end is refused by the controller itself), but goods will reuse this formatter for the project budget, so it must be money-safe
+      // wherever it is put. Such a range says nothing true about what the edit replaced, so it is NO digit edit: the text is read, and kept as typed and named when
+      // it cannot be read cleanly. It is never read as «no range», because that made «4,5» over «4,500» into 45, a number nobody wrote.
+      const List<(String, TextEditingValue)> staleOlds = <(String, TextEditingValue)>[
+        ('selection 0..9 (its end is past the text)', TextEditingValue(text: '4,500', selection: TextSelection(baseOffset: 0, extentOffset: 9))),
+        ('selection 7..9 (both ends past the text)', TextEditingValue(text: '4,500', selection: TextSelection(baseOffset: 7, extentOffset: 9))),
+        ('selection 3..9 (its start is inside)', TextEditingValue(text: '4,500', selection: TextSelection(baseOffset: 3, extentOffset: 9))),
+        ('selection 9..7, reversed', TextEditingValue(text: '4,500', selection: TextSelection(baseOffset: 9, extentOffset: 7))),
+        ('selection -1..9 (half invalid, its end is past the text)', TextEditingValue(text: '4,500', selection: TextSelection(baseOffset: -1, extentOffset: 9))),
+        ('composing 0..9, the caret inside', TextEditingValue(text: '4,500', selection: TextSelection.collapsed(offset: 5), composing: TextRange(start: 0, end: 9))),
+        ('composing 7..9, the caret inside', TextEditingValue(text: '4,500', selection: TextSelection.collapsed(offset: 5), composing: TextRange(start: 7, end: 9))),
+        ('composing 0..9 and the caret at 9 too', TextEditingValue(text: '4,500', selection: TextSelection.collapsed(offset: 9), composing: TextRange(start: 0, end: 9))),
+        ('a bare caret at 9, nothing composing', TextEditingValue(text: '4,500', selection: TextSelection.collapsed(offset: 9))),
+        ('selection 2..5 fits, composing 0..9 does not', TextEditingValue(text: '4,500', selection: TextSelection(baseOffset: 2, extentOffset: 5), composing: TextRange(start: 0, end: 9))),
+        ('selection 0..9 does not, composing 2..5 fits', TextEditingValue(text: '4,500', selection: TextSelection(baseOffset: 0, extentOffset: 9), composing: TextRange(start: 2, end: 5))),
+      ];
+
+      test('K1-STALE: a selection or a composing range past the end of the old text is no digit edit: «4,5», «4,50» and «٤,٥» over «4,500» are kept (folded) and named, never 45 or 450', () {
+        for (final (String label, TextEditingValue old) in staleOlds) {
+          for (final (String pasted, String kept) in <(String, String)>[('4,5', '4,5'), ('4,50', '4,50'), ('٤,٥', '4,5')]) {
+            final TextEditingValue out = _fmt.formatEditUpdate(old, _boxHolding(pasted));
+            expect(out.text, kept, reason: '«$pasted» over «4,500» with $label');
+            expect(_read(out.text), _is(AmountBoxState.named), reason: '«$pasted» over «4,500» with $label is named, never a number nobody wrote');
+          }
+        }
+      });
+
+      test('K1-STALE: a text that reads cleanly is still written canonical by the READER path (R4), stale range or not: «38000» is «38,000», «٣٨٠٠٠» is «38,000», «4500» is «4,500»', () {
+        for (final (String label, TextEditingValue old) in staleOlds) {
+          expect(_fmt.formatEditUpdate(old, _boxHolding('38000')).text, '38,000', reason: '«38000» over «4,500» with $label');
+          expect(_fmt.formatEditUpdate(old, _boxHolding('٣٨٠٠٠')).text, '38,000', reason: '«٣٨٠٠٠» over «4,500» with $label');
+          expect(_fmt.formatEditUpdate(old, _boxHolding('4500')).text, '4,500', reason: '«4500» over «4,500» with $label');
+        }
+        expect(_read('38,000'), _is(AmountBoxState.readable, 38000), reason: 'what the reader path writes is what the reader reads');
+      });
+
+      test('K1-STALE: a key typed over a stale range is kept as typed and named («4,500» and «0» is «4,5000», not «45,000»): the digit-edit rule is not asked at all', () {
+        for (final (String label, TextEditingValue old) in staleOlds) {
+          final TextEditingValue out = _fmt.formatEditUpdate(old, const TextEditingValue(text: '4,5000', selection: TextSelection.collapsed(offset: 6)));
+          expect(out.text, '4,5000', reason: '«0» typed at the end of «4,500» with $label');
+          expect(out.selection, const TextSelection.collapsed(offset: 6), reason: 'a kept text keeps the caret ($label)');
+          expect(_read(out.text), _is(AmountBoxState.named), reason: label);
+        }
+      });
+
+      test('K1-STALE CONTROLS: a range that FITS, and a value with NO range, are judged as before: «500» selected and «5» typed is «45»; the whole price selected and «4,5» pasted is named; a key at the end, a backspace in the middle and a backspace with no range at all regroup', () {
+        const TextEditingValue fitsSelection = TextEditingValue(text: '4,500', selection: TextSelection(baseOffset: 2, extentOffset: 5));
+        expect(_fmt.formatEditUpdate(fitsSelection, _boxHolding('4,5')).text, '45', reason: 'a selection 2..5 fits');
+        expect(_fmt.formatEditUpdate(_composing('4,500', 2, 5), _boxHolding('4,5')).text, '45', reason: 'a composing range 2..5 fits, the caret at its end');
+        expect(_fmt.formatEditUpdate(_selected('4,500', 0, 5), _boxHolding('4,5')).text, '4,5', reason: 'the whole price selected: kept, never 45');
+        expect(_read(_fmt.formatEditUpdate(_selected('4,500', 0, 5), _boxHolding('4,5')).text), _is(AmountBoxState.named));
+        expect(_key(_boxHolding('4,500'), '0').text, '45,000', reason: 'a bare caret AT the end of the text is not past it');
+        expect(_fmt.formatEditUpdate(_boxHolding('45,000'), const TextEditingValue(text: '4,000', selection: TextSelection.collapsed(offset: 1))).text, '4,000',
+            reason: 'backspace after the «5» of «45,000»');
+        // A value with NO range (-1: what setting `controller.text` leaves) is not stale: it is a bare caret, judged by the two texts, as it always was.
+        expect(_fmt.formatEditUpdate(const TextEditingValue(text: '4,500'), const TextEditingValue(text: '4,50', selection: TextSelection.collapsed(offset: 4))).text, '450');
+        expect(_fmt.formatEditUpdate(const TextEditingValue(text: '4,500'), const TextEditingValue(text: '4,5000', selection: TextSelection.collapsed(offset: 6))).text, '45,000');
       });
     });
 
