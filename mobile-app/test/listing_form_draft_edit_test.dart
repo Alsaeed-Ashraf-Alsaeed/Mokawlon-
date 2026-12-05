@@ -511,6 +511,27 @@ void main() {
     });
   });
 
+  // Goods E8 (PLAN-E10 §3, 5 Dec 2026). The opener writes the stored price as `_plain(existing.price)` (a whole number without «.0», a fraction as it is), and the
+  // SEND reads the box in `listingSentShape`. Nothing pinned either end for a price with halalas: a `toInt()` in the opener (pathwalk's PROP-NUM-A defect on the
+  // property form) or a `.truncate()` in the send would change a seller's price with no word. Each row is the box and the body written out by hand, and the wire
+  // is read through `jsonEncode`, never `==` (4500 == 4500.0 in Dart).
+  group('E8: an edit keeps the price it opened with', () {
+    for (final (num, String, String) row in <(num, String, String)>[(4500.46, '4500.46', '4500.46'), (4500, '4500', '4500'), (4500.0, '4500', '4500')]) {
+      testWidgets('STORED ${row.$1} (${row.$1.runtimeType}) opens «${row.$2}» and an untouched save sends ${row.$3}', (WidgetTester tester) async {
+        final Listing old = savedListing(type: 'cement', offer: ListingOfferType.sale, priceUnit: ListingPriceUnit.perUnit, unit: 'طن', quantity: 3, price: row.$1, priceText: '');
+        if (row.$1 is double) expect(old.price, isA<double>(), reason: 'precondition: the model keeps a double a double, so the row can tell 4500 from 4500.0');
+        final ApiWrites api = await openGoodsForm(tester, existing: old);
+        await nextStep(tester, 2);
+        expect(textOf(tester, 'goods-price'), row.$2, reason: 'the opener shows the stored price as written, a whole one without «.0»');
+        await nextStep(tester, 2);
+        await sendForm(tester, edit: true);
+        final Map<String, dynamic> wire = wireBodyOf(sentOne(api, edit: true), edit: true);
+        expect(jsonEncode(wire['price']), row.$3, reason: 'the price on the wire, as JSON writes it');
+        expect(wire['priceText'], '', reason: 'a stored price with no words sends none');
+      });
+    }
+  });
+
   group('«السعر قابل للتفاوض» is an offer\'s, not a wish\'s (§3.3)', () {
     testWidgets('AN OLD WISH THAT WAS SAVED «قابل للتفاوض» (the old form showed the switch to it) IS SENT WITHOUT, and its step 3 has no switch', (WidgetTester tester) async {
       final ApiWrites api = await openGoodsForm(tester,
