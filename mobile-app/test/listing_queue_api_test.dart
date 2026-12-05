@@ -147,22 +147,24 @@ void main() {
       expect(Listing.fromJson(<String, dynamic>{'title': 't'}, id: 'l').publisherVerified, isFalse, reason: 'the public page and «عروضي» carry no such key');
     });
 
-    test('H11: an approval sends its run and no note; a refusal its note — trimmed, cut within the route\'s 300, none when empty — and no run', () async {
+    test('H11: an approval sends its run and no note; a refusal its note — trimmed, cut within the route\'s 300 CODE POINTS, none when empty — and no run', () async {
       final _Server s = _Server(_items(<Map<String, dynamic>>[]));
       await s.api.decide(_l1, approve: true, runDays: 30);
       await s.api.decide(_l1, approve: true);
       await s.api.decide(_l1, approve: false, note: '  ${kListingRejectReasons.first}  ');
       await s.api.decide(_l1, approve: false, note: '😀' * 301);
       await s.api.decide(_l1, approve: false);
-      expect(s.said, List<String>.filled(5, 'POST /admin/listings/$_l1/decision'));
+      await s.api.decide(_l1, approve: false, note: '${' ' * 5}${'😀' * 300}');
+      expect(s.said, List<String>.filled(6, 'POST /admin/listings/$_l1/decision'));
       final List<Object?> bodies = <Object?>[for (final http.Request r in s.requests) jsonDecode(r.body)];
       expect(bodies.sublist(0, 3), <Object>[
         <String, dynamic>{'status': 'approved', 'runDays': 30},
         <String, dynamic>{'status': 'approved', 'runDays': kListingDurationDays},
         <String, dynamic>{'status': 'rejected', 'note': kListingRejectReasons.first},
       ]);
-      expect((bodies[3]! as Map<String, dynamic>)['note'], '😀' * 150, reason: 'each emoji is two units: the 151st crosses 300');
+      expect((bodies[3]! as Map<String, dynamic>)['note'], '😀' * 300, reason: 'each emoji is ONE code point (two UTF-16 units): the 301st crosses 300, and the route counts code points');
       expect(bodies[4], <String, dynamic>{'status': 'rejected', 'note': null});
+      expect((bodies[5]! as Map<String, dynamic>)['note'], '😀' * 300, reason: 'TRIMMED first, then cut: five spaces and 300 emoji send the 300 emoji whole (a direct caller, the takedown, does not trim; review N2)');
     });
   });
 

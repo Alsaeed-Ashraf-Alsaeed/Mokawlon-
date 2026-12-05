@@ -28,7 +28,8 @@ class ListingQueueApi {
   /// page says there may be more.
   static const int pageSize = 50;
 
-  /// H11's note: its route's cap.
+  /// H11's note: its route's cap, in CODE POINTS (`note` maxLength 300, Ajv, which counts code points): the box that writes it ([CodePointLimit] in the refusal dialog) and [decide]'s cut count
+  /// in the same unit.
   static const int noteMax = 300;
 
   /// H10: the listings waiting, oldest first, each as the card draws it — the
@@ -73,11 +74,12 @@ class ListingQueueApi {
 
   /// H11: an approval for its run, which H11 counts from the decision; a
   /// refusal with the note the seller reads — trimmed, cut between characters
-  /// within the route's cap, none when empty. Refused by name: 404
+  /// to at most [noteMax] CODE POINTS (the route's unit; the cut had counted
+  /// UTF-16 units, so a note of 151 to 300 emoji went out as 150), none when empty. Refused by name: 404
   /// `not_found` (no longer there to decide), 403 `forbidden` (no longer
   /// stepped up).
   Future<void> decide(String id, {required bool approve, int runDays = kListingDurationDays, String note = ''}) async {
-    final String cut = cutText(note.trim(), noteMax);
+    final String cut = cutTextToCodePoints(note.trim(), noteMax);
     await _client.postJson(
         '/admin/listings/${Uri.encodeComponent(id)}/decision',
         approve

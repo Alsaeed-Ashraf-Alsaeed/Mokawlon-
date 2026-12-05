@@ -2,6 +2,7 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show TextInputFormatter;
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data/api/public_profile_api.dart' show PublicProfileStore;
@@ -22,6 +23,7 @@ import '../widgets/moderation/queue_history.dart';
 import '../widgets/moderation/queue_person_line.dart';
 import '../widgets/moderator_takedown.dart';
 import '../widgets/reads_again_when_shown.dart';
+import '../widgets/reviews/review_words_limit.dart' show CodePointCounter, CodePointLimit;
 import '../widgets/project_card.dart' show offersCountLabel;
 import '../widgets/quotes/quote_terms.dart' show quoteDaysLabel;
 
@@ -517,9 +519,11 @@ class _ReasonDialogState extends State<_ReasonDialog> {
                 ],
               ),
               SizedBox(height: 10.h),
+              // The note is bounded in CODE POINTS, which is what the route counts (`note` maxLength 300, Ajv): the shared stop and a counter in the same unit, in place of
+              // the field's own `maxLength`, which counts what a reader sees as one letter (a letter typed with its fatha passed it at twice the server's count).
               TextField(
                 controller: _reason,
-                maxLength: ListingQueueApi.noteMax,
+                inputFormatters: const <TextInputFormatter>[CodePointLimit(ListingQueueApi.noteMax)],
                 maxLines: 3,
                 style: TextStyle(fontSize: 13.r),
                 onChanged: (_) {
@@ -529,6 +533,7 @@ class _ReasonDialogState extends State<_ReasonDialog> {
                   errorText: _needsReason ? kListingNeedsReason : null,
                   // Two lines: one clipped the sentence beside the counter (rev22, Q-N1).
                   errorMaxLines: 2,
+                  counter: CodePointCounter(controller: _reason, max: ListingQueueApi.noteMax),
                   hintText: 'يصل هذا النص لصاحب العرض — اشرح ما يجب تعديله',
                   hintStyle: TextStyle(fontSize: 11.5.r, color: AppTheme.textFaint),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(12.r)),
