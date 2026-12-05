@@ -26,7 +26,9 @@
 -- A PROJECT is compared on any live row, not only the three states its door admits: a project that moved on to `inProgress` or `closed` answers 'changed' (409 `state_changed`), where a press with no `seenStatus` still meets the door's 404 `request_reviewable`.
 -- A project a MODERATOR CANCELLED (0533, MC-S2: status `closed`, `cancelled_at`, the mark `cancelled_by_moderator_at`, and `deleted_at` set by the cancel itself) is a row here too, and answers 'changed': the colleague who cancelled it acted, so a press that saw it
 -- `pending` or `open` is `state_changed`, never the door's 404. A project its CUSTOMER withdrew (`deleted_at` and no mark) stays «no row». No queue tab lists a cancelled project (every tab reads `deleted_at IS NULL`), so no caller can have SEEN that state and
--- the route's `seenStatus` set needs no value for it.
+-- the route's `seenStatus` set needs no value for it. ONE exception, the same rule as every other kind (the lead, 5 Dec 2026): the moderator who made the cancel THROUGH THE REQUEST DOOR and sends that refusal again gets 'same' (his press landed, its answer was lost):
+-- the mark is set, `reviewed_by` is he, `reviewed_at` equals the mark (the door writes both from one now()), and he asks for the refusal. The report door's takedown never writes `reviewed_at`, so the key cannot be made true by it, even for the moderator who
+-- approved the project or resolved the report; the only writer of the mark is `project_cancel_by_moderator`, called by the request door and by the report door (the loader has no source for it).
 --
 -- NOTHING ELSE CHANGES: no table, no index (every probe is by primary key, the complaint's by its unique case number), no door is restated, so no door loses a grant. This function is new, so both grant lines are plain: the event trigger
 -- `mokawlon_functions_not_public` strips EXECUTE only from a REPLACED definer. The app role is the only caller; the worker and the read-only login are not.
@@ -35,7 +37,7 @@ CREATE FUNCTION moderation_state_holds(p_kind text, p_key text, p_seen text, p_w
 RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public AS $$
 DECLARE
-  me uuid; s text; by_ uuid; cid uuid; cs complaint_status; act text; note_ text; open_ boolean;
+  me uuid; s text; by_ uuid; cid uuid; cs complaint_status; act text; note_ text; open_ boolean; rev_at timestamptz; mark_ timestamptz;
 BEGIN
   IF NOT app_is_moderator() THEN
     RAISE EXCEPTION 'a queue item''s state is asked by an elevated moderator'
@@ -60,7 +62,7 @@ BEGIN
     WHEN 'ad' THEN
       SELECT status::text, reviewed_by INTO s, by_ FROM sponsored_ads WHERE id = p_key::uuid AND deleted_at IS NULL FOR UPDATE;
     WHEN 'request' THEN
-      SELECT status::text, reviewed_by INTO s, by_ FROM requests WHERE id = p_key::uuid AND (deleted_at IS NULL OR cancelled_by_moderator_at IS NOT NULL) FOR UPDATE;
+      SELECT status::text, reviewed_by, reviewed_at, cancelled_by_moderator_at INTO s, by_, rev_at, mark_ FROM requests WHERE id = p_key::uuid AND (deleted_at IS NULL OR cancelled_by_moderator_at IS NOT NULL) FOR UPDATE;
     WHEN 'report' THEN
       SELECT status::text, resolved_by INTO s, by_ FROM reports WHERE id = p_key::uuid FOR UPDATE;
     WHEN 'verification' THEN
@@ -78,6 +80,16 @@ BEGIN
   IF NOT FOUND THEN RETURN NULL; END IF;
 
   IF p_seen IS NOT NULL AND s = p_seen THEN RETURN 'holds'; END IF;
+
+  -- A project a MODERATOR CANCELLED (only the request branch sets `mark_`). It is `closed`, so no decision of the door ever equals its status: the generic test below could never answer 'same' for it, and the refusal that made it would be
+  -- refused as `changed` when its author sends it again. The request door's cancel writes `reviewed_by = me, reviewed_at = now()` in the very transaction in which `project_cancel_by_moderator` writes the mark from the same now() (0533),
+  -- so the author of THAT cancel is the one for whom all three meet: the mark is set, `reviewed_by` is the caller and `reviewed_at` IS the mark, and the press is the refusal (the decision the door maps to the cancel). The report door's takedown
+  -- cancels through the same function but never writes `reviewed_at` (nor `reviewed_by`: the report target has no actor column), so a project it cancelled carries the earlier approval's review time: the pair never meets, even for the
+  -- moderator who approved it or resolved the report. Any other cancelled row is `changed`: a colleague's cancel, a takedown, or an approval pressed on what the caller cancelled. A NULL in any leg fails the test and falls through to `changed` (the schema audit asks that a parameter compared in a guard say what NULL means: `p_want IS NOT NULL`).
+  IF mark_ IS NOT NULL THEN
+    IF p_want IS NOT NULL AND p_want = 'rejected' AND by_ = me AND rev_at = mark_ THEN RETURN 'same'; END IF;
+    RETURN 'changed';
+  END IF;
 
   IF cid IS NOT NULL THEN
     -- A complaint (only its branch sets `cid`). A CLOSED case passes through whatever it was seen as: the door's `case_closed` and its quiet no-op for the same decision twice keep their order and their sentence (0352, 0527).

@@ -19,7 +19,9 @@ export type ModerationKind = 'listing' | 'property' | 'ad' | 'request' | 'report
  *  - `holds`   it still holds what the moderator saw: go on to the door;
  *  - `changed` it moved: refuse (`state_changed`), write nothing, tell nobody;
  *  - `same`    it moved, it now holds exactly what he asks for, and HE decided it: his earlier press landed and its answer was lost —
- *              answer the door's normal success WITHOUT calling the door (no write, no notice). A colleague's equal decision is `changed`;
+ *              answer the door's normal success WITHOUT calling the door (no write, no notice). A colleague's equal decision is `changed`.
+ *              For a project the refusal of which CANCELLED it (0533, status `closed`), «holds what he asks for» is read from the cancel's own marks
+ *              (migration 0535): the mark is set, `reviewed_by` is he and `reviewed_at` is the mark; a report door's takedown never meets that;
  *  - `none`    no such row (a withdrawn item): go on to the door, which answers its own `unknown` / 404.
  */
 export type ModerationState = 'holds' | 'changed' | 'same' | 'none';

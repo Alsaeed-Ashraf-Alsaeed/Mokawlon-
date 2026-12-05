@@ -145,6 +145,9 @@ export async function decideRequest(
     // (0533, MC-S2)) is refused before the door writes; his own earlier press that landed is answered as done. A project its customer withdrew is
     // «no row» to the helper and meets the door's 404. Inside the savepoint, as the door's own refusals are, and BEFORE request_review's
     // note_required, so a stale press with an empty note is 409 state_changed, never 422.
+    // His own press that landed INCLUDES a refusal that cancelled a published project: the helper reads that cancel's mark beside `reviewed_by` and
+    // `reviewed_at` (migration 0535), so the refusal sent again answers the door's own success below, `announced: 0` as the first answered (a refusal
+    // announces nobody), and nothing is written. A colleague's refusal, a report's takedown and his own approval of what he cancelled are `changed`.
     if (seen !== undefined) {
       const held = await moderationState(tx, 'request', id, seen, { status });
       if (held === 'changed' || held === 'same') {
