@@ -4297,7 +4297,7 @@ The cause is in pathwalk's DATES-2027 section above (review-dates F1). What the 
 
 ## 2026-12-04 — a late press on a queue item is refused by the server in the same step as the write (pathwalk R5, batch Q3-a)
 
-1. **A guard that must be ONE step with the write takes the row lock itself.** `moderation_state_holds` (0533, tentative number) reads the item with
+1. **A guard that must be ONE step with the write takes the row lock itself.** `moderation_state_holds` (0535) reads the item with
    `FOR UPDATE`, on the same table and predicate as the door that writes next, so under READ COMMITTED a late press waits for the colleague's commit and then reads
    HIS status; there is no window between the check and the write, and no lock order inverts because the helper takes the row the door takes first. A helper that only
    read would pass both racers and the second would overwrite the first. Held per kind in the db test (`L`) and over HTTP on every queue: two moderators released

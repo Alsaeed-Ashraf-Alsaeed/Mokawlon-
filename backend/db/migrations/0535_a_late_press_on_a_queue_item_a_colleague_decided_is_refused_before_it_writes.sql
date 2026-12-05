@@ -1,5 +1,5 @@
 -- Up Migration
--- منصة مقاولون — 0533 (pathwalk, pwR5-Q3a): ONE helper, `moderation_state_holds`, that says whether a queue item still holds the state the moderator SAW when he pressed. It is how a late press on an item a colleague already decided is refused before any door writes. It WRITES NOTHING.
+-- منصة مقاولون — 0535 (pathwalk, pwR5-Q3a): ONE helper, `moderation_state_holds`, that says whether a queue item still holds the state the moderator SAW when he pressed. It is how a late press on an item a colleague already decided is refused before any door writes. It WRITES NOTHING.
 -- © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 -- المؤلف: السيد بدير
 --

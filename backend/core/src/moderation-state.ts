@@ -5,7 +5,7 @@
 // THE OWNER, 28 Nov 2026, option (a): a late press on an item a colleague already decided is refused by the server, with no notice to anybody.
 // Each decision door (listing, property, ad, request, report, verification, complaint) calls `moderationState` FIRST, in the same transaction and, where the
 // door has one, INSIDE its own savepoint, so a refusal by name (`moderator_elevated`) maps exactly as the door's own does. The database function
-// `moderation_state_holds` reads the item FOR UPDATE — the row the door locks first — so the check and the write are one step (migration 0533's header has
+// `moderation_state_holds` reads the item FOR UPDATE — the row the door locks first — so the check and the write are one step (migration 0535's header has
 // the whole argument).
 //
 // OPT-IN BY DESIGN (the lead's call, 3 Dec): a caller that sends no `seenStatus` (the paused site, an older build) never reaches this file — every `decideX`

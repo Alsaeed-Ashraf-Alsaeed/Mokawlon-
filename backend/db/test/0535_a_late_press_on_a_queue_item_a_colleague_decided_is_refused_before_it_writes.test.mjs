@@ -2,7 +2,7 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// Tests for `migrations/0533_a_late_press_on_a_queue_item_a_colleague_decided_is_refused_before_it_writes.sql`.
+// Tests for `migrations/0535_a_late_press_on_a_queue_item_a_colleague_decided_is_refused_before_it_writes.sql`.
 //
 // THE OWNER, 28 Nov 2026, option (a): a press on a queue item a colleague already decided is refused by the server; nothing is written and nobody is told. The helper
 // `moderation_state_holds` is what each of the seven doors' core functions asks first. Every case asks THE FUNCTION as the app's login on a live elevation, on rows made
