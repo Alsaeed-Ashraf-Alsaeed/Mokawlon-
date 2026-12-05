@@ -5,6 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../data/amount_box_text.dart';
+import '../../../data/form_number_text.dart' show FormNumberReading, NumberBoxKind, NumberTextProblem, numberBoxSentence, readFormNumber;
+import '../../../data/listings/market_ranges.dart' show kMarketPriceRangeSentence;
 import '../../../data/posted_since.dart';
 import '../../../data/properties/board_filters.dart';
 import '../../../data/properties/board_ranges.dart';
@@ -12,7 +15,9 @@ import '../../../data/properties/property_schema.dart';
 import '../../../data/properties/type_filters.dart';
 import '../../../styles/app_theme.dart';
 import '../filters_count_badge.dart';
+import '../marketplace/form_number_formatter.dart' show FormNumberFormatter;
 import '../place_picker.dart';
+import '../quotes/riyal_amount_box.dart' show RiyalAmountFormatter;
 
 /// The drawer's area block in the ONE type's own words («مساحة الأرض», «مساحة الشقة»), or null when the type is asked
 /// no area ([boardTypeHasArea]: a bed, a parking bay, an advertising board), and the block is hidden. A group, every
@@ -65,8 +70,8 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
 
   late final TextEditingController _priceMin = _field(widget.initial.ranges.priceMin);
   late final TextEditingController _priceMax = _field(widget.initial.ranges.priceMax);
-  late final TextEditingController _areaMin = _field(widget.initial.ranges.areaMin);
-  late final TextEditingController _areaMax = _field(widget.initial.ranges.areaMax);
+  late final TextEditingController _areaMin = _field(widget.initial.ranges.areaMin, grouped: false);
+  late final TextEditingController _areaMax = _field(widget.initial.ranges.areaMax, grouped: false);
   late int? _rooms = widget.initial.ranges.rooms;
   late int? _baths = widget.initial.ranges.baths;
 
@@ -74,8 +79,10 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
   /// section must never hide a filter that is narrowing the board. The area and the rooms are not in it any more.
   late bool _moreOpen = widget.initial.hasBaths || widget.initial.specs.values.containsKey('floors');
 
-  TextEditingController _field(int? value) {
-    final TextEditingController c = TextEditingController(text: value == null ? '' : groupDigits(value));
+  /// A box opened on what is applied. A price box is written grouped («1,250,000», what its formatter writes as a price is typed); an AREA box is
+  /// written in plain digits, because it groups nothing as it is typed and a «1,20» left by a digit deleted from «1,200» would be a held text, not a number.
+  TextEditingController _field(int? value, {bool grouped = true}) {
+    final TextEditingController c = TextEditingController(text: value == null ? '' : (grouped ? groupDigits(value) : '$value'));
     c.addListener(_onTyped);
     return c;
   }
@@ -93,7 +100,32 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
     super.dispose();
   }
 
-  static int? _number(TextEditingController c, int max) => boardWholeNumber(asciiDigits(c.text), max);
+  /// What a PRICE box holds, read the way every box of riyals is read (K1, `readAmountBox`, as the goods drawer's price boxes do): a text it cannot read is kept
+  /// as typed and named, never turned into another number («4,5» was 45, «10.5» was 105, «10.000» was 10,000, and a 12th digit applied a tenth).
+  /// The ceiling is the board's own ([BoardRanges.maxPrice]).
+  AmountBoxReading _priceReading(TextEditingController c) => readAmountBox(c.text, NumberBoxKind.whole, max: BoardRanges.maxPrice);
+
+  /// The price the board is asked for: the reader's own number, and only where the box is READABLE (the reader also gives 10 for «10.000», and sending it is
+  /// the ÷1000). Zero is readable and means no filter, as it always did ([boardWholeNumber] still drops a stored or URL value that is 0 or past the bound).
+  static int? _priceOf(AmountBoxReading r) => r.state == AmountBoxState.readable && r.value! > 0 ? r.value!.toInt() : null;
+
+  /// What an AREA box holds: not riyals, so no unit word is read and no grouping is written, but a whole number all the same, read by the shared reader
+  /// (`readFormNumber(text, NumberBoxKind.whole)`). [problem] is what the reader names («4,5» a mark, «1.2.3» a second point, «10.5» and «10.000» a fraction);
+  /// a lone point has no reading at all and is named as a point. [value] is the number only where there is no problem.
+  ({int? value, NumberTextProblem? problem}) _areaReading(TextEditingController c) {
+    final FormNumberReading r = readFormNumber(c.text, NumberBoxKind.whole);
+    if (r.problem != null) return (value: null, problem: r.problem);
+    final num? n = r.value;
+    if (n == null || !n.isFinite) return (value: null, problem: c.text.trim().isEmpty ? null : NumberTextProblem.point);
+    return (value: n.toInt(), problem: null);
+  }
+
+  /// The area the board is asked for: the reader's number through [boardWholeNumber] (a zero is no filter; a number past [BoardRanges.maxArea] is still dropped
+  /// there, and has no line of its own yet).
+  int? _areaOf(TextEditingController c) {
+    final int? n = _areaReading(c).value;
+    return n == null ? null : boardWholeNumber('$n', BoardRanges.maxArea);
+  }
 
   /// The steps of «عدد الغرف» and «دورات المياه» under the type and the tab picked; none = the chips are not shown
   /// ([boardCountSteps]).
@@ -115,10 +147,10 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
   /// What the fields and chips hold. An area, rooms or bathrooms under a type that has none would match nothing:
   /// [_result]'s copyWith drops them ([boardRangesFor]), the one rule the cubit's tab tap runs too.
   BoardRanges get _typedRanges => BoardRanges(
-        priceMin: _number(_priceMin, BoardRanges.maxPrice),
-        priceMax: _number(_priceMax, BoardRanges.maxPrice),
-        areaMin: _number(_areaMin, BoardRanges.maxArea),
-        areaMax: _number(_areaMax, BoardRanges.maxArea),
+        priceMin: _priceOf(_priceReading(_priceMin)),
+        priceMax: _priceOf(_priceReading(_priceMax)),
+        areaMin: _areaOf(_areaMin),
+        areaMax: _areaOf(_areaMax),
         rooms: _rooms,
         baths: _baths,
       );
@@ -127,17 +159,38 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
 
   /// Plain words, no quotation marks: guillemets around «من» and «إلى» in a right-to-left line
   /// are mirrored and read back to front.
+  /// Only two READABLE boxes can disagree: a held box says its own line ([_priceLine], [_areaLine]) and never feeds this one.
   static String? _spanError(int? min, int? max, String what) =>
       min != null && max != null && min > max ? 'الحد الأدنى $what أكبر من الحد الأعلى' : null;
 
-  String? get _priceError =>
-      _spanError(_number(_priceMin, BoardRanges.maxPrice), _number(_priceMax, BoardRanges.maxPrice), 'للسعر');
+  String? get _priceError => _spanError(_priceOf(_priceReading(_priceMin)), _priceOf(_priceReading(_priceMax)), 'للسعر');
   /// Only while the area is shown: an error in a hidden block would hold «عرض النتائج» shut with nothing to fix.
-  String? get _areaError => _areaLabel == null
-      ? null
-      : _spanError(_number(_areaMin, BoardRanges.maxArea), _number(_areaMax, BoardRanges.maxArea), 'للمساحة');
+  String? get _areaError => _areaLabel == null ? null : _spanError(_areaOf(_areaMin), _areaOf(_areaMax), 'للمساحة');
 
-  bool get _valid => _priceError == null && _areaError == null;
+  /// A price box that holds a text the sheet cannot apply as the number written: the board would be filtered by less than the person typed, or by another
+  /// number, with nothing said.
+  bool get _priceHeld => amountBoxHoldsProblem(_priceReading(_priceMin).state) || amountBoxHoldsProblem(_priceReading(_priceMax).state);
+
+  /// The same of the area boxes, and only while the area is shown (a held text in a block that is not there holds nothing shut).
+  bool get _areaHeld => _areaLabel != null && (_areaReading(_areaMin).problem != null || _areaReading(_areaMax).problem != null);
+
+  bool get _valid => _priceError == null && _areaError == null && !_priceHeld && !_areaHeld;
+
+  /// The line under the price row for a HELD price box, labelled with the box's own name so two held boxes are two lines that say which is which: K1's
+  /// sentence, and for a number past the board's ceiling the range with the board's own (`kMarketPriceRangeSentence`, goods': the property board's ceiling is
+  /// the same 100,000,000,000; K1's own names 100,000,000, false here). Null where the box is blank or readable. Zero is valid (it is no filter).
+  String? _priceLine(String label, AmountBoxReading r) {
+    final String? sentence = r.state == AmountBoxState.overRange ? kMarketPriceRangeSentence : amountBoxSentence(r.state, zeroValid: true);
+    return sentence == null ? null : '$label: $sentence';
+  }
+
+  /// The line under the area row for a HELD area box, in the same shape, labelled «أقل مساحة: » or «أعلى مساحة: »: a fraction in the forms' own words
+  /// («{label}: أدخل رقمًا صحيحًا بلا كسور»), a mark or a second point in the shared reader's ([numberBoxSentence]). Null where the box is blank or readable.
+  String? _areaLine(String label, TextEditingController c) {
+    final NumberTextProblem? problem = _areaReading(c).problem;
+    if (problem == null) return null;
+    return problem == NumberTextProblem.fraction ? '$label: أدخل رقمًا صحيحًا بلا كسور' : numberBoxSentence(problem, NumberBoxKind.whole, label: label);
+  }
 
   void _clearAll() {
     setState(() {
@@ -166,7 +219,12 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
   @override
   Widget build(BuildContext context) {
     final BoardFilters result = _result;
-    final bool canClear = result != result.cleared();
+    // A held text is something to clear too (its box is not an applied filter, so the read ranges alone leave «مسح الكل» dead); an area text only while the
+    // area is shown.
+    final bool canClear = result != result.cleared() ||
+        _priceMin.text.isNotEmpty ||
+        _priceMax.text.isNotEmpty ||
+        (_areaLabel != null && (_areaMin.text.isNotEmpty || _areaMax.text.isNotEmpty));
     return FractionallySizedBox(
       heightFactor: .92,
       child: Padding(
@@ -221,7 +279,7 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
                         SizedBox(height: 14.h),
                         _label('نطاق السعر'),
                         SizedBox(height: 6.h),
-                        _span(_priceMin, _priceMax, 'ريال', 11, _priceError, 'price'),
+                        _priceSpan(),
                       ],
                     ),
                   ),
@@ -229,7 +287,7 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
                 ],
               ),
             ),
-            _footer(result),
+            _footer(),
           ],
         ),
       ),
@@ -273,6 +331,7 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
                 ),
               ),
               TextButton(
+                key: const ValueKey<String>('boardFiltersClear'),
                 onPressed: canClear ? _clearAll : null,
                 child: Text(
                   'مسح الكل',
@@ -290,7 +349,7 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
     );
   }
 
-  Widget _footer(BoardFilters result) {
+  Widget _footer() {
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
@@ -303,7 +362,14 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
         height: 48.h,
         child: ElevatedButton(
           key: const ValueKey<String>('boardFiltersApply'),
-          onPressed: _valid ? () => Navigator.of(context).pop(result) : null,
+          // Read at the press, not from the last build: a field typed into and the button tapped in the same frame would otherwise apply the draft as it stood
+          // before the typing. `_valid` is asked again here for the same reason: it decided only whether the button was DRAWN ready, and a key that makes a box
+          // held (or the pair backwards) can land after that frame, so `_result` would drop the held box and apply the rest, silently.
+          onPressed: _valid
+              ? () {
+                  if (_valid) Navigator.of(context).pop(_result);
+                }
+              : null,
           style: ElevatedButton.styleFrom(
             backgroundColor: AppTheme.accent,
             foregroundColor: Colors.white,
@@ -572,45 +638,97 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
     );
   }
 
-  /// «من» and «إلى», the error under them when «من» is the larger.
-  Widget _span(
-    TextEditingController min,
-    TextEditingController max,
-    String unit,
-    int maxDigits,
-    String? error,
-    String id,
-  ) {
+  /// «من» and «إلى», and under them what is wrong with them: one red line for each box that holds a text the sheet cannot apply (labelled by the box,
+  /// min first, each at its own key `board-{id}-sentence-min` / `-max`), or the one line when «من» is the larger. The two cannot show together: «من above إلى»
+  /// is said only of two readable boxes.
+  Widget _span({
+    required Widget minBox,
+    required Widget maxBox,
+    required String id,
+    required String? error,
+    required String? minLine,
+    required String? maxLine,
+  }) {
+    final TextStyle lineStyle = TextStyle(fontSize: 11.5.r, color: Colors.red.shade700);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Row(
           children: <Widget>[
-            Expanded(child: _numberField(min, 'من', unit, maxDigits, error != null, ValueKey<String>('$id-min'))),
+            Expanded(child: minBox),
             SizedBox(width: 10.w),
-            Expanded(child: _numberField(max, 'إلى', unit, maxDigits, error != null, ValueKey<String>('$id-max'))),
+            Expanded(child: maxBox),
           ],
         ),
         if (error != null) ...<Widget>[
           SizedBox(height: 6.h),
-          Text(error, style: TextStyle(fontSize: 11.5.r, color: Colors.red.shade700)),
+          Text(error, style: lineStyle),
+        ],
+        if (minLine != null) ...<Widget>[
+          SizedBox(height: 6.h),
+          Text(minLine, key: ValueKey<String>('board-$id-sentence-min'), style: lineStyle),
+        ],
+        if (maxLine != null) ...<Widget>[
+          SizedBox(height: 6.h),
+          Text(maxLine, key: ValueKey<String>('board-$id-sentence-max'), style: lineStyle),
         ],
       ],
     );
   }
 
-  Widget _numberField(
-    TextEditingController controller,
-    String hint,
-    String unit,
-    int maxDigits,
-    bool invalid,
-    Key key,
-  ) {
+  /// The price pair: both boxes read by [_priceReading], a held one red with its own line ([_priceLine]).
+  Widget _priceSpan() {
+    final String? minLine = _priceLine('أقل سعر', _priceReading(_priceMin)), maxLine = _priceLine('أعلى سعر', _priceReading(_priceMax));
+    final bool backwards = _priceError != null;
+    return _span(
+      minBox: _priceField(_priceMin, 'من', const ValueKey<String>('price-min'), invalid: backwards || minLine != null),
+      maxBox: _priceField(_priceMax, 'إلى', const ValueKey<String>('price-max'), invalid: backwards || maxLine != null),
+      id: 'price',
+      error: _priceError,
+      minLine: minLine,
+      maxLine: maxLine,
+    );
+  }
+
+  /// The area pair: both boxes read by [_areaReading], a held one red with its own line ([_areaLine]).
+  Widget _areaSpan() {
+    final String? minLine = _areaLine('أقل مساحة', _areaMin), maxLine = _areaLine('أعلى مساحة', _areaMax);
+    final bool backwards = _areaError != null;
+    return _span(
+      minBox: _areaField(_areaMin, 'من', const ValueKey<String>('area-min'), invalid: backwards || minLine != null),
+      maxBox: _areaField(_areaMax, 'إلى', const ValueKey<String>('area-max'), invalid: backwards || maxLine != null),
+      id: 'area',
+      error: _areaError,
+      minLine: minLine,
+      maxLine: maxLine,
+    );
+  }
+
+  /// The look of the sheet's number boxes: a hint, the unit after the number, and a red border while [invalid].
+  InputDecoration _boxDecoration(String hint, String unit, bool invalid) {
     final OutlineInputBorder border = OutlineInputBorder(
       borderRadius: BorderRadius.circular(12.r),
       borderSide: BorderSide(color: invalid ? Colors.red.shade400 : AppTheme.border),
     );
+    return InputDecoration(
+      isDense: true,
+      hintText: hint,
+      hintTextDirection: TextDirection.rtl,
+      suffixText: unit,
+      suffixStyle: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
+      contentPadding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 11.h),
+      border: border,
+      enabledBorder: border,
+      focusedBorder: border.copyWith(
+        borderSide: BorderSide(color: invalid ? Colors.red.shade400 : AppTheme.accent, width: 1.4),
+      ),
+    );
+  }
+
+  /// A box of whole riyals (K1, as the goods drawer's price boxes): never refuses a key and has no length limit, groups a text it can read cleanly as it is
+  /// typed («4500» is «4,500»), and KEEPS a text it cannot read as typed so [_priceLine] can name it. The digits of every script and «٫» are folded to 0-9
+  /// and «.» one for one.
+  Widget _priceField(TextEditingController controller, String hint, Key key, {required bool invalid}) {
     return TextField(
       key: key,
       controller: controller,
@@ -618,21 +736,26 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
       textInputAction: TextInputAction.done,
       textDirection: TextDirection.ltr,
       textAlign: TextAlign.left,
-      inputFormatters: <TextInputFormatter>[GroupedDigitsFormatter(maxDigits)],
+      inputFormatters: const <TextInputFormatter>[RiyalAmountFormatter()],
       style: TextStyle(fontSize: 13.r),
-      decoration: InputDecoration(
-        isDense: true,
-        hintText: hint,
-        hintTextDirection: TextDirection.rtl,
-        suffixText: unit,
-        suffixStyle: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
-        contentPadding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 11.h),
-        border: border,
-        enabledBorder: border,
-        focusedBorder: border.copyWith(
-          borderSide: BorderSide(color: invalid ? Colors.red.shade400 : AppTheme.accent, width: 1.4),
-        ),
-      ),
+      decoration: _boxDecoration(hint, 'ريال', invalid),
+    );
+  }
+
+  /// A box of whole square metres, the way the forms' number boxes read a whole number (`FormNumberFormatter` with `keepsMarks`, `readFormNumber`): the digits
+  /// of every script and «٫» are read, a text it cannot read (a mark, a second point, a fraction) is KEPT as typed so [_areaLine] can name it, and a text
+  /// with no reading at all (a letter) is refused whole, as every form's number box does. It writes no grouping.
+  Widget _areaField(TextEditingController controller, String hint, Key key, {required bool invalid}) {
+    return TextField(
+      key: key,
+      controller: controller,
+      keyboardType: TextInputType.number,
+      textInputAction: TextInputAction.done,
+      textDirection: TextDirection.ltr,
+      textAlign: TextAlign.left,
+      inputFormatters: <TextInputFormatter>[FormNumberFormatter(places: 3, maxLength: 12, keepsMarks: true)],
+      style: TextStyle(fontSize: 13.r),
+      decoration: _boxDecoration(hint, 'م²', invalid),
     );
   }
 
@@ -640,7 +763,7 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
   Widget _areaBlock() {
     final String? areaLabel = _areaLabel;
     if (areaLabel == null) return const SizedBox.shrink();
-    return _block(areaLabel, Icons.square_foot_rounded, _span(_areaMin, _areaMax, 'م²', 7, _areaError, 'area'));
+    return _block(areaLabel, Icons.square_foot_rounded, _areaSpan());
   }
 
   /// «عدد الغرف» in the type's own words and steps; nothing when no type here is asked a room count ([boardCountSteps]).
