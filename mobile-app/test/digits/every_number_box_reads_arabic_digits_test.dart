@@ -335,6 +335,7 @@ void main() {
       // Only the keyboard, only the formatters, an `async` method, a local function inside a method (the innermost one that hands a parameter over is named).
       expect(inner('Widget a(TextInputType kb) => TextField(keyboardType: kb ?? TextInputType.text);').forwarderGap(CONVERTERS), contains('`kb`'));
       expect(inner('Widget a(List<TextInputFormatter>? f) => TextField(inputFormatters: <TextInputFormatter>[...?f]);').forwarderGap(CONVERTERS), contains('`f`'));
+      expect(inner('Widget a(List<TextInputFormatter> f) => TextField(inputFormatters: <TextInputFormatter>[...f]);').forwarderGap(CONVERTERS), contains('`f`'), reason: 'a plain spread');
       expect(inner('Future<Widget> a(List<TextInputFormatter> f) async { return TextField(inputFormatters: f); }').forwarderGap(CONVERTERS), contains('`a`'));
       expect(
           inner('''
@@ -445,6 +446,85 @@ void main() {
           lib: <String, String>{'a.dart': decl.replaceAll('_box', 'box')}, forwarders: <String>['a.dart::box']);
       expect(publicCalls.map((InputCall c) => c.constructor), <String>['box']);
       expect(publicCalls.single.gap(CONVERTERS, fraction: FRACTION_CONVERTERS), contains('names no converter'));
+    });
+
+    test('a name in a BRANCH of the keyboard or the formatters is read through its declaration, not only a value that is one bare name (review plant R9)', () {
+      const String latin = 'const LatinDigitsFormatter()';
+      const String ascii = 'FilteringTextInputFormatter.digitsOnly';
+      String flagClass(String consts, {String box = 'TextField(keyboardType: digits ? _numKeys : TextInputType.text, inputFormatters: digits ? _digitsList : null)'}) => '''
+        $consts
+        class FlagBox extends StatelessWidget {
+          const FlagBox({super.key, this.digits = false});
+          final bool digits;
+          Widget build(BuildContext context) => $box;
+        }
+        Widget use() => FlagBox(digits: true);
+      ''';
+      InputCall boxOf(String src) => scan(src).singleWhere((InputCall c) => c.constructor == 'TextField');
+      // The plant: a flag that only PICKS the branch, the number keyboard and the filter held in named constants, called with `digits: true`.
+      final InputCall plant = boxOf(flagClass('''
+        const TextInputType _numKeys = TextInputType.number;
+        final List<TextInputFormatter> _digitsList = <TextInputFormatter>[$ascii];
+      '''));
+      expect(plant.isNumberBox, isTrue, reason: 'the keyboard is `_numKeys` in one branch: read through its declaration');
+      expect(plant.gap(CONVERTERS, fraction: FRACTION_CONVERTERS), contains('names no converter'));
+      expect(plant.wrapperGap(CONVERTERS), isNull, reason: 'the flag only picks the branch: it is not a field handed through, the box itself is judged');
+      // The converter is in the constant: first (green), after the filter (a gap), behind another constant (read through both).
+      expect(
+          boxOf(flagClass('const TextInputType _numKeys = TextInputType.number; final List<TextInputFormatter> _digitsList = <TextInputFormatter>[$latin, $ascii];'))
+              .gap(CONVERTERS, fraction: FRACTION_CONVERTERS),
+          isNull);
+      expect(
+          boxOf(flagClass('const TextInputType _numKeys = TextInputType.number; final List<TextInputFormatter> _digitsList = <TextInputFormatter>[$ascii, $latin];'))
+              .gap(CONVERTERS, fraction: FRACTION_CONVERTERS),
+          contains('AFTER an ASCII-only filter'));
+      expect(
+          boxOf(flagClass('''
+            const TextInputType _keys = TextInputType.number;
+            const TextInputType _numKeys = _keys;
+            final List<TextInputFormatter> _digitsList = <TextInputFormatter>[$ascii];
+          ''')).isNumberBox,
+          isTrue,
+          reason: 'a constant held in a constant is followed');
+      expect(
+          boxOf(flagClass('const TextInputType _numKeys = TextInputType.number; final List<TextInputFormatter> _digitsList = <TextInputFormatter>[...?extra, $ascii];'))
+              .gap(CONVERTERS, fraction: FRACTION_CONVERTERS),
+          contains('names no converter'),
+          reason: 'a spread of a name does not hide the filter behind it');
+      // A name in a branch of a `??`, and the other branch of the ternary.
+      expect(
+          boxOf(flagClass('const TextInputType _numKeys = TextInputType.number;',
+                  box: 'TextField(keyboardType: digits ? TextInputType.text : _numKeys, inputFormatters: <TextInputFormatter>[$ascii])'))
+              .gap(CONVERTERS, fraction: FRACTION_CONVERTERS),
+          contains('names no converter'));
+      // The fraction: a keyboard constant that takes a point needs a converter that reads «٫».
+      expect(
+          boxOf(flagClass('''
+            const TextInputType _numKeys = TextInputType.numberWithOptions(decimal: true);
+            final List<TextInputFormatter> _digitsList = <TextInputFormatter>[$latin];
+          ''')).gap(CONVERTERS, fraction: FRACTION_CONVERTERS),
+          contains('takes a fraction'));
+      // NOT a number box: the constants hold a text keyboard and a length limit.
+      expect(
+          boxOf(flagClass('''
+            const TextInputType _numKeys = TextInputType.multiline;
+            final List<TextInputFormatter> _digitsList = <TextInputFormatter>[LengthLimitingTextInputFormatter(40)];
+          ''')).isNumberBox,
+          isFalse);
+      // The same flag on a FUNCTION, and a `kName` constant declared in another file.
+      expect(
+          boxOf('''
+            const TextInputType _numKeys = TextInputType.number;
+            final List<TextInputFormatter> _digitsList = <TextInputFormatter>[$ascii];
+            Widget _flagBox(TextEditingController c, {bool digits = false}) =>
+                TextField(controller: c, keyboardType: digits ? _numKeys : TextInputType.text, inputFormatters: digits ? _digitsList : null);
+          ''').gap(CONVERTERS, fraction: FRACTION_CONVERTERS),
+          contains('names no converter'));
+      final InputCall other = inputCallsIn('x.dart', 'Widget a(bool d) => TextField(keyboardType: d ? kNumKeys : TextInputType.text, inputFormatters: d ? kDigits : null);',
+              lib: <String, String>{'consts.dart': 'const TextInputType kNumKeys = TextInputType.number;\nfinal List<TextInputFormatter> kDigits = <TextInputFormatter>[$ascii];'})
+          .single;
+      expect(other.isNumberBox, isTrue);
+      expect(other.gap(CONVERTERS, fraction: FRACTION_CONVERTERS), contains('names no converter'));
     });
 
     test('a wrapper call is a box and a wrapper\'s own declaration is not; a hint that shows a number makes a plain text box a number box', () {

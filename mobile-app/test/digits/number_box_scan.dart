@@ -684,7 +684,9 @@ String _withoutConditions(String code) {
 /// picks the value, it is not the value). `member` is true for `widget.x` / `this.x`, a field and not a parameter.
 List<({String name, bool member})> _valueNames(String expr) {
   final Lexed e = lex(expr);
-  final String code = _withoutConditions(String.fromCharCodes(<int>[for (int i = 0; i < e.text.length; i++) e.inString[i] ? 0x20 : e.text.codeUnitAt(i)]));
+  // A spread (`...base`, `...?extra`) is the list it spreads: its dots are blanked, or the name behind them reads as a member access.
+  final String code = _withoutConditions(String.fromCharCodes(<int>[for (int i = 0; i < e.text.length; i++) e.inString[i] ? 0x20 : e.text.codeUnitAt(i)]))
+      .replaceAll('...', '   ');
   return <({String name, bool member})>[
     for (final RegExpMatch id in RegExp(r'(?<![\w$.])((?:widget|this)\s*\.\s*)?([A-Za-z_]\w*)\b').allMatches(code))
       if (!_insideCall(code, id.start)) (name: id.group(2)!, member: id.group(1) != null),
@@ -890,19 +892,27 @@ bool _insideCall(String code, int offset) {
   return (owner: null, fields: const <String>[]);
 }
 
-/// [expr], and when it is one bare name (`_priceFormatters`, `keys`, `widget.formatters`), what that name is set to in the same file, or, for a `kName`
-/// constant, in any lib file.
-String _resolve(String expr, Lexed l, Map<String, String> lib) {
-  final RegExpMatch? id = RegExp(r'^(?:this\.|widget\.)?([A-Za-z_]\w*)$').firstMatch(expr.trim());
-  if (id == null) return expr;
-  final String name = id.group(1)!;
-  List<String> decls = declarationsOf(l, name);
-  if (decls.isEmpty && RegExp(r'^k[A-Z]').hasMatch(name)) {
-    for (final String other in lib.values) {
-      if (!other.contains(name)) continue;
-      decls = declarationsOf(lex(other), name);
-      if (decls.isNotEmpty) break;
+/// [expr], and what EVERY name in a value position of it is set to (`_valueNames`: a branch of a ternary or a `??`, an element or a spread of a list; not a
+/// ternary's condition, not a call's argument) in the same file, or, for a `kName` constant, in any lib file. So `digits ? _numKeys : TextInputType.text` and
+/// `inputFormatters: digits ? _digitsList : null` are read through `_numKeys` and `_digitsList`, not only a value that is one bare name (`keys`,
+/// `_priceFormatters`, `widget.formatters`). A declaration is read the same way, so a constant held in a constant is followed (three levels).
+String _resolve(String expr, Lexed l, Map<String, String> lib, {int depth = 3, Set<String>? seen}) {
+  final Set<String> done = seen ?? <String>{};
+  final StringBuffer out = StringBuffer(expr);
+  for (final ({String name, bool member}) n in _valueNames(expr)) {
+    if (!done.add(n.name)) continue;
+    List<String> decls = declarationsOf(l, n.name);
+    if (decls.isEmpty && RegExp(r'^k[A-Z]').hasMatch(n.name)) {
+      for (final String other in lib.values) {
+        if (!other.contains(n.name)) continue;
+        decls = declarationsOf(lex(other), n.name);
+        if (decls.isNotEmpty) break;
+      }
+    }
+    for (final String decl in decls) {
+      out.write(' ');
+      out.write(depth > 0 ? _resolve(decl, l, lib, depth: depth - 1, seen: done) : decl);
     }
   }
-  return '$expr ${decls.join(' ')}';
+  return out.toString();
 }
