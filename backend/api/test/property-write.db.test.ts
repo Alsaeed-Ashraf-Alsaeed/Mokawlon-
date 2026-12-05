@@ -1174,3 +1174,272 @@ describe("a publisher's sixth waiting advert waits (the app's cap of five, 0388)
     }
   });
 });
+
+// ---------------------------------------------------------------------------------------
+// pwR5-PROPNUM (server) — a fraction in a whole-number question of a property is refused by name, and a price below a halala is a 400.
+//
+// Goods landed `FilterOptions.wholeIntegers` for its own two doors (listing-spec-whole.db.test.ts, request-spec-whole.db.test.ts); this is the
+// property's. What is held, each through the door it names, written the way production writes it (POST and PUT through the routes as a signed-in
+// owner with three photographs) and read the way each person reads it:
+//   * CREATE and EDIT answer `400 {error:{code:'spec_not_whole', field:<the question's key>}}` for a fraction in an `integer` question
+//     (`bathrooms`, `kitchens`, `rooms`), as a JSON number or a numeric string, name the FIRST such key in the sender's order, and leave NO row
+//     (a create) or the row byte for byte as it was (an edit) and NO notice behind;
+//   * THE NOTICE PROOF IS NOT VACUOUS. A moderator is told of a property by a digest deduped per moderator by title, 15 minutes and UNREAD
+//     (0509), and of an edit that sends an approved one back by a notice that is never deduped (0507, `v_back`). Each refused arm CLEARS the
+//     moderator's inbox, asserts it empty, refuses, and asserts it still empty; after the refusals a valid write of the same body shows the very
+//     notice the refusal would have caused (exactly one digest on a create; exactly one «عقار أُعيد إرساله للمراجعة» on an edit of an approved
+//     property), so «told nobody» is not green because the trigger was asleep. Read from the moderator's `notifications`, never in ETL mode;
+//   * a whole number is kept, a `decimal` question keeps its fraction, an out-of-range fraction is the silent drop it always was;
+//   * EVERY READER still answers a fraction already stored (a refused reader would answer a read of a stored row with `400 spec_not_whole`):
+//     the public page, the owner's own copy and the moderator's queue. A COUNT question (`bathrooms`, `rooms`, `floors`, `bedrooms`) is the
+//     exception on what is SHOWN, not on what is answered: `withPublishedCounts` publishes the generated column, which is NULL for a fraction
+//     («a fraction is no count», room-count-cases.json), so the page and the queue leave the key out and the owner's copy, which reads the raw
+//     `specs`, shows 2.5. A question that is no count (`kitchens`) is shown with its fraction on all three;
+//   * the price: `0.004` rounds to `0.00` in `numeric(15,2)` and failed `properties_price_check` as a 500; the schema's floor is now the smallest
+//     price the column keeps, `0.01` (`minimum`, not `multipleOf`: that refuses 0.07 and 19.99 over doubles).
+//
+// Every value, key and title is written out here by hand, never read from the constant under test.
+
+const MODERATOR = '+966552170074';   // declared in backend/etl/fixtures/known-numbers.txt
+const DIGEST = 'عقارات جديدة بانتظار المراجعة';
+const BACK = 'عقار أُعيد إرساله للمراجعة';
+let mod: { id: string; headers: Record<string, string> } | null = null;
+
+async function cleanModerator(): Promise<void> {
+  await owner!.query(
+    "DELETE FROM rate_limits WHERE key IN (SELECT id::text FROM accounts WHERE phone = $1) OR key = $1 OR key = '127.0.0.1'", [MODERATOR]);
+  await owner!.query('DELETE FROM otp_requests WHERE phone = $1', [MODERATOR]);
+  // A moderator's row is the loader's to delete (the guard on `moderators`); the account goes with it.
+  await owner!.query('BEGIN');
+  try {
+    await owner!.query("SELECT set_config('app.role', 'etl', true)");
+    await owner!.query('DELETE FROM moderators WHERE account_id IN (SELECT id FROM accounts WHERE phone = $1)', [MODERATOR]);
+    await owner!.query('DELETE FROM accounts WHERE phone = $1', [MODERATOR]);
+    await owner!.query('COMMIT');
+  } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+}
+
+const wire = (field: string) => ({ error: { code: 'spec_not_whole', field } });
+/** The photograph limit is 100 an hour per account and the file above has spent most of it: these tests start from a fresh hour (as `clean()` does). */
+const freshHour = () => owner!.query('DELETE FROM rate_limits WHERE key = $1', [me.id]);
+const put = (app: ReturnType<typeof buildServer>, id: string, payload: object) =>
+  app.inject({ method: 'PUT', url: `/api/v1/properties/${id}`, payload, headers: me.headers });
+const ownRows = async () => Number((await owner!.query('SELECT count(*) AS n FROM properties WHERE owner_id = $1', [me.id])).rows[0].n);
+/** The moderator's whole inbox, every type, by title. A clean count: the moderator's notices are deleted first and asserted empty. */
+const told = async () => (await owner!.query(
+  'SELECT title FROM notifications WHERE account_id = $1 ORDER BY created_at, id', [mod!.id])).rows.map((r) => r.title as string);
+const clearMod = async () => {
+  await owner!.query('DELETE FROM notifications WHERE account_id = $1', [mod!.id]);
+  assert.deepEqual(await told(), [], 'the moderator\'s inbox was not emptied');
+};
+/** The whole row as JSON, and its photographs in order: a refused edit leaves both exactly as they were. */
+const snapshot = async (id: string) => ({
+  row: (await owner!.query('SELECT to_jsonb(p.*) AS row FROM properties p WHERE p.id = $1', [id])).rows[0].row,
+  photos: (await owner!.query('SELECT ordinal, upload_id FROM property_images WHERE property_id = $1 ORDER BY ordinal', [id])).rows,
+});
+const storedSpecs = async (id: string) => (await owner!.query('SELECT specs FROM properties WHERE id = $1', [id])).rows[0].specs;
+const storedPrice = async (id: string) => (await owner!.query('SELECT price::text AS price FROM properties WHERE id = $1', [id])).rows[0].price as string | null;
+
+/** A villa for sale written the way the app writes it, and approved at once (a create counts toward the owner's five waiting adverts). */
+async function madeProperty(
+  app: ReturnType<typeof buildServer>, specs: Record<string, unknown>, over: Record<string, unknown> = {},
+): Promise<{ id: string; pics: string[] }> {
+  const pics = await three(app);
+  const r = await post(app, await draft(pics, { specs, ...over }));
+  assert.equal(r.statusCode, 200, `the create was refused: ${r.body}`);
+  await approveInDb(r.json().id);
+  return { id: r.json().id as string, pics };
+}
+
+describe('a fraction in a whole-number question of a property (pwR5-PROPNUM, server)', () => {
+  before(async () => {
+    if (!pool || !owner) return;
+    await cleanModerator();
+    const first = buildServer({ probes: [], keys: [], auth, tx: pool, db: pool, store });
+    try {
+      const id = (await owner.query(
+        `INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'مشرف', true) RETURNING id`, [MODERATOR])).rows[0].id as string;
+      await first.inject({ method: 'POST', url: '/api/v1/auth/otp/request', payload: { phone: MODERATOR }, headers: APP });
+      const signed = (await first.inject({
+        method: 'POST', url: '/api/v1/auth/otp/verify', payload: { phone: MODERATOR, code: sent.get(MODERATOR) }, headers: APP })).json();
+      mod = { id, headers: { ...APP, authorization: `Bearer ${signed.accessToken}` } };
+      // A moderator, and a step-up on THIS session: the queue is behind the `elevated` guard.
+      await owner.query('INSERT INTO moderators (account_id) VALUES ($1)', [id]);
+      const session = (await owner.query(
+        'SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [id])).rows[0].id;
+      await owner.query(
+        "INSERT INTO moderator_elevations (account_id, session_id, expires_at) VALUES ($1, $2, now() + interval '1 hour')", [id, session]);
+    } finally { await first.close(); }
+  });
+  after(async () => { if (owner && pool) await cleanModerator(); mod = null; });
+  beforeEach(async () => { if (owner && me) await freshHour(); });
+
+  test('CREATE: refused by name, no row and no notice; then the same body with a whole number writes, and the moderator is told once', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      const pics = await three(app);
+      await clearMod();
+      const before = await ownRows();
+      for (const [specs, field] of [
+        [{ bathrooms: 2.5 }, 'bathrooms'],
+        [{ bathrooms: '2.5' }, 'bathrooms'],
+        [{ rooms: 4, bathrooms: 2.5 }, 'bathrooms'],
+        [{ kitchens: 1.5 }, 'kitchens'],
+        [{ rooms: 3.5 }, 'rooms'],
+        [{ kitchens: 1.5, bathrooms: 2.5 }, 'kitchens'],
+        [{ bathrooms: 2.5, kitchens: 1.5 }, 'bathrooms'],
+      ] as [Record<string, unknown>, string][]) {
+        const res = await post(app, await draft(pics, { specs }));
+        assert.equal(res.statusCode, 400, `${JSON.stringify(specs)}: ${res.body}`);
+        assert.deepEqual(res.json(), wire(field), `${JSON.stringify(specs)}: the wire body`);
+      }
+      assert.equal(await ownRows(), before, 'a refused create left a row');
+      assert.deepEqual(await told(), [], 'a refused create told the moderator');
+      // THE POSITIVE CONTROL, on the same trigger and the same body but whole: one digest, so the silence above was the refusal's.
+      const ok = await post(app, await draft(pics, { specs: { rooms: 4, bathrooms: 2 } }));
+      assert.equal(ok.statusCode, 200, ok.body);
+      assert.equal(await ownRows(), before + 1);
+      assert.deepEqual(await told(), [DIGEST], 'CONTROL: a created property must tell the moderator exactly once, or «told nobody» above proves nothing');
+      assert.deepEqual(await storedSpecs(ok.json().id), { rooms: 4, bathrooms: 2 });
+    } finally { await app.close(); }
+  });
+
+  test('EDIT of an approved property: refused by name, the row byte for byte as it was, nobody told; then a whole-number edit writes and sends it back for review, told once', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      const prop = await madeProperty(app, { rooms: 4, bathrooms: 2 });
+      await clearMod();
+      const was = await snapshot(prop.id);
+      assert.equal(was.row.status, 'approved');
+      assert.equal(was.photos.length, 3, 'the fixture has no photographs, so the byte-for-byte comparison would leave them out');
+      for (const [specs, field] of [
+        [{ rooms: 4, bathrooms: 2.5 }, 'bathrooms'],
+        [{ rooms: 4, bathrooms: '2.5' }, 'bathrooms'],
+        [{ kitchens: 1.5 }, 'kitchens'],
+        [{ kitchens: 1.5, bathrooms: 2.5 }, 'kitchens'],
+      ] as [Record<string, unknown>, string][]) {
+        const res = await put(app, prop.id, await draft(prop.pics, { title: 'فيلا واسعة بعد التعديل', price: 1750000, specs }));
+        assert.equal(res.statusCode, 400, `${JSON.stringify(specs)}: ${res.body}`);
+        assert.deepEqual(res.json(), wire(field), `${JSON.stringify(specs)}: the wire body`);
+      }
+      assert.deepEqual(await snapshot(prop.id), was, 'a refused edit changed the row or its photographs');
+      assert.deepEqual(await told(), [], 'a refused edit told the moderator');
+      // THE POSITIVE CONTROL: the same edit, whole. An approved property that changes goes back to the queue and says so, never deduped.
+      const ok = await put(app, prop.id, await draft(prop.pics, { title: 'فيلا واسعة بعد التعديل', price: 1750000, specs: { rooms: 4, bathrooms: 3 } }));
+      assert.equal(ok.statusCode, 200, ok.body);
+      assert.equal(ok.json().status, 'pending');
+      const now = await snapshot(prop.id);
+      assert.deepEqual([now.row.title, now.row.status, now.row.specs], ['فيلا واسعة بعد التعديل', 'pending', { rooms: 4, bathrooms: 3 }]);
+      assert.deepEqual(await told(), [BACK], 'CONTROL: an edit that sends an approved property back must tell the moderator exactly once, or «told nobody» above proves nothing');
+    } finally { await app.close(); }
+  });
+
+  test('a whole number is kept however it is written; a `decimal` question keeps its fraction; an out-of-range fraction is dropped, not refused', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      // The controls are the catalogue's own words, read from the database and not assumed.
+      const kinds = (await owner!.query(
+        `SELECT key, kind, min_value, max_value FROM spec_fields WHERE catalogue = 'property' AND owner_key = 'villa'
+          AND key IN ('bathrooms', 'kitchens', 'builtArea') ORDER BY key`)).rows;
+      assert.deepEqual(kinds.map((k) => [k.key, k.kind, Number(k.min_value), Number(k.max_value)]), [
+        ['bathrooms', 'integer', 0, 100], ['builtArea', 'decimal', 1, 10000000], ['kitchens', 'integer', 0, 20]]);
+      const whole = await madeProperty(app, { bathrooms: 2, kitchens: '3.0' });
+      assert.deepEqual(await storedSpecs(whole.id), { bathrooms: 2, kitchens: 3 }, '2 and \'3.0\' are whole numbers');
+      const decimal = await madeProperty(app, { builtArea: 320.5 });
+      assert.deepEqual(await storedSpecs(decimal.id), { builtArea: 320.5 }, 'a decimal question lost its fraction');
+      // Range first: 20.5 and -0.5 are outside 0..20, so they are the silent drop they always were (200, the key gone).
+      for (const out of [20.5, -0.5]) {
+        const dropped = await madeProperty(app, { bathrooms: 2, kitchens: out });
+        assert.deepEqual(await storedSpecs(dropped.id), { bathrooms: 2 }, `${out} was kept, or refused, or took the neighbouring answer with it`);
+      }
+      // And the edge inside the range IS refused: 19.5.
+      const edge = await post(app, await draft(await three(app), { specs: { kitchens: 19.5 } }));
+      assert.deepEqual([edge.statusCode, edge.json()], [400, wire('kitchens')]);
+    } finally { await app.close(); }
+  });
+
+  test('EVERY READER answers a fraction already stored: the public page, the owner\'s own copy and the moderator\'s queue (never a 400 spec_not_whole)', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      // What an older writer stored: put straight in by the owner role, as the loader writes `specs` verbatim. `bathrooms` is a COUNT question
+      // (the page publishes the generated column, NULL for a fraction) and `kitchens` is not, so one stored fraction is left out of the page and
+      // the queue and the other is shown, and the owner's copy shows both.
+      const fraction = { rooms: 4, bathrooms: 2.5, kitchens: 1.5 };
+      const live = await madeProperty(app, { rooms: 4, bathrooms: 2, kitchens: 1 });
+      await owner!.query('UPDATE properties SET specs = $2::jsonb WHERE id = $1', [live.id, JSON.stringify(fraction)]);
+      await approveInDb(live.id); // a change to an approved property sends it back to the queue, even by the owner role
+      assert.deepEqual(await storedSpecs(live.id), fraction, 'the fixture did not store the fraction, so the readers below judge nothing');
+      const page = await app.inject({ method: 'GET', url: `/api/v1/properties/${live.id}`, headers: APP });
+      assert.equal(page.statusCode, 200, page.body);
+      assert.deepEqual(page.json().specs, { rooms: 4, kitchens: 1.5 },
+        'the public page refused or rewrote a stored fraction (the count question `bathrooms` is left out: a fraction is no count)');
+      const mine = await app.inject({ method: 'GET', url: `/api/v1/me/properties/${live.id}`, headers: me.headers });
+      assert.equal(mine.statusCode, 200, mine.body);
+      assert.deepEqual(mine.json().specs, fraction, 'the owner\'s own copy refused or rewrote a stored fraction');
+      // The queue, for a property still waiting: made by the route (so it is pending), then the fraction put in.
+      const waiting = await post(app, await draft(await three(app), { specs: { rooms: 4, bathrooms: 2, kitchens: 1 } }));
+      assert.equal(waiting.statusCode, 200, waiting.body);
+      const id = waiting.json().id as string;
+      await owner!.query('UPDATE properties SET specs = $2::jsonb WHERE id = $1', [id, JSON.stringify(fraction)]);
+      for (const tab of ['', '?status=all&limit=50']) {
+        const q = await app.inject({ method: 'GET', url: `/api/v1/admin/properties${tab}`, headers: mod!.headers });
+        assert.equal(q.statusCode, 200, `the queue${tab}: ${q.body}`);
+        const row = (q.json().items as { id: string; specs: unknown }[]).find((x) => x.id === id);
+        assert.ok(row, `the queue${tab} does not list the waiting property`);
+        assert.deepEqual(row.specs, { rooms: 4, kitchens: 1.5 }, `the queue${tab} refused or rewrote a stored fraction`);
+      }
+    } finally { await app.close(); }
+  });
+
+  test('THE POSITION, documented: the check runs after the catalogue\'s own refusals, so a body that is also an unknown city answers that 409', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      const res = await post(app, await draft(await three(app), { cityId: 32000, specs: { bathrooms: 2.5 } }));
+      assert.deepEqual([res.statusCode, res.json().error], [409, { code: 'conflict', reason: 'unknown_city', field: 'cityId' }]);
+    } finally { await app.close(); }
+  });
+});
+
+describe('the price floor of a property is a halala (pwR5-PROPNUM, server)', () => {
+  beforeEach(async () => { if (owner && me) await freshHour(); });
+  test('a price below 0.01 is `400 validation_failed` naming `/price`, on a create and on an edit; the prices a halala-keeping column can hold pass', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      const pics = await three(app);
+      const before = await ownRows();
+      for (const price of [0.004, 0.0099, 0.005, 0, -1]) {
+        const res = await post(app, await draft(pics, { price }));
+        assert.equal(res.statusCode, 400, `${price}: ${res.body}`);
+        assert.equal(res.json().error.code, 'validation_failed');
+        assert.ok((res.json().error.issues as string[]).some((i) => i.startsWith('/price ')), `${price}: the 400 does not name /price: ${res.body}`);
+      }
+      assert.equal(await ownRows(), before, 'a refused create left a row');
+      // The floor's own words, and nothing more than the floor: a smaller number is refused, 0.01 is not.
+      assert.deepEqual((await post(app, await draft(pics, { price: 0.004 }))).json(), { error: { code: 'validation_failed', issues: ['/price must be >= 0.01'] } });
+      const prop = await madeProperty(app, { rooms: 4 }, { price: 1800000 });
+      const was = await snapshot(prop.id);
+      const edit = await put(app, prop.id, await draft(prop.pics, { title: 'فيلا واسعة بعد التعديل', price: 0.004 }));
+      assert.equal(edit.statusCode, 400, edit.body);
+      assert.deepEqual(edit.json(), { error: { code: 'validation_failed', issues: ['/price must be >= 0.01'] } });
+      assert.deepEqual(await snapshot(prop.id), was, 'a refused edit changed the row');
+      // What passes, stored as the column keeps it: a halala, the prices a `multipleOf: 0.01` refuses over doubles (0.07, 19.99), a third decimal
+      // the column rounds (4500.456 is 4500.46: never a 500), the ceiling, and no price at all (null is unpriced: not a price, and not a refusal).
+      for (const [price, stored] of [
+        [0.01, '0.01'], [0.07, '0.07'], [19.99, '19.99'], [4500.46, '4500.46'], [4500.456, '4500.46'], [100000000000, '100000000000.00'], [null, null],
+      ] as [number | null, string | null][]) {
+        const ok = await madeProperty(app, { rooms: 4 }, { price });
+        assert.equal(await storedPrice(ok.id), stored, `${price}`);
+      }
+      // The same floor on an edit that is valid: the price changes and the property goes back for review.
+      const dearer = await put(app, prop.id, await draft(prop.pics, { title: 'فيلا واسعة بعد التعديل', price: 0.07 }));
+      assert.equal(dearer.statusCode, 200, dearer.body);
+      assert.equal(await storedPrice(prop.id), '0.07');
+    } finally { await app.close(); }
+  });
+});
