@@ -264,6 +264,16 @@ class _MilestoneSheetState extends State<MilestoneSheet> {
         errors['amount'] = said;
       }
       _errors = errors;
+      _failure = null;
+    });
+  }
+
+  /// An edit of the title or of the details (offrw MONEY B2b): the refusal the send said about that input goes with the text it was about, and so does the foot line
+  /// («لم تغيّر شيئًا في المرحلة», a 409's), which was about the values that were sent. No live check of the title or the details: the next send says their sentences.
+  void _onTextChanged(String input) {
+    setState(() {
+      _errors = Map<String, String>.of(_errors)..remove(input);
+      _failure = null;
     });
   }
 
@@ -333,6 +343,7 @@ class _MilestoneSheetState extends State<MilestoneSheet> {
         _ends = DateTime(day.year, day.month, day.day);
       }
       _errors = Map<String, String>.of(_errors)..remove('dates');
+      _failure = null;
     });
   }
 
@@ -359,6 +370,7 @@ class _MilestoneSheetState extends State<MilestoneSheet> {
               key: const ValueKey<String>('milestoneTitle'),
               controller: _title,
               inputFormatters: const <TextInputFormatter>[CodePointLimit(kMilestoneTitleMax)],
+              onChanged: (_) => _onTextChanged('title'),
               textInputAction: TextInputAction.next,
               decoration: _decoration('مثال: التبليط', _errors['title']),
             ),
@@ -369,6 +381,7 @@ class _MilestoneSheetState extends State<MilestoneSheet> {
               key: const ValueKey<String>('milestoneDetails'),
               controller: _details,
               inputFormatters: const <TextInputFormatter>[CodePointLimit(kMilestoneDetailsMax)],
+              onChanged: (_) => _onTextChanged('details'),
               minLines: 2,
               maxLines: 5,
               decoration: _decoration('ما يشمله العمل في هذه المرحلة', _errors['details']),
