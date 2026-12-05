@@ -213,6 +213,22 @@ void main() {
     });
   }
 
+  // Q3 (pwR5-Q3b). A takedown says what the page drew, so the server can refuse it when the row has moved. The four public pages build their own
+  // client from the build's address, which the plain run does not have (a request is refused before it is sent), so what they send is read from
+  // source here, and the client's own body test (each queue's `*_api_test.dart`) holds what the client does with it.
+  test('each public page\'s takedown passes the status ITS MODEL drew as `seen`, never a literal; no caller in lib types one', () {
+    String src(String path) => File('lib/ui/$path').readAsStringSync();
+    expect(src('pages/listing_page.dart'), contains('seen: listing.status.name'));
+    expect(src('pages/property_page.dart'), contains('seen: property.status.name'));
+    expect(src('pages/sponsored_ad_page.dart'), contains('seen: ad.status.name'));
+    expect(src('pages/full_asked_service_page.dart'), contains('seen: widget.askedService.status.name'));
+    final List<String> typed = <String>[
+      for (final FileSystemEntity f in Directory('lib').listSync(recursive: true))
+        if (f is File && f.path.endsWith('.dart') && RegExp(r'''\bseen:\s*['"]''').hasMatch(f.readAsStringSync())) f.path,
+    ];
+    expect(typed, isEmpty, reason: 'a literal `seen:` is a status the page never drew');
+  });
+
   group('W7: a PROJECT\'s takedown says what it does (modcancel MC-APP-OFFERS, MEDIUM-1)', () {
     test('the sentence is the owner\'s, and it is the one constant the two project callers pass', () {
       expect(kProjectTakedownWarning, _w7);

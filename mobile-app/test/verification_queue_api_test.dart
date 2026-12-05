@@ -407,6 +407,8 @@ void main() {
       await tester.tap(find.text('نعم، وثّق الحساب'));
       await _settle(tester);
       expect(s.said.last, 'POST /admin/verification/$_a1/decision');
+      // Q3: the pending tab's press says it saw the request WAITING, whole body.
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'verified', 'submissions': 1, 'note': null, 'seenStatus': 'pending'});
       expect(find.text('مقاول التجربة'), findsNothing);
       expect(find.text('مقاول ثان'), findsOneWidget);
       expect(find.text('تم توثيق الحساب وإبلاغ صاحبه'), findsOneWidget, reason: 'the contractor is told (0351)');
@@ -417,6 +419,8 @@ void main() {
       await tester.tap(find.text('رفض الطلب'));
       await _settle(tester);
       expect(s.said.last, 'POST /admin/verification/$_a2/decision');
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'rejected', 'submissions': 1, 'note': 'الصورة غير واضحة', 'seenStatus': 'pending'});
+      expect(s.requests.where((http.Request r) => r.url.path.endsWith('/decision')).length, 2, reason: 'one press, one call');
       expect(find.text('مقاول ثان'), findsNothing);
       expect(find.text('تم رفض الطلب وإبلاغ صاحبه'), findsOneWidget);
       await _drainToasts(tester);

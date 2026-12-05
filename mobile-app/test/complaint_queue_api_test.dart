@@ -775,6 +775,19 @@ void main() {
       await _drainToasts(tester);
     });
 
+    // Q3 (pwR5-Q3b). `seenStatus` is the status the CARD drew, whatever it is: an appealed case is open and has its moves, and what is
+    // sent is `appealed`, not the `received` of the helper's default or a literal the page keeps.
+    testWidgets('AN APPEALED CASE: the move sends the status the card drew, «appealed»', (WidgetTester tester) async {
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1, status: 'appealed', action: 'adCorrected', appeals: 1)]);
+      await pump(tester, s);
+      await tester.enterText(find.byType(TextField).first, 'عُدّل الإعلان بعد التظلم');
+      await tapButton(tester, 'تمت المعالجة');
+      expect(s.said.last, 'POST /admin/complaints/$_c1/decision');
+      expect(jsonDecode(s.requests.last.body),
+          <String, dynamic>{'status': 'resolved', 'action': 'adCorrected', 'note': 'عُدّل الإعلان بعد التظلم', 'seenStatus': 'appealed'});
+      await _drainToasts(tester);
+    });
+
     // pwR5-B4. A moderator asked the complainant for a clarification, the door accepted, and the box still held the request:
     // the next move (a closing, or a second ask) sent it to the complainant as its own words. A move the door ACCEPTED spends
     // its note; one it refused keeps it, for the moderator to correct and send again.

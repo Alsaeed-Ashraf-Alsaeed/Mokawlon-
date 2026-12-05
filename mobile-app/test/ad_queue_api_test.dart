@@ -21,6 +21,7 @@ import 'package:real_state/data/api/trades_api.dart';
 import 'package:real_state/data/models/sponsored_ad_model.dart';
 import 'package:real_state/ui/pages/ad_queue_api_page.dart';
 import 'package:real_state/ui/widgets/moderation/queue_person_line.dart';
+import 'stale_press_support.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
 const String _ad1 = '01a0c1d2-0000-7000-8000-0000000ad001';
@@ -403,5 +404,24 @@ void main() {
         expect(find.textContaining('يعرض هذا الجدول'), findsNothing, reason: 'two is not a full page');
       });
     }
+
+    testWidgets('Q3: A TAKEDOWN FROM «المنشورة» says what the screen drew: the advert PUBLISHED (`approved`), the whole body', (WidgetTester tester) async {
+      WidgetController.hitTestWarningShouldBeFatal = true;
+      addTearDown(() => WidgetController.hitTestWarningShouldBeFatal = false);
+      late final _Server s;
+      s = _Server(() => s.requests.last.url.queryParameters['status'] == 'published'
+          ? _items(<Map<String, dynamic>>[<String, dynamic>{..._row(_ad1), 'status': 'approved'}])()
+          : _items(<Map<String, dynamic>>[])());
+      await pump(tester, s);
+      await tester.tap(find.byKey(const ValueKey<String>('queue-tab-published')));
+      await _settle(tester);
+      expect(s.said.last, 'GET /admin/ads?status=published&limit=50', reason: 'CONTROL: the history tab was read');
+      await hideFromHistory(tester, note: ' مخالف لشروط النشر ');
+      final List<http.Request> posts = <http.Request>[for (final http.Request r in s.requests) if (r.method == 'POST') r];
+      expect(posts, hasLength(1));
+      expect(posts.single.url.path, endsWith('/admin/ads/$_ad1/decision'));
+      expect(jsonDecode(posts.single.body), <String, dynamic>{'status': 'rejected', 'note': 'مخالف لشروط النشر', 'seenStatus': 'approved'});
+      await _drainToasts(tester);
+    });
   });
 }
