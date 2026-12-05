@@ -369,6 +369,8 @@ class _MilestoneSheetState extends State<MilestoneSheet> {
             TextField(
               key: const ValueKey<String>('milestoneTitle'),
               controller: _title,
+              // Held while the send is in flight, as the day buttons are: an edit made then would be refused or answered about the text that was sent (offrw MONEY B2b, fix round 1).
+              readOnly: _sending,
               inputFormatters: const <TextInputFormatter>[CodePointLimit(kMilestoneTitleMax)],
               onChanged: (_) => _onTextChanged('title'),
               textInputAction: TextInputAction.next,
@@ -380,6 +382,7 @@ class _MilestoneSheetState extends State<MilestoneSheet> {
             TextField(
               key: const ValueKey<String>('milestoneDetails'),
               controller: _details,
+              readOnly: _sending,
               inputFormatters: const <TextInputFormatter>[CodePointLimit(kMilestoneDetailsMax)],
               onChanged: (_) => _onTextChanged('details'),
               minLines: 2,
@@ -406,6 +409,7 @@ class _MilestoneSheetState extends State<MilestoneSheet> {
             TextField(
               key: const ValueKey<String>('milestoneAmount'),
               controller: _amount,
+              readOnly: _sending,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               inputFormatters: const <TextInputFormatter>[MilestoneAmountFormatter()],
               onChanged: _onAmountChanged,
