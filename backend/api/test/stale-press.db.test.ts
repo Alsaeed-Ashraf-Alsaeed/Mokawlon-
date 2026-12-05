@@ -193,13 +193,19 @@ for (const kind of ['listing', 'property', 'ad', 'request']) {
         // The takedown from «المنشورة»: B saw it approved (published), so he is not stale, and the owner is told a second time, in B's words.
         const down = await press(app, kind, m2, it.key, { status: REFUSE, note: 'مخالف', seenStatus: ACCEPT[kind] });
         assert.equal(down.statusCode, 200, down.body);
-        assert.equal((await rowOf(kind, it.key)).status, REFUSE);
+        // MC-S2 (0533): the takedown of a PUBLISHED project is a CANCEL (closed, hidden by the cancel), which no queue re-decides; the other three kinds are «rejected» as before.
+        const cancelled = kind === 'request';
+        assert.equal((await rowOf(kind, it.key)).status, cancelled ? 'closed' : REFUSE);
         assert.equal((await rowOf(kind, it.key)).reviewed_by, m2.id);
         assert.equal((await inbox(it.ownerId)).filter((n) => n.type === 'moderation').length, 2, 'the takedown told the owner a second time');
-        // A press with NO seenStatus (the paused site, an older build) keeps today's door: it re-decides what a colleague decided.
-        const old = await press(app, kind, m1, it.key, { status: ACCEPT[kind] });
+        // A press with NO seenStatus (the paused site, an older build) keeps today's door: it re-decides what a colleague decided. A cancelled project is no row to that door (404), so a project's
+        // re-decision is shown on one that was only REFUSED (never published, so no cancel).
+        if (cancelled) assert.deepEqual(refusal(await press(app, kind, m1, it.key, { status: ACCEPT[kind] })), { status: 404, code: 'not_found' }, 'the cancelled project is no row to the door');
+        const redo = cancelled ? await MAKE[kind]!() : it;
+        if (cancelled) assert.equal((await press(app, kind, m2, redo.key, { status: REFUSE, seenStatus: PENDING })).statusCode, 200, 'the first refusal of a project never published needs no note');
+        const old = await press(app, kind, m1, redo.key, { status: ACCEPT[kind] });
         assert.equal(old.statusCode, 200, old.body);
-        assert.equal((await rowOf(kind, it.key)).status, ACCEPT[kind], 'the guard is the field, not the route');
+        assert.equal((await rowOf(kind, redo.key)).status, ACCEPT[kind], 'the guard is the field, not the route');
         // On the wire.
         assert.equal((await press(app, kind, m1, it.key, { status: ACCEPT[kind], seenStatus: 'archived' })).statusCode, 400, 'an unknown seenStatus is refused');
         assert.deepEqual(refusal(await press(app, kind, m1, '01890a5d-ac96-774b-bcce-b30209a00999', { status: ACCEPT[kind], seenStatus: PENDING })), { status: 404, code: 'not_found' }, 'a key with no row is the door\'s own 404');
@@ -288,16 +294,25 @@ describe('project: it left review since', () => {
     } finally { await app.close(); }
   });
 
-  test('A refuses an open project; B (who saw it open) presses «open» again from a stale row: refused, and the customer is told once (A\'s)', async (t) => {
+  test('A takes an open project down (MC-S2: a cancel) or refuses a waiting one; B, who saw it before, presses «open» from a stale row: refused, the project is as A left it, and the customer is told once (A\'s)', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
+      const status = async (id: string) => (await owner!.query('SELECT status::text AS s FROM requests WHERE id = $1', [id])).rows[0].s as string;
+      // A published project taken down: MC-S2 cancels it («closed»), and B who saw it open is stale.
       const it = await MAKE.request!();
       assert.equal((await press(app, 'request', m1, it.key, { status: 'open', seenStatus: 'pending' })).statusCode, 200);
       assert.equal((await press(app, 'request', m1, it.key, { status: 'rejected', note: 'تفاصيل غير كافية', seenStatus: 'open' })).statusCode, 200);
       const before = await inbox(it.ownerId);
       assert.deepEqual(refusal(await press(app, 'request', m2, it.key, { status: 'open', seenStatus: 'open' })), STALE);
       assert.deepEqual(await inbox(it.ownerId), before);
-      assert.equal((await owner!.query('SELECT status::text AS s FROM requests WHERE id = $1', [it.id])).rows[0].s, 'rejected');
+      assert.equal(await status(it.id), 'closed');
+      // A project never published, refused the first time (no note needed): it is «rejected», and B who saw it waiting is stale.
+      const first = await MAKE.request!();
+      assert.equal((await press(app, 'request', m1, first.key, { status: 'rejected', seenStatus: 'pending' })).statusCode, 200);
+      const told = await inbox(first.ownerId);
+      assert.deepEqual(refusal(await press(app, 'request', m2, first.key, { status: 'open', seenStatus: 'pending' })), STALE);
+      assert.deepEqual(await inbox(first.ownerId), told);
+      assert.equal(await status(first.id), 'rejected');
     } finally { await app.close(); }
   });
 });
