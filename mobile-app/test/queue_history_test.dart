@@ -7,6 +7,7 @@
 // other tabs are the history, newest changed first, paged by a cursor of their own. A rejected row
 // shows its reason; a published one can be opened or hidden; a waiting one under «الكل» shows its
 // badge only. The words are the site's.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -382,6 +383,44 @@ void main() {
       expect(asked, <String?>[null, null], reason: 'a failed hide reads nothing again');
       await tester.pump(const Duration(seconds: 6));
     });
+
+    // Q3 (pwR5-Q3b, SF-3). The row moved since this tab drew it (a colleague decided it first, or it is gone): the door refuses 409 `state_changed`, or
+    // answers 404, and nothing was saved. One sentence, «changed», and never «failed», which would say to try again at a row that is no longer
+    // there; the tab is read again, quietly (the rows stay drawn while it runs), so it says what stands now.
+    for (final (String, ApiException) refusal in <(String, ApiException)>[
+      ('409 state_changed', const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'state_changed'})),
+      ('404 not_found', const ApiException(404, 'not_found')),
+    ]) {
+      testWidgets('Q3: a hide refused as ${refusal.$1} says the content changed, not «failed», and reads the tab again quietly', (WidgetTester tester) async {
+        WidgetController.hitTestWarningShouldBeFatal = true;
+        addTearDown(() => WidgetController.hitTestWarningShouldBeFatal = false);
+        final Completer<void> again = Completer<void>();
+        await _host(tester, list(QueueTab.published, (String? c) async {
+          if (asked.length == 1) return const QueuePage<_Row>(<_Row>[(title: 'منشور', status: 'approved', note: '')], null);
+          await again.future;
+          return const QueuePage<_Row>(<_Row>[], null);
+        }, hide: (_, __) async => throw refusal.$2));
+        await _settle(tester);
+        await tester.tap(find.byKey(const ValueKey<String>('queue-row-hide')));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byKey(const ValueKey<String>('takedown-note')), 'سبب كاف');
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey<String>('takedown-hide')));
+        await _settle(tester);
+        expect(find.text('تغيّرت حالة هذا المحتوى قبل قرارك — لم يُحفظ قرارك'), findsOneWidget, reason: 'the owner\'s sentence (COPY-FINAL, Q3), word for word');
+        expect(find.text('تعذر إخفاء المحتوى'), findsNothing, reason: 'a refusal the tab understands is not «failed»');
+        expect(find.text('تم إخفاء المحتوى'), findsNothing, reason: 'nothing was saved: no done toast');
+        expect(asked, <String?>[null, null], reason: 'the tab was read again');
+        expect(find.text('منشور'), findsOneWidget, reason: 'quietly: the row stays drawn while the read is out');
+        expect(find.byType(CircularProgressIndicator), findsNothing, reason: 'no spinner for a read again');
+        expect(lapsed, 0);
+        again.complete();
+        await _settle(tester);
+        expect(find.text('منشور'), findsNothing, reason: 'what stands now: the row is not there');
+        expect(find.text(_siteCopy['empty']!), findsOneWidget);
+        await tester.pump(const Duration(seconds: 6));
+      });
+    }
 
     testWidgets('a read refused as no longer stepped up leaves for the gate; a stale cursor starts the tab again',
         (WidgetTester tester) async {

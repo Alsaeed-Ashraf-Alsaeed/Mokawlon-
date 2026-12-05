@@ -29,6 +29,8 @@ const Map<String, String> _siteCopy = <String, String>{
   'done': 'تم إخفاء المحتوى',
   'notElevated': 'فعّل صلاحيات الإشراف أولاً',
   'failed': 'تعذر إخفاء المحتوى',
+  // Q3 (the owner, 28 Nov): the app's own sentence, written out word for word. The site keeps its own copy of it.
+  'changed': 'تغيّرت حالة هذا المحتوى قبل قرارك — لم يُحفظ قرارك',
 };
 
 /// W7 (the owner's words of 30 Nov 2026, modcancel MC-APP-OFFERS), written out byte for byte.
@@ -195,8 +197,8 @@ void main() {
   });
 
   for (final Object failure in <Object>[
-    const ApiException(404, 'not_found'),
     const ApiException(409, 'conflict'),
+    const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'not_open'}),
     const ApiException(500, 'internal'),
     Exception('offline'),
   ]) {
@@ -227,6 +229,40 @@ void main() {
         if (f is File && f.path.endsWith('.dart') && RegExp(r'''\bseen:\s*['"]''').hasMatch(f.readAsStringSync())) f.path,
     ];
     expect(typed, isEmpty, reason: 'a literal `seen:` is a status the page never drew');
+  });
+
+  // Q3 (pwR5-Q3b, SF-4). The content moved since this page drew it (a colleague decided it, its owner changed it) or is gone: 409 `state_changed`, or
+  // 404. Nothing was saved. The sentence is «changed», never «failed»; and the page is left after it, as on success, for it shows what is no longer there.
+  for (final (String, ApiException) refusal in <(String, ApiException)>[
+    ('409 state_changed', const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'state_changed'})),
+    ('404 not_found', const ApiException(404, 'not_found')),
+  ]) {
+    testWidgets('Q3: a hide refused as ${refusal.$1} says the content changed, not «failed», and leaves the page', (WidgetTester tester) async {
+      ModeratorSession.instance.standing(listed: true, elevated: true);
+      await _pump(tester, hide: (_) async => throw refusal.$2);
+      await _typeAndHide(tester, 'سبب كاف');
+      expect(find.text('تغيّرت حالة هذا المحتوى قبل قرارك — لم يُحفظ قرارك'), findsOneWidget, reason: 'the owner\'s sentence (COPY-FINAL, Q3), word for word');
+      expect(find.text('تعذر إخفاء المحتوى'), findsNothing, reason: 'a refusal the page understands is not «failed»');
+      expect(find.text('تم إخفاء المحتوى'), findsNothing, reason: 'nothing was saved: no done toast');
+      await tester.pumpAndSettle();
+      expect(find.text('the page'), findsNothing, reason: 'the page shows what is no longer there: it is left, as on success');
+      expect(find.text('home'), findsOneWidget);
+      expect(find.byType(ModeratorGate), findsNothing, reason: 'not a step-up');
+      expect(ModeratorSession.instance.isElevated, isTrue, reason: 'the elevation is not forgotten');
+      await _drain(tester);
+    });
+  }
+
+  testWidgets('Q3: `forbidden` is still first: the gate, the elevation forgotten, the page kept, and never «changed»', (WidgetTester tester) async {
+    ModeratorSession.instance.standing(listed: true, elevated: true);
+    await _pump(tester, hide: (_) async => throw const ApiException(403, 'forbidden', extra: <String, dynamic>{'reason': 'state_changed'}));
+    await _typeAndHide(tester, 'سبب كاف');
+    expect(find.text('تغيّرت حالة هذا المحتوى قبل قرارك — لم يُحفظ قرارك'), findsNothing);
+    expect(find.text('فعّل صلاحيات الإشراف أولاً'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(ModeratorGate), findsOneWidget);
+    expect(ModeratorSession.instance.isElevated, isFalse);
+    await _drain(tester);
   });
 
   group('W7: a PROJECT\'s takedown says what it does (modcancel MC-APP-OFFERS, MEDIUM-1)', () {
