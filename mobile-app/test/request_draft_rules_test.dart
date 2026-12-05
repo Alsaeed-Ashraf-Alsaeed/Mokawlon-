@@ -349,4 +349,139 @@ void main() {
       expect(problemsFromApi(const ApiException(400, 'validation_failed')), isEmpty);
     });
   });
+
+  // The budget boxes through K1 (goods B20, 5 Dec 2026): the one reader (`readBudgetBox`), the labelled lines, the live frame's union, and the two texts a box
+  // opens on. Every sentence below is a LITERAL, never K1's own constant: a reworded sentence must turn a row red here.
+  group('the two budget boxes read riyals with K1', () {
+    const String whole = 'اكتب المبلغ بالريال الكامل بلا كسور مثل 4500';
+    const String digitsOnly = 'اكتب المبلغ بالأرقام فقط';
+    const RequestProblem minTooBig = RequestProblem(RequestField.budgetMin, 'أقل ميزانية أكبر من المسموح — 100,000,000 ريال كحد أقصى');
+    const RequestProblem maxTooBig = RequestProblem(RequestField.budgetMax, 'أعلى ميزانية أكبر من المسموح — 100,000,000 ريال كحد أقصى');
+    const RequestProblem backwards = RequestProblem(RequestField.budgetMin, 'أقل ميزانية يجب أن تكون أصغر من أعلى ميزانية');
+    const RequestProblem minNamed = RequestProblem(RequestField.budgetMin, 'أقل ميزانية: $whole');
+    const RequestProblem maxNamed = RequestProblem(RequestField.budgetMax, 'أعلى ميزانية: $whole');
+    const RequestProblem minNotNumber = RequestProblem(RequestField.budgetMin, 'أقل ميزانية: $digitsOnly');
+    const RequestProblem maxNotNumber = RequestProblem(RequestField.budgetMax, 'أعلى ميزانية: $digitsOnly');
+
+    test('a text the box cannot read is the problem of ITS box, in its own labelled words', () {
+      for (final String text in <String>['4,5', '4.5', '10.5', '10.000', '1.2.3', '.', '.5', '4500.0', '4500.50', '10,', '100,000,000.50']) {
+        expect(_problems(min: text), <RequestProblem>[minNamed], reason: 'min «$text»');
+        expect(_problems(max: text), <RequestProblem>[maxNamed], reason: 'max «$text»');
+      }
+      for (final String text in <String>['abc', 'ريال', '4500 abc', '45a']) {
+        expect(_problems(min: text), <RequestProblem>[minNotNumber], reason: 'min «$text»');
+        expect(_problems(max: text), <RequestProblem>[maxNotNumber], reason: 'max «$text»');
+      }
+    });
+
+    test('a number over the ceiling says the sentence the form always said, each box its own', () {
+      for (final String text in <String>['100000001', '100,000,001', '1,000,000,000', '1234567890', '99999999999', '123456789012345678901234567890']) {
+        expect(_problems(min: text), <RequestProblem>[minTooBig], reason: 'min «$text»');
+        expect(_problems(max: text), <RequestProblem>[maxTooBig], reason: 'max «$text»');
+      }
+      expect(_problems(min: '100,000,000.5'), <RequestProblem>[minNamed], reason: 'a fraction over the ceiling is a fraction first');
+    });
+
+    test('a readable text is no problem, grouped or not, in any digits, with or without a unit word', () {
+      for (final String text in <String>['', '   ', '0', '4500', '4,500', '38,000', '38000', '٤٥٠٠', '۴۵۰۰', '4 500', '4500 ريال', 'SAR 4500', '4500.', '000123', '0050', '100000000', '100,000,000']) {
+        expect(_problems(min: text), isEmpty, reason: 'min «$text»');
+        expect(_problems(max: text), isEmpty, reason: 'max «$text»');
+      }
+    });
+
+    test('two held boxes are two problems, min first, never the same line twice', () {
+      expect(_problems(min: '4,5', max: '10.5'), <RequestProblem>[minNamed, maxNamed]);
+      expect(_problems(min: 'abc', max: '4,5'), <RequestProblem>[minNotNumber, maxNamed]);
+      expect(_problems(min: '100000001', max: '200000000'), <RequestProblem>[minTooBig, maxTooBig]);
+      expect(minNamed.message == maxNamed.message, isFalse);
+    });
+
+    test('backwards is judged only between two readable boxes, and is the minimum box\'s', () {
+      expect(_problems(min: '500,000', max: '300,000'), <RequestProblem>[backwards]);
+      expect(_problems(min: '500000', max: '300,000'), <RequestProblem>[backwards], reason: 'the grouped text is read, not 0');
+      expect(_problems(min: '٥٠٠٠٠٠', max: '300000 ريال'), <RequestProblem>[backwards]);
+      expect(_problems(min: '300,000', max: '300,000'), isEmpty);
+      expect(_problems(min: '300,000', max: '500,000'), isEmpty);
+      expect(_problems(min: '500,000', max: '0'), isEmpty, reason: 'a max of 0 is no max');
+      expect(_problems(min: '0', max: '300,000'), isEmpty);
+      expect(_problems(min: '4,5', max: '300,000'), <RequestProblem>[minNamed], reason: 'a held min is named, never backwards');
+      expect(_problems(min: '500,000', max: 'abc'), <RequestProblem>[maxNotNumber]);
+      expect(_problems(min: '500,000', max: '10.000'), <RequestProblem>[maxNamed], reason: '«10.000» is ten for goods\' reader, and held here');
+      expect(_problems(min: '200,000,000', max: '300,000'), <RequestProblem>[minTooBig]);
+    });
+
+    test('requestBudgetHeldProblems: min then max, held only, never backwards', () {
+      expect(requestBudgetHeldProblems('', ''), isEmpty);
+      expect(requestBudgetHeldProblems('4,5', ''), <RequestProblem>[minNamed]);
+      expect(requestBudgetHeldProblems('', 'abc'), <RequestProblem>[maxNotNumber]);
+      expect(requestBudgetHeldProblems('10.5', '100000001'), <RequestProblem>[minNamed, maxTooBig]);
+      expect(requestBudgetHeldProblems('500,000', '300,000'), isEmpty, reason: 'backwards is the gate\'s, never live');
+    });
+
+    test('requestBudgetFrameProblems: the held lines first, each problem once, only the budget frame\'s', () {
+      const RequestProblem city = RequestProblem(RequestField.city, 'اختر مدينة المشروع');
+      // After «التالي» the page's own list holds the held line too: one copy.
+      expect(requestBudgetFrameProblems(shown: const <RequestProblem>[minNamed], budgetMin: '4,5', budgetMax: ''), <RequestProblem>[minNamed]);
+      expect(requestBudgetFrameProblems(shown: const <RequestProblem>[minNamed, maxNamed], budgetMin: '4,5', budgetMax: '10.5'), <RequestProblem>[minNamed, maxNamed]);
+      // Before «التالي» the page shows nothing: the held line is the frame's alone.
+      expect(requestBudgetFrameProblems(shown: const <RequestProblem>[], budgetMin: '4,5', budgetMax: ''), <RequestProblem>[minNamed]);
+      // The backwards line comes after the held ones, and stays alone when nothing is held.
+      expect(requestBudgetFrameProblems(shown: const <RequestProblem>[backwards], budgetMin: '500,000', budgetMax: '300,000'), <RequestProblem>[backwards]);
+      expect(requestBudgetFrameProblems(shown: const <RequestProblem>[maxTooBig, backwards], budgetMin: '4,5', budgetMax: '200000000'), <RequestProblem>[minNamed, maxTooBig, backwards]);
+      // A problem the server named that still stands is kept once; one the text no longer holds is the page's to drop, and a held one is not doubled.
+      const RequestProblem server = RequestProblem(RequestField.budgetMax, 'أعلى ميزانية أكبر من المسموح — 100,000,000 ريال كحد أقصى');
+      expect(requestBudgetFrameProblems(shown: const <RequestProblem>[server, server], budgetMin: '', budgetMax: '100000001'), <RequestProblem>[maxTooBig]);
+      expect(requestBudgetFrameProblems(shown: const <RequestProblem>[server], budgetMin: '', budgetMax: '5,000'), <RequestProblem>[server]);
+      // Nothing held: the shown ones of the budget frame only, never another frame's.
+      expect(requestBudgetFrameProblems(shown: const <RequestProblem>[city], budgetMin: '', budgetMax: ''), isEmpty);
+      expect(requestBudgetFrameProblems(shown: const <RequestProblem>[city, backwards], budgetMin: '500,000', budgetMax: '300,000'), <RequestProblem>[backwards]);
+      expect(requestBudgetFrameProblems(shown: const <RequestProblem>[city, minNamed], budgetMin: '4,5', budgetMax: ''), <RequestProblem>[minNamed]);
+    });
+
+    test('readBudgetBox and budgetBoxValue: the number the wire sends, 0 for blank and for held', () {
+      expect(budgetBoxValue('38,000'), 38000, reason: 'the trap: num.tryParse(«38,000») is null, which was 0');
+      expect(budgetBoxValue('38000'), 38000);
+      expect(budgetBoxValue('٤٥٠٠'), 4500);
+      expect(budgetBoxValue('4500 ريال'), 4500);
+      expect(budgetBoxValue('4500.'), 4500);
+      expect(budgetBoxValue('000123'), 123);
+      expect(budgetBoxValue('100,000,000'), 100000000);
+      expect(budgetBoxValue(''), 0);
+      expect(budgetBoxValue('0'), 0);
+      for (final String held in <String>['4,5', '10.5', '10.000', 'abc', '100,000,001', '.', '1.2.3']) {
+        expect(budgetBoxValue(held), 0, reason: '«$held» is held, so it sends nothing');
+      }
+      expect(readBudgetBox('38,000').value, 38000);
+      expect(readBudgetBox('4,5').value, isNull);
+    });
+
+    test('requestBudgetBoxText: the stored number grouped, a stored fraction as it is, nothing for none', () {
+      expect(requestBudgetBoxText(750000), '750,000');
+      expect(requestBudgetBoxText(1500000), '1,500,000');
+      expect(requestBudgetBoxText(100000000), '100,000,000');
+      expect(requestBudgetBoxText(4500), '4,500');
+      expect(requestBudgetBoxText(4500.0), '4,500');
+      expect(requestBudgetBoxText(999), '999');
+      expect(requestBudgetBoxText(0), '');
+      expect(requestBudgetBoxText(-1), '');
+      expect(requestBudgetBoxText(4500.5), '4500.5');
+      expect(requestBudgetBoxText(10.25), '10.25');
+    });
+
+    test('requestBudgetDraftText: an old digits-only draft reopens grouped, anything else as it was saved', () {
+      expect(requestBudgetDraftText('38000'), '38,000');
+      expect(requestBudgetDraftText('750000'), '750,000');
+      expect(requestBudgetDraftText('100000000'), '100,000,000');
+      expect(requestBudgetDraftText('0'), '0');
+      expect(requestBudgetDraftText('500'), '500');
+      expect(requestBudgetDraftText('0050'), '0050');
+      expect(requestBudgetDraftText('000123'), '000123');
+      expect(requestBudgetDraftText('38,000'), '38,000');
+      expect(requestBudgetDraftText('4,5'), '4,5');
+      expect(requestBudgetDraftText('10.5'), '10.5');
+      expect(requestBudgetDraftText('4500 ريال'), '4500 ريال');
+      expect(requestBudgetDraftText('٣٨٠٠٠'), '٣٨٠٠٠', reason: 'only plain digits are regrouped here; the reader and the box fold the rest');
+      expect(requestBudgetDraftText(''), '');
+    });
+  });
 }

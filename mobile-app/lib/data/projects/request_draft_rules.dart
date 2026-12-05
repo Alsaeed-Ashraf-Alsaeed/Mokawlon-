@@ -12,9 +12,11 @@
 // the form and came back as a 400 the form could only word as «أحد الحقول غير صحيح». The bounds here
 // are the API's, in the API's unit (code points, which is what ajv's `minLength` counts), and a test
 // reads them out of request-routes.ts so the two cannot drift again.
+import '../amount_box_text.dart';
 import '../api/api_client.dart';
 import '../api/api_messages.dart';
 import '../api/photo_uploads.dart';
+import '../form_number_text.dart' show NumberBoxKind;
 import '../text_cut.dart';
 import 'project_schema.dart';
 
@@ -161,6 +163,58 @@ Map<String, dynamic> requestSpecsToSend(ProjectTypeSpec spec, ProjectScope scope
   };
 }
 
+/// What a budget box holds, read by the one reader every door uses (goods B20, 5 Dec 2026; offrw's K1, lib/data/amount_box_text.dart): whole riyals, up to the API's
+/// ceiling. The rules, the wire, the draft's restore, the compare key and the focus jump all ask THIS, so the screen and the send can never read a text two ways
+/// («38,000» is 38000 here, never 0 as `num.tryParse` made it).
+AmountBoxReading readBudgetBox(String text) => readAmountBox(text, NumberBoxKind.whole, max: kRequestBudgetCeiling);
+
+/// The one number a budget box sends: its own where it is readable, 0 for a blank box and 0 for a held one (the gate has refused the send by name before any
+/// number is used, and the draft keeps the text, not this 0).
+num budgetBoxValue(String text) => amountBoxValueOf(readBudgetBox(text));
+
+/// The problems the two budget boxes hold on their own, min first, then max: a box that holds what it cannot read (named, not a number, over the ceiling).
+/// Never the backwards line (that is judged between two readable boxes, at the step's gate). The over-range sentence is the one the form has always said, naming
+/// the box and the ceiling; any other is K1's own sentence, labelled with the box («أقل ميزانية: » / «أعلى ميزانية: ») so two held boxes never say one line twice.
+/// The gate (`requestProblems`) and the frame under the boxes both ask this function, so the words the person sees as they type are the gate's own.
+List<RequestProblem> requestBudgetHeldProblems(String budgetMin, String budgetMax) {
+  RequestProblem? held(RequestField field, String text, String label, String tooBig) {
+    final AmountBoxState state = readBudgetBox(text).state;
+    if (!amountBoxHoldsProblem(state)) return null;
+    return RequestProblem(field, state == AmountBoxState.overRange ? tooBig : '$label: ${amountBoxSentence(state, zeroValid: true)}');
+  }
+
+  final RequestProblem? min = held(RequestField.budgetMin, budgetMin, 'أقل ميزانية', kRequestBudgetMinTooBig);
+  final RequestProblem? max = held(RequestField.budgetMax, budgetMax, 'أعلى ميزانية', kRequestBudgetMaxTooBig);
+  return <RequestProblem>[if (min != null) min, if (max != null) max];
+}
+
+/// What the budget frame says: the boxes' own held lines first, in box order, then whatever else the page already shows for that frame (the backwards line once
+/// «التالي» was pressed, a server problem that still stands), each problem once. [shown] is the page's list; a held line is in it too after «التالي», so it is
+/// kept out of the second half (`RequestProblem ==` is field, key and message).
+List<RequestProblem> requestBudgetFrameProblems({required List<RequestProblem> shown, required String budgetMin, required String budgetMax}) {
+  final List<RequestProblem> live = requestBudgetHeldProblems(budgetMin, budgetMax);
+  return <RequestProblem>[
+    ...live,
+    for (final RequestProblem p in shown) if (p.frame == 'budget' && !live.contains(p)) p,
+  ];
+}
+
+/// The text a budget box opens on for a number already stored (an edit, a discarded draft): none for no budget, the number grouped («750,000») for a whole
+/// one, and a stored FRACTION as its exact text («4500.5»), so the box names it and the save is refused until it is corrected, instead of `toInt()` cutting it
+/// to 4500 and sending that without a word.
+String requestBudgetBoxText(num stored) {
+  if (stored <= 0) return '';
+  if (stored == stored.truncate()) return groupAmountDigits(stored.truncate().toString());
+  return stored.toString();
+}
+
+/// The text a restored draft puts in a budget box: a text of plain digits that can be grouped opens grouped (a draft saved before the boxes grouped holds
+/// «38000», and the box shows «38,000»); any other text comes back exactly as it was saved (a named text stays as typed, so it is named again).
+String requestBudgetDraftText(String saved) {
+  if (saved.isEmpty || !RegExp(r'^[0-9]+$').hasMatch(saved)) return saved;
+  return regroupableAmountDigits(saved) ? groupAmountDigits(saved) : saved;
+}
+
 /// Every problem with the draft, in the order the form asks its questions.
 ///
 /// [rejects] is the content filter (`ContentFilter.rejectionReason`), passed in because this file is
@@ -237,14 +291,13 @@ List<RequestProblem> requestProblems({
       ((lat == null) != (lng == null));
   if (pinOutside) out.add(const RequestProblem(RequestField.pin, kRequestPinRefused));
 
-  // Step 5.
-  final num min = num.tryParse(budgetMin.trim()) ?? 0;
-  final num max = num.tryParse(budgetMax.trim()) ?? 0;
-  if (min > kRequestBudgetCeiling) out.add(const RequestProblem(RequestField.budgetMin, kRequestBudgetMinTooBig));
-  if (max > kRequestBudgetCeiling) out.add(const RequestProblem(RequestField.budgetMax, kRequestBudgetMaxTooBig));
+  // Step 5. A box that holds what it cannot read is a problem on ITS field; the backwards line is judged only between two boxes that are read.
+  out.addAll(requestBudgetHeldProblems(budgetMin, budgetMax));
+  final AmountBoxReading minRead = readBudgetBox(budgetMin), maxRead = readBudgetBox(budgetMax);
   // Caught rather than swapped silently: a customer who typed 500,000 then 300,000 meant something.
-  if (min > 0 && max > 0 && min > max && min <= kRequestBudgetCeiling && max <= kRequestBudgetCeiling) {
-    out.add(const RequestProblem(RequestField.budgetMin, kRequestBudgetBackwards));
+  if (minRead.state == AmountBoxState.readable && maxRead.state == AmountBoxState.readable) {
+    final num min = minRead.value!, max = maxRead.value!;
+    if (min > 0 && max > 0 && min > max) out.add(const RequestProblem(RequestField.budgetMin, kRequestBudgetBackwards));
   }
   // The API publishes an uncategorised project to nobody, so a trade is required.
   if (trades.isEmpty) {
