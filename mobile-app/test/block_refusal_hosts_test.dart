@@ -8,9 +8,11 @@
 //   * Pressing it goes BACK to the project page that is already underneath (the offers page closes), so Back never shows the same project
 //     twice, and «إلغاء المشروع» is there. Opened with no project page underneath (a notice, the hire's chat), it pushes one, as before.
 //   * The same project open twice in one stack goes back to the nearer one. A project page closed before the press leaves no entry behind.
-//   * Only an OFFER card's menu goes back. The hire's chat, opened over the offers page, never does: it keeps its unsent message and Back from
+//   * Only an OFFER card's menu goes back, and only on a page the project page ITSELF opened for that same project (it carries the project
+//     page's mark, `OpenedFromProjectPage`). The hire's chat, opened over the offers page, never does: it keeps its unsent message and Back from
 //     the project returns to it (review F1). A board-row copy of the customer's own project, which draws no «إلغاء المشروع», is never gone back to
-//     (F2), and a page, a dialog or a sheet over the project page does not rebuild it (F3).
+//     (F2), and a page, a dialog or a sheet over the project page does not rebuild it (F3). An offers page a chat's offer row or a notice opened
+//     carries no mark and pushes, whatever lies below it: a chat and its draft, the notices, another project's pages (re-check R1).
 // Every expectation is written out from that rule, never read back from the code. Adopted from the reviewer's probe
 // (zz_rv_n2_hosts_test.dart), with the singletons it let carry state from one test to the next reset in every `setUp`.
 import 'dart:async';
@@ -24,22 +26,27 @@ import 'package:real_state/data/api/chat_store.dart';
 import 'package:real_state/data/api/content_ref.dart';
 import 'package:real_state/data/api/contractor_quotes.dart';
 import 'package:real_state/data/api/customer_quotes.dart';
+import 'package:real_state/data/api/deals_api.dart';
 import 'package:real_state/data/api/page.dart';
 import 'package:real_state/data/api/project_reviews.dart';
 import 'package:real_state/data/api/quotes_api.dart' show quoteJsonFromApi;
 import 'package:real_state/data/api/requests_owner.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/data/models/chat_about_model.dart';
 import 'package:real_state/data/models/chat_message_model.dart';
 import 'package:real_state/data/models/chat_thread_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/rate__model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
+import 'package:real_state/logic/deal_cubit/deal_cubit.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
+import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/pages/accepted_offer_page.dart';
 import 'package:real_state/ui/pages/chat_room_page.dart';
+import 'package:real_state/ui/pages/each_worker_page.dart';
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
 import 'package:real_state/ui/pages/project_offers_page.dart';
 import 'package:real_state/ui/widgets/moderation/moderation_menu.dart';
@@ -49,6 +56,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _customer = '+966552160053';
 const String _p1 = '01a0c1d2-0000-7000-8000-00000000ef01';
+const String _p2 = '01a0c1d2-0000-7000-8000-00000000ef02';
 String _account(String n) => '01a0c1d2-0000-7000-8000-00000000ef1$n';
 
 /// The quotes of the project: the customer's reads, and the contractor's, over the same rows.
@@ -88,6 +96,8 @@ class _Cubit extends UsersCubit {
   String get phone => _customer;
   @override
   Future<bool> refreshProjectState(AskedService project) async => false;
+  @override
+  Future<AskedService?> mineDetailById(String id) async => _project(id);
   // A board row of the customer's own project (no customerPhone) is read whole, asked whose it is and counted as seen: nothing is out.
   @override
   Future<AskedService?> loadBoardProject(String apiId) async => null;
@@ -100,7 +110,7 @@ class _Cubit extends UsersCubit {
 /// The customer's own project as the server reads it: the page under a hire reads its state again.
 class _Own implements RequestsOwnerReads {
   @override
-  Future<AskedService?> fetchMineDetail({required String phone, required String id}) async => id == _p1 ? _project() : null;
+  Future<AskedService?> fetchMineDetail({required String phone, required String id}) async => _project(id);
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -119,6 +129,30 @@ class _Chat implements ChatStore {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _Deals implements DealStore {
+  @override
+  Future<ThreadDeal> threadDeal(String chatId) async => const ThreadDeal();
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// The customer's room with contractor 2 (the one who lost to the hire): its top card's second row says «عرض المقاول» and opens every offer,
+/// his in view (`chat_room_page.dart`, `kChatContractorOffer`, drawn to the project's customer where the room's contractor has an offer on it).
+ChatThreadModel _threadWithLoser() => ChatThreadModel(
+      id: 'c-2',
+      participants: <String>[_customer, _account('2')],
+      participantNames: <String, String>{_account('2'): 'شركة الإتقان'},
+      lastMessageText: '',
+      lastMessageAt: DateTime(2026, 11, 17),
+      lastMessageSender: '',
+      unread: const <String, int>{},
+      advertKind: 'request',
+      advertId: _p1,
+      projectSummary: 'ترميم مطبخ',
+      about: ChatAbout.fromWire(<String, dynamic>{'kind': 'request', 'status': 'inProgress', 'title': 'ترميم مطبخ', 'mine': true, 'quote': 'rejected'},
+          advertKind: 'request'),
+    );
+
 /// The server over a hire under way: every block of an account is refused with `block_hired`, naming the project.
 class _RefusesBlocks implements BlockedRemote {
   final List<String> asked = <String>[];
@@ -136,9 +170,9 @@ class _RefusesBlocks implements BlockedRemote {
   Future<void> unblock({required String ownerPhone, required String blockedId}) async {}
 }
 
-/// The customer's project, hired out: a contractor works on it.
-AskedService _project() => AskedService.fromJson(<String, dynamic>{
-      'apiId': _p1, 'customerPhone': _customer, 'date': '2026-11-10T10:00:00.000Z', 'serviceDetails': 'ترميم مطبخ',
+/// The customer's project, hired out: a contractor works on it ([_p1], or another of the customer's, [_p2]).
+AskedService _project([String id = _p1]) => AskedService.fromJson(<String, dynamic>{
+      'apiId': id, 'customerPhone': _customer, 'date': '2026-11-10T10:00:00.000Z', 'serviceDetails': 'ترميم مطبخ',
       'status': 'inProgress', 'isOpen': false, 'services': <String>['سباكة'], 'applicationsCount': 2,
     });
 
@@ -243,6 +277,11 @@ void main() {
     await _frames(tester);
   }
 
+  /// Pushes the offers page of [project] the way the project page's own button does ([FullAskedServcePoge]'s `_openAllOffers`): wrapped in the
+  /// mark that says the project page opened it. A bare [push] of an offers page is one that a chat's offer row or a notice opened.
+  Future<void> pushOffers(WidgetTester tester, AskedService project) =>
+      push(tester, OpenedFromProjectPage(projectId: project.apiId, child: ProjectOffersPage(askedService: project)));
+
   /// Presses the button the project page draws for [key] (the accepted offer, or the list of every offer), and lets the page come.
   Future<void> tapKey(WidgetTester tester, String key) async {
     final Finder button = find.byKey(ValueKey<String>(key));
@@ -252,9 +291,14 @@ void main() {
     await _frames(tester);
   }
 
-  /// ⋮ on the first card with one, «حظر هذا الحساب», «حظر»: the server refuses and the refusal dialog is up.
-  Future<void> askToBlock(WidgetTester tester) async {
-    final Finder dots = find.descendant(of: find.byType(ModerationMenu).first, matching: find.byIcon(Icons.more_vert));
+  /// ⋮ on the first card with one (or on the menu of [account]'s card, on the page on screen), «حظر هذا الحساب», «حظر»: the server refuses
+  /// and the refusal dialog is up.
+  Future<void> askToBlock(WidgetTester tester, {String? account}) async {
+    final Finder menu = account == null
+        ? find.byType(ModerationMenu).first
+        : find.byWidgetPredicate((Widget w) => w is ModerationMenu && w.authorId == account);
+    expect(menu, findsOneWidget, reason: 'the card to press ⋮ on is on the page on screen');
+    final Finder dots = find.descendant(of: menu, matching: find.byIcon(Icons.more_vert));
     await tester.ensureVisible(dots);
     await _frames(tester);
     await tester.tap(dots);
@@ -311,7 +355,7 @@ void main() {
   group('«فتح المشروع» with the project page already underneath goes back to it', () {
     testWidgets('project page, then ProjectOffersPage: one project page, the offers page gone, the project page on top', (WidgetTester tester) async {
       await open(tester, FullAskedServcePoge(askedService: _project()));
-      await push(tester, ProjectOffersPage(askedService: _project()));
+      await pushOffers(tester, _project());
       expect(_anyProjectPage, findsOneWidget);
       expect(_anyOffersPage, findsOneWidget);
       await askToBlock(tester);
@@ -382,9 +426,9 @@ void main() {
       final AskedService lower = _project();
       final AskedService upper = _project();
       await open(tester, FullAskedServcePoge(askedService: lower));
-      await push(tester, ProjectOffersPage(askedService: lower));
+      await pushOffers(tester, lower);
       await push(tester, FullAskedServcePoge(askedService: upper));
-      await push(tester, ProjectOffersPage(askedService: upper));
+      await pushOffers(tester, upper);
       expect(_anyProjectPage, findsNWidgets(2));
       expect(_anyOffersPage, findsNWidgets(2));
       expect(ProjectPageRoutes.count(_p1), 2);
@@ -421,7 +465,7 @@ void main() {
 
     testWidgets('taken out from UNDER the offers page: the press pushes one, and the offers page is still beneath it', (WidgetTester tester) async {
       await open(tester, FullAskedServcePoge(askedService: _project()));
-      await push(tester, ProjectOffersPage(askedService: _project()));
+      await pushOffers(tester, _project());
       final Route<dynamic> projectRoute = ModalRoute.of(tester.element(find.byType(FullAskedServcePoge, skipOffstage: false)))!;
       navigator(tester).removeRoute(projectRoute);
       await _frames(tester);
@@ -437,7 +481,7 @@ void main() {
     testWidgets('one of two copies closed: only its own entry goes, the other is still gone back to', (WidgetTester tester) async {
       final AskedService lower = _project();
       await open(tester, FullAskedServcePoge(askedService: lower));
-      await push(tester, ProjectOffersPage(askedService: lower));
+      await pushOffers(tester, lower);
       await push(tester, FullAskedServcePoge(askedService: _project()));
       expect(ProjectPageRoutes.count(_p1), 2);
       navigator(tester).pop();
@@ -456,7 +500,7 @@ void main() {
   group('the hire\'s chat is never gone back across', () {
     testWidgets('chat over [project, offers]: «فتح المشروع» pushes a project page; the chat, its unsent message and the offers page stay', (WidgetTester tester) async {
       await open(tester, FullAskedServcePoge(askedService: _project()));
-      await push(tester, ProjectOffersPage(askedService: _project()));
+      await pushOffers(tester, _project());
       await push(tester, ChatRoomPage(chatId: 'c-1', myPhone: _customer, otherPhone: _account('1'), otherName: 'مؤسسة البناء الحديث'));
       final Finder box = find.descendant(of: find.byType(ChatRoomPage), matching: find.byType(TextField));
       await tester.enterText(box.first, _draft);
@@ -480,7 +524,7 @@ void main() {
 
     testWidgets('control: with the chat closed again, the offers page\'s card goes back to the project page', (WidgetTester tester) async {
       await open(tester, FullAskedServcePoge(askedService: _project()));
-      await push(tester, ProjectOffersPage(askedService: _project()));
+      await pushOffers(tester, _project());
       await push(tester, ChatRoomPage(chatId: 'c-1', myPhone: _customer, otherPhone: _account('1'), otherName: 'مؤسسة البناء الحديث'));
       navigator(tester).pop();
       await _frames(tester);
@@ -504,7 +548,7 @@ void main() {
 
     testWidgets('[board-row copy, offers]: a project page is pushed, and it is the one that draws «إلغاء المشروع»', (WidgetTester tester) async {
       await open(tester, FullAskedServcePoge(askedService: _boardRow()));
-      await push(tester, ProjectOffersPage(askedService: _project()));
+      await pushOffers(tester, _project());
       await askToBlock(tester);
       await openProject(tester);
       expect(opened, <String>[_p1]);
@@ -515,26 +559,37 @@ void main() {
       expect(find.text('إلغاء المشروع'), findsOneWidget);
     });
 
-    testWidgets('[own page, board-row copy, offers]: goes back past the copy to the own page, where «إلغاء المشروع» is', (WidgetTester tester) async {
+    testWidgets('[own page, board-row copy, offers a notice opened]: a project page is pushed, and neither the copy nor the offers page is closed', (WidgetTester tester) async {
       await open(tester, FullAskedServcePoge(askedService: _project()));
       await push(tester, FullAskedServcePoge(askedService: _boardRow()));
+      // A bare push: the project page opened no offers page here (a board-row copy draws no offers button), so a notice did.
       await push(tester, ProjectOffersPage(askedService: _project()));
       expect(_anyProjectPage, findsNWidgets(2));
       expect(ProjectPageRoutes.count(_p1), 1, reason: 'only the customer\'s own page records its route');
       await askToBlock(tester);
       await openProject(tester);
-      expect(opened, isEmpty);
-      expect(_anyProjectPage, findsOneWidget, reason: 'the board-row copy and the offers page were popped with it');
-      expect(_anyOffersPage, findsNothing);
-      expect(tester.widget<FullAskedServcePoge>(find.byType(FullAskedServcePoge)).askedService.customerPhone, _customer);
+      expect(opened, <String>[_p1], reason: 'no mark: the page is read and pushed, as before the batch, and nothing is closed for it');
+      expect(_anyProjectPage, findsNWidgets(3), reason: 'the own page, the board-row copy and the one pushed');
+      expect(_anyOffersPage, findsOneWidget, reason: 'the offers page is still under the pushed page');
+      final Finder onScreen = find.byType(FullAskedServcePoge);
+      expect(tester.widget<FullAskedServcePoge>(onScreen).askedService.customerPhone, _customer);
+      expect(onTop(tester, onScreen), isTrue);
       expect(find.text('إلغاء المشروع'), findsOneWidget);
     });
   });
 
   // F3. Covering the project page does not rebuild it.
   group('what covers the project page', () {
-    testWidgets('a page, a dialog or a sheet opened over it and closed again does not rebuild the project page', (WidgetTester tester) async {
+    testWidgets('a page, a dialog or a sheet opened over it and closed again does not rebuild the project page, nor re-create what is under the holder', (WidgetTester tester) async {
       await open(tester, FullAskedServcePoge(askedService: _project()));
+      // The page's Scaffold is the child the holder hands back: it is the SAME element after every cover and uncover. A holder that built its
+      // child afresh (a new key each build) would re-create the Scaffold and everything under it, state and reads included, and the count
+      // of rebuilt `FullAskedServcePoge` elements below would not see it, the page itself being above the holder.
+      final Finder scaffold = find.descendant(
+          of: find.byType(ProjectRouteHolder, skipOffstage: false), matching: find.byType(Scaffold, skipOffstage: false));
+      final Element before = tester.element(scaffold.first);
+      void sameScaffold(String after) =>
+          expect(identical(tester.element(scaffold.first), before) && before.mounted, isTrue, reason: 'the page\'s Scaffold was re-created $after');
       int rebuilt = 0;
       debugOnRebuildDirtyWidget = (Element e, bool builtOnce) {
         if (e.widget is FullAskedServcePoge) rebuilt++;
@@ -543,20 +598,181 @@ void main() {
       final NavigatorState nav = navigator(tester);
       unawaited(nav.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('over')))));
       await _frames(tester);
+      sameScaffold('when a page opened over it');
       nav.pop();
       await _frames(tester);
+      sameScaffold('when that page closed');
       unawaited(showDialog<void>(context: nav.context, builder: (_) => const AlertDialog(content: Text('a dialog'))));
       await _frames(tester);
+      sameScaffold('when a dialog opened over it');
       nav.pop();
       await _frames(tester);
+      sameScaffold('when that dialog closed');
       unawaited(showModalBottomSheet<void>(context: nav.context, builder: (_) => const SizedBox(height: 100, child: Text('a sheet'))));
       await _frames(tester);
+      sameScaffold('when a sheet opened over it');
       nav.pop();
       await _frames(tester);
+      sameScaffold('when that sheet closed');
       debugOnRebuildDirtyWidget = null;
       expect(rebuilt, 0, reason: 'opening and closing a page, a dialog and a sheet over the project page rebuilt it');
       expect(ProjectPageRoutes.count(_p1), 1, reason: 'and it still holds its one route');
     });
+  });
+
+  // Re-check R1. The mark: «فتح المشروع» goes back only to the project page that itself opened the offers page.
+  group('an offers page the project page did not open is never gone back from', () {
+    const String notices = 'الإشعارات (بديل)';
+
+    /// The customer's pages before any chat or notice: a first page, the project, its accepted offer and its offers, by the project page's
+    /// own buttons.
+    Future<void> projectAcceptedOffers(WidgetTester tester) async {
+      await open(tester, const Scaffold(body: Center(child: Text('البداية'))));
+      await push(tester, FullAskedServcePoge(askedService: _project()));
+      await tapKey(tester, 'projectAcceptedOffer');
+      await tapKey(tester, 'acceptedOfferAllOffers');
+    }
+
+    testWidgets('control: [project, accepted (its button), offers (its button)] still goes back to the project page', (WidgetTester tester) async {
+      await projectAcceptedOffers(tester);
+      expect(_anyOffersPage, findsOneWidget);
+      expect(_anyAcceptedPage, findsOneWidget);
+      await askToBlock(tester, account: _account('1'));
+      await openProject(tester);
+      expect(opened, isEmpty, reason: 'the page underneath, no second copy');
+      expect(_anyProjectPage, findsOneWidget);
+      expect(_anyOffersPage, findsNothing);
+      expect(_anyAcceptedPage, findsNothing);
+      expect(onTop(tester, find.byType(FullAskedServcePoge)), isTrue);
+      expect(ProjectPageRoutes.count(_p1), 1);
+    });
+
+    testWidgets('R2a: a chat between: the offers its «عرض المقاول» row opened pushes a project page; the chat and its unsent message stay',
+        (WidgetTester tester) async {
+      await projectAcceptedOffers(tester);
+      await push(tester, ChatRoomPage(chatId: 'c-2', myPhone: _customer, otherPhone: _account('2'), otherName: 'شركة الإتقان',
+          deals: DealCubit(_Deals(), 'c-2'), thread: _threadWithLoser()));
+      await tester.enterText(find.descendant(of: find.byType(ChatRoomPage), matching: find.byType(TextField)).first, _draft);
+      await _frames(tester);
+      await tester.tap(find.byKey(const ValueKey<String>('chatOfferLabel')));
+      await _frames(tester);
+      expect(_anyOffersPage, findsNWidgets(2), reason: 'the chat\'s row opened every offer, over the chat');
+      await askToBlock(tester, account: _account('1'));
+      await openProject(tester);
+      expect(opened, <String>[_p1], reason: 'the offers page the chat opened carries no mark: a project page is read and pushed, as before');
+      expect(_anyProjectPage, findsNWidgets(2), reason: 'the one underneath and the one pushed');
+      expect(_anyChat, findsOneWidget, reason: 'the chat is still open');
+      expect(find.text(_draft, skipOffstage: false), findsOneWidget, reason: 'with the message the customer typed and did not send');
+      expect(_anyOffersPage, findsNWidgets(2));
+      expect(_anyAcceptedPage, findsOneWidget);
+      expect(onTop(tester, find.byType(FullAskedServcePoge)), isTrue);
+      navigator(tester).pop();
+      await _frames(tester);
+      expect(find.byType(ProjectOffersPage), findsOneWidget, reason: 'Back from the pushed page returns to the offers page the chat opened');
+      expect(onTop(tester, find.byType(ProjectOffersPage)), isTrue);
+      navigator(tester).pop();
+      await _frames(tester);
+      expect(find.byType(ChatRoomPage), findsOneWidget, reason: 'and Back from that, to the chat');
+      expect(find.text(_draft), findsOneWidget, reason: 'with its draft');
+    });
+
+    testWidgets('R2b: the notices between (a push tap): the offers an old notice opened pushes a project page; the chat, its draft and the notices stay',
+        (WidgetTester tester) async {
+      await projectAcceptedOffers(tester);
+      await push(tester, ChatRoomPage(chatId: 'c-1', myPhone: _customer, otherPhone: _account('1'), otherName: 'مؤسسة البناء الحديث'));
+      await tester.enterText(find.descendant(of: find.byType(ChatRoomPage), matching: find.byType(TextField)).first, _draft);
+      await _frames(tester);
+      await push(tester, const Scaffold(body: Center(child: Text(notices))));
+      await push(tester, ProjectOffersPage(askedService: _project(), focusApplicationId: 'q-1'));
+      await askToBlock(tester, account: _account('1'));
+      await openProject(tester);
+      expect(opened, <String>[_p1]);
+      expect(_anyProjectPage, findsNWidgets(2));
+      expect(_anyChat, findsOneWidget);
+      expect(find.text(_draft, skipOffstage: false), findsOneWidget);
+      expect(find.text(notices, skipOffstage: false), findsOneWidget, reason: 'the notices page is still open');
+      expect(_anyOffersPage, findsNWidgets(2));
+      expect(_anyAcceptedPage, findsOneWidget);
+      expect(onTop(tester, find.byType(FullAskedServcePoge)), isTrue);
+      navigator(tester).pop();
+      await _frames(tester);
+      expect(find.byType(ProjectOffersPage), findsOneWidget, reason: 'Back from the pushed page returns to the offers page the notice opened');
+      navigator(tester).pop();
+      await _frames(tester);
+      expect(find.text(notices), findsOneWidget, reason: 'and Back from that, to the notices');
+    });
+
+    testWidgets('R2c: the refusal names ANOTHER project (the contractor is hired on two): its page is pushed over this one\'s, which stay',
+        (WidgetTester tester) async {
+      // The server names the FIRST hire of the pair (0525), so on the second project's card the refusal names the first, which is open at the bottom.
+      await open(tester, FullAskedServcePoge(askedService: _project()));
+      await push(tester, const Scaffold(body: Center(child: Text(notices))));
+      await push(tester, FullAskedServcePoge(askedService: _project(_p2)));
+      await tapKey(tester, 'projectAcceptedOffer');
+      expect(_anyAcceptedPage, findsOneWidget);
+      await askToBlock(tester, account: _account('1'));
+      await openProject(tester);
+      expect(opened, <String>[_p1], reason: 'the project the refusal names is read and pushed, as it always was');
+      expect(_anyProjectPage, findsNWidgets(3), reason: 'the first project\'s page at the bottom, the second\'s, and the one pushed');
+      expect(_anyAcceptedPage, findsOneWidget, reason: 'the second project\'s accepted offer is still open under it');
+      expect(find.text(notices, skipOffstage: false), findsOneWidget, reason: 'and the notices between');
+      final Finder onScreen = find.byType(FullAskedServcePoge);
+      expect(tester.widget<FullAskedServcePoge>(onScreen).askedService.apiId, _p1);
+      expect(onTop(tester, onScreen), isTrue);
+      navigator(tester).pop();
+      await _frames(tester);
+      expect(find.byType(AcceptedOfferPage), findsOneWidget, reason: 'Back returns to the second project\'s accepted offer');
+    });
+
+    testWidgets('R2d: an accepted offer a chat\'s row opened (no mark) passes none on: the offers it opens push', (WidgetTester tester) async {
+      await open(tester, const Scaffold(body: Center(child: Text('البداية'))));
+      await push(tester, FullAskedServcePoge(askedService: _project()));
+      await push(tester, AcceptedOfferPage(askedService: _project()));
+      await tapKey(tester, 'acceptedOfferAllOffers');
+      expect(_anyOffersPage, findsOneWidget);
+      await askToBlock(tester, account: _account('1'));
+      await openProject(tester);
+      expect(opened, <String>[_p1], reason: 'the accepted offer carries no mark, so the offers page it opened has none: a project page is pushed');
+      expect(_anyProjectPage, findsNWidgets(2));
+      expect(_anyOffersPage, findsOneWidget);
+      expect(_anyAcceptedPage, findsOneWidget);
+    });
+
+    // Re-check R3. Another kind of menu on a page over the offers pages never goes back, with or without the mark.
+    Future<void> contractorsPage(WidgetTester tester, {required bool underTheMark}) async {
+      await open(tester, FullAskedServcePoge(askedService: _project()));
+      await pushOffers(tester, _project());
+      final Widget page = BlocProvider<NotificationsCubit>(
+        create: (_) => NotificationsCubit(),
+        child: EachWorkerPage(
+          worker: UserModel.fromJson(<String, dynamic>{'apiId': _account('1'), 'name': 'مؤسسة البناء الحديث', 'phone': '', 'wasCustomer': false}),
+        ),
+      );
+      await push(tester, underTheMark ? OpenedFromProjectPage(projectId: _p1, child: page) : page);
+      expect(find.byType(EachWorkerPage), findsOneWidget);
+      expect(find.byType(ModerationMenu), findsOneWidget, reason: 'the contractor\'s page draws its own ⋮ (kind: profile)');
+    }
+
+    for (final bool underTheMark in <bool>[false, true]) {
+      testWidgets(
+          underTheMark
+              ? 'R3: the contractor\'s page UNDER the mark (no page does this today): ⋮ of a profile never goes back, whatever the mark says'
+              : 'R3: the contractor\'s page over [project, offers]: «فتح المشروع» pushes a project page and the contractor\'s page stays',
+          (WidgetTester tester) async {
+        await contractorsPage(tester, underTheMark: underTheMark);
+        await askToBlock(tester);
+        expect(remote.asked, <String>[_account('1')]);
+        await openProject(tester);
+        expect(opened, <String>[_p1], reason: 'a project page is read and pushed');
+        expect(find.byType(EachWorkerPage, skipOffstage: false), findsOneWidget, reason: 'the contractor\'s page is still open');
+        expect(_anyOffersPage, findsOneWidget);
+        expect(_anyProjectPage, findsNWidgets(2));
+        expect(onTop(tester, find.byType(FullAskedServcePoge)), isTrue);
+        navigator(tester).pop();
+        await _frames(tester);
+        expect(find.byType(EachWorkerPage), findsOneWidget, reason: 'Back returns to the contractor\'s page');
+      });
+    }
   });
 
   group('the registry removes exactly the page that closed', () {
@@ -564,9 +780,9 @@ void main() {
       final AskedService lower = _project();
       final AskedService upper = _project();
       await open(tester, FullAskedServcePoge(askedService: lower));
-      await push(tester, ProjectOffersPage(askedService: lower));
+      await pushOffers(tester, lower);
       await push(tester, FullAskedServcePoge(askedService: upper));
-      await push(tester, ProjectOffersPage(askedService: upper));
+      await pushOffers(tester, upper);
       final Finder lowerPage = find.byWidgetPredicate((Widget w) => w is FullAskedServcePoge && identical(w.askedService, lower), skipOffstage: false);
       navigator(tester).removeRoute(ModalRoute.of(tester.element(lowerPage))!);
       await _frames(tester);
@@ -615,7 +831,7 @@ void main() {
       // Another page over it in its own navigator, so it is not the page on top there: only the navigator tells it from a page to go back to.
       unawaited(inner.currentState!.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('over the project page')))));
       await _frames(tester);
-      await push(tester, ProjectOffersPage(askedService: _project()));
+      await pushOffers(tester, _project());
       await askToBlock(tester);
       await openProject(tester);
       expect(opened, <String>[_p1], reason: 'the project page held belongs to the inner navigator: one is pushed on this one');
