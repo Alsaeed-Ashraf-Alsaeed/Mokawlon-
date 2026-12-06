@@ -181,8 +181,11 @@ Future<void> _settle(WidgetTester tester) async {
 Future<void> _drainToasts(WidgetTester tester) => tester.pump(const Duration(seconds: 6));
 
 /// The register opened over a first page, as the hub opens it, so it is a page that can be covered.
-Future<_Moderator> _openRegister(WidgetTester tester, _Server s) async {
-  tester.view.physicalSize = const Size(1080, 2400);
+///
+/// [size] is the face: the Small_Phone's by default. The note box draws a counter now (PWR5-CPM: «N / 1000», in code points), which makes each card one row taller, so a test that reaches for the
+/// SECOND card's box, or for the end of the list under a card, asks for a taller face: what it tests is the drafts and the retry, not the layout.
+Future<_Moderator> _openRegister(WidgetTester tester, _Server s, {Size size = const Size(1080, 2400)}) async {
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 2.625;
   addTearDown(tester.view.reset);
   final _Moderator users = _Moderator();
@@ -535,7 +538,7 @@ void main() {
       final _Server s = _Server(<FutureOr<http.Response> Function()>[_page(rows)]);
       if (how.contains('409')) s.decision = (String n, Map<String, dynamic> body) => _refusal(409, 'conflict', 'closed');
       if (how.contains('404')) s.decision = (String n, Map<String, dynamic> body) => _refusal(404, 'not_found');
-      await _openRegister(tester, s);
+      await _openRegister(tester, s, size: const Size(1080, 2800));
       await tester.enterText(find.byType(TextField).first, 'حُذف الإعلان المخالف');
       await tester.enterText(find.byType(TextField, skipOffstage: false).at(1), 'مسودتي للثانية');
       await _tapButton(tester, 'تمت المعالجة');
@@ -627,7 +630,7 @@ void main() {
     final _Server s = _Server(<FutureOr<http.Response> Function()>[_page(<Object>[_row(_c1)], 'n1'), () => again.future]);
     s.nexts['n1'] = <FutureOr<http.Response> Function()>[() => _refusal(500, 'internal')];
     s.nexts['n2'] = <FutureOr<http.Response> Function()>[_page(<Object>[_row(_c2, subject: 'الثانية')])];
-    await _openRegister(tester, s);
+    await _openRegister(tester, s, size: const Size(1080, 2800));
     expect(<int>[s.count('$_open&cursor=n1'), find.text('إعادة المحاولة').evaluate().length], <int>[1, 1],
         reason: 'the next page failed, and its end offers the retry');
     await _drainToasts(tester);

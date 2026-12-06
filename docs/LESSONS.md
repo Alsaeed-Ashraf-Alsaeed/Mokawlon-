@@ -4643,5 +4643,6 @@ Goods' `listingAnswerProblem` now calls the shared `specAnswerProblem` for the n
    (constant 300 to 500, two site pins that read the removed Dart line) in the CATCH-UP draft.
 4. **A counter in a card that had none moves everything under it, and a test that reaches for the second card by index can lose it.** The complaint note box hid its counter
    (`counterText: ''`); with a counter, each card is one row taller and `find.byType(TextField, skipOffstage: false).at(1)` threw `No element` (the second card fell out of the list's
-   cache), and the list's end «إعادة المحاولة» was not built. Three tests that are about drafts and a retry, not layout, ask for a taller face (`pump(..., size:)`); the layout is the
-   render's to judge, not those tests'.
+   cache), and the list's end «إعادة المحاولة» was not built. Seven tests that are about drafts and a retry, not layout (three in `complaint_queue_api_test.dart`, four in `complaint_queue_reads_again_test.dart`, which a
+   per-file run of the six queue tests did not include: only the full `flutter test` found them), ask for a taller face (`pump(..., size:)`); the layout is the
+   render's to judge, not those tests'. Run the whole suite, not the files you edited, before saying a box change is green.
