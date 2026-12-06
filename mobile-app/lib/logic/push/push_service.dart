@@ -560,7 +560,12 @@ class PushService {
     // The list is the page on top now: just opened, or found there.
     final Route<dynamic>? inbox = _topRoute(Navigator.of(context));
     if (inbox != null) {
-      unawaited(_openOverTheInbox(tap, inbox, targetType, targetId, notificationTypeFromWire(data['type'])));
+      // The offer a notice about an offer is about (0537), so the customer's tap lands on the offers list at that offer, as a tap
+      // on the inbox row does. Kept only if it is an id the API issued, as the notice's own id is ([_markTheNoticeRead]): a
+      // value that is not one (a server before 0537 sends none) opens the list as it always did.
+      final String applicationId = (data['applicationId'] ?? '').toString();
+      unawaited(_openOverTheInbox(tap, inbox, targetType, targetId, notificationTypeFromWire(data['type']),
+          applicationId: isApiId(applicationId) ? applicationId : null));
     }
   }
 
@@ -580,9 +585,10 @@ class PushService {
   /// list it just opened. Only while that list is still the page on top and no newer tap came: a list closed meanwhile
   /// (Back), or covered by a page the person opened from it, keeps what they did. A target that names nothing opens and
   /// says nothing, as a row with none; one that is gone, reads as nothing or whose read fails is said on the list, in the
-  /// row's own words ([notificationGoneMessage]).
+  /// row's own words ([notificationGoneMessage]). [applicationId], the offer the push names (0537), goes to the resolver as the
+  /// row's does: the offers list opens at it; null opens the list at its top.
   Future<void> _openOverTheInbox(
-      int tap, Route<dynamic> inbox, String targetType, String targetId, NotificationType type) async {
+      int tap, Route<dynamic> inbox, String targetType, String targetId, NotificationType type, {String? applicationId}) async {
     final bool gone = NotificationTarget.gone(targetType, targetId);
     if (!gone && !NotificationTarget.opens(targetType, targetId)) return;
     Widget? place;
@@ -598,7 +604,7 @@ class PushService {
       final BuildContext? context = navigatorKey.currentContext;
       if (context == null || !context.mounted) return;
       try {
-        place = await resolveNotificationTarget(context, targetType, targetId, type: type);
+        place = await resolveNotificationTarget(context, targetType, targetId, type: type, applicationId: applicationId);
       } catch (e, s) {
         // A cubit this tree does not hold, or a read the resolver lets through: nothing to open, and said so.
         _log('openTarget', e, s);

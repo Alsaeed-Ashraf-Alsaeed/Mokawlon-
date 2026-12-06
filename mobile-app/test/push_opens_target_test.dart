@@ -14,6 +14,9 @@
 // as before; a push that names nothing stays on the list, and one whose place is gone or reads as nothing says so there.
 // A message and a notice are told apart by the type as sent, never by the target: a deal's notice names its conversation
 // too. Every arm goes through PushService's navigator and its tap, as the app does; what opened is what the navigator saw.
+// OFFRW C (0537): a push about ONE offer carries that offer's id (`applicationId`), so the customer's tap on it, from the tray, from
+// the banner while the app is open, or from the launch, opens the offers list over the notifications page at that offer, marked, as
+// the inbox row does; a push with no such key, or one that is not an id the API issued, opens the list at its top as it always did.
 import 'dart:async';
 import 'dart:io';
 
@@ -26,29 +29,47 @@ import 'package:real_state/data/api/app_version_gate.dart';
 import 'package:real_state/data/api/chat_nudge.dart';
 import 'package:real_state/data/api/chat_store.dart';
 import 'package:real_state/data/api/chat_unread.dart';
+import 'package:real_state/data/api/contractor_quotes.dart';
+import 'package:real_state/data/api/customer_quotes.dart';
+import 'package:real_state/data/api/page.dart';
+import 'package:real_state/data/api/project_reviews.dart';
+import 'package:real_state/data/api/quotes_api.dart' show quoteJsonFromApi;
+import 'package:real_state/data/api/requests_owner.dart';
+import 'package:real_state/data/api/requests_reads.dart';
 import 'package:real_state/data/api/properties_owner.dart';
 import 'package:real_state/data/api/properties_writes.dart';
+import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/chat_message_model.dart';
 import 'package:real_state/data/models/chat_thread_model.dart';
+import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/property_model.dart';
+import 'package:real_state/data/models/rate__model.dart';
+import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/push/push_service.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/main.dart' show isGuestUser, userPhone;
+import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/pages/chat_room_page.dart';
+import 'package:real_state/ui/pages/my_quote_page.dart';
 import 'package:real_state/ui/pages/notifications_page.dart';
+import 'package:real_state/ui/pages/project_offers_page.dart';
 import 'package:real_state/ui/pages/property_page.dart';
+import 'package:real_state/ui/widgets/notifications/push_banner.dart';
 import 'package:real_state/ui/widgets/notifications/notifications_bell.dart' show notificationsRouteName;
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart' show ShownPageNudge;
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _me = '+966552160053';
+const String _contractor = '+966552160052';
 const String _chat = '01a0c1d2-0000-7000-8000-0000000000c1';
 const String _chat2 = '01a0c1d2-0000-7000-8000-0000000000c2';
 const String _other = '01a0c1d2-0000-7000-8000-0000000000a1';
 const String _property = '01a0c1d2-0000-7000-8000-0000000000e1';
+const String _project = '01a0c1d2-0000-7000-8000-00000000ef51';
 
 /// The row's own words, written out here so a reworded constant fails this file instead of agreeing with itself.
 const String _gone = 'لم يعد هذا العنصر متاحًا';
@@ -58,6 +79,9 @@ class _Inbox extends NotificationsCubit {
   int heard = 0;
   @override
   void heardOfArrival() => heard++;
+  /// A tap on a push that names its notice reads it on the server (push_marks_notice_read_test.dart holds that): nothing here asks one.
+  @override
+  Future<void> markReadById(String id) async {}
   @override
   Future<void> loadFirstPage({bool force = false}) async {}
   @override
@@ -166,11 +190,12 @@ RemoteMessage _message(String chatId) => RemoteMessage(
 
 /// The app as a tap meets it: the app-wide cubits above the navigator PushService owns.
 class _World {
+  _World({UsersCubit? users}) : users = users ?? UsersCubit();
   final _Inbox inbox = _Inbox()..phone = _me;
   final _Chats chats = _Chats();
   late final ChatCubit chat = ChatCubit(store: chats);
   final _Properties properties = _Properties();
-  final UsersCubit users = UsersCubit();
+  final UsersCubit users;
   final _Pushes seen = _Pushes();
 
   Future<void> pump(WidgetTester tester) async {
@@ -216,6 +241,109 @@ Future<void> _home(WidgetTester tester, _World w) async {
   _navigator.popUntil((Route<dynamic> r) => r.isFirst);
   await _settle(tester);
   w.seen.names.clear();
+}
+
+// ---- A push about one offer (offrw C, 0537): the account's cubit with a project and its offers behind it, as the offers list reads them. ----
+
+String _offerId(int n) => '01a0c1d2-0000-7000-8000-00000000ef7$n';
+String _account(int n) => '01a0c1d2-0000-7000-8000-00000000ef6$n';
+
+AskedService _projectAs({required bool own}) => AskedService.fromJson(<String, dynamic>{
+      'apiId': _project, 'customerPhone': own ? _me : '', 'date': '2026-11-10T10:00:00.000Z',
+      'serviceDetails': 'ترميم مطبخ كامل', 'status': 'open', 'isOpen': true, 'services': <String>['سباكة'], 'applicationsCount': 3,
+      'posterFirstName': 'خالد',
+    });
+
+ServiceApplication _quote(int n) => ServiceApplication.fromJson(<String, dynamic>{
+      ...quoteJsonFromApi(<String, dynamic>{
+        'id': _offerId(n), 'status': 'pending', 'price': 40000 + n * 1000, 'message': 'عرض المقاول $n',
+        'filedAt': DateTime.now().subtract(Duration(days: n)).toIso8601String(),
+      }),
+      'contractorId': _account(n), 'contractorName': 'مقاول $n',
+    });
+
+class _OfferQuotes implements ContractorQuotes, CustomerQuotes {
+  @override
+  Future<QuotesOnPage> fetchQuotesOn(AskedService project, {PageCursor? after}) async =>
+      QuotesOnPage(<ServiceApplication>[for (int n = 1; n <= 3; n++) _quote(n)]);
+  @override
+  Future<ServiceApplication?> fetchMyQuote(AskedService project, {required String contractorPhone}) async => null;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _OfferReviews implements ProjectReviews {
+  @override
+  bool canAddress(ServiceApplication quote) => quote.contractorId.isNotEmpty;
+  @override
+  Future<ReviewStanding> standingOn(AskedService project, ServiceApplication quote) async =>
+      const ReviewStanding(written: false, mayWrite: false);
+  @override
+  Future<void> review(AskedService project, ServiceApplication quote, RateModel review) async {}
+}
+
+class _OwnProject implements RequestsOwnerReads {
+  _OwnProject(this.own);
+  final AskedService? own;
+  @override
+  Future<AskedService?> fetchMineDetail({required String phone, required String id}) async => id == _project ? own : null;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _BoardProject implements RequestsReads {
+  _BoardProject(this.row);
+  final AskedService? row;
+  @override
+  Future<AskedService?> fetchOne(String idOrSlug) async => idOrSlug == _project ? row : null;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// The customer ([own] their project) or a contractor (the project on the board) behind a tap on a push about an offer.
+class _OfferUsers extends UsersCubit {
+  _OfferUsers(this.myPhone, {AskedService? own, AskedService? board}) : super() {
+    final _OfferQuotes q = _OfferQuotes();
+    contractorQuotes = q;
+    customerQuotes = q;
+    projectReviews = _OfferReviews();
+    requestsOwner = _OwnProject(own);
+    requestsReads = _BoardProject(board);
+    currentUserModel = UserModel(
+      name: 'حساب', location: 'الرياض', date: '2026-08-20 10:00:00.000', serial: '', services: <dynamic>[], comments: <dynamic>[],
+      phone: myPhone, stars: '0', wasCustomer: myPhone == _me, jobsDone: <dynamic>[], assessments: <dynamic>[], imageUrl: '',
+      hourlyRate: '', goods: <dynamic>[], projects: <dynamic>[],
+    );
+  }
+  final String myPhone;
+  @override
+  String get phone => myPhone;
+}
+
+/// The push as the server sends it for a notice about an offer (backend/api/src/fcm-sender.ts): the project, the type, the notice's own
+/// id, and, with 0537, the offer; [applicationId] null leaves the key out, as the sender does.
+RemoteMessage _offerPush({String? applicationId}) => RemoteMessage(
+      data: <String, dynamic>{
+        'type': 'applicationUpdate', 'targetType': 'request', 'targetId': _project,
+        'notificationId': '01a0c1d2-0000-7000-8000-00000000ef90',
+        if (applicationId != null) 'applicationId': applicationId,
+      },
+      notification: const RemoteNotification(title: 'عرض مقابل جديد', body: 'يقترح المقاول سعرًا جديدًا'),
+    );
+
+/// The edge of an offer card by its offer's id: the accent's when it is the one the page was opened at.
+Border _edge(WidgetTester tester, String offerId) {
+  final Container card = tester.widget<Container>(
+      find.descendant(of: find.byKey(ValueKey<String>('offerCard-api:$offerId')), matching: find.byType(Container)).first);
+  return (card.decoration! as BoxDecoration).border! as Border;
+}
+
+/// The one view the offers list is laid out for (the other offers test's: 400x800 logical).
+void _phoneView(WidgetTester tester) {
+  tester.view
+    ..physicalSize = const Size(400 * 3, 800 * 3)
+    ..devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
 }
 
 void main() {
@@ -541,6 +669,120 @@ void main() {
     for (int i = 0; i < 12; i++) {
       await tester.pump(const Duration(seconds: 1));
     }
+  });
+
+  group('A PUSH ABOUT ONE OFFER (offrw C, 0537) opens the offers list over the notifications page at the offer it names', () {
+    late bool wasGuest;
+    late String? wasPhone;
+    setUp(() {
+      wasGuest = isGuestUser;
+      wasPhone = userPhone;
+      isGuestUser = false;
+      userPhone = _me;
+      WidgetController.hitTestWarningShouldBeFatal = true;
+    });
+    tearDown(() {
+      isGuestUser = wasGuest;
+      userPhone = wasPhone;
+      WidgetController.hitTestWarningShouldBeFatal = false;
+    });
+
+    testWidgets('THE CUSTOMER\'S TAP, with the key: the notifications page, the offers list over it scrolled to that offer and marking it; Back goes to the '
+        'notifications page', (WidgetTester tester) async {
+      _phoneView(tester);
+      final _World w = _World(users: _OfferUsers(_me, own: _projectAs(own: true)));
+      await w.pump(tester);
+      PushService.instance.tapForTesting(_offerPush(applicationId: _offerId(2)));
+      await _settle(tester);
+      expect(tester.widget<ProjectOffersPage>(find.byType(ProjectOffersPage)).focusApplicationId, _offerId(2));
+      expect(w.seen.names, <String?>['/', notificationsRouteName, null], reason: 'the list, then the offers over it, and nothing else');
+      expect(find.byType(NotificationsPage, skipOffstage: false), findsOneWidget);
+      expect(_edge(tester, _offerId(2)).top.color, AppTheme.accent, reason: 'the offer the push names is marked');
+      for (final int other in <int>[1, 3]) {
+        expect(_edge(tester, _offerId(other)).top.color, isNot(AppTheme.accent), reason: 'offer $other keeps its own edge');
+      }
+      expect(tester.takeException(), isNull);
+
+      _navigator.pop();
+      await _settle(tester);
+      expect(find.byType(ProjectOffersPage), findsNothing);
+      expect(find.byType(NotificationsPage), findsOneWidget, reason: 'Back goes to the notifications page');
+    });
+
+    testWidgets('THE THREE DOORS INTO A TAP carry the key the same way: the tray (a background tap), the banner while the app is open, and the '
+        'launch', (WidgetTester tester) async {
+      _phoneView(tester);
+      final _World w = _World(users: _OfferUsers(_me, own: _projectAs(own: true)));
+      await w.pump(tester);
+      for (final ({String door, Future<void> Function() tap}) row in <({String door, Future<void> Function() tap})>[
+        (door: 'tray', tap: () async => PushService.instance.tapForTesting(_offerPush(applicationId: _offerId(3)))),
+        (
+          door: 'banner',
+          tap: () async {
+            PushService.instance.foregroundForTesting(_offerPush(applicationId: _offerId(3)));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 400));
+            await tester.tap(find.text('يقترح المقاول سعرًا جديدًا'));
+          }
+        ),
+        (
+          door: 'launch',
+          tap: () async {
+            PushService.instance.launchMessageForTesting = _offerPush(applicationId: _offerId(3));
+            PushService.instance.routeLaunchTap(phone: _me);
+          }
+        ),
+      ]) {
+        await row.tap();
+        await _settle(tester);
+        expect(find.byType(ProjectOffersPage), findsOneWidget, reason: row.door);
+        expect(tester.widget<ProjectOffersPage>(find.byType(ProjectOffersPage)).focusApplicationId, _offerId(3), reason: row.door);
+        expect(_edge(tester, _offerId(3)).top.color, AppTheme.accent, reason: '${row.door}: marked');
+        expect(w.seen.names.where((String? n) => n == notificationsRouteName).length, 1, reason: '${row.door}: the list is never stacked twice');
+        // The banner's own five seconds, run out, so a test leaves nothing pending.
+        await tester.pump(PushBanner.dwell + const Duration(seconds: 1));
+        await _home(tester, w);
+      }
+    });
+
+    testWidgets('A PUSH WITH NO KEY (a server before 0537, or a notice about no offer) opens the offers list at its top, as it always did',
+        (WidgetTester tester) async {
+      _phoneView(tester);
+      final _World w = _World(users: _OfferUsers(_me, own: _projectAs(own: true)));
+      await w.pump(tester);
+      PushService.instance.tapForTesting(_offerPush());
+      await _settle(tester);
+      expect(tester.widget<ProjectOffersPage>(find.byType(ProjectOffersPage)).focusApplicationId, '');
+      expect(w.seen.names, <String?>['/', notificationsRouteName, null]);
+      for (final int n in <int>[1, 2, 3]) {
+        expect(_edge(tester, _offerId(n)).top.color, isNot(AppTheme.accent), reason: 'nothing marked: offer $n');
+      }
+    });
+
+    testWidgets('A VALUE THAT IS NOT AN ID THE API ISSUED is ignored, never handed to the page: blank, a stray space, a near miss, words, an '
+        'offer\'s old short id', (WidgetTester tester) async {
+      _phoneView(tester);
+      final _World w = _World(users: _OfferUsers(_me, own: _projectAs(own: true)));
+      await w.pump(tester);
+      for (final String junk in <String>['', ' ', '${_offerId(2)} ', ' ${_offerId(2)}', '${_offerId(2)}0', 'q-7', 'not an id', '../../etc']) {
+        PushService.instance.tapForTesting(_offerPush(applicationId: junk));
+        await _settle(tester);
+        expect(tester.widget<ProjectOffersPage>(find.byType(ProjectOffersPage)).focusApplicationId, '', reason: '"$junk" reached the page');
+        expect(_edge(tester, _offerId(2)).top.color, isNot(AppTheme.accent), reason: '"$junk" marked an offer');
+        await _home(tester, w);
+      }
+    });
+
+    testWidgets('A CONTRACTOR\'S TAP with the key still opens his own quote, as before (the key is the customer\'s)', (WidgetTester tester) async {
+      _phoneView(tester);
+      final _World w = _World(users: _OfferUsers(_contractor, board: _projectAs(own: false)));
+      await w.pump(tester);
+      PushService.instance.tapForTesting(_offerPush(applicationId: _offerId(2)));
+      await _settle(tester);
+      expect(find.byType(MyQuotePage), findsOneWidget);
+      expect(find.byType(ProjectOffersPage), findsNothing);
+      expect(w.seen.names, <String?>['/', notificationsRouteName, null]);
+    });
   });
 
   test('HOME ORDER (the owner, 6 Nov): the contractors\' ideas come below the projects', () {
