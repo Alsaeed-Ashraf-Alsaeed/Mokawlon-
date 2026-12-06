@@ -18,8 +18,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../data/models/schedule_round_model.dart';
 import '../../../data/models/service_application_model.dart';
 import '../../../styles/my_style.dart';
-import '../project_plan/plan_widgets.dart' show formatRiyals;
-import 'price_talk_sheets.dart' show kOfferSheetAmber, offerSheetFrame, showOfferSheet;
+import 'price_talk_sheets.dart' show kOfferSheetAmber, offerSheetFrame, priceLabelOf, showOfferSheet;
 import 'quote_terms.dart';
 import 'schedule_sheets.dart' show ScheduleCompare;
 import 'schedule_talk.dart';
@@ -59,7 +58,7 @@ bool hireOfferMoved(ServiceApplication named, ServiceApplication now) =>
 
 /// The customer's own price waits on the contractor and the hire is at the contractor's price (the dialog's and the sheet's one sentence).
 String hireOverOwnPriceNote(num mine, num theirs) =>
-    'سعرك المقترح ${formatRiyals(mine)} لم يُرد عليه بعد، سيتم القبول بسعر المقاول ${formatRiyals(theirs)}.';
+    'سعرك المقترح ${priceLabelOf(mine)} لم يُرد عليه بعد، سيتم القبول بسعر المقاول ${priceLabelOf(theirs)}.';
 
 /// The customer's own schedule proposal waits on the contractor and the hire is at the offer's current schedule.
 String hireOverOwnScheduleNote(ScheduleRound own, ServiceApplication offer, {required String today}) =>
@@ -68,7 +67,7 @@ String hireOverOwnScheduleNote(ScheduleRound own, ServiceApplication offer, {req
 
 /// The hire button's words: «قبول العرض», or, after the customer refused the contractor's price that still stands, the figure and the fact.
 String hireButtonLabel(ServiceApplication a) =>
-    a.customerRefusedStandingPrice ? 'توظيف بـ ${formatRiyals(a.price)} (السعر الذي رفضته)' : kHireButton;
+    a.customerRefusedStandingPrice ? 'توظيف بـ ${priceLabelOf(a.price)} (السعر الذي رفضته)' : kHireButton;
 
 /// What the sheet hands back: the offer as it was read last (the hire is at ITS price and schedule).
 typedef HireSheetResult = ServiceApplication;
@@ -178,7 +177,7 @@ class _HireSheetState extends State<HireSheet> {
         if (priceWaits)
           _item(
             const ValueKey<String>('hireItemPrice'),
-            title: '$kHireSheetPrice: ${formatRiyals(a.standingPrice)}',
+            title: '$kHireSheetPrice: ${priceLabelOf(a.standingPrice)}',
             note: a.latestRound?.note ?? '',
             body: widget.priceAnswers(a, _afterAnswer),
           ),

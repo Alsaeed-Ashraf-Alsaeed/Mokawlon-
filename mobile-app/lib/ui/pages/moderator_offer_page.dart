@@ -13,7 +13,7 @@ import '../../data/models/schedule_round_model.dart';
 import '../../data/models/service_application_model.dart';
 import '../../data/riyadh_time.dart';
 import '../../styles/app_theme.dart';
-import '../widgets/project_plan/plan_widgets.dart' show formatRiyals;
+import '../widgets/quotes/price_talk_sheets.dart' show priceLabelOf;
 import '../widgets/quotes/quote_terms.dart' show quotePeriodLabel, riyadhToday;
 import '../widgets/quotes/schedule_talk.dart' show scheduleShiftLabel;
 import '../widgets/reads_again_when_shown.dart';
@@ -151,7 +151,7 @@ class _ModeratorOfferPageState extends State<ModeratorOfferPage> with ReadsAgain
           SizedBox(height: 4.h),
           Text(
             <String>[
-              o.price > 0 ? 'السعر الحالي ${formatRiyals(o.price)}' : 'لم يُحدَّد السعر',
+              o.price > 0 ? 'السعر الحالي ${priceLabelOf(o.price)}' : 'لم يُحدَّد السعر',
               moderatorOfferStatus(o.status, closedByBlock: o.closedByBlock, cancelledByModerator: o.cancelledByModerator),
               if (o.projectDeleted) kModeratorProjectGone,
             ].join(' · '),
@@ -245,7 +245,7 @@ List<ModeratorEvent> moderatorEvents(ModeratorOffer o) {
 ModeratorEvent _roundEvent(QuoteRound r, int n) {
   final String who = r.by == RoundBy.customer ? 'العميل' : 'المقاول';
   final String title = switch (r.kind) {
-    RoundKind.counter => r.hasPrice ? 'اقترح $who سعرًا: ${formatRiyals(r.price)}' : 'اقترح $who تعديلًا',
+    RoundKind.counter => r.hasPrice ? 'اقترح $who سعرًا: ${priceLabelOf(r.price)}' : 'اقترح $who تعديلًا',
     RoundKind.accepted => 'وافق $who على السعر',
     RoundKind.declined => 'رفض $who السعر المقترح',
   };
@@ -308,12 +308,12 @@ ModeratorEvent _stepEvent(ModeratorStep s) {
   switch (s.kind) {
     case 'priced':
       return ModeratorEvent(key: key, at: s.at, rank: 2, ordinal: s.ordinal, title: 'حدد المقاول ${_fields(s.changed)}', lines: <String>[
-        if (s.price != null) 'السعر: ${formatRiyals(s.price!)}',
+        if (s.price != null) 'السعر: ${priceLabelOf(s.price!)}',
         if (s.startsOn != null && s.endsOn != null) 'من ${s.startsOn} إلى ${s.endsOn}',
       ]);
     case 'resplit':
       return ModeratorEvent(key: key, at: s.at, rank: 2, ordinal: s.ordinal, title: 'أعاد المقاول توزيع المبالغ على السعر المتفق عليه',
-          lines: <String>[if (s.price != null) 'السعر المتفق عليه: ${formatRiyals(s.price!)}']);
+          lines: <String>[if (s.price != null) 'السعر المتفق عليه: ${priceLabelOf(s.price!)}']);
     default:
       return ModeratorEvent(key: key, at: s.at, rank: 2, ordinal: s.ordinal, title: 'حدّث المقاول التفاصيل: ${_fields(s.changed)}', lines: <String>[
         if (s.message != null) 'الرسالة: ${s.message}',

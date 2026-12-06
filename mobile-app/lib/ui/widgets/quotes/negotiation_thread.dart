@@ -8,7 +8,7 @@ import '../../../data/models/my_offer.dart' show OfferFilter;
 import '../../../data/models/service_application_model.dart';
 import '../../../styles/app_theme.dart';
 import '../notifications/arabic_relative_time.dart' show arabicRelativeTime;
-import '../project_plan/plan_widgets.dart' show formatRiyals;
+import 'price_talk_sheets.dart' show priceLabelOf;
 import '../applications_section.dart'
     show
         kBlockClosedClosedLine,
@@ -45,7 +45,7 @@ String talkOfferSentence(ServiceApplication q, {required bool viewerIsCustomer, 
     if (noPrice)
       ' · $kPricePending'
     else if (terms != null && terms.price > 0)
-      ' بـ ${formatRiyals(terms.price)}',
+      ' بـ ${priceLabelOf(terms.price)}',
     if (noPeriod)
       ' · $kPeriodPending'
     else if (q.hasPeriod)
@@ -73,7 +73,7 @@ String talkRoundSentence(List<QuoteRound> rounds, int i, {required bool viewerIs
   final bool mine = (r.by == RoundBy.customer) == viewerIsCustomer;
   final String who = r.by == RoundBy.customer ? 'العميل' : 'المقاول';
   final String other = r.by == RoundBy.customer ? 'المقاول' : 'العميل';
-  String money(num price) => price > 0 ? ' ${formatRiyals(price)}' : '';
+  String money(num price) => price > 0 ? ' ${priceLabelOf(price)}' : '';
   switch (r.kind) {
     case RoundKind.counter:
       final String days = r.durationDays > 0 ? ' · ${quoteDaysLabel(r.durationDays)}' : '';
@@ -101,7 +101,7 @@ String? talkStateLine(ServiceApplication q, {required bool viewerIsCustomer}) {
     // agreement above it (review A, F5).
     if (!q.isPending && !q.isApproved) return null;
     final QuoteRound agreed = q.latestRound!;
-    return 'تم الاتفاق على ${formatRiyals(agreed.price > 0 ? agreed.price : q.price)}';
+    return 'تم الاتفاق على ${priceLabelOf(agreed.price > 0 ? agreed.price : q.price)}';
   }
   if (q.isTalkOver) return kTalkOverLine;
   final RoundBy? owed = q.awaitingRoundFrom;

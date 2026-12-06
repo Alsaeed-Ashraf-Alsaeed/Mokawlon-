@@ -9,7 +9,7 @@ import '../../../data/models/chat_thread_model.dart';
 import '../../../data/models/my_offer.dart';
 import '../../../data/riyadh_time.dart' show riyadhDate;
 import '../../../styles/app_theme.dart';
-import '../project_plan/plan_widgets.dart' show formatRiyals;
+import '../quotes/price_talk_sheets.dart' show priceLabelOf;
 import '../quotes/quote_terms.dart' show offerMovedHint, quotePeriodLabel, riyadhToday;
 
 // WHAT A CONVERSATION IS ABOUT (0436; the owner, 12 Nov 2026, first-hand: «the chat is based on the listing, not the user … with every
@@ -83,7 +83,7 @@ String chatHireLine(ChatThreadModel thread) {
   };
   if (state.isEmpty) return '';
   final num? price = about.agreedPrice;
-  return price == null ? state : '$state · السعر المتفق عليه ${formatRiyals(price)}';
+  return price == null ? state : '$state · السعر المتفق عليه ${priceLabelOf(price)}';
 }
 
 /// The top card's second row, under the project's (the owner, 17 Nov 2026, first-hand: «you have to add a small card on the top

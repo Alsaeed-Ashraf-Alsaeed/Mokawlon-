@@ -7,7 +7,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../data/models/schedule_round_model.dart';
 import '../../../data/models/service_application_model.dart';
 import '../../../styles/app_theme.dart';
-import '../project_plan/plan_widgets.dart' show formatRiyals;
+import 'price_talk_sheets.dart' show priceLabelOf;
 import 'offer_path.dart' show kVisitEndedTitle, offerPeriodOwed, offerPriceOwed;
 import 'quote_terms.dart' show quoteDaysLabel, quotePeriodLabel, riyadhToday;
 import 'schedule_talk.dart';
@@ -102,8 +102,8 @@ OfferUpdate? _negotiation(ServiceApplication a, {required bool locked}) {
         if (last.hasPrice)
           // Against what the contractor asks now: the customer's number beside the one it would replace.
           customer && a.hasPrice && a.price != last.price
-              ? '${formatRiyals(last.price)} بدل ${formatRiyals(a.price)}'
-              : formatRiyals(last.price),
+              ? '${priceLabelOf(last.price)} بدل ${priceLabelOf(a.price)}'
+              : priceLabelOf(last.price),
         // In the words the offer card says its own days in («مدة التنفيذ 20 يومًا»).
         if (last.durationDays > 0) 'مدة التنفيذ ${quoteDaysLabel(last.durationDays)}',
       ];
@@ -124,7 +124,7 @@ OfferUpdate? _negotiation(ServiceApplication a, {required bool locked}) {
         what: 'negotiation',
         icon: Icons.handshake_outlined,
         title: customer ? 'وافق العميل على السعر المقترح' : 'وافقت على سعر العميل',
-        detail: agreed > 0 ? formatRiyals(agreed) : '',
+        detail: agreed > 0 ? priceLabelOf(agreed) : '',
         tone: OfferUpdateTone.good,
       );
     case RoundKind.declined:

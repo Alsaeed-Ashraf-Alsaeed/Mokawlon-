@@ -8,11 +8,10 @@ import '../../../data/models/asked_service_model.dart';
 import '../../../data/models/service_application_model.dart';
 import '../../../styles/app_theme.dart';
 import '../applications_section.dart' show myQuoteStatus;
-import '../project_plan/plan_widgets.dart' show formatRiyals;
 import 'minute_clock.dart';
 import 'offer_actions_lock.dart' show visitArrangeLock;
 import 'offer_path.dart';
-import 'price_talk_sheets.dart' show kResplitButton, kResplitLine;
+import 'price_talk_sheets.dart' show kResplitButton, kResplitLine, priceLabelOf;
 import 'quote_terms.dart';
 import 'step_comment.dart' show StepFolds;
 import 'talk_header.dart';
@@ -174,7 +173,7 @@ class QuoteJourney extends StatelessWidget {
           if (sentPriceless)
             _kv('السعر', 'بعد المعاينة', key: 'quoteSentPrice')
           else if (sentPrice > 0)
-            _kv('السعر', formatRiyals(sentPrice), bold: true, key: 'quoteSentPrice'),
+            _kv('السعر', priceLabelOf(sentPrice), bold: true, key: 'quoteSentPrice'),
           // The sheet's own two words, where there are lines for the choice to be about.
           if (sentPrice > 0 && !sentPriceless && q.hasBreakdown)
             _kv('طريقة التسعير', q.priceMode == QuotePriceMode.parts ? 'سعر بالبنود' : 'سعر إجمالي',
@@ -422,14 +421,14 @@ class QuoteJourney extends StatelessWidget {
               Expanded(child: Text(l.label, style: TextStyle(fontSize: 12.5.r, color: AppTheme.textSecondary))),
               Text('${(l.amount * 100 / total).round()}%', style: TextStyle(fontSize: 11.5.r, color: AppTheme.textFaint)),
               SizedBox(width: 10.w),
-              Text(formatRiyals(l.amount),
+              Text(priceLabelOf(l.amount),
                   style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.w700, color: AppTheme.textPrimary)),
             ]),
           ),
         if (!q.breakdownMatchesPrice)
           Padding(
             padding: EdgeInsets.only(top: 4.h),
-            child: Text('مجموع البنود ${formatRiyals(total)} لا يساوي السعر',
+            child: Text('مجموع البنود ${priceLabelOf(total)} لا يساوي السعر',
                 style: TextStyle(fontSize: 11.5.r, color: _amber)),
           ),
       ],
@@ -458,7 +457,7 @@ class QuoteJourney extends StatelessWidget {
                   child: Text(st[i].title,
                       style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.w800, color: AppTheme.textPrimary)),
                 ),
-                Text(formatRiyals(st[i].amount),
+                Text(priceLabelOf(st[i].amount),
                     style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.w800, color: AppTheme.accent)),
               ]),
               Text(

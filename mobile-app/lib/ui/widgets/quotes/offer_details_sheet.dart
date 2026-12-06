@@ -35,12 +35,11 @@ import '../../../data/models/service_application_model.dart';
 import '../../../data/text_cut.dart';
 import '../../../logic/users_cubit/user_cubit.dart';
 import '../../../styles/my_style.dart';
-import '../project_plan/plan_widgets.dart' show formatRiyals;
 import '../reviews/review_words_limit.dart' show CodePointLimit;
 import 'offer_door_run.dart';
 import 'offer_path.dart' show kUpdateDetailsButton;
 import 'price_talk_sheets.dart'
-    show ReadOffer, editableParts, kOfferSheetAmber, kOfferSheetRed, offerSheetField, offerSheetFrame, showOfferSheet;
+    show ReadOffer, editableParts, kOfferSheetAmber, kOfferSheetRed, offerSheetField, offerSheetFrame, priceLabelOf, showOfferSheet;
 import 'quote_message_limit.dart';
 import 'quote_terms.dart' show riyadhToday, stageEndLabel;
 
@@ -343,7 +342,7 @@ class _DetailsSheetState extends State<_DetailsSheet> with OfferMeterWait<_Detai
                 formatters: const <TextInputFormatter>[CodePointLimit(kMaxStageTitle)]),
             _readOnly(
               <String>[
-                if (offer.proposedStages[i].amount > 0) formatRiyals(offer.proposedStages[i].amount),
+                if (offer.proposedStages[i].amount > 0) priceLabelOf(offer.proposedStages[i].amount),
                 stageEndLabel(offer.proposedStages[i], today: today),
               ].where((String s) => s.isNotEmpty).join(' · '),
               key: 'detailsSheetStageInfo-${offer.proposedStages[i].id}',
@@ -360,7 +359,7 @@ class _DetailsSheetState extends State<_DetailsSheet> with OfferMeterWait<_Detai
                 key: ValueKey<String>('detailsSheetPart-${i + 1}'),
                 hint: 'اسم البند',
                 formatters: const <TextInputFormatter>[CodePointLimit(kMaxLineLabel)]),
-            _readOnly(formatRiyals(editableParts(offer)[i].amount), key: 'detailsSheetPartInfo-${i + 1}'),
+            _readOnly(priceLabelOf(editableParts(offer)[i].amount), key: 'detailsSheetPartInfo-${i + 1}'),
             SizedBox(height: 8.h),
           ],
         ],
@@ -372,7 +371,7 @@ class _DetailsSheetState extends State<_DetailsSheet> with OfferMeterWait<_Detai
               padding: EdgeInsets.only(top: 4.h),
               child: Row(children: <Widget>[
                 Expanded(child: Text(l.label, style: TextStyle(fontSize: 12.r))),
-                Text(formatRiyals(l.amount),
+                Text(priceLabelOf(l.amount),
                     key: const ValueKey<String>('detailsSheetLegacyLine'),
                     style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.w700)),
               ]),

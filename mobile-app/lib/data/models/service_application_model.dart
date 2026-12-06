@@ -437,6 +437,17 @@ QuoteMaterials _materialsFrom(dynamic value) {
   return QuoteMaterials.unspecified;
 }
 
+/// [amounts] added up in whole halalas and divided once: 1000.20 + 2000.40 in doubles is 3000.6000000000004, which is not the 3000.60 the
+/// offer's price says, so a total compared with a price (or drawn under the rows it adds up) is added this way (offrw MONEY B4, the way
+/// the milestones page's sum line is added). A whole amount adds to the same whole amount.
+num sumOfAmounts(Iterable<num> amounts) {
+  int halalas = 0;
+  for (final num a in amounts) {
+    halalas += (a * 100).round();
+  }
+  return halalas / 100;
+}
+
 /// The platform's cut, as stated in the usage agreement (المادة الثانية) and on
 /// the commission panel: 1% of the value of the deal.
 ///
@@ -865,9 +876,8 @@ class ServiceApplication {
   /// Whether this offer is broken into milestones rather than a lump sum.
   bool get isStaged => proposedStages.isNotEmpty;
 
-  /// The milestones added up. `0` when none carry a figure.
-  num get stagedTotal =>
-      proposedStages.fold<num>(0, (num n, ProposedStage s) => n + s.amount);
+  /// The milestones added up, in whole halalas ([sumOfAmounts]). `0` when none carry a figure.
+  num get stagedTotal => sumOfAmounts(proposedStages.map((ProposedStage s) => s.amount));
 
   /// The longest the staged work runs, when every milestone named a duration.
   int get stagedDurationDays =>
@@ -983,8 +993,8 @@ class ServiceApplication {
             if (l.$2 > 0) QuotePriceLine(label: l.$1, amount: l.$2),
       ];
 
-  /// The lines, summed. `0` when none were given.
-  num get breakdownTotal => shownPriceLines.fold<num>(0, (num n, QuotePriceLine l) => n + l.amount);
+  /// The lines, summed in whole halalas ([sumOfAmounts]). `0` when none were given.
+  num get breakdownTotal => sumOfAmounts(shownPriceLines.map((QuotePriceLine l) => l.amount));
 
   /// Whether the contractor broke the price down at all.
   bool get hasBreakdown => breakdownTotal > 0;

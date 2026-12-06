@@ -9,6 +9,7 @@ import '../../../data/models/service_application_model.dart';
 import '../../../styles/app_theme.dart';
 import '../notifications/arabic_relative_time.dart' show arabicCounted;
 import '../project_plan/plan_widgets.dart';
+import 'price_talk_sheets.dart' show priceLabelOf;
 import 'quote_terms.dart';
 
 /// The «الأفضل تقييماً» mark's colours, as design C draws it: the amber family of the stars' pill (its ground is the
@@ -87,7 +88,7 @@ class QuoteLine extends StatelessWidget {
   Widget _price({required double size}) {
     if (application.hasPrice) {
       return Text(
-        formatRiyals(application.price),
+        priceLabelOf(application.price),
         textDirection: TextDirection.rtl,
         style: TextStyle(
           fontSize: size,
@@ -299,7 +300,7 @@ class QuoteLine extends StatelessWidget {
                       ),
                       if (application.proposedStages[i].amount > 0) ...<Widget>[
                         SizedBox(width: 8.w),
-                        Text(formatRiyals(application.proposedStages[i].amount),
+                        Text(priceLabelOf(application.proposedStages[i].amount),
                             style: TextStyle(
                                 fontSize: 11.5.r,
                                 fontWeight: FontWeight.bold,
@@ -329,7 +330,7 @@ class QuoteLine extends StatelessWidget {
           if (!application.stagedMatchesPrice) ...<Widget>[
             SizedBox(height: 6.h),
             Text(
-              'مجموع المراحل ${formatRiyals(application.stagedTotal)} '
+              'مجموع المراحل ${priceLabelOf(application.stagedTotal)} '
               'ويختلف عن المبلغ المعلن',
               style: TextStyle(fontSize: 10.5.r, color: const Color(0xFFB3261E)),
             ),
@@ -368,7 +369,7 @@ class QuoteLine extends StatelessWidget {
               Expanded(
                 child: Text(
                   application.priceMovedSinceSent
-                      ? 'تفصيل السعر كما أُرسل: ${formatRiyals(application.filedPrice)}'
+                      ? 'تفصيل السعر كما أُرسل: ${priceLabelOf(application.filedPrice)}'
                       : 'تفصيل السعر',
                   key: const ValueKey<String>('offerPriceLinesTitle'),
                   style: TextStyle(
@@ -407,7 +408,7 @@ class QuoteLine extends StatelessWidget {
                             fontSize: 11.5.r, color: AppTheme.textFaint)),
                   ),
                   SizedBox(width: 8.w),
-                  Text(formatRiyals(line.amount),
+                  Text(priceLabelOf(line.amount),
                       style: TextStyle(
                           fontSize: 11.5.r,
                           fontWeight: FontWeight.w600,
@@ -422,7 +423,7 @@ class QuoteLine extends StatelessWidget {
           if (!application.breakdownMatchesPrice) ...<Widget>[
             SizedBox(height: 4.h),
             Text(
-              'مجموع البنود ${formatRiyals(application.breakdownTotal)} '
+              'مجموع البنود ${priceLabelOf(application.breakdownTotal)} '
               'ويختلف عن المبلغ المعلن',
               style: TextStyle(
                   fontSize: 11.r, color: const Color(0xFFB3261E)),

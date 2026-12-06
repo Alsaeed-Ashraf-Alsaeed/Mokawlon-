@@ -21,7 +21,7 @@ import '../../../data/models/service_application_model.dart';
 import '../../../data/riyadh_time.dart' show riyadhClock;
 import '../../../styles/app_theme.dart';
 import '../project_card.dart' show offersCountLabel;
-import '../project_plan/plan_widgets.dart' show formatRiyals;
+import 'price_talk_sheets.dart' show priceLabelOf;
 import 'negotiation_thread.dart'
     show kLastRoundLine, kTalkOverLine, kWaitsOnYouLine, offerOutcomeStep, talkAgo, talkOfferSentence, talkRoundSentence;
 import 'path_step.dart';
@@ -182,7 +182,7 @@ const List<(String, String)> _detailFields = <(String, String)>[
           : '';
       if (price) {
         return (
-          title: '${customer ? 'حدد المقاول السعر' : 'حددتَ السعر'}: ${formatRiyals(c.price!)}${period.isEmpty ? '' : ' · $period'}',
+          title: '${customer ? 'حدد المقاول السعر' : 'حددتَ السعر'}: ${priceLabelOf(c.price!)}${period.isEmpty ? '' : ' · $period'}',
           sub: '',
           note: '',
         );
@@ -193,7 +193,7 @@ const List<(String, String)> _detailFields = <(String, String)>[
       // Only the milestones' or the parts' amounts were set (a period given to an offer that was priced).
       return (title: customer ? 'حدد المقاول مبالغ عرضه' : 'حددتَ مبالغ عرضك', sub: '', note: '');
     case OfferChangeKind.resplit:
-      final String on = c.price != null && c.price! > 0 ? ' ${formatRiyals(c.price!)}' : '';
+      final String on = c.price != null && c.price! > 0 ? ' ${priceLabelOf(c.price!)}' : '';
       return (
         title: customer
             ? 'أعاد المقاول توزيع مبالغ عرضه على السعر المتفق عليه$on'

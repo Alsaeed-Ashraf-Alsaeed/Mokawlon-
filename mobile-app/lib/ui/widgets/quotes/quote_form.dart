@@ -35,6 +35,7 @@ import 'offer_door_run.dart';
 import 'quote_message_limit.dart';
 import 'offer_path.dart' show kSetDatesNotifies, offerLengthLine;
 import 'offer_standing.dart' show kCannotSplitLine, suggestSplit;
+import 'price_talk_sheets.dart' show priceFigureOf, priceLabelOf;
 import 'quote_terms.dart';
 import 'riyal_amount_box.dart';
 import 'set_price.dart';
@@ -1133,7 +1134,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
       title: 'السعر',
       children: <Widget>[
         Text(
-          formatRiyals(offer.price),
+          priceLabelOf(offer.price),
           key: const ValueKey<String>('setPriceStandingPrice'),
           textAlign: TextAlign.right,
           style: TextStyle(fontSize: 18.r, fontWeight: FontWeight.bold, color: Colors.black87),
@@ -1143,7 +1144,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
             padding: EdgeInsets.only(top: 4.h),
             child: Row(children: <Widget>[
               Expanded(child: Text(l.label, style: TextStyle(fontSize: 12.r, color: Colors.black54))),
-              Text(formatRiyals(l.amount), style: TextStyle(fontSize: 12.r, color: Colors.black87, fontWeight: FontWeight.w600)),
+              Text(priceLabelOf(l.amount), style: TextStyle(fontSize: 12.r, color: Colors.black87, fontWeight: FontWeight.w600)),
             ]),
           ),
         _caption(quoteStandingPriceCaption(newPriceOpen: offer.canCounter)),
@@ -1521,7 +1522,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
                         enabled: !locked,
                         white: true,
                       )
-                    : Text(s.amount > 0 ? formatRiyals(s.amount) : '—',
+                    : Text(s.amount > 0 ? priceLabelOf(s.amount) : '—',
                         key: ValueKey<String>('setPriceStageAmount-$i'),
                         textAlign: TextAlign.right,
                         style: TextStyle(fontSize: 12.5.r, color: Colors.black87, fontWeight: FontWeight.w600)),
@@ -1606,7 +1607,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
     // A price that is a text the box cannot read is not «السعر بعد المعاينة» and not a partial sum: «—», the symbol the locked total already uses.
     final bool unknown = _priceHeld;
     final String summary = <String>[
-      unknown ? '—' : (shown > 0 ? formatRiyals(shown) : 'السعر بعد المعاينة'),
+      unknown ? '—' : (shown > 0 ? priceLabelOf(shown) : 'السعر بعد المعاينة'),
       if (v.hasPeriod && v.endsOn.compareTo(v.startsOn) >= 0)
         'من ${quoteDayLabel(v.startsOn, today: today)} إلى ${quoteDayLabel(v.endsOn, today: today)}',
     ].join(' · ');
@@ -1923,7 +1924,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 Text(
-                  'عروضك السابقة: من ${formatAmount(h.lowest)} إلى ${formatRiyals(h.highest)}',
+                  'عروضك السابقة: من ${priceFigureOf(h.lowest)} إلى ${priceLabelOf(h.highest)}',
                   textAlign: TextAlign.right,
                   textDirection: TextDirection.rtl,
                   style: TextStyle(fontSize: 10.r, color: Colors.black87),
@@ -1932,8 +1933,8 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
                   SizedBox(height: 2.h),
                   Text(
                     h.wonLowest == h.wonHighest
-                        ? 'المقبولة منها: ${formatRiyals(h.wonLowest)}'
-                        : 'المقبولة منها: من ${formatAmount(h.wonLowest)} إلى ${formatRiyals(h.wonHighest)}',
+                        ? 'المقبولة منها: ${priceLabelOf(h.wonLowest)}'
+                        : 'المقبولة منها: من ${priceFigureOf(h.wonLowest)} إلى ${priceLabelOf(h.wonHighest)}',
                     textAlign: TextAlign.right,
                     textDirection: TextDirection.rtl,
                     style: TextStyle(fontSize: 10.r, color: Colors.black54),

@@ -105,7 +105,7 @@ const String kResplitFailed = 'تعذر توزيع المبالغ، حاول م�
 
 /// What a «سعر جديد» typed equal to the latest counter says (the server's `same_price` compares with the latest counter, a refused one
 /// included, else with the offer's own price): it names that counter. «السعر الحالي» is the offer's price alone (the card's words).
-String samePriceLine(num latest) => 'هذا هو آخر سعر مقترح ${formatRiyals(latest)}، اكتب سعرًا مختلفًا';
+String samePriceLine(num latest) => 'هذا هو آخر سعر مقترح ${priceLabelOf(latest)}، اكتب سعرًا مختلفًا';
 
 /// A price with halalas (1,000.50) cannot be laid out over amount fields that take whole riyals. The sheet says so where the milestones
 /// or the parts must add up to it, and what the contractor can do instead. (The app's and the site's price fields are whole riyals, so
@@ -130,6 +130,10 @@ String exactAmount(num price) {
 /// «1,000 ريال», or «1,000.50 ريال» where the price carries halalas: a title and a footer about the same price must say the same number.
 String priceLabelOf(num price) => priceHasHalalas(price) ? '${exactAmount(price)} ريال' : formatRiyals(price);
 
+/// [priceLabelOf] without its unit, for a line that says the unit once after two figures («من 1,000.50 إلى 2,000 ريال»): a whole amount
+/// is exactly `formatAmount`'s, an amount with halalas keeps them.
+String priceFigureOf(num price) => priceHasHalalas(price) ? exactAmount(price) : formatAmount(price);
+
 /// Whether [price] carries halalas.
 bool priceHasHalalas(num price) => (price * 100).round() % 100 != 0;
 
@@ -138,10 +142,14 @@ String acceptPriceLabel(num price) => 'قبول السعر ${priceLabelOf(price)
 
 /// «المجموع 30,000 من 38,000 ريال · المتبقي 8,000 ريال»; past the price, «… · الزيادة 2,000 ريال». A list adds up when nothing is
 /// left over and nothing is over.
+///
+/// [sum] is what the rows hold, typed in whole-riyal boxes (whole by construction); [price] may be a stored one with halalas (an acceptance or
+/// the re-split at the price on the table), so it keeps them and the gap is taken in whole halalas, never rounded to match the sum.
 String stagesSumLine(num sum, num price) {
-  final String head = 'المجموع ${formatAmount(sum)} من ${formatRiyals(price)}';
-  if (sum == price) return '$head · المتبقي ${formatRiyals(0)}';
-  return sum < price ? '$head · المتبقي ${formatRiyals(price - sum)}' : '$head · الزيادة ${formatRiyals(sum - price)}';
+  final String head = 'المجموع ${formatAmount(sum)} من ${priceLabelOf(price)}';
+  final int left = (price * 100).round() - (sum * 100).round();
+  if (left == 0) return '$head · المتبقي ${priceLabelOf(0)}';
+  return left > 0 ? '$head · المتبقي ${priceLabelOf(left / 100)}' : '$head · الزيادة ${priceLabelOf(-left / 100)}';
 }
 
 /// Whether the new price is far from the offer's price: more than half of it either way (LD-2). Exactly half is not. [current] is the
@@ -154,7 +162,7 @@ bool priceJumpsFar(num price, num current) => current > 0 && (price - current).a
 List<QuotePriceLine> editableParts(ServiceApplication a) =>
     a.priceLines.any((QuotePriceLine l) => l.legacy) ? const <QuotePriceLine>[] : a.priceLines;
 
-num _partsSum(ServiceApplication a) => editableParts(a).fold<num>(0, (num n, QuotePriceLine l) => n + l.amount);
+num _partsSum(ServiceApplication a) => sumOfAmounts(editableParts(a).map((QuotePriceLine l) => l.amount));
 
 /// Whether the contractor accepting the price on the table must re-split first: the milestones carry amounts that do not add up
 /// to it, or, in «سعر بالبنود», the parts do not (the server asks the same of a contractor's acceptance). A customer's
@@ -880,6 +888,7 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
+              // The price the person TYPED in the whole-riyal box (K1): whole by construction, so its drawing is left as it was (offrw MONEY B4, class c).
               Text(formatRiyals(price),
                   key: const ValueKey<String>('priceConfirmFigure'),
                   style: MyStyles.textsmall.copyWith(color: Colors.black87, fontWeight: FontWeight.bold)),
@@ -889,7 +898,7 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
               if (far) ...<Widget>[
                 SizedBox(height: 8.h),
                 Text(
-                  'يختلف هذا السعر كثيرًا عن السعر الحالي ${formatRiyals(_offerPrice)}. تأكد من الرقم قبل الإرسال.',
+                  'يختلف هذا السعر كثيرًا عن السعر الحالي ${priceLabelOf(_offerPrice)}. تأكد من الرقم قبل الإرسال.',
                   key: const ValueKey<String>('priceConfirmBigJump'),
                   style: MyStyles.textsmall.copyWith(color: kOfferSheetRed, fontWeight: FontWeight.bold),
                 ),
@@ -1056,7 +1065,7 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
       // may be the customer's own refused one (offer 100,000, her 80,000 refused: typing 85,000 is under the offer, not over it).
       final num offer = _offerPrice;
       if (offer <= 0 || typed < offer) return null;
-      return Text('سعر العرض الحالي ${formatRiyals(offer)} لا يزيد على ما كتبته. يمكنك قبول العرض مباشرة من بطاقته.',
+      return Text('سعر العرض الحالي ${priceLabelOf(offer)} لا يزيد على ما كتبته. يمكنك قبول العرض مباشرة من بطاقته.',
           key: const ValueKey<String>('priceCrossHint'), style: TextStyle(fontSize: 11.5.r, color: kOfferSheetAmber));
     }
     // A price waits for this side: the one on the table (`_standing`) is the other side's counter, and it is what the acceptance takes.
@@ -1067,8 +1076,8 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
       children: <Widget>[
         Text(
           widget.asContractor
-              ? 'العميل اقترح ${formatRiyals(_standing)}، وهو لا يقل عن السعر الذي كتبته. اقبله مباشرة بدل اقتراح سعر أقل.'
-              : 'سعر المقاول ${formatRiyals(_standing)} لا يزيد على ما كتبته. اقبله مباشرة بدل اقتراح سعر أعلى.',
+              ? 'العميل اقترح ${priceLabelOf(_standing)}، وهو لا يقل عن السعر الذي كتبته. اقبله مباشرة بدل اقتراح سعر أقل.'
+              : 'سعر المقاول ${priceLabelOf(_standing)} لا يزيد على ما كتبته. اقبله مباشرة بدل اقتراح سعر أعلى.',
           key: const ValueKey<String>('priceCrossHint'),
           style: TextStyle(fontSize: 11.5.r, color: kOfferSheetAmber),
         ),
@@ -1095,7 +1104,7 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
           padding: EdgeInsets.only(top: 4.h),
           child: Row(children: <Widget>[
             Expanded(child: Text(l.label, style: TextStyle(fontSize: 12.r))),
-            Text(formatRiyals(l.amount), key: const ValueKey<String>('priceSheetLegacyLine'), style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.w700)),
+            Text(priceLabelOf(l.amount), key: const ValueKey<String>('priceSheetLegacyLine'), style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.w700)),
           ]),
         ),
     ];
@@ -1119,7 +1128,7 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
           ? kResplitSheetLine
           : accepting
               ? null
-              : (_offerPrice > 0 ? 'السعر الحالي ${formatRiyals(_offerPrice)}' : null),
+              : (_offerPrice > 0 ? 'السعر الحالي ${priceLabelOf(_offerPrice)}' : null),
       // In the pinned footer, where it stays in view: the send is off and this is why.
       error: _error ?? (_halalaMismatch ? halalaPriceLine(standing, agreed: resplitting) : null),
       stuck: _stuck,
@@ -1128,7 +1137,7 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
       children: <Widget>[
         if (_priceDrawn) ...<Widget>[
           if (_customerCounterWaits) ...<Widget>[
-            Text('$kWaitingCustomerPriceLabel ${formatRiyals(standing)}',
+            Text('$kWaitingCustomerPriceLabel ${priceLabelOf(standing)}',
                 key: const ValueKey<String>('priceSheetWaitingLine'), style: TextStyle(fontSize: 11.5.r, color: Colors.black54)),
             SizedBox(height: 8.h),
           ],
@@ -1431,7 +1440,7 @@ class _DeclineSheetState extends State<_DeclineSheet> with OfferMeterWait<_Decli
     return offerSheetFrame(
       context,
       title: kDeclinePriceLabel,
-      line: 'رفض السعر المقترح ${formatRiyals(widget.application.standingPrice)}',
+      line: 'رفض السعر المقترح ${priceLabelOf(widget.application.standingPrice)}',
       error: _error,
       stuck: _stuck,
       lastMove: lastRefusalLine(rounds: _opened),

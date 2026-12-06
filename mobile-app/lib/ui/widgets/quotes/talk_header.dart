@@ -7,7 +7,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../data/models/offer_change_model.dart';
 import '../../../data/models/service_application_model.dart';
 import '../../../styles/app_theme.dart';
-import '../project_plan/plan_widgets.dart' show formatRiyals;
+import 'price_talk_sheets.dart' show priceLabelOf;
 import 'negotiation_thread.dart' show kLastRoundLine, kWaitsOnYouLine, talkStateLine;
 
 const Color _amber = Color(0xFFB26A00);
@@ -79,13 +79,13 @@ class TalkHeader extends StatelessWidget {
             children: <Widget>[
               Text(
                 // After the customer refused this very price it still stands, and the card says so (LD-1).
-                'السعر الحالي: ${formatRiyals(q.price)}${viewerIsCustomer && q.customerRefusedStandingPrice ? ' (رفضته)' : ''}',
+                'السعر الحالي: ${priceLabelOf(q.price)}${viewerIsCustomer && q.customerRefusedStandingPrice ? ' (رفضته)' : ''}',
                 key: const ValueKey<String>('talkCurrent'),
                 style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.w800, color: AppTheme.textPrimary),
               ),
               if (moved)
                 Text(
-                  formatRiyals(first.price),
+                  priceLabelOf(first.price),
                   key: const ValueKey<String>('talkFirstPrice'),
                   style: TextStyle(fontSize: 11.5.r, color: AppTheme.textFaint, decoration: TextDecoration.lineThrough),
                 ),

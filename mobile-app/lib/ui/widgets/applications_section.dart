@@ -48,7 +48,6 @@ import 'home/remote_image.dart';
 import 'list_footer.dart';
 import 'milestones/milestone_chat_cards.dart' show closeWaitsLine, confirmCloseAsk;
 import 'milestones/milestone_sheets.dart' show confirmCloseAnswer;
-import 'project_plan/plan_widgets.dart';
 import 'quotes/quote_draft.dart';
 import 'quotes/quote_form.dart';
 import 'reviews/review_widgets.dart';
@@ -3291,7 +3290,7 @@ String hireConfirmLine(ServiceApplication application, {required bool opensChat}
   final String who = _isolatedName(application.contractorName);
   return application.hasPrice
       ? 'سيتم قبول عرض $who '
-          'بمبلغ ${formatRiyals(application.price)}${opensChat ? '، وفتح محادثة بينكما' : ''}$stages.'
+          'بمبلغ ${priceLabelOf(application.price)}${opensChat ? '، وفتح محادثة بينكما' : ''}$stages.'
       : 'سيتم قبول عرض $who${opensChat ? ' وفتح محادثة بينكما' : ''}$stages.';
 }
 
@@ -3313,7 +3312,7 @@ String hireOverOwnScheduleLine(ServiceApplication application, {required String 
 
 /// Asked before a hire at a price the customer refused (LD-1): the contractor's price stands after a refusal, and «قبول» is at it.
 String hireRefusedPriceLine(num price) =>
-    'سيتم قبول العرض بالسعر ${formatRiyals(price)} الذي رفضته. متابعة؟';
+    'سيتم قبول العرض بالسعر ${priceLabelOf(price)} الذي رفضته. متابعة؟';
 
 /// The three answers to a price that waits on the viewer, either side (0489; the owner, 18 Nov 2026): «قبول السعر X ريال»
 /// full width, first, then «رفض السعر» and «سعر آخر» side by side where each label fits its half at the text size the phone

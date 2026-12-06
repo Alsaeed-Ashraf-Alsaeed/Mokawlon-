@@ -25,7 +25,7 @@ import '../widgets/own_content_banner.dart';
 import '../../styles/my_style.dart';
 import '../widgets/applications_section.dart';
 import '../../data/models/service_application_model.dart';
-import '../widgets/project_plan/plan_widgets.dart' show formatRiyals;
+import '../widgets/quotes/price_talk_sheets.dart' show priceLabelOf;
 import 'my_quote_page.dart';
 import 'accepted_offer_page.dart';
 import 'project_offers_page.dart';
@@ -666,7 +666,7 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
             ],
           ),
           if (mine.hasPrice)
-            Text(formatRiyals(mine.price),
+            Text(priceLabelOf(mine.price),
                 key: const ValueKey<String>('projectQuotePrice'),
                 style: TextStyle(fontSize: 14.r, fontWeight: FontWeight.w800, color: AppTheme.textPrimary)),
         ],
