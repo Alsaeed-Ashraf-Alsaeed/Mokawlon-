@@ -11,11 +11,22 @@
 // (`store.sent`, 0 for a named text; a confirm that opens is answered, so a send that gets through is counted, not just seen). What the sheet moved is read through
 // what it DRAWS: the end date's label, the milestones' day labels and the confirm's period line. The sentence is counted over the whole sheet, so a second copy of it
 // is a failure and not a pass. Fixtures: no phone-shaped digit run anywhere (a 5 followed by 8 digits): the long digit strings are 1s and 9s.
+//
+// FIX ROUND 1 (the review's F1 and the hold B1b gave the price sheets): every foot line the sheet can say about a refused send (the problem a check named, what the
+// door answered, the «تعذر حفظ هذا التعديل» of the very same send) goes in the same frame as the first edit of ANY input (the days box, a date, a milestone's
+// date, «وزّع تلقائيًا», the message), so the box's own sentence is the one sentence in view; the one that stays is a 429's wait while it runs. And the days box and
+// the message keep their text while a send is in flight (`readOnly`, not `enabled`: the look stays). The send is held with a Completer on the wire.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/api_client.dart' show ApiException;
+import 'package:real_state/data/api/schedule_moves.dart' show ScheduleDraft;
+import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/data/models/schedule_round_model.dart' show ScheduleRound;
 import 'package:real_state/data/models/service_application_model.dart';
+import 'package:real_state/ui/widgets/quotes/offer_door_run.dart' show kMeterWait;
 import 'package:real_state/ui/widgets/quotes/quote_terms.dart' as terms;
 import 'package:real_state/ui/widgets/quotes/schedule_sheets.dart';
 
@@ -91,15 +102,33 @@ Future<void> _keyThenTapInOneFrame(WidgetTester tester, String typed) async {
   await _answerConfirm(tester);
 }
 
+/// The store of these rows: the shared one, with the send holdable on the wire ([gate]: the door waits for it, as a slow network does).
+class _Held extends SheetStore {
+  _Held(super.offer);
+
+  Completer<void>? gate;
+
+  @override
+  Future<List<ScheduleRound>> moveSchedule(AskedService project, ServiceApplication quote, ScheduleDraft draft) async {
+    final Completer<void>? held = gate;
+    if (held != null) await held.future;
+    return super.moveSchedule(project, quote, draft);
+  }
+}
+
 class _Open {
-  _Open(this.store, this.contractor);
-  final SheetStore store;
+  _Open(this.store, this.cubit, this.contractor);
+  final _Held store;
+  final SchedCubit cubit;
   final bool contractor;
 }
 
-Future<_Open> _open(WidgetTester tester, {required bool contractor, Size size = const Size(360, 740), double scale = 1.0, Map<String, dynamic>? offerJson}) async {
-  final SheetStore store = SheetStore(offerJson ?? schedOffer());
-  final SchedCubit cubit = SchedCubit(store, contractor ? schedContractor : schedCustomer);
+/// Opens the proposal sheet. [again] opens it once more over the SAME cubit (and so the same memory of refused sends) and the same store, as a person who
+/// reopens the sheet after one closed on a refusal.
+Future<_Open> _open(WidgetTester tester,
+    {required bool contractor, Size size = const Size(360, 740), double scale = 1.0, Map<String, dynamic>? offerJson, _Open? again}) async {
+  final _Held store = again?.store ?? _Held(offerJson ?? schedOffer());
+  final SchedCubit cubit = again?.cubit ?? SchedCubit(store, contractor ? schedContractor : schedCustomer);
   final ServiceApplication offer = contractor ? asContractorOffer(store.offer) : asCustomerOffer(store.offer);
   await mountSheetHost(
     tester,
@@ -113,7 +142,7 @@ Future<_Open> _open(WidgetTester tester, {required bool contractor, Size size = 
   expect(_k('scheduleLength'), findsOneWidget, reason: 'CONTROL: the proposal sheet is open');
   expect(_box(tester), '31', reason: 'CONTROL: the offer\'s own period, 1 to 31 December, is 31 days');
   expect(_endDay(tester), '31 ديسمبر');
-  return _Open(store, contractor);
+  return _Open(store, cubit, contractor);
 }
 
 /// A message typed and the period moved to 1-20 December by the box: a proposal the send would take. The control that makes every «send is off» below mean the
@@ -140,6 +169,183 @@ void _expectNamed(WidgetTester tester, _Open sheet, {required String shown, requ
   if (sheet.contractor) expect(_stageDays(tester), stages, reason: '$when: the milestones did not move');
   expect(_sendOn(tester), isFalse, reason: '$when: the send is off');
   expect(sheet.store.sent.length, 0, reason: '$when: nothing reached the door');
+}
+
+
+// ------------------------------------------------------------------------------------------------------------------------------------------------------------
+// Fix round 1: the foot line a refused send leaves, the inputs that must clear it, and the hold while a send is in flight
+// ------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+/// The date picker's day [day] of December for the keyed day field [field] (a start, an end or a milestone), tapped hitTestable and confirmed.
+Future<void> _pickDay(WidgetTester tester, String field, String day) async {
+  await tester.ensureVisible(_k(field));
+  await tester.pump();
+  await tester.tap(_k(field));
+  await schedFrames(tester, 8);
+  expect(find.byType(DatePickerDialog), findsOneWidget, reason: 'CONTROL: the picker of $field opened');
+  await tester.tap(find.descendant(of: find.byType(DatePickerDialog), matching: find.text(day)).hitTestable());
+  await tester.pump();
+  await tester.tap(find.text('تم'));
+  await schedFrames(tester, 8);
+  expect(find.byType(DatePickerDialog), findsNothing, reason: 'CONTROL: the picker of $field closed');
+}
+
+String _messageText(WidgetTester tester) => tester.widget<TextField>(_k('priceSheetMessage')).controller!.text;
+
+/// What the footer's refusal line says, or null when it says nothing.
+String? _footError(WidgetTester tester) => _k('priceSheetError').evaluate().isEmpty ? null : tester.widget<Text>(_k('priceSheetError')).data;
+
+/// How many times [sentence] is in view, over the whole sheet.
+int _saying(WidgetTester tester, String sentence) => tester.widgetList<Text>(find.byType(Text)).where((Text t) => t.data == sentence).length;
+
+/// One input of the sheet edited once: what it does, the milestone rows it needs ([stages]), the step that must come BEFORE the line is made ([prepare]: the
+/// edit needs something to undo), and what must be on screen afterwards, so an edit that never happened cannot pass for one that cleared the line.
+typedef _Edit = ({
+  String name,
+  bool stages,
+  Future<void> Function(WidgetTester tester)? prepare,
+  Future<void> Function(WidgetTester tester) run,
+  void Function(WidgetTester tester) took,
+});
+
+final List<_Edit> _edits = <_Edit>[
+  (
+    name: 'the days box, a text it cannot read («5.5»)',
+    stages: false,
+    prepare: null,
+    run: (WidgetTester t) => typeInto(t, 'scheduleLength', '5.5'),
+    took: (WidgetTester t) {
+      expect(_box(t), '5.5');
+      expect(_sayings(t), 1, reason: 'the box\'s own sentence is the one sentence in view');
+    },
+  ),
+  (
+    name: 'the days box, a length it reads («7»)',
+    stages: false,
+    prepare: null,
+    run: (WidgetTester t) => typeInto(t, 'scheduleLength', '7'),
+    took: (WidgetTester t) {
+      expect(_box(t), '7');
+      expect(_endDay(t), '7 ديسمبر');
+      expect(_sayings(t), 0);
+    },
+  ),
+  (
+    name: 'the start date (the 10th)',
+    stages: false,
+    prepare: null,
+    run: (WidgetTester t) => _pickDay(t, 'scheduleStartsOn', '10'),
+    took: (WidgetTester t) => expect(_dayOf(t, 'scheduleStartsOn'), '10 ديسمبر'),
+  ),
+  (
+    name: 'the end date (the 25th)',
+    stages: false,
+    prepare: null,
+    run: (WidgetTester t) => _pickDay(t, 'scheduleEndsOn', '25'),
+    took: (WidgetTester t) => expect(_endDay(t), '25 ديسمبر'),
+  ),
+  (
+    name: 'a milestone\'s date (the first, the 5th)',
+    stages: true,
+    prepare: null,
+    run: (WidgetTester t) => _pickDay(t, 'scheduleStage-k1', '5'),
+    took: (WidgetTester t) => expect(_dayOf(t, 'scheduleStage-k1'), '5 ديسمبر'),
+  ),
+  (
+    name: 'the milestones\' «وزّع تلقائيًا» (after the first was moved to the 5th by hand, it is the 10th again)',
+    stages: true,
+    prepare: (WidgetTester t) async {
+      await typeInto(t, 'scheduleLength', '20');
+      await _pickDay(t, 'scheduleStage-k1', '5');
+      expect(_dayOf(t, 'scheduleStage-k1'), '5 ديسمبر', reason: 'CONTROL: the first milestone was moved by hand');
+    },
+    run: (WidgetTester t) async {
+      await t.ensureVisible(_k('scheduleStagesAuto'));
+      await t.pump();
+      await t.tap(_k('scheduleStagesAuto'));
+      await t.pump();
+    },
+    took: (WidgetTester t) => expect(_dayOf(t, 'scheduleStage-k1'), '10 ديسمبر'),
+  ),
+  (
+    name: 'the message',
+    stages: false,
+    prepare: null,
+    run: (WidgetTester t) => typeInto(t, 'priceSheetMessage', 'أقترح موعدًا آخر'),
+    took: (WidgetTester t) => expect(_messageText(t), 'أقترح موعدًا آخر'),
+  ),
+];
+
+/// A refused send, made the way a person makes one, and the line it leaves in the footer.
+typedef _Source = ({String name, String Function(bool contractor) sentence, bool stages, Future<void> Function(WidgetTester tester, _Open sheet) make});
+
+final List<_Source> _sources = <_Source>[
+  (
+    // The sheet's own check: a period of one day cannot hold the offer's two milestones (the customer is told the period is too short; the contractor is told
+    // which milestone ends outside the new period).
+    name: 'a check that named a problem (a period of one day for the offer\'s two milestones)',
+    sentence: (bool contractor) => contractor ? 'تاريخ انتهاء مرحلة «الحفر» خارج مدة الموعد الجديد' : 'المدة أقصر من عدد مراحل العرض',
+    stages: false,
+    make: (WidgetTester t, _Open s) async {
+      await typeInto(t, 'priceSheetMessage', 'أقترح هذا الموعد');
+      await typeInto(t, 'scheduleLength', '1');
+      await _press(t);
+    },
+  ),
+  (
+    // The sheet's own check: a message of 281 letters.
+    name: 'a check that named a problem (a message of 281 letters)',
+    sentence: (bool contractor) => 'الرسالة أطول من 280 حرفًا',
+    stages: true,
+    make: (WidgetTester t, _Open s) async {
+      await _ready(t, s);
+      await typeInto(t, 'priceSheetMessage', 'م' * 281);
+      await _press(t);
+    },
+  ),
+  (
+    // The door's answer: an error nobody named (a 500), the sheet stays and says what the door said.
+    name: 'the door\'s answer (a refusal that leaves the sheet open)',
+    sentence: (bool contractor) => 'حدث خطأ غير متوقع، برجاء المحاولة مرة أخرى',
+    stages: true,
+    make: (WidgetTester t, _Open s) async {
+      await _ready(t, s);
+      s.store.failWith = const ApiException(500, 'server_error');
+      await _press(t);
+      s.store.failWith = null;
+    },
+  ),
+];
+
+/// The wait a 429 asks for, as the door's sentence says it.
+const String _meterLine = 'اقترحت مواعيد كثيرة. حاول مرة أخرى بعد قليل';
+
+/// The sheet after a send the door answered with a 429: its line in the footer, the send off for [kMeterWait].
+Future<void> _makeMeter(WidgetTester tester, _Open sheet) async {
+  await _ready(tester, sheet);
+  sheet.store.failWith = const ApiException(429, 'schedule_limit');
+  await _press(tester);
+  sheet.store.failWith = null;
+}
+
+/// A sheet that was refused once for a send (the offer moved: the sheet closed and remembered it), opened again, and the same message and period typed
+/// again: the send is the very same one, so the footer says «تعذر حفظ هذا التعديل» and the button is off.
+Future<_Open> _openStuck(WidgetTester tester, {required bool contractor}) async {
+  final _Open first = await _open(tester, contractor: contractor);
+  await _ready(tester, first);
+  first.store.failWith = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'schedule_moved'});
+  await _press(tester);
+  expect(first.store.sent.length, 0, reason: 'CONTROL: the door refused it');
+  expect(_k('scheduleSend'), findsNothing, reason: 'CONTROL: the offer moved, so the sheet closed');
+  first.store.failWith = null;
+  final _Open again = await _open(tester, contractor: contractor, again: first);
+  await typeInto(tester, 'priceSheetMessage', 'أقترح هذا الموعد');
+  await typeInto(tester, 'scheduleLength', '20');
+  await schedFrames(tester, 5);
+  expect(_k('offerStuckLine'), findsOneWidget, reason: 'CONTROL: the very same send is refused before it is sent: the stuck line is in view');
+  expect(_sendOn(tester), isFalse, reason: 'CONTROL: and the send is off');
+  expect(_sayings(tester), 0);
+  return again;
 }
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -482,6 +688,174 @@ void main() {
         expect(sheet.store.sent.length, 0);
       });
     });
+
+    group('$who: A REFUSED SEND\'s foot line goes with the first edit of ANY input, so the box\'s own sentence (if any) is the one in view', () {
+      for (final _Source source in _sources) {
+        for (final _Edit edit in _edits) {
+          if (edit.stages && !(contractor && source.stages)) continue;
+          testWidgets('${source.name}: then ${edit.name}: the line is gone', (WidgetTester tester) async {
+            final _Open sheet = await _open(tester, contractor: contractor);
+            if (edit.prepare != null) await edit.prepare!(tester);
+            await source.make(tester, sheet);
+            await schedFrames(tester, 5);
+            expect(_k('priceSheetError'), findsOneWidget, reason: 'CONTROL: the refused send left its line');
+            final String sentence = source.sentence(contractor);
+            expect(_footError(tester), sentence, reason: 'CONTROL: the footer says the refusal');
+            expect(_saying(tester, sentence), 1, reason: 'CONTROL: it says «$sentence», once, over the whole sheet');
+            expect(_sayings(tester), 0, reason: 'CONTROL: the days box says nothing yet');
+            expect(sheet.store.sent.length, 0, reason: 'CONTROL: nothing went');
+            await edit.run(tester);
+            await schedFrames(tester, 5);
+            edit.took(tester);
+            expect(_k('priceSheetError'), findsNothing, reason: 'the edit cleared the foot line, in the same frame as itself');
+            expect(_saying(tester, sentence), 0, reason: 'and the sentence is not in view anywhere');
+            expect(_k('offerStuckLine'), findsNothing);
+            expect(sheet.store.sent.length, 0);
+            expect(tester.takeException(), isNull);
+          });
+        }
+      }
+    });
+
+    group('$who: the very same send, refused before: «تعذر حفظ هذا التعديل» is not said beside the box\'s own sentence, and comes back with the same send', () {
+      final Set<String> reachable = <String>{
+        'the days box, a text it cannot read («5.5»)',
+        'the days box, a length it reads («7»)',
+        'the start date (the 10th)',
+        'the end date (the 25th)',
+        'the message',
+      };
+      for (final _Edit edit in _edits.where((_Edit e) => reachable.contains(e.name))) {
+        testWidgets('then ${edit.name}: the stuck line is gone', (WidgetTester tester) async {
+          final _Open sheet = await _openStuck(tester, contractor: contractor);
+          await edit.run(tester);
+          await schedFrames(tester, 5);
+          edit.took(tester);
+          expect(_k('offerStuckLine'), findsNothing, reason: 'a send that is no longer the same send is not stuck, and a text the box cannot read is not the send either');
+          expect(_k('priceSheetError'), findsNothing);
+          expect(sheet.store.sent.length, 0);
+          expect(tester.takeException(), isNull);
+        });
+      }
+
+      testWidgets('«5.5» then «20» again: the stuck line is gone for the named text and back for the same send (the gate is the text, not a permanent clear)', (WidgetTester tester) async {
+        final _Open sheet = await _openStuck(tester, contractor: contractor);
+        await typeInto(tester, 'scheduleLength', '5.5');
+        await schedFrames(tester, 5);
+        expect(_sayings(tester), 1);
+        expect(_k('offerStuckLine'), findsNothing, reason: 'named: one sentence, the box\'s');
+        await typeInto(tester, 'scheduleLength', '20');
+        await schedFrames(tester, 5);
+        expect(_sayings(tester), 0);
+        expect(_endDay(tester), '20 ديسمبر');
+        expect(_k('offerStuckLine'), findsOneWidget, reason: 'the very same send again: stuck again');
+        expect(_sendOn(tester), isFalse);
+        expect(sheet.store.sent.length, 0);
+      });
+    });
+
+    group('$who: a 429\'s wait stays while it runs, and goes with the first edit once it is over', () {
+      for (final _Edit edit in _edits) {
+        if (edit.stages && !contractor) continue;
+        testWidgets('${edit.name}: during the wait the line stays (once) and the send stays off', (WidgetTester tester) async {
+          final _Open sheet = await _open(tester, contractor: contractor);
+          if (edit.prepare != null) await edit.prepare!(tester);
+          await _makeMeter(tester, sheet);
+          await schedFrames(tester, 5);
+          expect(_saying(tester, _meterLine), 1, reason: 'CONTROL: the 429\'s sentence is in view, once');
+          expect(_sendOn(tester), isFalse, reason: 'CONTROL: the send waits');
+          await edit.run(tester);
+          await schedFrames(tester, 5);
+          edit.took(tester);
+          expect(_saying(tester, _meterLine), 1, reason: 'the wait is not a fact about a box: it stays, once, while it runs');
+          expect(_sendOn(tester), isFalse, reason: 'and the send is still off for it');
+          expect(sheet.store.sent.length, 0);
+          expect(tester.takeException(), isNull);
+        });
+
+        testWidgets('${edit.name}: once the wait is over the next edit takes the line away', (WidgetTester tester) async {
+          final _Open sheet = await _open(tester, contractor: contractor);
+          if (edit.prepare != null) await edit.prepare!(tester);
+          await _makeMeter(tester, sheet);
+          await tester.pump(kMeterWait + const Duration(seconds: 1));
+          expect(_saying(tester, _meterLine), 1, reason: 'CONTROL: the wait is over and the line is still the last thing the door said');
+          await edit.run(tester);
+          await schedFrames(tester, 5);
+          edit.took(tester);
+          expect(_saying(tester, _meterLine), 0, reason: 'the wait is over: an edit is the first to take it away');
+          expect(_k('priceSheetError'), findsNothing);
+          expect(sheet.store.sent.length, 0);
+          expect(tester.takeException(), isNull);
+        });
+      }
+    });
+
+    group('$who: HELD WHILE A SEND IS IN FLIGHT: the days box and the message keep their text (readOnly, not enabled)', () {
+      /// The send pressed and answered, the door held on the wire: the sheet is sending.
+      Future<_Open> sending(WidgetTester tester) async {
+        final _Open sheet = await _open(tester, contractor: contractor);
+        await _ready(tester, sheet);
+        expect(tester.widget<TextField>(_k('scheduleLength')).readOnly, isFalse, reason: 'CONTROL: before the send the days box takes keys');
+        expect(tester.widget<TextField>(_k('priceSheetMessage')).readOnly, isFalse, reason: 'CONTROL: and so does the message');
+        sheet.store.gate = Completer<void>();
+        await _press(tester);
+        expect(find.byType(CircularProgressIndicator), findsOneWidget, reason: 'CONTROL: the send is in flight');
+        expect(sheet.store.sent.length, 0, reason: 'CONTROL: the door has not answered');
+        return sheet;
+      }
+
+      Future<void> land(WidgetTester tester, _Open sheet) async {
+        sheet.store.gate!.complete();
+        await schedFrames(tester, 8);
+        expect(sheet.store.sent.length, 1, reason: 'the held send landed once, as typed');
+        expect(sheet.store.sent.single.endsOn, '2026-12-20', reason: 'with the period the box held when it was pressed');
+        expect(_k('scheduleSend'), findsNothing, reason: 'and the sheet closed');
+      }
+
+      testWidgets('the days box: held, its look kept, and a key into it changes nothing', (WidgetTester tester) async {
+        final _Open sheet = await sending(tester);
+        final TextField field = tester.widget<TextField>(_k('scheduleLength'));
+        expect(field.readOnly, isTrue, reason: 'held');
+        expect(field.enabled ?? true, isTrue, reason: 'not `enabled: false`: the box keeps its look');
+        await tester.enterText(_k('scheduleLength'), '9');
+        await tester.pump();
+        expect(_box(tester), '20', reason: 'the text stayed');
+        await tester.enterText(_k('scheduleLength'), '5.5');
+        await tester.pump();
+        expect(_box(tester), '20', reason: 'the text stayed, a text it cannot read as well');
+        expect(_endDay(tester), '20 ديسمبر');
+        expect(_sayings(tester), 0);
+        await land(tester, sheet);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('the message: held, its look kept, and a key into it changes nothing', (WidgetTester tester) async {
+        final _Open sheet = await sending(tester);
+        final TextField field = tester.widget<TextField>(_k('priceSheetMessage'));
+        expect(field.readOnly, isTrue, reason: 'held');
+        expect(field.enabled ?? true, isTrue, reason: 'not `enabled: false`: the box keeps its look');
+        await tester.enterText(_k('priceSheetMessage'), 'نص آخر');
+        await tester.pump();
+        expect(_messageText(tester), 'أقترح هذا الموعد', reason: 'the words stayed');
+        await land(tester, sheet);
+        expect(sheet.store.sent.single.note, 'أقترح هذا الموعد', reason: 'and the words that went are the ones that were pressed');
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('after the door refuses, both boxes are free again (the hold is the send\'s, not the sheet\'s)', (WidgetTester tester) async {
+        final _Open sheet = await sending(tester);
+        sheet.store.failWith = const ApiException(500, 'server_error');
+        sheet.store.gate!.complete();
+        await schedFrames(tester, 8);
+        expect(_k('scheduleSend'), findsOneWidget, reason: 'the refusal left the sheet open');
+        expect(tester.widget<TextField>(_k('scheduleLength')).readOnly, isFalse, reason: 'the days box takes keys again');
+        expect(tester.widget<TextField>(_k('priceSheetMessage')).readOnly, isFalse, reason: 'and so does the message');
+        await typeInto(tester, 'scheduleLength', '9');
+        expect(_box(tester), '9');
+        await typeInto(tester, 'priceSheetMessage', 'نص آخر');
+        expect(_messageText(tester), 'نص آخر');
+      });
+    });
   }
 
   group('THE FOLD (the converter on the real field): digits of every script and «٫» one for one, nothing else touched, no key refused, caret and composition kept', () {
@@ -567,6 +941,14 @@ void main() {
       final String guard = File('test/digits/every_number_box_reads_arabic_digits_test.dart').readAsStringSync();
       expect(guard.contains("'ui/widgets/quotes/schedule_sheets.dart': "), isFalse);
       expect(guard.contains('const Map<String, String> PENDING = <String, String>{};'), isTrue);
+    });
+
+    test('the days ceiling is the end picker\'s own: kScheduleLengthMaxDays is kMaxQuoteDurationDays (3650), one line that points at it', () {
+      expect(kScheduleLengthMaxDays, kMaxQuoteDurationDays);
+      expect(kScheduleLengthMaxDays, 3650);
+      final String src = File('lib/ui/widgets/quotes/schedule_sheets.dart').readAsStringSync();
+      expect(src.contains('const int kScheduleLengthMaxDays = kMaxQuoteDurationDays;'), isTrue);
+      expect(src.contains('kScheduleLengthMaxDays = 3650'), isFalse);
     });
 
     test('the sheet\'s source: no `quoteAmountOf`, no `int.parse`, no `toInt`, no `LatinDigitsFormatter` (it clears the composition); the days box names its converter', () {
