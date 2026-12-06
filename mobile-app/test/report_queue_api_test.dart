@@ -322,7 +322,7 @@ void main() {
       await s.api.decide(_r1, resolved: true, seen: 'pending', note: '   ');
       expect(s.said, List<String>.filled(4, 'POST /admin/reports/$_r1/resolve'));
       final List<Object?> bodies = <Object?>[for (final http.Request r in s.requests) jsonDecode(r.body)];
-      // Q3: the report's status as the card drew it, and NO `takedown` beside it (the server's `same` answer ignores that flag: Q3-a head review N-1).
+      // Q3: the report's status as the card drew it, and NO `takedown` beside it (the page asks none; the server's `same` counts it since 0536: Q3-a head review N-1).
       expect(bodies[0], <String, dynamic>{'status': 'resolved', 'note': 'تم حذف الرسالة', 'seenStatus': 'pending'});
       expect(bodies[1], <String, dynamic>{'status': 'dismissed', 'note': null, 'seenStatus': 'pending'});
       expect((bodies[2]! as Map<String, dynamic>)['note'], '😀' * 300, reason: 'each emoji is one code point, which is what the route counts: the 301st crosses 300, and the cut in UTF-16 units sent only 150');
