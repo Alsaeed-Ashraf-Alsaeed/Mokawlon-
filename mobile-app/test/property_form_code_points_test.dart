@@ -177,7 +177,7 @@ void main() {
     isGuestUser = false;
     SharedPreferences.setMockInitialValues(<String, Object>{});
     // The test surface is left at its default (800 x 600), as the other tests of this form leave it (property_form_numbers_test.dart): in the Small_Phone's 411-wide face the test font,
-    // which is as wide as it is tall, overflows the Nafath card's row (profile_section.dart:140), which a phone's real font does not.
+    // which is as wide as it is tall, overflows the send button's row (ProfileActionButton, «إعادة الإرسال للمراجعة», profile_section.dart:140), which a phone's real font does not.
     final _Writes writes = _Writes();
     final PropertiesCubit properties = PropertiesCubit(propertiesWrites: writes);
     properties.bind(_phone);
@@ -408,6 +408,8 @@ void main() {
       ('بَ' * 10, true, '10 letters with a fatha: 20 code points'),
       ('   ${'😀' * 10}   ', false, '10 emoji with spaces round them: the trimmed text is 10 code points'),
       ('   ${'😀' * 20}   ', true, '20 emoji with spaces round them: the trimmed text is 20 code points'),
+      ('  ${'a' * 18}  ', false, '18 letters with two spaces each side: 22 code points as typed, 18 trimmed'),
+      ('${'😀' * 19} ', false, '19 emoji and a space: 20 code points as typed, 19 trimmed'),
     ]) {
       testWidgets('M2 THE DESCRIPTION ${passes ? 'TAKEN' : 'REFUSED'}: $what', (WidgetTester tester) async {
         final _Writes writes = await sendWith(tester, description: text);
