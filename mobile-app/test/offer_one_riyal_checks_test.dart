@@ -101,6 +101,20 @@ void main() {
       expect(amountsWithinOneRiyal(1000, 998), isFalse);
       expect(amountsWithinOneRiyal(1000, 1000), isTrue);
     });
+
+    test('N0c the halalas are ROUNDED out of the double, never cut: 1.13 against 0.12 is 1.01 apart, 1.29 against 0.29 is exactly one riyal, in either order', () {
+      expect(1.13 * 100, lessThan(113), reason: 'on doubles 1.13 is 112.99999999999999 halalas: cutting it reads 112, a riyal exactly from 0.12');
+      expect(0.29 * 100, lessThan(29), reason: 'on doubles 0.29 is 28.999999999999996 halalas: cutting it reads 28, so 1.29 would be 1.01 from it');
+      expect(amountsWithinOneRiyal(1.13, 0.12), isFalse, reason: '113 - 12 = 101 halalas');
+      expect(amountsWithinOneRiyal(0.12, 1.13), isFalse);
+      expect(amountsWithinOneRiyal(1.29, 0.29), isTrue, reason: '129 - 29 = 100 halalas');
+      expect(amountsWithinOneRiyal(0.29, 1.29), isTrue);
+      expect(amountsWithinOneRiyal(11.03, 10.03), isTrue, reason: '10.03 is 1002.9999999999999 halalas');
+      expect(amountsWithinOneRiyal(1.57, 0.57), isTrue, reason: '0.57 is 56.99999999999999 halalas');
+      expect(amountsWithinOneRiyal(2.01, 1.00), isFalse, reason: '201 - 100 = 101 halalas; 2.01 is 200.99999999999997, so cutting reads 200 and says exactly one riyal');
+      expect(amountsWithinOneRiyal(1.12, 0.12), isTrue, reason: 'CONTROL: 1.12 is 112.00000000000001 and 0.12 is 12.0 halalas, so cutting and rounding read the same');
+      expect(amountsWithinOneRiyal(1.12, 0.12), amountsWithinOneRiyal(0.12, 1.12), reason: 'CONTROL: the order never matters');
+    });
   });
 
   group('THE MILESTONES against the price (stagedMatchesPrice)', () {

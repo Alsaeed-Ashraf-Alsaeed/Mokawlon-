@@ -189,6 +189,16 @@ void main() {
       expect(budgetVerdictOf(_row(max: 1000), 0), isNull);
       expect(budgetVerdictOf(_row(), 1000), isNull);
     });
+
+    test('V1e the halalas are ROUNDED out of the double, never cut: 1024.36 over 1000 says «24.36 ريال» (not «24.35»), 11.03 over a ceiling of 10.03 says «بـ 1 ريال» (not «1.01»)', () {
+      expect(1024.36 * 100, lessThan(102436), reason: 'on doubles 1024.36 is 102435.99999999999 halalas: cutting it reads 102435');
+      expect(10.03 * 100, lessThan(1003), reason: 'on doubles 10.03 is 1002.9999999999999 halalas: cutting the CEILING reads 1002 and adds a halala to the excess');
+      expect(_verdict(_row(max: 1000), 1024.36), 'أعلى من الميزانية بـ 24.36 ريال');
+      expect(_verdict(_row(max: 1000), 1024.85), 'أعلى من الميزانية بـ 24.85 ريال', reason: '1024.85 is 102484.99999999999 halalas');
+      expect(_verdict(_row(max: 10.03), 11.03), 'أعلى من الميزانية بـ 1 ريال');
+      expect(_verdict(_row(max: 5.03), 10.03), 'أعلى من الميزانية بـ 5 ريال', reason: '10.03 less 5.03 is exactly 5, where cutting both reads 4.99');
+      expect(_verdict(_row(max: 1000), 1001), 'أعلى من الميزانية بـ 1 ريال', reason: 'CONTROL: whole amounts');
+    });
   });
 
   group('THE PROJECT CARD\'S PRICE (projectCardPrice, projectPriceSentence): the same figures, the unit once', () {
