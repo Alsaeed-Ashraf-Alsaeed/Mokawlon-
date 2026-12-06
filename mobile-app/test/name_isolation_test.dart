@@ -14,8 +14,8 @@
 //
 // offrw A1 (R4 + NAME-SWEEP, 6 Dec 2026) holds the SAME rule in every other sentence that says a person's name inside Arabic text: the completion card's seven
 // sentences (`applications_section.dart`), and every one of `milestone_chat_cards.dart` and `milestone_sheets.dart` that says the other side. They isolate the name
-// INSIDE their own builder (`isolatedPersonName` for the milestones' two files), so a caller hands the raw name: a caller that isolated it first would draw two nested
-// pairs, and every row below counts exactly one U+2068 and one U+2069 per name. Rows N4 are driven through the real card or sheet where a widget draws the sentence;
+// INSIDE their own builder (`isolatedPersonName`, which lives in `step_comment.dart` beside `isolated()` since offrw N2), so a caller hands the raw name: a caller that
+// isolated it first would draw two nested pairs, and every row below counts exactly one U+2068 and one U+2069 per name. Rows N4 are driven through the real card or sheet where a widget draws the sentence;
 // N5 holds the stop of the completion card's «أُلغي المشروع مع …» where it is DRAWN.
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -403,7 +403,7 @@ void main() {
         expect(spaced, b.value(_latin), reason: '${b.key}: «  name  » says what «name» says');
       });
 
-      test('${b.key}: a name that is already isolated is isolated once more (nested isolates, harmless), never trimmed away', () {
+      test('${b.key}: a name that is already isolated is isolated once more, never trimmed away (two nested pairs: a defect, so a caller hands the raw name)', () {
         const String once = '$_fsi$_latin$_pdi';
         final String said = b.value(once);
         expect(said.contains('$_fsi$once$_pdi'), isTrue, reason: '${b.key}: wrapped again: $said');
@@ -508,7 +508,7 @@ void main() {
       expect(<int>[_count(heading, _fsi), _count(heading, _pdi)], <int>[0, 0]);
     });
 
-    testWidgets('a name that is already isolated is isolated once more by the new builders too (nested isolates, harmless), never trimmed away', (WidgetTester tester) async {
+    testWidgets('a name that is already isolated is isolated once more by the new builders too, never trimmed away (two nested pairs: a defect, so a caller hands the raw name)', (WidgetTester tester) async {
       const String once = '$_fsi$_latin$_pdi';
       final String said = chatRateQuestion(once);
       expect(said, 'كيف كان تعاملك مع $_fsi$once$_pdi؟');

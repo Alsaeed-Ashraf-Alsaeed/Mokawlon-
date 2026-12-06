@@ -17,6 +17,7 @@ import '../../../data/models/project_milestones.dart';
 import '../../../styles/app_theme.dart';
 import '../quotes/price_talk_sheets.dart' show priceLabelOf;
 import '../quotes/quote_terms.dart' show offerMovedHint, quoteDayLabel;
+import '../quotes/step_comment.dart' show isolatedPersonName;
 import '../reviews/review_widgets.dart' show kStarGold;
 import 'milestone_sheets.dart';
 

@@ -51,6 +51,17 @@ TextDirection stepMessageDirection(String text, {required TextDirection fallback
 /// them, and a full stop at its end stays at its end.
 String isolated(String text) => '\u2068$text\u2069';
 
+/// The OTHER person's name as ONE isolate inside an Arabic sentence (offrw A1's helper, moved here beside [isolated] by N2): trimmed first, and '' stays ''
+/// (no pair of invisible marks around nothing). Bare, a Latin name such as «Al Waha Contracting & Maintenance Est.» sits in the sentence's right-to-left
+/// run and its closing full stop is drawn at the wrong end of it; isolated, the letters read in their own order and the stop stays where it is.
+/// **A caller must hand the RAW name.** A name that is already isolated is isolated once more, and that draws two nested pairs, which is a defect (the
+/// marks are invisible, so nobody sees it and the tests that count marks are the only thing that does): the sentences that say a name isolate it HERE,
+/// inside their own builder or at the one binding that feeds them, and never take a name from a caller that has isolated it.
+String isolatedPersonName(String name) {
+  final String trimmed = name.trim();
+  return trimmed.isEmpty ? '' : isolated(trimmed);
+}
+
 final RegExp _letter = RegExp(r'\p{L}', unicode: true);
 
 bool _isLetter(int rune) => _letter.hasMatch(String.fromCharCode(rune));

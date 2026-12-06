@@ -9,7 +9,7 @@
 //
 // The three doors of J2 that carry the label are driven through the store's real send path (`ChatApi.open`) with a fake client, reading the BODY it
 // sent: by account and by advert (`POST /chats`, chat-routes.ts) and by hire (`POST /requests/:id/chat`).
-// Fixtures: ids only, no phone numbers.
+// Fixtures: ids, and the one phone number `_sent` hands the client as `myPhone`, +966552160053, which backend/etl/fixtures/known-numbers.txt declares.
 import 'dart:convert';
 import 'dart:io';
 
