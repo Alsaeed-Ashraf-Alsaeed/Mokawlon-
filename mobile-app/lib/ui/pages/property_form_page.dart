@@ -782,9 +782,13 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
         if (codePointCount(title) < _Limits.titleMin) {
           return 'اكتب عنوانًا واضحًا للإعلان — ${_Limits.titleMin} أحرف على الأقل';
         }
+        // The maximums, in the same unit and on the same trimmed text, in the order the step draws the boxes: the boxes stop typing at the limit, so these are for a text
+        // the boxes did not stop, a draft an older build saved (PropertyFormPageTooLong).
+        if (codePointCount(title) > _Limits.title) return PropertyFormPageTooLong.title(_Limits.title);
         if (codePointCount(_description.text.trim()) < _Limits.descriptionMin) {
           return 'اكتب وصفًا للعقار — ${_Limits.descriptionMin} حرفًا على الأقل';
         }
+        if (codePointCount(_description.text.trim()) > _Limits.description) return PropertyFormPageTooLong.description(_Limits.description);
         // In the order the step draws them: the words, then «صفة المعلن», then the licences.
         if (_role == null) return PropertyFormPageRole.missing;
         if (!_isWanted) {
@@ -807,6 +811,8 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
           return 'اذكر تفاصيل النزاع أو الحقوق المرتبطة بالعقار — الإفصاح '
               'مطلوب نظامًا';
         }
+        // Whether or not the switch is on: the send carries `_rightsNotes.text.trim()` either way and the server bounds it either way.
+        if (codePointCount(_rightsNotes.text.trim()) > _Limits.rightsNotes) return PropertyFormPageTooLong.rightsNotes(_Limits.rightsNotes);
         // The same Guideline 1.2 gate every public field passes through.
         final String? obscene = ContentFilter.rejectionReasonForAll(<String?>[
           title,
@@ -1903,6 +1909,17 @@ abstract final class PropertyFormPageLicence {
 /// الشكوى» and the report sheet's «برجاء اختيار سبب البلاغ».
 abstract final class PropertyFormPageRole {
   static const String missing = 'برجاء اختيار صفة المعلن';
+}
+
+/// What step 5 says when a box holds more than the server takes, in CODE POINTS, the unit the server counts in (pathwalk, 6 Dec 2026, CPP-TOO-LONG; goods' `listingTitleTooLong` and
+/// `listingDescriptionTooLong`, listing_form_plan.dart). The boxes stop TYPING at the limit but never cut a text that is LOADED into them, so a draft an older build saved, which counted
+/// what a reader sees as one letter (41 letters with a fatha are 82 code points), comes back whole and used to be sent, and the server answered 400 `validation_failed` and the banner said
+/// «أحد الحقول غير صحيح» and named no box. Each sentence is a function of the limit, so a sentence and its number cannot part. The title draws no counter, so its sentence says «مع التشكيل»
+/// and tells the person why a title that looks short is too long; the description and the rights notes draw a counter that reads code points, so theirs do not.
+abstract final class PropertyFormPageTooLong {
+  static String title(int max) => 'عنوان الإعلان أطول من $max حرفًا مع التشكيل';
+  static String description(int max) => 'وصف العقار أطول من $max حرف';
+  static String rightsNotes(int max) => 'تفاصيل النزاع أو الحقوق أطول من $max حرف';
 }
 
 /// How long after the last change the form keeps its draft ([_PropertyFormPageState._saveSoon]).
