@@ -45,6 +45,8 @@ import 'package:real_state/ui/widgets/reviews/review_widgets.dart';
 const String _me = '+966552160053';
 const String _other = '01a0c1d2-0000-7000-8000-0000000000a7';
 const String _name = 'مؤسسة البناء الحديث';
+/// The other side's name as every sentence of the chat says it: ONE isolate (offrw A1), spelled with the escapes and never made with `isolated()`.
+const String _nameIso = '\u2068مؤسسة البناء الحديث\u2069';
 const String _project = '01a0c1d2-0000-7000-8000-00000000ef31';
 const String _chat = '01a0c1d2-0000-7000-8000-00000000ef3f';
 
@@ -388,12 +390,12 @@ void main() {
     String head(String kind, {bool mine = false, String step = 'asked'}) =>
         milestoneCardHeading(MessageAsk.tryParse(_ask('k', kind: kind, mine: mine, step: step, was: _values()))!, otherName: _name);
     expect(head('add', mine: true), 'طلب مرحلة جديدة');
-    expect(head('add'), 'طلب مرحلة جديدة من $_name');
-    expect(head('add', step: 'revised'), 'تعديل المرحلة المقترحة من $_name');
-    expect(head('change'), 'طلب تعديل مرحلة من $_name');
+    expect(head('add'), 'طلب مرحلة جديدة من $_nameIso');
+    expect(head('add', step: 'revised'), 'تعديل المرحلة المقترحة من $_nameIso');
+    expect(head('change'), 'طلب تعديل مرحلة من $_nameIso');
     expect(head('remove', mine: true), 'طلب حذف مرحلة');
-    expect(head('done'), 'طلب تأكيد إنجاز مرحلة من $_name');
-    expect(head('close'), 'طلب إغلاق المشروع من $_name');
+    expect(head('done'), 'طلب تأكيد إنجاز مرحلة من $_nameIso');
+    expect(head('close'), 'طلب إغلاق المشروع من $_nameIso');
     String end(String kind, String step) =>
         milestoneEndLine(MessageAsk.tryParse(_ask('k', kind: kind, step: step, state: step, was: _values()))!);
     expect(<String>[for (final String s in <String>['accepted', 'rejected', 'withdrawn']) end('add', s)],
@@ -415,7 +417,7 @@ void main() {
     ProjectMilestones page(List<Map<String, dynamic>> rows) => ProjectMilestones.tryParse(<String, dynamic>{
           'requestId': _project, 'role': 'customer', 'hire': 'hired', 'milestones': rows,
         })!;
-    const String sure = 'انتبه: بعد موافقة $_name يُغلق المشروع نهائيًا، ولا يمكن التراجع.';
+    const String sure = 'انتبه: بعد موافقة $_nameIso يُغلق المشروع نهائيًا، ولا يمكن التراجع.';
     String warn(List<Map<String, dynamic>> rows) => closeAskWarning(page(rows), otherName: _name);
     expect(warn(<Map<String, dynamic>>[_milestone('a', 'active')]), '$sure ما زالت مرحلة «التبليط» لم تكتمل.');
     // Latest first, as sent: the earliest agreed one is named, before an earlier proposal.
@@ -551,11 +553,11 @@ void main() {
     }
     // My request, on my side, waits on the other: mine to take back.
     expect(_in('milestoneCardHeading-m2', 'طلب مرحلة جديدة'), findsOneWidget);
-    expect(_in('milestoneCardState-m2', 'بانتظار موافقة $_name'), findsOneWidget);
+    expect(_in('milestoneCardState-m2', 'بانتظار موافقة $_nameIso'), findsOneWidget);
     expect(_key('milestoneCardWithdraw-m2'), findsOneWidget);
     expect(_key('milestoneCardAccept-m2'), findsNothing);
     // The other side's change, on their side: theirs to answer, with what it changes.
-    expect(_in('milestoneCardHeading-m3', 'طلب تعديل مرحلة من $_name'), findsOneWidget);
+    expect(_in('milestoneCardHeading-m3', 'طلب تعديل مرحلة من $_nameIso'), findsOneWidget);
     expect(_inSome('milestoneCard-m2', 'تمديدات المياه'), findsOneWidget, reason: 'a new milestone shows its details');
     expect(
         tester
@@ -597,12 +599,12 @@ void main() {
       _msg('m1', minute: 1, ask: _ask('k9', latest: false, values: _values(title: 'العزل'))),
       _msg('m0', fromMe: true, ask: _ask('k8', kind: 'done', mine: true, values: _values(title: 'الهدم', details: 'إزالة البلاط القديم'))),
     ]);
-    expect(_in('milestoneCardState-m0', 'بانتظار تأكيد $_name'), findsOneWidget);
+    expect(_in('milestoneCardState-m0', 'بانتظار تأكيد $_nameIso'), findsOneWidget);
     expect(_key('milestoneCardWithdraw-m0'), findsOneWidget);
     expect(_inSome('milestoneCard-m0', 'هل اكتملت هذه المرحلة؟'), findsNothing, reason: 'mine: nothing to confirm');
     expect(_inSome('milestoneCard-m0', 'إزالة البلاط القديم'), findsNothing, reason: 'only a new milestone shows its details');
     expect(_inSome('milestoneCard-m0', 'الهدم'), findsOneWidget, reason: 'CONTROL: drawn');
-    expect(_in('milestoneCardHeading-m3', 'تعديل المرحلة المقترحة من $_name'), findsOneWidget);
+    expect(_in('milestoneCardHeading-m3', 'تعديل المرحلة المقترحة من $_nameIso'), findsOneWidget);
     expect(_key('milestoneCardAccept-m3'), findsOneWidget);
     expect(_key('milestoneCardAccept-m2'), findsNothing, reason: 'the older card of the same request, in the window');
     expect(_key('milestoneCard-m2'), findsOneWidget, reason: 'CONTROL: drawn');
@@ -710,10 +712,10 @@ void main() {
       _msg('m2', minute: 2, ask: _ask('kc', kind: 'close')),
       _msg('m1', fromMe: true, minute: 1, ask: _ask('kx', kind: 'close', mine: true, latest: false)),
     ]);
-    expect(_in('milestoneCardHeading-m2', 'طلب إغلاق المشروع من $_name'), findsOneWidget);
+    expect(_in('milestoneCardHeading-m2', 'طلب إغلاق المشروع من $_nameIso'), findsOneWidget);
     expect(_in('milestoneCardNote-m2', 'إذا وافقت يُغلق المشروع نهائيًا ولا يمكن التراجع، ثم يقيّم كل منكما الآخر.'),
         findsOneWidget);
-    expect(_in('milestoneCardNote-m1', 'بعد موافقة $_name يُغلق المشروع نهائيًا.'), findsOneWidget);
+    expect(_in('milestoneCardNote-m1', 'بعد موافقة $_nameIso يُغلق المشروع نهائيًا.'), findsOneWidget);
     expect(_in('milestoneCardAccept-m2', 'تأكيد الإغلاق'), findsOneWidget);
     expect(_in('milestoneCardReject-m2', 'رفض'), findsOneWidget);
     await _tap(tester, _key('milestoneCardAccept-m2'));
@@ -814,9 +816,9 @@ void main() {
     await _tap(tester, _key('chatPlanPlus'));
     expect(_in('chatPlanTitle', 'ترميم مطبخ كامل'), findsOneWidget);
     expect(_inSome('chatPlanAdd', 'إضافة مرحلة'), findsOneWidget);
-    expect(_inSome('chatPlanAdd', 'عنوان وتفاصيل وتاريخ ومبلغ، وتُضاف بعد موافقة $_name'), findsOneWidget);
+    expect(_inSome('chatPlanAdd', 'عنوان وتفاصيل وتاريخ ومبلغ، وتُضاف بعد موافقة $_nameIso'), findsOneWidget);
     expect(_inSome('chatPlanClose', 'هل تم إنجاز المشروع؟'), findsOneWidget);
-    expect(_inSome('chatPlanClose', 'سيتم تحديد المشروع كمنجز بعد موافقة $_name'), findsOneWidget);
+    expect(_inSome('chatPlanClose', 'سيتم تحديد المشروع كمنجز بعد موافقة $_nameIso'), findsOneWidget);
     expect(_inSome('chatPlanClose', 'إغلاق المشروع'), findsNothing, reason: 'the owner, 20 Nov 2026: «إغلاق المشروع» read as a cancel');
     expect(_inSome('chatPlanCancel', 'تراجع'), findsOneWidget, reason: '«إلغاء» under the red «إغلاق المشروع» read as «إلغاء المشروع»');
     await _tap(tester, _key('chatPlanCancel'));
@@ -876,7 +878,7 @@ void main() {
     await _tap(tester, _key('chatPlanClose'));
     expect(room.plans.said, <String>['page $_chat']);
     expect(find.text('إرسال طلب إغلاق المشروع؟'), findsOneWidget);
-    expect(find.text('انتبه: بعد موافقة $_name يُغلق المشروع نهائيًا، ولا يمكن التراجع. ما زالت مراحل لم تكتمل، منها «التبليط».'),
+    expect(find.text('انتبه: بعد موافقة $_nameIso يُغلق المشروع نهائيًا، ولا يمكن التراجع. ما زالت مراحل لم تكتمل، منها «التبليط».'),
         findsOneWidget);
     await _tap(tester, _key('milestoneConfirmNo'));
     expect(room.plans.said, <String>['page $_chat']);
@@ -928,7 +930,7 @@ void main() {
       _msg('c1', fromMe: true, ask: _ask('kc', kind: 'close', mine: true), minute: 4),
       _msg('d1', ask: _ask('kd', kind: 'done'), minute: 3),
     ]);
-    expect(_in('milestoneCardState-c1', 'بانتظار موافقة $_name'), findsOneWidget);
+    expect(_in('milestoneCardState-c1', 'بانتظار موافقة $_nameIso'), findsOneWidget);
     expect(_key('milestoneCardNote-c1'), findsOneWidget);
     expect(find.text('هل اكتملت هذه المرحلة؟'), findsOneWidget);
     expect(_key('milestoneCardAccept-d1'), findsOneWidget);
@@ -943,13 +945,13 @@ void main() {
     await _tap(tester, _key('chatPlanPlus'));
     expect(_key('chatPlanAdd'), findsNothing);
     expect(_key('chatPlanClose'), findsNothing);
-    expect(find.text('طلبت إغلاق المشروع، وهو بانتظار رد $_name'), findsOneWidget);
+    expect(find.text('طلبت إغلاق المشروع، وهو بانتظار رد $_nameIso'), findsOneWidget);
     room.plans.closing = <String, dynamic>{'id': 'k-close', 'kind': 'close', 'mine': false, 'askedAt': '2026-12-15T08:00:00.000Z'};
     await tester.pump(const Duration(seconds: 5));
     await _frames(tester);
     await _tap(tester, _key('chatPlanPlus'));
     expect(_key('chatPlanAdd'), findsNothing);
-    expect(find.text('طلب $_name إغلاق المشروع، ردّ على طلبه أولًا'), findsOneWidget);
+    expect(find.text('طلب $_nameIso إغلاق المشروع، ردّ على طلبه أولًا'), findsOneWidget);
     expect(room.plans.said, <String>['page $_chat', 'page $_chat'], reason: 'read, and nothing asked');
     // CONTROL: no close asked, the sheet opens.
     room.plans.closing = null;
@@ -1010,8 +1012,8 @@ void main() {
     final _Room room = await _open(tester, thread: _thread(hire: 'done'), plans: plans, ratings: ratings);
     await room.show(tester, closed);
     expect(_key('chatRateCard'), findsOneWidget);
-    expect(_in('chatRateCard', 'كيف كان تعاملك مع مؤسسة البناء الحديث؟'), findsOneWidget);
-    expect(_in('chatRateCard', 'قيّم مؤسسة البناء الحديث'), findsOneWidget);
+    expect(_in('chatRateCard', 'كيف كان تعاملك مع $_nameIso؟'), findsOneWidget);
+    expect(_in('chatRateCard', 'قيّم $_nameIso'), findsOneWidget);
     expect(_in('milestoneLine-m2', 'تم إغلاق المشروع'), findsOneWidget, reason: 'CONTROL: the close\'s line above it');
     expect(tester.getRect(_key('chatRateCard')).top, greaterThanOrEqualTo(tester.getRect(_key('chatRow-m2')).bottom),
         reason: 'at the foot of the chat, under its newest message');
@@ -1054,7 +1056,7 @@ void main() {
     ratings.onWrite = () => plans.canReview = false;
     final _Room room = await _open(tester, thread: _thread(hire: 'cancelled'), plans: plans, ratings: ratings);
     await room.show(tester, <ChatMessageModel>[_msg('m1', minute: 1)]);
-    expect(_in('chatRateCard', 'كيف كان تعاملك مع مؤسسة البناء الحديث؟'), findsOneWidget);
+    expect(_in('chatRateCard', 'كيف كان تعاملك مع $_nameIso؟'), findsOneWidget);
     await _tap(tester, _key('chatRateButton'));
     expect(find.byType(CustomerReviewSheet), findsOneWidget, reason: 'the contractor rates the customer in the customer\'s box');
     expect(find.byType(ReviewComposerSheet), findsNothing);

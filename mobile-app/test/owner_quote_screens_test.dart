@@ -590,14 +590,14 @@ void main() {
     await _pump(tester, _ownApiRow(status: 'inProgress', hireChatId: 'chat-1'),
         _Owner(_Quotes(rows: <ServiceApplication>[_apiQuote('a', status: 'approved')])), milestones: _GonePlans());
     await complete();
-    expect(find.text('تم تسجيل إنجاز المشروع مع مقاول a.'), findsOneWidget, reason: 'the completion landed');
+    expect(find.text('تم تسجيل إنجاز المشروع مع \u2068مقاول a\u2069.'), findsOneWidget, reason: 'the completion landed');
     expect(find.byType(ReviewComposerSheet), findsNothing);
   });
 
   testWidgets('A COMPLETED API PROJECT asks no review question and offers no review through a review store keyed by phone — the quote carries none; with a phone it does both (the control) (API)', (WidgetTester tester) async {
     final _Owner api = _Owner(_Quotes(rows: <ServiceApplication>[_apiQuote('a', status: 'approved')]));
     await _pump(tester, _ownApiRow(status: 'completed'), api);
-    expect(find.text('تم تسجيل إنجاز المشروع مع مقاول a.'), findsOneWidget);
+    expect(find.text('تم تسجيل إنجاز المشروع مع \u2068مقاول a\u2069.'), findsOneWidget);
     expect(find.text('قيّم المقاول'), findsNothing);
     expect(api.reviewedAsked, isEmpty);
   });

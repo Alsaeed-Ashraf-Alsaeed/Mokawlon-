@@ -91,7 +91,8 @@ const String kCancelProjectDone = 'تم إلغاء المشروع';
 /// A person's name as one isolate inside an Arabic sentence (offrw B6b-hire N-3): trimmed first, and '' stays '' (no stray pair of
 /// invisible marks around nothing). Bare, a Latin name such as «Al Waha Contracting & Maintenance Est.» sits in the sentence's right-to-left
 /// run and its closing full stop is drawn at the wrong end of it; isolated, the letters read in their own order and the stop stays where it is.
-/// A name that is already isolated is isolated once more: nested isolates are harmless. Used by the four sentences below that name a contractor.
+/// A name that is already isolated is isolated once more: nested isolates are harmless. Used by the four sentences below that name a contractor, and by the
+/// completion card's (offrw A1, R4).
 String _isolatedName(String name) {
   final String trimmed = name.trim();
   return trimmed.isEmpty ? '' : isolated(trimmed);
@@ -1999,7 +2000,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     final bool busy = _hireBusy;
     final HireCloseStands stands = ended ? HireCloseStands.none : _closeStands;
     final OpenAsk? closing = _hirePage?.closing;
-    final String name = approved.contractorName;
+    // One isolate for the seven sentences below that say the contractor (offrw A1, R4); closeWaitsLine isolates the raw name itself.
+    final String name = _isolatedName(approved.contractorName);
     final String review =
         (_review?.written ?? false) ? ' شكرًا، تم تسجيل تقييمك له.' : _mayReview(approved) ? ' ويمكنك تقييمه الآن.' : '';
 
@@ -2050,7 +2052,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                     // A-a: the close is the contractor's to accept.
                     HireCloseStands.none => 'عندما ينتهي $name من العمل، اضغط «تم إنجاز المشروع» ليصله طلب الإغلاق. '
                         'يُغلق المشروع بعد موافقته ويُضاف إلى أعماله المنجزة.$review',
-                    HireCloseStands.mine => closeWaitsLine(closing!, otherName: name),
+                    HireCloseStands.mine => closeWaitsLine(closing!, otherName: approved.contractorName),
                     HireCloseStands.theirs => 'طلب $name إغلاق المشروع',
                     // Nothing can be asked of them: the customer confirms alone, as before A-a.
                     HireCloseStands.gone => 'عندما ينتهي $name من العمل، أكد الإنجاز هنا ليُضاف إلى أعماله المنجزة.$review',

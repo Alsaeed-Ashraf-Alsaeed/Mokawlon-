@@ -29,7 +29,7 @@ String milestoneCardHeading(MessageAsk ask, {required String otherName}) {
     ProjectAskKind.done => 'طلب تأكيد إنجاز مرحلة',
     ProjectAskKind.close => 'طلب إغلاق المشروع',
   };
-  return ask.mine ? what : '$what من $otherName';
+  return ask.mine ? what : '$what من ${isolatedPersonName(otherName)}';
 }
 
 /// What an answer or a withdrawal says across the chat: what came of the request, without names, as the server's own sentences
@@ -100,14 +100,17 @@ class MilestoneAskCard extends StatelessWidget {
 
   bool get _waitsOnMe => state == AskState.open && !ask.mine;
 
+  /// The other side's name as one isolate (offrw A1): every line of this card that says it says it through here.
+  String get _who => isolatedPersonName(otherName);
+
   String get _note => ask.mine
-      ? 'بعد موافقة $otherName يُغلق المشروع نهائيًا.'
+      ? 'بعد موافقة $_who يُغلق المشروع نهائيًا.'
       : 'إذا وافقت يُغلق المشروع نهائيًا ولا يمكن التراجع، ثم يقيّم كل منكما الآخر.';
 
   /// What the card says under the milestone: what it waits on while open, what came of it once it ended.
   String get _stateLine => switch (state) {
         AskState.open => ask.mine
-            ? (ask.kind == ProjectAskKind.done ? 'بانتظار تأكيد $otherName' : 'بانتظار موافقة $otherName')
+            ? (ask.kind == ProjectAskKind.done ? 'بانتظار تأكيد $_who' : 'بانتظار موافقة $_who')
             : '',
         AskState.accepted => 'تمت الموافقة',
         AskState.rejected => 'لم تتم الموافقة',
@@ -183,7 +186,7 @@ class MilestoneAskCard extends StatelessWidget {
                       children: <Widget>[
                         for (final String line in milestoneChangeLines(to, shown, thisYear: thisYear)) Text(line, style: body),
                         if (state == AskState.open)
-                          Text(ask.mine ? 'يبقى الحالي ساريًا حتى موافقة $otherName' : 'يبقى الحالي ساريًا حتى توافق',
+                          Text(ask.mine ? 'يبقى الحالي ساريًا حتى موافقة $_who' : 'يبقى الحالي ساريًا حتى توافق',
                               style: TextStyle(fontSize: 11.5.r, color: AppTheme.textSecondary)),
                       ],
                     ),
@@ -463,7 +466,7 @@ Future<ChatPlanChoice?> showChatPlanSheet(BuildContext context, {required String
                 key: const ValueKey<String>('chatPlanAdd'),
                 icon: Icons.flag_outlined,
                 title: 'إضافة مرحلة',
-                sub: 'عنوان وتفاصيل وتاريخ ومبلغ، وتُضاف بعد موافقة $otherName',
+                sub: 'عنوان وتفاصيل وتاريخ ومبلغ، وتُضاف بعد موافقة ${isolatedPersonName(otherName)}',
                 color: AppTheme.accent,
                 onTap: () => Navigator.of(sheet).pop(ChatPlanChoice.addMilestone),
               ),
@@ -472,7 +475,7 @@ Future<ChatPlanChoice?> showChatPlanSheet(BuildContext context, {required String
                 icon: Icons.warning_amber_rounded,
                 // The owner, 20 Nov 2026: «إغلاق المشروع» read as a cancel; the row asks whether it is done, and says what that does.
                 title: 'هل تم إنجاز المشروع؟',
-                sub: 'سيتم تحديد المشروع كمنجز بعد موافقة $otherName',
+                sub: 'سيتم تحديد المشروع كمنجز بعد موافقة ${isolatedPersonName(otherName)}',
                 color: kMilestoneRed,
                 onTap: () => Navigator.of(sheet).pop(ChatPlanChoice.closeProject),
               ),
@@ -531,7 +534,7 @@ class _PlanRow extends StatelessWidget {
 /// C1's warning before the close is asked: final once the other side agrees; and, while one is not done, that one by name (the
 /// owner, 18 Nov 2026: closing with milestones not done is allowed, with a warning naming ONE, never a count).
 String closeAskWarning(ProjectMilestones page, {required String otherName}) {
-  final String sure = 'انتبه: بعد موافقة $otherName يُغلق المشروع نهائيًا، ولا يمكن التراجع.';
+  final String sure = 'انتبه: بعد موافقة ${isolatedPersonName(otherName)} يُغلق المشروع نهائيًا، ولا يمكن التراجع.';
   final String? open = unfinishedMilestoneLine(page);
   if (open != null) return '$sure $open';
   return page.milestones.isEmpty ? '$sure لم تُسجّل مراحل لهذا المشروع.' : sure;
@@ -549,14 +552,14 @@ Future<bool> confirmCloseAsk(BuildContext context, {required ProjectMilestones p
 
 /// The «+» while a close is asked ([ProjectMilestones.closing]): nothing new can be asked, and the room says whose close waits.
 String closeWaitsLine(OpenAsk closing, {required String otherName}) => closing.mine
-    ? 'طلبت إغلاق المشروع، وهو بانتظار رد $otherName'
-    : 'طلب $otherName إغلاق المشروع، ردّ على طلبه أولًا';
+    ? 'طلبت إغلاق المشروع، وهو بانتظار رد ${isolatedPersonName(otherName)}'
+    : 'طلب ${isolatedPersonName(otherName)} إغلاق المشروع، ردّ على طلبه أولًا';
 
 /// R3's question, about the other side of the hire.
-String chatRateQuestion(String otherName) => 'كيف كان تعاملك مع $otherName؟';
+String chatRateQuestion(String otherName) => 'كيف كان تعاملك مع ${isolatedPersonName(otherName)}؟';
 
 /// R3's button: the rating box the project's page opens.
-String chatRateLabel(String otherName) => 'قيّم $otherName';
+String chatRateLabel(String otherName) => 'قيّم ${isolatedPersonName(otherName)}';
 
 /// R3 (phone's pick, 18 Nov 2026; «Closed = both rate each other»): once the hire has ended, closed in the chat or cancelled,
 /// a card at the foot of the conversation asks each side about the other, for as long as the hire's page says this person may

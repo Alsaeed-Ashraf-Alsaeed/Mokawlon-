@@ -254,7 +254,7 @@ void main() {
     expect(find.text('مفتوح'), findsNothing);
     await tester.ensureVisible(find.text('تم إنجاز المشروع'));
     expect(find.text('تم إنجاز المشروع'), findsOneWidget, reason: 'the hire on the project page');
-    expect(find.textContaining('عندما ينتهي مؤسسة البناء الحديث من العمل'), findsOneWidget,
+    expect(find.textContaining('عندما ينتهي \u2068مؤسسة البناء الحديث\u2069 من العمل'), findsOneWidget,
         reason: 'the hire names its contractor');
     expect(find.byKey(const ValueKey<String>('offersTopBand'), skipOffstage: false), findsNothing,
         reason: 'still no offers on the project page');

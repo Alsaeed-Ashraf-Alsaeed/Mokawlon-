@@ -566,7 +566,7 @@ void main() {
     expect(_key('milestonesMoney'), findsNothing, reason: 'nothing agreed, no sum');
     await _tap(tester, _key('milestonesAddFirst'));
     expect(_in('milestoneSheetHeading', 'مرحلة جديدة'), findsOneWidget);
-    expect(find.text('لا تُسجّل المرحلة إلا بموافقة $_name.'), findsOneWidget);
+    expect(find.text('لا تُسجّل المرحلة إلا بموافقة \u2068$_name\u2069.'), findsOneWidget);
     await _tap(tester, _key('milestoneSheetSend'));
     expect(find.text('اكتب عنوانًا للمرحلة، 120 حرفًا على الأكثر'), findsOneWidget);
     expect(find.text('اختر تاريخ البداية وتاريخ النهاية'), findsOneWidget);
@@ -628,7 +628,7 @@ void main() {
     await _pump(tester, store);
     await _tap(tester, _key('milestoneEdit-mActive'));
     expect(_in('milestoneSheetHeading', 'تعديل المرحلة'), findsOneWidget);
-    expect(find.text('يبقى الحالي ساريًا حتى موافقة $_name على التعديل.'), findsOneWidget);
+    expect(find.text('يبقى الحالي ساريًا حتى موافقة \u2068$_name\u2069 على التعديل.'), findsOneWidget);
     expect(_in('milestoneSheetSend', 'إرسال طلب التعديل'), findsOneWidget);
     expect(tester.widget<TextField>(_key('milestoneTitle')).controller!.text, 'التبليط');
     expect(tester.widget<TextField>(_key('milestoneAmount')).controller!.text, '12000');

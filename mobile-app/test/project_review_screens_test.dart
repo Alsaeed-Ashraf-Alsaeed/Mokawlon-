@@ -191,7 +191,7 @@ void main() {
     final _Reviews reviews = _Reviews(byAccount: true);
     await _pump(tester, _Owner(_Quotes(<ServiceApplication>[_hired()]), reviews));
     expect(reviews.asked, <String>['$_p1|c-1'], reason: 'where the customer stands was asked of the store, by the account');
-    expect(find.text('كيف كان أداء مقاول؟ تقييمك يساعد غيرك على الاختيار.'), findsOneWidget, reason: 'the caption that goes with the offer');
+    expect(find.text('كيف كان أداء \u2068مقاول\u2069؟ تقييمك يساعد غيرك على الاختيار.'), findsOneWidget, reason: 'the caption that goes with the offer');
     expect(find.text('قيّم المقاول'), findsOneWidget);
     await _reviewOneStar(tester);
     expect(reviews.reviews, <String>['$_p1|c-1|1.0']);
@@ -200,7 +200,7 @@ void main() {
 
   testWidgets('ALREADY REVIEWED, as the store answers it: the thanks line and no button', (WidgetTester tester) async {
     await _pump(tester, _Owner(_Quotes(<ServiceApplication>[_hired()]), _Reviews(byAccount: true, written: true)));
-    expect(find.text('شكرًا، تم تسجيل تقييمك لـ مقاول.'), findsOneWidget);
+    expect(find.text('شكرًا، تم تسجيل تقييمك لـ \u2068مقاول\u2069.'), findsOneWidget);
     expect(find.text('قيّم المقاول'), findsNothing);
   });
 
@@ -215,14 +215,14 @@ void main() {
 
   testWidgets('A REVIEW A MODERATOR TOOK DOWN (rev, H6-1): the store says nothing is shown and none may be written — so no thanks, no offer, only that the project is done', (WidgetTester tester) async {
     await _pump(tester, _Owner(_Quotes(<ServiceApplication>[_hired()]), _Reviews(byAccount: true, written: false, mayWrite: false)));
-    expect(find.text('تم تسجيل إنجاز المشروع مع مقاول.'), findsOneWidget);
+    expect(find.text('تم تسجيل إنجاز المشروع مع \u2068مقاول\u2069.'), findsOneWidget);
     expect(find.text('قيّم المقاول'), findsNothing);
-    expect(find.text('شكرًا، تم تسجيل تقييمك لـ مقاول.'), findsNothing);
+    expect(find.text('شكرًا، تم تسجيل تقييمك لـ \u2068مقاول\u2069.'), findsNothing);
   });
 
   testWidgets('A STORE THAT CANNOT BE ASKED hides the review and nothing else (rev, H6-1): the quotes and the completion card are drawn, no error, no offer', (WidgetTester tester) async {
     await _pump(tester, _Owner(_Quotes(<ServiceApplication>[_hired()]), _Reviews(byAccount: true, fails: true)));
-    expect(find.text('تم تسجيل إنجاز المشروع مع مقاول.'), findsOneWidget);
+    expect(find.text('تم تسجيل إنجاز المشروع مع \u2068مقاول\u2069.'), findsOneWidget);
     expect(find.text('تعذر تحميل الطلبات، حاول مرة أخرى'), findsNothing);
     expect(find.text('قيّم المقاول'), findsNothing);
   });
@@ -232,13 +232,13 @@ void main() {
         _Reviews(byAccount: true, refusal: const AlreadyReviewedException(), afterRefusal: ReviewStanding.none)));
     await _reviewOneStar(tester);
     expect(find.text('سبق أن قيّمت هذا المقاول على هذا المشروع'), findsOneWidget);
-    expect(<Finder>[find.text('شكرًا، تم تسجيل تقييمك لـ مقاول.'), find.text('قيّم المقاول')].map((Finder f) => f.evaluate().length), <int>[0, 0]);
-    expect(find.text('تم تسجيل إنجاز المشروع مع مقاول.'), findsOneWidget);
+    expect(<Finder>[find.text('شكرًا، تم تسجيل تقييمك لـ \u2068مقاول\u2069.'), find.text('قيّم المقاول')].map((Finder f) => f.evaluate().length), <int>[0, 0]);
+    expect(find.text('تم تسجيل إنجاز المشروع مع \u2068مقاول\u2069.'), findsOneWidget);
 
     await _pump(tester, _Owner(_Quotes(<ServiceApplication>[_hired()]),
         _Reviews(byAccount: true, refusal: const AlreadyReviewedException(), afterRefusal: const ReviewStanding(written: true, mayWrite: false))));
     await _reviewOneStar(tester);
-    expect(find.text('شكرًا، تم تسجيل تقييمك لـ مقاول.'), findsOneWidget);
+    expect(find.text('شكرًا، تم تسجيل تقييمك لـ \u2068مقاول\u2069.'), findsOneWidget);
   });
 
   testWidgets('THE STORE DECIDES, NOT THE PROJECT\'S STATUS: a project «طلباتي» still holds under way is reviewed when the store says one may be written (a hire the server has ended: item 13 rates a cancelled one too, so the page adds no completion check of its own): asked once, the composer beside «تم إنجاز المشروع», and filed; a store keyed by phone asks nothing and offers nothing (the control) (API)', (WidgetTester tester) async {

@@ -19,6 +19,7 @@ import '../../../data/text_cut.dart';
 import '../../../styles/app_theme.dart';
 import '../notifications/arabic_relative_time.dart' show arabicMonth;
 import '../quotes/price_talk_sheets.dart' show priceLabelOf;
+import '../quotes/step_comment.dart' show isolated;
 import '../reviews/review_words_limit.dart' show CodePointLimit;
 
 /// A request still open when the hire ended ([AskState.ended]): nobody answered it, and nobody can now — on its card in the
@@ -26,6 +27,16 @@ import '../reviews/review_words_limit.dart' show CodePointLimit;
 const String kAskEndedLine = 'انتهى المشروع قبل الرد';
 
 const Color kMilestoneRed = Color(0xFFC62828);
+
+/// The OTHER person's name as ONE isolate inside an Arabic sentence of the milestones' cards, sheets and dialogs (offrw A1, the sweep of A-NAME's rule):
+/// trimmed first, and '' stays '' (no pair of invisible marks around nothing). Bare, a Latin name such as «Al Waha Contracting & Maintenance Est.» sits in the
+/// sentence's right-to-left run and its closing full stop is drawn at the wrong end of it; isolated, the letters read in their own order and the stop
+/// stays where it is. Every sentence that says the name does it HERE, inside the sentence's own builder, so a caller hands the raw name (a caller that
+/// isolated it first would draw two nested pairs). A name that is already isolated is isolated once more: nested isolates are harmless.
+String isolatedPersonName(String name) {
+  final String trimmed = name.trim();
+  return trimmed.isEmpty ? '' : isolated(trimmed);
+}
 
 /// What waits on the reader: the page's chips and the chat's cards.
 const Color kMilestoneAmberInk = Color(0xFF9A5B00);
@@ -212,11 +223,14 @@ class _MilestoneSheetState extends State<MilestoneSheet> {
         MilestoneSheetMode.change => 'تعديل المرحلة',
       };
 
-  String get _note => switch (widget.mode) {
-        MilestoneSheetMode.add => 'لا تُسجّل المرحلة إلا بموافقة ${widget.otherName}.',
-        MilestoneSheetMode.revise => 'تبقى المرحلة بانتظار موافقة ${widget.otherName}.',
-        MilestoneSheetMode.change => 'يبقى الحالي ساريًا حتى موافقة ${widget.otherName} على التعديل.',
-      };
+  String get _note {
+    final String who = isolatedPersonName(widget.otherName);
+    return switch (widget.mode) {
+      MilestoneSheetMode.add => 'لا تُسجّل المرحلة إلا بموافقة $who.',
+      MilestoneSheetMode.revise => 'تبقى المرحلة بانتظار موافقة $who.',
+      MilestoneSheetMode.change => 'يبقى الحالي ساريًا حتى موافقة $who على التعديل.',
+    };
+  }
 
   String get _sendLabel => switch (widget.mode) {
         MilestoneSheetMode.add => 'إرسال الطلب',
@@ -554,7 +568,7 @@ class _MilestoneReasonSheetState extends State<MilestoneReasonSheet> {
                 key: const ValueKey<String>('milestoneReasonHeading'),
                 style: TextStyle(fontSize: 16.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
             SizedBox(height: 4.h),
-            Text('يصل السبب إلى ${widget.otherName} مع الرفض.', style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
+            Text('يصل السبب إلى ${isolatedPersonName(widget.otherName)} مع الرفض.', style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
             SizedBox(height: 12.h),
             TextField(
               key: const ValueKey<String>('milestoneReason'),

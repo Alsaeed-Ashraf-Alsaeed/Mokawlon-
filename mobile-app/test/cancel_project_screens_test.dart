@@ -419,7 +419,7 @@ void main() {
     expect(<Finder>[find.text('تم إنجاز المشروع'), find.text(kCancelProjectButton), find.text('قيّم المقاول')]
         .map((Finder f) => f.evaluate().length), <int>[0, 0, 0]);
     expect(find.text(kCancelProjectDone), findsOneWidget, reason: 'the card\'s heading');
-    expect(find.text('أُلغي المشروع مع مقاول.'), findsOneWidget);
+    expect(find.text('أُلغي المشروع مع \u2068مقاول\u2069.'), findsOneWidget);
     expect(find.text(_planDoor), findsNothing, reason: 'the old plan\'s door, retired');
     expect(find.byType(SiteVisitCard), findsNothing, reason: 'a visit offered on a cancelled project');
     expect(find.text('معاينة'), findsNothing, reason: 'a visit offered on a cancelled project');
@@ -428,7 +428,7 @@ void main() {
     await _pump(tester, _Cubit(_Quotes(<ServiceApplication>[_hired()]), open, _Writes(), _Mine(null), customer: true),
         _project('closed', cancelledAt: _stamp));
     expect(find.text('قيّم المقاول'), findsOneWidget);
-    expect(find.textContaining('كيف كان أداء مقاول؟'), findsOneWidget);
+    expect(find.textContaining('كيف كان أداء \u2068مقاول\u2069؟'), findsOneWidget);
   });
 
   testWidgets('NO CANCEL where there is nothing to cancel: a completed project; and never on the contractor\'s side',
@@ -714,7 +714,7 @@ void main() {
   group('A-a: «تم إنجاز المشروع» sends the close request the contractor accepts', () {
     UsersCubit cubit(_Writes writes, _Mine mine) =>
         _Cubit(_Quotes(<ServiceApplication>[_hired()]), _Reviews(), writes, mine, customer: true);
-    const String nothingAsked = 'عندما ينتهي مقاول من العمل، اضغط «تم إنجاز المشروع» ليصله طلب الإغلاق. '
+    const String nothingAsked = 'عندما ينتهي \u2068مقاول\u2069 من العمل، اضغط «تم إنجاز المشروع» ليصله طلب الإغلاق. '
         'يُغلق المشروع بعد موافقته ويُضاف إلى أعماله المنجزة.';
 
     testWidgets('NOTHING ASKED YET: D10 is asked once on opening for the hire\'s chat (taken though the state did not move) and '
@@ -742,7 +742,7 @@ void main() {
       await _tapKey(tester, 'milestoneConfirmYes');
       expect(plans.calls, <String>['page $_chat', 'page $_chat', 'page $_chat', 'close $_chat']);
       expect(find.text('تم إرسال طلب الإغلاق إلى \u2068مقاول\u2069'), findsOneWidget);
-      expect(_line(tester), 'طلبت إغلاق المشروع، وهو بانتظار رد مقاول');
+      expect(_line(tester), 'طلبت إغلاق المشروع، وهو بانتظار رد \u2068مقاول\u2069');
       expect(_closeButtons(), <int>[0, 1, 0, 0, 0]);
       expect(writes.completed, isEmpty, reason: 'never finished alone while the contractor can answer');
       expect(project.status, AskedServiceStatus.inProgress, reason: 'it closes when they accept');
@@ -755,7 +755,7 @@ void main() {
       final _Plans plans = _Plans(_hirePage(closing: _close(mine: true)));
       await _pump(tester, cubit(_Writes(), mine), _project('inProgress')..hireChatId = _chat, milestones: plans);
       expect(mine.reads, 0, reason: 'the page\'s copy names the hire\'s chat already');
-      expect(_line(tester), 'طلبت إغلاق المشروع، وهو بانتظار رد مقاول');
+      expect(_line(tester), 'طلبت إغلاق المشروع، وهو بانتظار رد \u2068مقاول\u2069');
       expect(_closeButtons(), <int>[0, 1, 0, 0, 0]);
       expect(find.text(kCancelProjectButton), findsOneWidget);
 
@@ -774,7 +774,7 @@ void main() {
       final _Plans plans = _Plans(_hirePage(closing: _close(mine: false)));
       final AskedService project = _project('inProgress')..hireChatId = _chat;
       await _pump(tester, cubit(writes, _Mine(null)), project, milestones: plans);
-      expect(_line(tester), 'طلب مقاول إغلاق المشروع');
+      expect(_line(tester), 'طلب \u2068مقاول\u2069 إغلاق المشروع');
       expect(_closeButtons(), <int>[0, 0, 1, 1, 0]);
       expect(find.text('فتح المحادثة'), findsOneWidget);
       expect(find.text(kCancelProjectButton), findsOneWidget);
@@ -801,7 +801,7 @@ void main() {
       final _Plans plans = _Plans(_hirePage(otherGone: true, closing: _close(mine: true)));
       final AskedService project = _project('inProgress')..hireChatId = _chat;
       await _pump(tester, cubit(writes, _Mine(null)), project, milestones: plans);
-      expect(_line(tester), 'عندما ينتهي مقاول من العمل، أكد الإنجاز هنا ليُضاف إلى أعماله المنجزة.');
+      expect(_line(tester), 'عندما ينتهي \u2068مقاول\u2069 من العمل، أكد الإنجاز هنا ليُضاف إلى أعماله المنجزة.');
       expect(_closeButtons(), <int>[0, 0, 0, 0, 1]);
 
       await _tapKey(tester, 'hireFinishAlone');
@@ -867,7 +867,7 @@ void main() {
       again.value++;
       await _settle(tester);
       expect(plans.calls, <String>['page $_chat', 'page $_chat']);
-      expect(_line(tester), 'طلب مقاول إغلاق المشروع');
+      expect(_line(tester), 'طلب \u2068مقاول\u2069 إغلاق المشروع');
       expect(_closeButtons(), <int>[0, 0, 1, 1, 0]);
     });
 
