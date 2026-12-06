@@ -13,6 +13,8 @@
 // «من 0», is never said here, because a price and a row of 0 are refused).
 //
 // Fixtures: no phone-shaped digit run (the amounts are grouped with «,» or are short).
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
@@ -22,16 +24,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/api_client.dart' show ApiException;
 import 'package:real_state/data/api/contractor_quotes.dart';
 import 'package:real_state/data/api/customer_quotes.dart';
+import 'package:real_state/data/api/offer_edits.dart' show StageAmount;
 import 'package:real_state/data/api/page.dart';
 import 'package:real_state/data/api/quote_negotiation.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/my_offer.dart';
+import 'package:real_state/data/models/offer_change_model.dart' show OfferChange;
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/widgets/applications_section.dart';
+import 'package:real_state/ui/widgets/quotes/offer_door_run.dart' show kMeterWait;
 
 import 'offer_edits_support.dart' as support;
 
@@ -55,9 +60,13 @@ class _Store implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
   final List<List<num>?> lines = <List<num>?>[];
   ApiException? refusal;
 
+  /// The door is held open (the send is in flight) until this completes; the refusal, if any, is thrown after it.
+  Completer<void>? hold;
+
   @override
   Future<void> fileRound(AskedService project, ServiceApplication quote, QuoteRound round, NegotiationStatus next,
       {List<ProposedStage>? stages, List<num>? lineAmounts, int? seenRounds}) async {
+    if (hold != null) await hold!.future;
     if (refusal != null) throw refusal!;
     rounds.add('${quote.quoteKey}|${round.by.name}|${round.kind.name}|${round.price}');
     this.stages.add(stages?.map((ProposedStage s) => '${s.id}=${s.amount}').join(','));
@@ -86,6 +95,17 @@ class _Store implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
       QueryPage.end;
   @override
   Future<void> withdrawOffer(MyOffer offer) async {}
+}
+
+/// The re-split's door, held open until [hold] completes.
+class _HeldEdits extends support.OfferTestEdits {
+  Completer<void>? hold;
+
+  @override
+  Future<List<OfferChange>> resplit(AskedService project, {List<StageAmount>? stageAmounts, List<num>? lineAmounts}) async {
+    if (hold != null) await hold!.future;
+    return super.resplit(project, stageAmounts: stageAmounts, lineAmounts: lineAmounts);
+  }
 }
 
 class _Cubit extends UsersCubit {
@@ -264,11 +284,30 @@ String _autoOf(String boxKey) => boxKey.startsWith('priceSheetStage-') ? 'priceS
 /// A sheet open on a surface: how many sends reached the door, the boxes with the text each holds at the start (a readable one: the sheet may send), the
 /// sum and amber lines drawn at that start, and the auto-split buttons drawn.
 class _Live {
-  _Live({required this.sends, required this.baseline, required this.lines, required this.autos});
+  _Live(
+      {required this.sends,
+      required this.baseline,
+      required this.lines,
+      required this.autos,
+      this.holdDoor,
+      this.refuseWith,
+      this.confirms = false,
+      this.hasNote = false,
+      this.store});
   final int Function() sends;
   final Map<String, String> baseline;
   final Set<String> lines;
   final Set<String> autos;
+
+  /// Holds the door open (the send in flight) or lets it go (null), and what it answers when it goes: null for a landed write.
+  final void Function(Completer<void>? hold)? holdDoor;
+  final void Function(ApiException? refusal)? refuseWith;
+
+  /// A new price is confirmed once before it goes; the sheet draws a message box.
+  final bool confirms, hasNote;
+
+  /// What the counter's door filed (the re-split files into its edits).
+  final _Store? store;
 
   Iterable<String> get boxes => baseline.keys;
 }
@@ -297,6 +336,11 @@ Future<_Live> _openContractorCounter(WidgetTester tester) async {
   await _tap(tester, find.text('سعر آخر'));
   final _Live live = _Live(
     sends: () => store.rounds.length,
+    holdDoor: (Completer<void>? c) => store.hold = c,
+    refuseWith: (ApiException? e) => store.refusal = e,
+    confirms: true,
+    hasNote: true,
+    store: store,
     // 38,000 over milestones that add up to it and parts that fall 3,000 short of it (the amber line, a warning asked once).
     baseline: <String, String>{
       'priceSheetPrice': '38000',
@@ -324,6 +368,10 @@ Future<_Live> _openCustomerCounter(WidgetTester tester) async {
   await _tap(tester, find.text('سعر آخر'));
   final _Live live = _Live(
     sends: () => store.rounds.length,
+    holdDoor: (Completer<void>? c) => store.hold = c,
+    refuseWith: (ApiException? e) => store.refusal = e,
+    confirms: true,
+    hasNote: true,
     baseline: <String, String>{'priceSheetPrice': '38000'},
     lines: <String>{},
     autos: <String>{},
@@ -342,6 +390,9 @@ Future<_Live> _openAcceptStages(WidgetTester tester) async {
   await _tap(tester, _k('priceAccept'));
   final _Live live = _Live(
     sends: () => store.rounds.length,
+    holdDoor: (Completer<void>? c) => store.hold = c,
+    refuseWith: (ApiException? e) => store.refusal = e,
+    hasNote: true,
     baseline: <String, String>{'priceSheetStage-k1': '19000', 'priceSheetStage-k2': '19000'},
     lines: <String>{'priceSheetStagesSum'},
     autos: <String>{'priceSheetAutoStages'},
@@ -358,6 +409,9 @@ Future<_Live> _openAcceptParts(WidgetTester tester) async {
   await _tap(tester, _k('priceAccept'));
   final _Live live = _Live(
     sends: () => store.rounds.length,
+    holdDoor: (Completer<void>? c) => store.hold = c,
+    refuseWith: (ApiException? e) => store.refusal = e,
+    hasNote: true,
     baseline: <String, String>{'priceSheetPart-1': '23750', 'priceSheetPart-2': '14250'},
     lines: <String>{'priceSheetPartsSum'},
     autos: <String>{'priceSheetAutoParts'},
@@ -376,7 +430,7 @@ Future<void> _openResplit(WidgetTester tester) async {
 
 /// The agreed offer's one re-split of its milestones (25,000 + 10,000 against the agreed 40,000).
 Future<_Live> _openResplitStages(WidgetTester tester) async {
-  final support.OfferTestEdits edits = support.OfferTestEdits();
+  final _HeldEdits edits = _HeldEdits();
   await support.pumpOfferPage(
       tester,
       support.OfferTestQuotes()
@@ -386,6 +440,8 @@ Future<_Live> _openResplitStages(WidgetTester tester) async {
   await _openResplit(tester);
   final _Live live = _Live(
     sends: () => edits.resplits.length,
+    holdDoor: (Completer<void>? c) => edits.hold = c,
+    refuseWith: (ApiException? e) => edits.failWith = e,
     baseline: <String, String>{'priceSheetStage-k1': '25000', 'priceSheetStage-k2': '15000'},
     lines: <String>{'priceSheetStagesSum'},
     autos: <String>{'priceSheetAutoStages'},
@@ -396,7 +452,7 @@ Future<_Live> _openResplitStages(WidgetTester tester) async {
 
 /// The agreed offer's one re-split of its parts («سعر بالبنود»; the milestones add up and are not drawn).
 Future<_Live> _openResplitParts(WidgetTester tester) async {
-  final support.OfferTestEdits edits = support.OfferTestEdits();
+  final _HeldEdits edits = _HeldEdits();
   await support.pumpOfferPage(
       tester,
       support.OfferTestQuotes()
@@ -410,6 +466,8 @@ Future<_Live> _openResplitParts(WidgetTester tester) async {
   await _openResplit(tester);
   final _Live live = _Live(
     sends: () => edits.resplits.length,
+    holdDoor: (Completer<void>? c) => edits.hold = c,
+    refuseWith: (ApiException? e) => edits.failWith = e,
     baseline: <String, String>{'priceSheetPart-1': '25000', 'priceSheetPart-2': '15000'},
     lines: <String>{'priceSheetPartsSum'},
     autos: <String>{'priceSheetAutoParts'},
@@ -648,7 +706,7 @@ void main() {
     });
 
     testWidgets('THE RE-SPLIT files the milestones as typed, by their key', (WidgetTester tester) async {
-      final support.OfferTestEdits edits = support.OfferTestEdits();
+      final _HeldEdits edits = _HeldEdits();
       await support.pumpOfferPage(
           tester,
           support.OfferTestQuotes()
@@ -917,6 +975,187 @@ void main() {
       expect(_there('offerStuckLine'), isTrue, reason: 'it reads 38,000 again: the same body, the same refusal');
       expect(_sentencesInView(), 0);
       expect(store.rounds, isEmpty);
+    });
+  });
+
+  // ------------------------------------------------------------------------------------------------------ a foot line goes with the next edit
+
+  group('A FOOT LINE ABOUT WHAT THE SEND CHECKED goes with the next edit (the review\'s F2): the values changed, so the line is about a text that is gone, and one '
+      'sentence about a box is in view, counted over the whole sheet', () {
+    // The customer's counter: 38,000 against the contractor's 39,000, with a message. Each line is reached by the person's own tap (the button is on), then one key.
+    const String zero = 'اكتب سعرًا صحيحًا بالأرقام';
+    const String onTable = 'هذا هو آخر سعر مقترح 39,000 ريال، اكتب سعرًا مختلفًا';
+    const String noMessage = 'اكتب رسالة مع السعر';
+    const String longMessage = 'الرسالة أطول من 280 حرفًا';
+    final List<(String, String, String, String)> lines = <(String, String, String, String)>[
+      ('price 0 (the price box blank)', zero, 'priceSheetPrice', ''),
+      ('the price that is already on the table', onTable, 'priceSheetPrice', '39000'),
+      ('no message', noMessage, 'priceSheetMessage', ''),
+      ('a message of 281 letters', longMessage, 'priceSheetMessage', 'ب' * 281),
+    ];
+    // What the next key is, and how many sentences of the owner's it leaves in view (a named text under the box says its one).
+    final List<(String, String, String, int)> keys = <(String, String, String, int)>[
+      ('a named text in the price', 'priceSheetPrice', '4,5', 1),
+      ('a readable price', 'priceSheetPrice', '38500', 0),
+      ('the message', 'priceSheetMessage', 'سعر أقل', 0),
+    ];
+    for (final (String what, String line, String boxKey, String put) in lines) {
+      testWidgets('$what: the send says «$line» in the foot, and the next key (a named text, a readable price, a word of the message) takes it away', (WidgetTester tester) async {
+        final _Live live = await _openCustomerCounter(tester);
+        for (final (String edit, String key, String text, int named) in keys) {
+          await _paste(tester, boxKey, put);
+          expect(_sendEnabled(tester), isTrue, reason: 'CONTROL ($what): the button is on, so the person\'s own tap reaches the check');
+          await tester.tap(_send);
+          await _frames(tester, 3);
+          expect(_there('priceConfirm'), isFalse, reason: '$what: nothing is confirmed');
+          expect(_text(tester, 'priceSheetError'), line, reason: '$what: the foot says it');
+          expect(find.text(line), findsOneWidget, reason: '$what: once');
+          expect(_sentencesInView(), 0, reason: '$what: no box says a sentence yet');
+          await _paste(tester, key, text);
+          expect(_there('priceSheetError'), isFalse, reason: '$what, then $edit: the foot line is gone in the frame of the edit');
+          expect(find.text(line), findsNothing);
+          expect(_sentencesInView(), named, reason: '$what, then $edit: only the box\'s own sentence, if any, is in view');
+          expect(live.sends(), 0);
+          await _paste(tester, 'priceSheetPrice', '38000');
+          await _paste(tester, 'priceSheetMessage', _note);
+        }
+      });
+    }
+
+    testWidgets('THE DOOR\'S REFUSAL: «أحد الحقول غير صحيح» (a 400 that stays) is the foot line, and a named text, a word of the message and a readable price each take it away',
+        (WidgetTester tester) async {
+      const String refused = 'أحد الحقول غير صحيح';
+      final _Live live = await _openCustomerCounter(tester);
+      live.refuseWith!(const ApiException(400, 'invalid'));
+      for (final (String price, String key, String text, int named) in <(String, String, String, int)>[
+        ('38000', 'priceSheetPrice', '4,5', 1),
+        ('38100', 'priceSheetMessage', 'سعر أقل', 0),
+        ('38200', 'priceSheetPrice', '38300', 0),
+      ]) {
+        await _paste(tester, 'priceSheetPrice', price);
+        await tester.tap(_send);
+        await _frames(tester, 3);
+        await _tap(tester, _k('priceConfirmSend'));
+        await _frames(tester, 4);
+        expect(find.text(refused), findsOneWidget, reason: '«$price»: the door\'s sentence, once, in the foot');
+        expect(_sentencesInView(), 0);
+        await _paste(tester, key, text);
+        expect(find.text(refused), findsNothing, reason: '«$price», then «$text» in $key: the refusal is about a send that is gone');
+        expect(_sentencesInView(), named);
+      }
+      expect(live.sends(), 0);
+    });
+
+    testWidgets('THE DOOR\'S REFUSAL on the counter with rows: a key in a milestone, then in a part, takes it away; a named text there says its own sentence once',
+        (WidgetTester tester) async {
+      const String refused = 'أحد الحقول غير صحيح';
+      final _Live live = await _openContractorCounter(tester);
+      live.refuseWith!(const ApiException(400, 'invalid'));
+      for (final (String a, String b, String key) in <(String, String, String)>[
+        ('19000', '19000', 'priceSheetStage-k1'),
+        ('19500', '18500', 'priceSheetPart-1'),
+      ]) {
+        await _paste(tester, 'priceSheetStage-k1', a);
+        await _paste(tester, 'priceSheetStage-k2', b);
+        await tester.tap(_send);
+        await _frames(tester, 3);
+        await _tap(tester, _k('priceConfirmSend'));
+        await _frames(tester, 4);
+        expect(find.text(refused), findsOneWidget, reason: '$a + $b: the door\'s sentence, once');
+        await _paste(tester, key, '4,5');
+        expect(find.text(refused), findsNothing, reason: '$a + $b, then «4,5» in $key');
+        expect(find.descendant(of: _k(key), matching: find.text(_s1)), findsOneWidget, reason: 'the box says its own sentence');
+        expect(_sentencesInView(), 1);
+        await _paste(tester, key, key.contains('Part') ? '25000' : a);
+      }
+      expect(live.sends(), 0);
+    });
+
+    testWidgets('THE WAIT AFTER A 429 stays through an edit while it runs (it says the door waits, not what is in a box) and goes with the first edit after it', (WidgetTester tester) async {
+      const String wait = 'محاولات كثيرة من هذا الجهاز، برجاء المحاولة لاحقا';
+      final _Live live = await _openCustomerCounter(tester);
+      live.refuseWith!(const ApiException(429, 'rate_limited'));
+      await tester.tap(_send);
+      await _frames(tester, 3);
+      await _tap(tester, _k('priceConfirmSend'));
+      await _frames(tester, 4);
+      expect(find.text(wait), findsOneWidget, reason: 'the wait line');
+      expect(_sendEnabled(tester), isFalse, reason: 'the send waits');
+      await _paste(tester, 'priceSheetPrice', '38500');
+      expect(find.text(wait), findsOneWidget, reason: 'an edit while the door waits does not take the wait away');
+      expect(_sendEnabled(tester), isFalse, reason: 'and the send still waits');
+      await tester.pump(kMeterWait + const Duration(seconds: 1));
+      expect(_sendEnabled(tester), isTrue, reason: 'the wait is over: pressable again, nothing pressed it');
+      await _paste(tester, 'priceSheetPrice', '38600');
+      expect(find.text(wait), findsNothing, reason: 'the first edit after the wait takes the line away');
+      expect(live.sends(), 0);
+    });
+  });
+
+  // ------------------------------------------------------------------------------------------------------ the boxes are held while the send is in flight
+
+  group('THE BOXES ARE HELD WHILE THE SEND IS IN FLIGHT (the review\'s F3): the price, every row and the message take no key once the number has left, so what the sheet shows is what is going', () {
+    for (final _Surface surface in _surfaces) {
+      testWidgets('${surface.name}: with the door held open a key in each box changes nothing (its text stays); a refusal says its line alone and every box takes keys again',
+          (WidgetTester tester) async {
+        const String refused = 'أحد الحقول غير صحيح';
+        final _Live live = await surface.open(tester);
+        final Completer<void> door = Completer<void>();
+        live.holdDoor!(door);
+        expect(_sendEnabled(tester), isTrue, reason: 'CONTROL: the sheet sends');
+        await tester.tap(_send);
+        await _frames(tester, 3);
+        if (live.confirms) {
+          expect(_there('priceConfirm'), isTrue, reason: 'CONTROL: the new price asks once');
+          await _tap(tester, _k('priceConfirmSend'));
+        }
+        await _frames(tester, 3);
+        final List<String> keys = <String>[...live.boxes, if (live.hasNote) 'priceSheetMessage'];
+        expect(live.sends(), 0, reason: 'the door is held: nothing has landed');
+        final Map<String, String> before = <String, String>{for (final String k in keys) k: _box(tester, k)};
+        for (final String key in keys) {
+          expect(tester.widget<TextField>(_k(key)).readOnly, isTrue, reason: '$key is held while the send is in flight');
+          await tester.enterText(_k(key), '4,5');
+          await _settle(tester);
+          expect(_box(tester, key), before[key], reason: 'a key into $key changes nothing');
+        }
+        expect(_sentencesInView(), 0, reason: 'no box says a sentence about a text that did not go in');
+        live.refuseWith!(const ApiException(400, 'invalid'));
+        door.complete();
+        await _frames(tester, 6);
+        expect(_send, findsOneWidget, reason: 'a refusal that stays leaves the sheet open');
+        expect(find.text(refused), findsOneWidget, reason: 'the refusal\'s line, once');
+        expect(_sentencesInView(), 0, reason: 'and no box sentence beside it');
+        for (final String key in keys) {
+          expect(tester.widget<TextField>(_k(key)).readOnly, isFalse, reason: '$key takes keys again');
+          expect(_box(tester, key), before[key], reason: '$key still shows what was sent');
+        }
+        final String first = keys.first;
+        await _paste(tester, first, '4,5');
+        expect(_box(tester, first), '4,5', reason: 'a key in $first works again');
+        expect(find.text(refused), findsNothing, reason: 'and takes the refusal\'s line away');
+        expect(find.text(_s1), findsOneWidget);
+      });
+    }
+
+    testWidgets('THE SEND THAT LANDS files what was confirmed, whatever was keyed while it was in flight, and the sheet closes', (WidgetTester tester) async {
+      final _Live live = await _openContractorCounter(tester);
+      final Completer<void> door = Completer<void>();
+      live.holdDoor!(door);
+      await tester.tap(_send);
+      await _frames(tester, 3);
+      await _tap(tester, _k('priceConfirmSend'));
+      await _frames(tester, 3);
+      for (final String key in <String>[...live.boxes, 'priceSheetMessage']) {
+        await tester.enterText(_k(key), '25000');
+        await _settle(tester);
+      }
+      door.complete();
+      await _frames(tester, 10);
+      expect(live.store!.rounds, <String>['api:q-mine|contractor|counter|38000'], reason: 'the price that was confirmed');
+      expect(live.store!.stages, <String?>['k1=19000,k2=19000'], reason: 'the milestones that were confirmed');
+      expect(live.store!.lines, <List<num>?>[<num>[25000, 10000]], reason: 'the parts that were confirmed');
+      expect(_send, findsNothing, reason: 'the sheet closed on the landed send');
     });
   });
 
