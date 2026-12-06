@@ -18,6 +18,7 @@ import '../../../data/properties/property_schema.dart';
 import '../../../styles/app_theme.dart';
 import '../latin_digits_formatter.dart';
 import '../place_picker.dart';
+import '../reviews/review_words_limit.dart' show CodePointLimit;
 
 // ------------------------------------------------------------------------------------- the bar
 const String kPropertyQueueSearchHint = 'ابحث بالعنوان أو اسم المعلن أو رقم الترخيص';
@@ -164,7 +165,8 @@ class PropertyQueueFilterBar extends StatelessWidget {
             builder: (BuildContext ctx, TextEditingValue value, Widget? _) => TextField(
               key: const ValueKey<String>('propertyQueueSearch'),
               controller: search,
-              maxLength: PropertyQueueFilter.qMax,
+              // Stops at G13's 60 CODE POINTS (`q` maxLength 60, Ajv), the unit the server counts and the cut behind the box counts: a text field's own `maxLength` counted letters as a reader sees them.
+              inputFormatters: const <TextInputFormatter>[CodePointLimit(PropertyQueueFilter.qMax)],
               textInputAction: TextInputAction.search,
               onSubmitted: onSearch,
               style: TextStyle(fontSize: 13.r),

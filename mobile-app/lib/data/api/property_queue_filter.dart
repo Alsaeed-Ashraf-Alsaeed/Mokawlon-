@@ -97,12 +97,12 @@ class PropertyQueueFilter {
   /// dropped, then trimmed — search-key.ts's MARKS, the one set the server strips.
   static String _folded(String q) => q.replaceAll(RegExp('[ً-ْـ]'), '').trim();
 
-  /// The text sent as `q`: trimmed, cut between characters within [qMax] code units (so within the
-  /// route's 60 code points), or null when there is no search.
+  /// The text sent as `q`: trimmed, cut between characters within [qMax] CODE POINTS (the route's own unit: Ajv
+  /// `maxLength` 60; the box stops at the same number), or null when there is no search.
   String? get _query {
     final String t = q.trim();
     if (t.isEmpty || _folded(t).isEmpty) return null;
-    return cutText(t, qMax);
+    return cutTextToCodePoints(t, qMax);
   }
 
   /// How many narrowings are on: the search counts one, the place one, each range one. The sort is
