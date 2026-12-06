@@ -165,6 +165,10 @@ void main() {
     test('the offer files draw no stored amount through formatRiyals( or formatAmount( except on the listed class (c) lines', () {
       final Map<String, String> sources = <String, String>{for (final String p in _offerFiles) p: File(p).readAsStringSync()};
       expect(sources.length, _offerFiles.length, reason: 'it read every listed file');
+      for (final MapEntry<String, String> e in sources.entries) {
+        expect(e.value.length, greaterThan(2000), reason: '${e.key}: its text was read (a pin that reads nothing is green)');
+        expect(e.value, contains('priceLabelOf('), reason: '${e.key} is an offer file moved onto priceLabelOf: the scan saw the label in its text');
+      }
       final ({List<String> violations, List<String> stale}) r = _scan(sources, _allowed);
       expect(r.violations, isEmpty, reason: 'a stored offer amount belongs to priceLabelOf (priceFigureOf without its unit)');
       expect(r.stale, isEmpty, reason: 'every allowed line matches exactly one line of its file');
