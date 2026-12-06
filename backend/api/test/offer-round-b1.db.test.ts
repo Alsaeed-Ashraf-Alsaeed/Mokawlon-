@@ -112,6 +112,23 @@ const rows = async (q: string) => (await owner!.query(
 const priceOf = async (q: string) => Number((await owner!.query('SELECT price FROM applications WHERE id = $1', [q])).rows[0].price);
 const CONFLICT = (reason: string, field?: string) => ({ status: 409, code: 'conflict', reason, ...(field ? { field } : {}) });
 
+/** LINE-AMOUNTS-PIN: the column's own digits, as TEXT (`amount::text`, `price::text`), never read through a JS number that could hide a rounding. */
+const linesText = async (q: string) => (await owner!.query(
+  'SELECT ordinal::int AS ordinal, amount::text AS amount FROM quote_price_lines WHERE application_id = $1 ORDER BY ordinal', [q])).rows;
+const priceText = async (q: string) => String((await owner!.query('SELECT price::text AS p FROM applications WHERE id = $1', [q])).rows[0].p);
+/** Everything a refused round could have moved: the talk (its rows, as text), the offer's price and state, and every part's amount. */
+const standing = async (q: string) => ({
+  rounds: (await owner!.query('SELECT ordinal, kind::text AS kind, price::text AS price, by_role::text AS by FROM negotiation_rounds WHERE application_id = $1 ORDER BY ordinal', [q])).rows,
+  price: await priceText(q), lines: await linesText(q),
+  state: (await owner!.query('SELECT negotiation::text AS n, status::text AS s FROM applications WHERE id = $1', [q])).rows[0] });
+/** A pending offer of 200,000 priced in PARTS (120,000 + 80,000), the shape 0515's door holds a counter to. */
+async function partsOffer(req: string, who: Who = contractor): Promise<string> {
+  const q = await quote(req, who, 200000);
+  await owner!.query("UPDATE applications SET price_mode = 'parts', filed_price = 200000 WHERE id = $1", [q]);
+  await etl("INSERT INTO quote_price_lines (application_id, ordinal, label, amount) VALUES ($1, 1, 'مصنعية', 120000), ($1, 2, 'مواد', 80000)", [q]);
+  return q;
+}
+
 describe('D15 — the round with its amounts, by key (0512)', () => {
   test('API-RD: the old whole-list body is reduced to its amounts: a title, a day count or a note it carries overwrites nothing', async (t) => {
     if (needDb(t)) return; const app = serve();
@@ -172,6 +189,83 @@ describe('D15 — the round with its amounts, by key (0512)', () => {
       const r = await round(app, contractor, req, q, { ...bad, lineAmounts: [{ ordinal: 1, amount: 110000 }, { ordinal: 2, amount: 80000 }] });
       assert.equal(r.statusCode, 200, r.body);
       assert.equal(await priceOf(q), 190000);
+    } finally { await app.close(); }
+  });
+
+  // LINE-AMOUNTS-PIN (offrw MONEY B5). A part's amount the route's schema takes (`exclusiveMinimum: 0`) can still round to NOTHING at the halala, and the column
+  // (numeric(12,2), CHECK > 0) would answer that with a 500 if the door did not refuse first. application_round (0521, line 1124 `round(amount, 2) <= 0`, raised at 1125 as
+  // CONSTRAINT `line_amount`) refuses it BEFORE anything is written, core maps it to the `line_amount` outcome, and the route answers 422 `line_amount` on `lineAmounts`
+  // (request-routes.ts, the rounds route). «Below one halala» is a half: the door ROUNDS, so what is refused is what rounds to zero (under 0.005), and 0.005 to 0.0099 is
+  // stored as 0.01 (the last row of this group).
+  const SUB_HALALA: ReadonlyArray<readonly [number, number]> = [[0.004, 99.996], [0.0049, 99.9951], [1e-7, 99.9999999]];
+  const LINE_AMOUNT = { status: 422, code: 'line_amount', field: 'lineAmounts' };
+  test('API-RD-HALALA (LINE-AMOUNTS-PIN): a counter whose part is under half a halala (0.004, 0.0049, 1e-7), in either place, is 422 line_amount on lineAmounts and writes nothing; the same body with the part at 0.01 is 200', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const req = await project(); const q = await partsOffer(req);
+      const before_ = await standing(q);
+      assert.deepEqual([before_.rounds.length, before_.price, before_.lines.length], [0, '200000.00', 2], 'the fixture: no round, 200000.00, two parts');
+      // Every body below is otherwise whole: the contractor's own open offer, a price above zero that is not the one on the table, a message, the two parts adding
+      // up to the round's price (100) and naming the offer's two places. The ONLY thing wrong with it is the amount, and the 0.01 control at the end sends the same
+      // body with that one part mended.
+      for (const [small, rest] of SUB_HALALA) {
+        for (const [what, parts] of [['first', [{ ordinal: 1, amount: small }, { ordinal: 2, amount: rest }]], ['second', [{ ordinal: 1, amount: rest }, { ordinal: 2, amount: small }]]] as const) {
+          const res = await round(app, contractor, req, q, { kind: 'counter', price: 100, note: 'خصم', lineAmounts: parts });
+          assert.deepEqual(refusal(res), LINE_AMOUNT, `${small} as the ${what} part: ${res.body}`);
+          assert.deepEqual(await standing(q), before_, `${small} as the ${what} part: the refused round moved the talk, the price or a part`);
+        }
+      }
+      const ok = await round(app, contractor, req, q, { kind: 'counter', price: 100, note: 'خصم', lineAmounts: [{ ordinal: 1, amount: 0.01 }, { ordinal: 2, amount: 99.99 }] });
+      assert.equal(ok.statusCode, 200, `the control, the same body with the part at 0.01: ${ok.body}`);
+      const after_ = await standing(q);
+      assert.deepEqual(after_.lines, [{ ordinal: 1, amount: '0.01' }, { ordinal: 2, amount: '99.99' }]);
+      assert.equal(after_.rounds.length, 1);
+    } finally { await app.close(); }
+  });
+
+  test('API-RD-HALALA (LINE-AMOUNTS-PIN): an ACCEPTANCE that re-splits the parts is held to the same amount (the check is not the counter\'s alone): 422 line_amount, the counter stays unanswered; 0.01 is 200 and the offer is agreed', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const req = await project(); const q = await partsOffer(req);
+      assert.equal((await round(app, customer, req, q, { kind: 'counter', price: 80, note: 'ميزانيتي' })).statusCode, 200);
+      const before_ = await standing(q);
+      assert.deepEqual([before_.rounds.length, before_.state], [1, { n: 'countered', s: 'pending' }], 'the fixture: the customer\'s counter of 80 is waiting for its answer');
+      for (const [small, rest] of [[0.004, 79.996], [0.0049, 79.9951]] as const) {
+        const res = await round(app, contractor, req, q, { kind: 'accepted', lineAmounts: [{ ordinal: 1, amount: small }, { ordinal: 2, amount: rest }] });
+        assert.deepEqual(refusal(res), LINE_AMOUNT, `${small}: ${res.body}`);
+        assert.deepEqual(await standing(q), before_, `${small}: the refused acceptance moved the talk, the price or a part`);
+      }
+      const ok = await round(app, contractor, req, q, { kind: 'accepted', lineAmounts: [{ ordinal: 1, amount: 0.01 }, { ordinal: 2, amount: 79.99 }] });
+      assert.equal(ok.statusCode, 200, `the control, the same acceptance with the part at 0.01: ${ok.body}`);
+      const after_ = await standing(q);
+      assert.deepEqual([after_.state.n, after_.price, after_.rounds.length], ['agreed', '80.00', 2]);
+      assert.deepEqual(after_.lines, [{ ordinal: 1, amount: '0.01' }, { ordinal: 2, amount: '79.99' }]);
+    } finally { await app.close(); }
+  });
+
+  test('API-RD-HALALA (LINE-AMOUNTS-PIN): 0.01, 0.07 and 19.99 are stored EXACTLY, read back as text (0.07 and 19.99 are the two a binary float gets wrong)', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      // Each amount is sent as a JSON number (what the app sends) and its expected text is written out, never computed from the number.
+      for (const [a, b, wantA, wantB] of [[0.01, 99.99, '0.01', '99.99'], [0.07, 99.93, '0.07', '99.93'], [19.99, 80.01, '19.99', '80.01']] as const) {
+        const req = await project(); const q = await partsOffer(req);
+        const res = await round(app, contractor, req, q, { kind: 'counter', price: 100, note: 'خصم', lineAmounts: [{ ordinal: 1, amount: a }, { ordinal: 2, amount: b }] });
+        assert.equal(res.statusCode, 200, `${a} + ${b}: ${res.body}`);
+        assert.deepEqual(await linesText(q), [{ ordinal: 1, amount: wantA }, { ordinal: 2, amount: wantB }], `${a} was not stored as sent`);
+        assert.equal(await priceText(q), '100.00');
+      }
+    } finally { await app.close(); }
+  });
+
+  test('API-RD-HALALA (LINE-AMOUNTS-PIN): a part that ROUNDS UP to one halala is not refused: 0.0099 and 0.005 are stored as 0.01 (the door rounds to the halala, it does not cut)', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      for (const [small, rest] of [[0.0099, 99.9901], [0.005, 99.99]] as const) {
+        const req = await project(); const q = await partsOffer(req);
+        const res = await round(app, contractor, req, q, { kind: 'counter', price: 100, note: 'خصم', lineAmounts: [{ ordinal: 1, amount: small }, { ordinal: 2, amount: rest }] });
+        assert.equal(res.statusCode, 200, `${small}: ${res.body}`);
+        assert.deepEqual(await linesText(q), [{ ordinal: 1, amount: '0.01' }, { ordinal: 2, amount: '99.99' }], `${small} rounds to 0.01`);
+      }
     } finally { await app.close(); }
   });
 
