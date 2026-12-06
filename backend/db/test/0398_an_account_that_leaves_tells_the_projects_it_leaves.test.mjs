@@ -420,13 +420,15 @@ describe('0398 who may call what, and what the bodies are', () => {
     const original = lockedNoKey(bodyOf(read('0210_account_delete_marks_only.sql'), DELETE_RE, 'account_delete'), 'account_delete');
     const now = await installed('account_delete(uuid)');
     const block = piece(now, '\n  -- 0398 (NOTIFY-ALL C)', '    PERFORM account_away_tells_hires(p_account);\n  END IF;\n');
-    assert.ok(block.length < 3200 && block.includes('FOR UPDATE') && block.includes('INSERT INTO notifications') && block.includes('IF NOT app_is_etl() THEN'), 'the inserted block was not isolated');
+    // 0539 (offrw D) grew the block (the visits of the closed projects end, and the notice says how many): 2080 -> 3374 characters, so the ceiling is 3600.
+    assert.ok(block.length < 3600 && block.includes('FOR UPDATE') && block.includes('INSERT INTO notifications') && block.includes('IF NOT app_is_etl() THEN'), 'the inserted block was not isolated');
     // NOTIFY-ALL E (0428, found by its mark, not its number) put one statement of its own just before this block: the leaver's own
     // pending quotes withdrawn, their customers told. Its own test holds what it says; it is taken out here too, and nothing else is.
     const markE = now.match(/\n {2}-- \d{4} \(NOTIFY-ALL E\)/);
     assert.ok(markE, 'NOTIFY-ALL E\'s statement is not in account_delete');
     const e = piece(now, markE[0], '   ORDER BY r.id;\n');
-    assert.ok(e.length < 2400 && e.includes("UPDATE applications SET status = 'withdrawn'") && !e.includes('0398 (NOTIFY-ALL C)'), 'NOTIFY-ALL E\'s statement was not isolated');
+    // 0539 (offrw D) grew it too (the withdrawn quote ends its live visit, and the notice says so and carries the offer): 1543 -> 2627 characters, so the ceiling is 2900.
+    assert.ok(e.length < 2900 && e.includes("UPDATE applications SET status = 'withdrawn'") && !e.includes('0398 (NOTIFY-ALL C)'), 'NOTIFY-ALL E\'s statement was not isolated');
     // NOTIFY-ALL item 12, G2 (0435, found by its mark, not its number) put one statement of its own just after E's: the open proposals
     // that name the leaver voided, their publishers told. Its own test holds what it says; it is taken out here too, and nothing else is.
     const markG2 = now.match(/\n {2}-- \d{4} \(NOTIFY-ALL item 12, G2\)/);
@@ -442,7 +444,10 @@ describe('0398 who may call what, and what the bodies are', () => {
     const complaints = piece(now, markC[0], '   ORDER BY c.id;\n');
     assert.ok(complaints.length < 2000 && complaints.includes('FROM complaints c') && !complaints.includes('0398 (NOTIFY-ALL C)')
       && !complaints.includes('(NOTIFY-ALL E)') && !complaints.includes('G2)'), 'the complaint statement was not isolated');
-    assert.equal(now.replace(block, '').replace(e, '').replace(g2, '').replace(complaints, ''), original,
+    // 0539 (offrw D) declares `ended_`, the ids of the visits the closing of the leaver's projects ended: the one added declaration, taken out here too, and nothing else is.
+    const ENDED_DECL = " ended_ uuid[] := '{}';";
+    assert.equal(now.split(ENDED_DECL).length - 1, 1, 'the declaration of 0539 is not in account_delete exactly once');
+    assert.equal(now.replace(ENDED_DECL, '').replace(block, '').replace(e, '').replace(g2, '').replace(complaints, ''), original,
       'removing the 0398 block (and the statements of E, G2 and the complaints) does not give back 0210 — the restatement changed something else');
     // It sits between the early return and the closing of the projects: after one, before the other.
     assert.ok(now.indexOf('RETURN;') < now.indexOf(block) && now.indexOf(block) < now.indexOf("UPDATE requests SET status = 'closed'"));
