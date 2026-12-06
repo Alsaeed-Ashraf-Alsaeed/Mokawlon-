@@ -26,6 +26,7 @@ import '../widgets/reads_again_when_shown.dart';
 import '../widgets/reviews/review_words_limit.dart' show CodePointCounter, CodePointLimit;
 import '../widgets/project_card.dart' show offersCountLabel;
 import '../widgets/quotes/quote_terms.dart' show quoteDaysLabel;
+import '../widgets/quotes/step_comment.dart' show isolatedPersonName;
 
 /// «مراجعة عروض السوق»: the listings waiting, oldest first (H10), each
 /// approved for a run or refused with a reason the seller reads (H11), whose
@@ -320,9 +321,9 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> with ReadsAga
   }
 
   /// The seller, with their picture: a tap opens their profile (S-C3b). The same line on a waiting row and on a history
-  /// row.
+  /// row. The name is ONE isolate (goods E16, offrw N2's rule), so a Latin name keeps its own order inside the Arabic line.
   Widget _who(Listing listing, TextStyle style) =>
-      QueuePersonLine(row: listing, profiles: widget.profiles, child: Text('المعلن: ${listing.ownerName}', style: style));
+      QueuePersonLine(row: listing, profiles: widget.profiles, child: Text('المعلن: ${isolatedPersonName(listing.ownerName)}', style: style));
 
   Widget _history() => QueueHistoryList<Listing>(
         key: ValueKey<QueueTab>(_tab),

@@ -37,6 +37,7 @@ import 'package:real_state/data/api/listing_queue_api.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 import '../widgets/own_hold.dart';
 import '../widgets/quotes/quote_terms.dart' show quoteDayLabel, riyadhToday;
+import '../widgets/quotes/step_comment.dart' show isolatedPersonName;
 import 'package:real_state/data/models/ratings_summary_model.dart';
 import 'package:real_state/ui/widgets/profile/profile_rating_card.dart';
 import '../widgets/nafath/nafath_guard.dart';
@@ -674,7 +675,8 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
                   children: <Widget>[
                     Flexible(
                       child: Text(
-                        'المعلن: ${listing.ownerName}',
+                        // The seller's name as ONE isolate (goods E16, offrw N2's rule): a Latin name keeps its letters in their own order and its full stop at its end.
+                        'المعلن: ${isolatedPersonName(listing.ownerName)}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary),

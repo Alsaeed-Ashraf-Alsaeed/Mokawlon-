@@ -509,7 +509,7 @@ void main() {
       final Finder avatar = find.byKey(const ValueKey<String>('listingPublisherAvatar'));
       await _pump(tester, ListingPage(listing: _listing(picture: 'https://img.test/seller.jpg')));
       await _settle(tester);
-      expect(find.descendant(of: line, matching: find.text('المعلن: مورد')), findsOneWidget);
+      expect(find.descendant(of: line, matching: find.text('المعلن: \u2068مورد\u2069')), findsOneWidget);
       expect(tester.widget<RemoteAvatar>(avatar).url, 'https://img.test/seller.jpg');
       expect(find.descendant(of: line, matching: find.byIcon(Icons.storefront_outlined)), findsNothing);
 

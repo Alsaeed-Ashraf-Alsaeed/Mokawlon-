@@ -203,7 +203,7 @@ void main() {
       await pump(tester, s);
       expect(s.said, <String>[_read]);
       expect(find.text('مراجعة عروض السوق'), findsOneWidget);
-      expect(find.textContaining('المعلن: مؤسسة البائع'), findsNWidgets(2));
+      expect(find.textContaining('المعلن: \u2068مؤسسة البائع\u2069'), findsNWidgets(2), reason: 'the seller\'s name is one isolate (goods E16)');
       expect(find.textContaining('الموقع: الرياض'), findsOneWidget);
       expect(find.textContaining('⚠ بدون مدينة — لن يظهر في أي فلتر موقع'), findsOneWidget);
       expect(find.textContaining('⚠ بدون سعر — سيظهر «السعر عند الطلب»'), findsOneWidget);

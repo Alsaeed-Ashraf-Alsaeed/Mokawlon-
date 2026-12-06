@@ -195,7 +195,7 @@ void main() {
     testWidgets('A SELLER WITH «نفاذ»: the mark stands beside «المعلن: مورد», read once through the listing\'s door after the page is up', (WidgetTester tester) async {
       final _Profiles profiles = _Profiles(answer: _profile(nafath: true));
       await _pumpWithCubits(tester, ListingPage(listing: _good(), profiles: profiles));
-      expect(find.text('المعلن: مورد'), findsOneWidget);
+      expect(find.text('المعلن: \u2068مورد\u2069'), findsOneWidget);
       expect(find.byKey(const ValueKey<String>('listingPublisherNafath')), findsOneWidget);
       expect(find.text('نفاذ'), findsOneWidget, reason: 'the mark says its name beside the logo, as on the property page');
       expect(profiles.loads, <String>['listing:$_id'], reason: 'one read, through the listing, by the door that serves a live listing\'s seller');
@@ -208,7 +208,7 @@ void main() {
         expect(profiles.loads, hasLength(1), reason: 'CONTROL: the read happened, so «no mark» is its answer');
         expect(find.byKey(const ValueKey<String>('listingPublisherNafath')), findsNothing);
         expect(find.text('نفاذ'), findsNothing);
-        expect(find.text('المعلن: مورد'), findsOneWidget);
+        expect(find.text('المعلن: \u2068مورد\u2069'), findsOneWidget);
       }
     });
 
@@ -219,7 +219,7 @@ void main() {
         await _pumpWithCubits(tester, ListingPage(listing: l, profiles: profiles));
         expect(profiles.loads, isEmpty, reason: '${l.status.name} ${l.dealStatus.name}');
         expect(find.byKey(const ValueKey<String>('listingPublisherNafath')), findsNothing);
-        expect(find.text('المعلن: مورد'), findsOneWidget);
+        expect(find.text('المعلن: \u2068مورد\u2069'), findsOneWidget);
       }
     });
 
@@ -231,7 +231,7 @@ void main() {
       expect(find.byKey(const ValueKey<String>('reviewBar')), findsOneWidget, reason: 'CONTROL: this is the review page');
       expect(profiles.loads, isEmpty, reason: 'CONTROL: the profile was not asked, so the mark is the queue\'s');
       expect(find.byKey(const ValueKey<String>('listingPublisherNafath')), findsOneWidget);
-      expect(find.text('المعلن: مورد'), findsOneWidget);
+      expect(find.text('المعلن: \u2068مورد\u2069'), findsOneWidget);
       for (final bool? flag in <bool?>[false, null]) {
         await _pumpWithCubits(tester, ListingPage(listing: _good(status: 'pending', nafath: flag), reviewBar: bar, profiles: profiles));
         expect(find.byKey(const ValueKey<String>('reviewBar')), findsOneWidget);

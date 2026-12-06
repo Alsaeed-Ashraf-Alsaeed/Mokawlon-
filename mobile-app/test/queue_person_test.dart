@@ -285,7 +285,8 @@ void main() {
           expect(lines, findsNWidgets(2));
           final String name = <String, String>{
             'owner': 'المعلن: \u2068مالك التجربة\u2069 (مالك العقار)',
-            'seller': 'المعلن: مؤسسة البائع',
+            // The goods seller's name is one isolate too (goods E16), as pathwalk's NAME-ISO made the property owner's.
+            'seller': 'المعلن: \u2068مؤسسة البائع\u2069',
             'customer': 'عميل التجربة',
             'publisher': 'مؤسسة التجربة',
           }[q.role]!;
