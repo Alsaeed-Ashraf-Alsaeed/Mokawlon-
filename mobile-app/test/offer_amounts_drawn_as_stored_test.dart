@@ -31,6 +31,8 @@ import 'package:real_state/ui/widgets/quotes/offer_updates.dart' show OfferUpdat
 import 'package:real_state/ui/widgets/quotes/price_talk_sheets.dart'
     show acceptNeedsResplit, priceFigureOf, priceHasHalalas, priceLabelOf, samePriceLine, stagesSumLine;
 
+import 'dart_code_lines.dart';
+
 // ---------------------------------------------------------------------------------------------------------------------------
 // THE PIN
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -127,27 +129,9 @@ final RegExp _rounds = RegExp(r'\b(formatRiyals|formatAmount)\s*\(');
 /// A rounding label's mention that is no call: a tear-off (`.map(formatRiyals)`, `final f = formatAmount;`), which rounds all the same.
 final RegExp _tearOff = RegExp(r'\b(formatRiyals|formatAmount)\b(?!\s*\()');
 
-/// True when [line] ends the `import` / `export` statement it is part of: its last CODE character is `;`. A trailing `// why` comment is not code
-/// (`import 'x.dart'; // why` ends the statement too), and a `//` inside the quoted path is not a comment.
-bool _endsStatement(String line) {
-  String? quote;
-  for (int i = 0; i < line.length; i++) {
-    final String c = line[i];
-    if (quote != null) {
-      if (c == quote) quote = null;
-      continue;
-    }
-    if (c == "'" || c == '"') {
-      quote = c;
-    } else if (c == '/' && i + 1 < line.length && line[i + 1] == '/') {
-      return line.substring(0, i).trimRight().endsWith(';');
-    }
-  }
-  return line.trimRight().endsWith(';');
-}
-
-/// Every `file:line` in [sources] (path -> text) that holds a rounding label (a call or a tear-off) and is neither a comment, an `import` / `export` statement
-/// (its `show formatAmount` lists included, to the line whose last code character is the `;`, a trailing comment not counted) nor on [allowed]; every allowed line that holds a different NUMBER of rounding
+/// Every `file:line` in [sources] (path -> text) whose CODE holds a rounding label (a call or a tear-off) and is not on [allowed]: the code is what
+/// `dartCodeLines` leaves (no comment, `//` or `/* … */`, wherever it stands; no `import` / `export` statement up to its `;`, its `show formatAmount` lists
+/// included; the code after that `;` on its line kept; a string never a comment); every allowed line that holds a different NUMBER of rounding
 /// labels than its entry says (a second call added beside an allowed one is the first thing to fail); and the allowed entries that matched no line or more than
 /// one (a stale entry is as wrong as a loose one).
 ({List<String> violations, List<String> stale}) _scan(Map<String, String> sources, List<_Allowed> allowed) {
@@ -155,24 +139,19 @@ bool _endsStatement(String line) {
   final Map<_Allowed, int> hits = <_Allowed, int>{for (final _Allowed a in allowed) a: 0};
   sources.forEach((String path, String text) {
     final List<String> lines = text.split('\n');
-    bool inDirective = false;
+    final List<String> code = dartCodeLines(text);
+    expect(code.length, lines.length, reason: '$path: the code is read line for line');
     for (int i = 0; i < lines.length; i++) {
-      final String line = lines[i];
-      final String t = line.trimLeft();
-      if (inDirective || t.startsWith('import ') || t.startsWith('export ')) {
-        inDirective = !_endsStatement(t);
-        continue;
-      }
-      if (t.startsWith('//')) continue;
+      final String line = code[i];
       final int calls = _rounds.allMatches(line).length;
       final int tearOffs = _tearOff.allMatches(line).length;
       if (calls + tearOffs == 0) continue;
       final Iterable<_Allowed> on = allowed.where((_Allowed a) => a.file == path && line.contains(a.fragment));
-      if (on.isEmpty) violations.add('$path:${i + 1}: ${line.trim()}');
+      if (on.isEmpty) violations.add('$path:${i + 1}: ${lines[i].trim()}');
       for (final _Allowed a in on) {
         hits[a] = hits[a]! + 1;
         if (calls + tearOffs != a.calls) {
-          violations.add('$path:${i + 1}: holds ${calls + tearOffs} rounding labels ($calls calls, $tearOffs tear-offs), its allowed entry says ${a.calls}: ${line.trim()}');
+          violations.add('$path:${i + 1}: holds ${calls + tearOffs} rounding labels ($calls calls, $tearOffs tear-offs), its allowed entry says ${a.calls}: ${lines[i].trim()}');
         }
       }
     }
@@ -276,12 +255,31 @@ void main() {
         '$file:3: final String b = formatRiyals(q.price);',
         '$file:8: final String c = formatAmount(first.price);',
       ], reason: 'the line after a commented import is read; the multi-line show list is skipped to its own `;`');
-      expect(_endsStatement("import 'x.dart';"), isTrue);
-      expect(_endsStatement("import 'x.dart'; // why"), isTrue);
-      expect(_endsStatement("import 'x.dart'  //  why;"), isFalse, reason: 'a `;` inside the comment is not the statement end');
-      expect(_endsStatement("import 'x.dart'"), isFalse);
-      expect(_endsStatement('    show formatAmount, // the next line continues'), isFalse);
-      expect(_endsStatement("import 'https://example.invalid/x.dart';"), isTrue, reason: 'a // inside the quoted path is no comment');
+      expect(dartCodeLines("import 'x.dart';\nfinal a = 1;").map((String l) => l.trim()), <String>['', 'final a = 1;']);
+      expect(dartCodeLines("import 'x.dart'; // why\nfinal a = 1;").map((String l) => l.trim()), <String>['', 'final a = 1;']);
+      expect(dartCodeLines("import 'x.dart'  //  why;\n    show f;\nfinal a = 1;").map((String l) => l.trim()), <String>['', '', 'final a = 1;'],
+          reason: 'a `;` inside the comment is not the statement end: the next line is still the statement');
+      expect(dartCodeLines("import 'https://example.invalid/x.dart';\nfinal a = 1;").map((String l) => l.trim()), <String>['', 'final a = 1;'],
+          reason: 'a // inside the quoted path is no comment');
+    });
+
+    test('R2 re-check, the GRID: an import or export that ends with a comment of either kind, across lines or not, or a // or /* or ; in its path, '
+        'still ends at its own `;`; the call or tear-off planted after it (on the next line, or after the `;` on its own line) is named, its show list and every '
+        'comment are not', () {
+      const String file = 'lib/ui/widgets/quotes/talk_header.dart';
+      final List<ScanShape> grid = scannerGrid();
+      expect(grid.length, 97, reason: '2 keywords x 11 statement ends x 2 plants x 2 places, and 9 code-only shapes');
+      for (final ScanShape s in grid) {
+        final List<String> lines = s.text.split('\n');
+        final ({List<String> violations, List<String> stale}) r = _scan(<String, String>{file: s.text}, const <_Allowed>[]);
+        expect(r.violations, <String>[for (final int n in s.named) '$file:$n: ${lines[n - 1].trim()}'], reason: s.name);
+      }
+      final String recheck = <String>[
+        "import 'package:real_state/ui/widgets/project_plan/plan_widgets.dart' show formatRiyals /* see https://example.invalid/why */;",
+        'final String b = formatRiyals(first.price);',
+      ].join('\n');
+      expect(_scan(<String, String>{file: recheck}, const <_Allowed>[]).violations, <String>['$file:2: final String b = formatRiyals(first.price);'],
+          reason: 'the re-check\'s own shape, as found');
     });
 
     test('F4 hole 2: a tear-off fails (map(formatRiyals), a variable holding formatAmount) unless its line is allowed with that count; imports, their `show` lists and comments are not read',

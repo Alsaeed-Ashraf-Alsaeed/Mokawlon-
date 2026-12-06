@@ -27,6 +27,8 @@ import 'package:real_state/ui/widgets/chat/chat_card.dart' show chatPrice;
 import 'package:real_state/ui/widgets/project_card.dart';
 import 'package:real_state/ui/widgets/request/budget_chip.dart';
 
+import 'dart_code_lines.dart';
+
 AskedService _row({num min = 0, num max = 0}) => AskedService.fromJson(<String, dynamic>{
       'apiId': '01a0c1d2-0000-7000-8000-00000000cb01', 'customerName': '', 'customerImageUrl': '', 'customerPhone': '',
       'serviceDetails': 'ترميم حمامين في شقة مسكونة مع تغيير السباكة', 'location': 'الرياض', 'isOpen': true, 'status': 'open',
@@ -99,39 +101,15 @@ String _verdict(AskedService s, num price) => budgetVerdictOf(s, price)!.label;
 /// A rounding label, called or torn off.
 final RegExp _rounding = RegExp(r'\b(formatRiyals|formatAmount)\b');
 
-/// True when [line] ends the `import` / `export` statement it is part of: its last CODE character is `;`. A trailing `// why` comment is not code
-/// (`import 'x.dart'; // why` ends the statement too), and a `//` inside the quoted path is not a comment.
-bool _endsStatement(String line) {
-  String? quote;
-  for (int i = 0; i < line.length; i++) {
-    final String c = line[i];
-    if (quote != null) {
-      if (c == quote) quote = null;
-      continue;
-    }
-    if (c == "'" || c == '"') {
-      quote = c;
-    } else if (c == '/' && i + 1 < line.length && line[i + 1] == '/') {
-      return line.substring(0, i).trimRight().endsWith(';');
-    }
-  }
-  return line.trimRight().endsWith(';');
-}
-
-/// Every `path:line: text` in [text] that names a rounding label and is neither a comment line nor part of an `import` / `export` statement (its `show` lists
-/// included, to the line whose last code character is the `;`).
+/// Every `path:line: text` in [text] whose CODE names a rounding label: the code is what `dartCodeLines` leaves (no comment, `//` or `/* … */`, wherever it
+/// stands; no `import` / `export` statement up to its `;`, its `show` lists included; the code after that `;` on its line kept; a string never a comment).
 List<String> _roundingLines(String path, String text) {
   final List<String> found = <String>[];
   final List<String> lines = text.split('\n');
-  bool inDirective = false;
+  final List<String> code = dartCodeLines(text);
+  expect(code.length, lines.length, reason: '$path: the code is read line for line');
   for (int i = 0; i < lines.length; i++) {
-    final String t = lines[i].trimLeft();
-    if (inDirective || t.startsWith('import ') || t.startsWith('export ')) {
-      inDirective = !_endsStatement(t);
-      continue;
-    }
-    if (t.startsWith('//')) continue;
-    if (_rounding.hasMatch(lines[i])) found.add('$path:${i + 1}: ${t.trimRight()}');
+    if (_rounding.hasMatch(code[i])) found.add('$path:${i + 1}: ${lines[i].trim()}');
   }
   return found;
 }
@@ -171,6 +149,17 @@ void main() {
         '$path:8: final String Function(num) c = formatAmount;',
       ]);
       expect(_roundingLines(path, "import 'x.dart'; // why\nfinal String a = priceLabelOf(budget);"), isEmpty, reason: 'CONTROL: nothing planted');
+    });
+
+    test('B0c the re-check GRID: an import or export that ends with a comment of either kind, across lines or not, or a // or /* or ; in its path, still '
+        'ends at its own `;`; the label planted after it (the next line, or after the `;` on its own line) is named, its show list and every comment are not', () {
+      const String path = 'lib/ui/widgets/request/budget_chip.dart';
+      final List<ScanShape> grid = scannerGrid();
+      expect(grid.length, 97, reason: '2 keywords x 11 statement ends x 2 plants x 2 places, and 9 code-only shapes');
+      for (final ScanShape s in grid) {
+        final List<String> lines = s.text.split('\n');
+        expect(_roundingLines(path, s.text), <String>[for (final int n in s.named) '$path:$n: ${lines[n - 1].trim()}'], reason: s.name);
+      }
     });
   });
 
