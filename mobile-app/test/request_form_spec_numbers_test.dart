@@ -305,7 +305,7 @@ void main() {
   }
 
   // ---------------------------------------------------------------------------------------------------- T2c, the controls and the wire
-  // Each set is one form: the boxes it types, the box each shows, the answer each holds, what each box says after a trip to step 3 and back (a rebuilt box prints its answer), and the wire.
+  // Each set is one form: the boxes it types, the box each shows, the answer each holds, what each box says after a trip to step 3 and back (since goods E11, what it showed), and the wire.
   final List<(String, Map<String, String>, Map<String, String>, Map<String, String>, String)> clean = <(String, Map<String, String>, Map<String, String>, Map<String, String>, String)>[
     ('digits of every script and a decimal point',
         <String, String>{_bill: '٤٥٠٠٫٥', _kw: '٢٫٥', _hours: '٦'},
@@ -338,13 +338,14 @@ void main() {
         <String, String>{_bill: 'null', _kw: 'null', _hours: 'null'},
         '{}'),
   ];
-  // What a rebuilt box prints for each answer (its `initState` prints the answer): the grouping marks are gone, a bare point too.
+  // What a rebuilt box shows for each answer. Since goods E11 it is what the seller typed, the grouping marks and a bare point included, while that text still means the answer the page holds
+  // (it printed the answer before: «4500», «10000»). A lone point is no answer, and the box comes back empty, as before.
   final Map<String, Map<String, String>> reopened = <String, Map<String, String>>{
     clean[0].$1: <String, String>{_bill: '4500.5', _kw: '2.5', _hours: '6'},
-    clean[1].$1: <String, String>{_bill: '4500', _kw: '4500'},
-    clean[2].$1: <String, String>{_bill: '4500', _kw: '4500'},
-    clean[3].$1: <String, String>{_bill: '10000', _kw: '10000'},
-    clean[4].$1: <String, String>{_bill: '4500'},
+    clean[1].$1: <String, String>{_bill: '4500.', _kw: '4500.'},
+    clean[2].$1: <String, String>{_bill: '4 500', _kw: '4 500'},
+    clean[3].$1: <String, String>{_bill: '10,000', _kw: '10,000'},
+    clean[4].$1: <String, String>{_bill: '4،500'},
     clean[5].$1: <String, String>{_bill: '', _kw: '', _hours: ''},
   };
   for (final bool typed in <bool>[true, false]) {
@@ -362,7 +363,7 @@ void main() {
         await _tap(tester, 'السابق');
         expect(_step(), '2');
         for (final MapEntry<String, String> e in reopened[set.$1]!.entries) {
-          expect(_text(tester, e.key), e.value, reason: '${e.key}: a rebuilt box prints its answer');
+          expect(_text(tester, e.key), e.value, reason: '${e.key}: a rebuilt box shows what was typed (goods E11)');
         }
         await toPublish(tester);
         expect(users.published, hasLength(1));
@@ -390,7 +391,7 @@ void main() {
   });
 
   // ---------------------------------------------------------------------------------------------------- T2e, the PageView return
-  testWidgets('T2e THE PAGEVIEW RETURN: a kept text comes back as typed with its frame, once; a whole question\'s fraction comes back as the double it is held as', (WidgetTester tester) async {
+  testWidgets('T2e THE PAGEVIEW RETURN: a kept text comes back as typed with its frame, once; a whole question\'s fraction comes back as typed too (goods E11), still refused', (WidgetTester tester) async {
     await open(tester);
     await _type(tester, _bill, '4,5');
     await _type(tester, _hours, '4.000');
@@ -402,8 +403,8 @@ void main() {
     expect(_text(tester, _bill), '4,5', reason: 'a text the box kept re-opens as typed');
     expect(find.text(_billMark), findsOneWidget, reason: 'state (b) again: the sentence is on screen once');
     expect(_boxSays(_bill), 0);
-    // The whole question re-opens «4.0», not «4.000» (the page holds the double 4.0): a known cosmetic, left on purpose (E11). The sentence and the refusal are the same.
-    expect(_text(tester, _hours), '4.0', reason: 'E11 (left): the box re-prints the double it is held as');
+    // The whole question re-opens «4.000» as typed (goods E11; it re-printed the double the page holds, «4.0»). The sentence and the refusal are the same.
+    expect(_text(tester, _hours), '4.000', reason: 'E11: the box comes back with what was typed');
     expect(find.text(_hoursFraction), findsOneWidget);
     expect(_banner(tester), <String>['الخطوة 2 · $_billMark', 'الخطوة 2 · $_hoursFraction']);
     await _tap(tester, 'التالي');

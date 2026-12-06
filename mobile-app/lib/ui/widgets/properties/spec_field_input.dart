@@ -162,10 +162,29 @@ class _SpecFieldInputState extends State<SpecFieldInput> {
     if (widget.field.kind == SpecKind.integer ||
         widget.field.kind == SpecKind.decimal ||
         widget.field.kind == SpecKind.text) {
-      _controller = TextEditingController(
-        text: widget.value == null ? '' : '${widget.value}',
-      );
+      _controller = TextEditingController(text: _startText());
     }
+  }
+
+  /// Where a number box keeps what was TYPED in it: the route's [PageStorage] (goods E11). The form's `PageView` disposes a step that is off screen and builds it anew on the way
+  /// back, and printing the form's value then re-wrote the seller's own text: a refused «4.000» came back «4.0», «2.50» came back «2.5». One entry per box: its key when it has one,
+  /// else its question's.
+  Object get _typedTextId => ('spec-typed', widget.key ?? widget.field.key);
+
+  /// The text the box starts with: what was typed in it on this route, when that text still means exactly what the form holds (the same answer, of the same type); else the value
+  /// printed as it always was (a draft opened anew, an answer the form changed since, a text question).
+  String _startText() {
+    final dynamic value = widget.value;
+    if (value == null) return '';
+    final NumberBoxKind? kind = specNumberKind(widget.field);
+    if (kind != null) {
+      final Object? typed = PageStorage.maybeOf(context)?.readState(context, identifier: _typedTextId);
+      if (typed is String && typed.trim().isNotEmpty) {
+        final dynamic kept = _keptAnswer(typed.trim(), kind);
+        if (kept != null && kept.runtimeType == value.runtimeType && kept == value) return typed;
+      }
+    }
+    return '$value';
   }
 
   @override
@@ -541,6 +560,7 @@ class _SpecFieldInputState extends State<SpecFieldInput> {
             ),
           ),
           onChanged: (String raw) {
+            if (numeric) PageStorage.maybeOf(context)?.writeState(context, raw, identifier: _typedTextId);
             final String text = raw.trim();
             if (text.isEmpty) {
               widget.onChanged(null);
