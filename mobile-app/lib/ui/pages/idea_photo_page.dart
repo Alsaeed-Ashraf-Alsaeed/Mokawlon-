@@ -22,6 +22,7 @@ import '../widgets/ideas/save_to_ideabook_sheet.dart';
 import '../widgets/require_sign_in.dart' show ideabookOwner;
 import '../widgets/moderation/moderation_menu.dart';
 import '../widgets/profile/profile_sheets.dart';
+import '../widgets/quotes/step_comment.dart' show isolatedPersonName;
 import 'each_worker_page.dart';
 
 /// One idea photo, full screen, with the two things a person looking at it
@@ -175,7 +176,7 @@ class _IdeaPhotoPageState extends State<IdeaPhotoPage> {
         initialInspiration: <String>[_photo.imageUrl],
         inspirationSource: _photo.contractorName.trim().isEmpty
             ? null
-            : 'أعمال ${_photo.contractorName}',
+            : 'أعمال ${isolatedPersonName(_photo.contractorName)}',
       );
     } finally {
       if (mounted) setState(() => _requesting = false);

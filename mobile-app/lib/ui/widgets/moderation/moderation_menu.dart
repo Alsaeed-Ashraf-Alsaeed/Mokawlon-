@@ -22,6 +22,7 @@ import '../../../shared.dart';
 import '../../../styles/app_theme.dart';
 import '../../../styles/my_style.dart';
 import '../../pages/notifications_page.dart' show notificationGoneMessage, resolveNotificationTarget;
+import '../quotes/step_comment.dart' show isolatedPersonName;
 import 'block_refusal_dialog.dart';
 import 'project_page_routes.dart';
 import 'report_sheet.dart';
@@ -417,7 +418,7 @@ class ModerationMenu extends StatelessWidget {
     if (!ran || !asked || !context.mounted) return;
     final BlockBarred? barred = refusal;
     if (barred != null) return _tellRefusal(context, barred, subject: named, afterReport: afterReport);
-    showDoneToast('تم حظر $authorName', context);
+    showDoneToast('تم حظر ${isolatedPersonName(authorName)}', context);
     onBlocked?.call();
   }
 
@@ -455,7 +456,7 @@ class ModerationMenu extends StatelessWidget {
       return;
     }
     if (!context.mounted) return;
-    showDoneToast(authorName.trim().isEmpty ? 'تم حظر هذا الحساب' : 'تم حظر $authorName', context);
+    showDoneToast(authorName.trim().isEmpty ? 'تم حظر هذا الحساب' : 'تم حظر ${isolatedPersonName(authorName)}', context);
     onBlocked?.call();
   }
 

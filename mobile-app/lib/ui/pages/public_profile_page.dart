@@ -40,6 +40,7 @@ import 'package:real_state/ui/widgets/marketplace/listing_card.dart';
 import 'package:real_state/ui/widgets/project_card.dart';
 import 'package:real_state/ui/widgets/properties/property_card.dart';
 import 'package:real_state/ui/widgets/properties/property_strip.dart';
+import 'package:real_state/ui/widgets/quotes/step_comment.dart' show isolatedPersonName;
 import 'package:real_state/ui/widgets/badges/official_badge.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 
@@ -98,9 +99,9 @@ RatingsPage publicRatingsPage(PublicProfileStore store, ProfileDoor door, String
     RatingsPage(
       store: store.ratings(door, thing),
       seed: seed,
-      title: 'تقييمات $name',
+      title: 'تقييمات ${isolatedPersonName(name)}',
       readOnly: true,
-      replyLabel: 'رد $name',
+      replyLabel: 'رد ${isolatedPersonName(name)}',
       replierImageUrl: imageUrl,
       focusId: focusId,
     );

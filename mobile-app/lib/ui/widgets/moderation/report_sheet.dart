@@ -14,6 +14,7 @@ import '../../../main.dart' show userPhone;
 import '../../../shared.dart';
 import '../../../styles/my_style.dart';
 import '../../pages/profile_page.dart' show kBlockedListPath;
+import '../quotes/step_comment.dart' show isolatedPersonName;
 import '../reviews/review_words_limit.dart' show CodePointCounter, CodePointLimit;
 
 /// The "الإبلاغ عن محتوى" bottom sheet.
@@ -381,7 +382,7 @@ Future<bool> confirmBlock(
         scrollable: true,
         title: Text(
           // A page that names nobody (an advert, a request) has no name to give.
-          displayName.trim().isEmpty ? 'حظر هذا الحساب' : 'حظر $displayName',
+          displayName.trim().isEmpty ? 'حظر هذا الحساب' : 'حظر ${isolatedPersonName(displayName)}',
           style:
               MyStyles.textsmall.copyWith(color: Colors.black, fontSize: 18.r),
         ),

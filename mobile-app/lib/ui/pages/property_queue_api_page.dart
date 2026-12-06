@@ -25,6 +25,7 @@ import '../widgets/moderation/queue_history.dart';
 import '../widgets/moderation/queue_person_line.dart';
 import '../widgets/quotes/quote_terms.dart' show quoteDaysLabel;
 import '../widgets/moderator_takedown.dart';
+import '../widgets/quotes/step_comment.dart' show isolatedPersonName;
 import '../widgets/reads_again_when_shown.dart';
 import '../widgets/reviews/review_words_limit.dart' show CodePointCounter, CodePointLimit;
 
@@ -435,7 +436,7 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> with ReadsA
         row: property,
         profiles: widget.profiles,
         child: Text(
-          'المعلن: ${property.ownerName.trim().isEmpty ? 'بدون اسم' : property.ownerName} (${property.advertiserRole.label})',
+          'المعلن: ${property.ownerName.trim().isEmpty ? 'بدون اسم' : isolatedPersonName(property.ownerName)} (${property.advertiserRole.label})',
           style: style,
         ),
       );

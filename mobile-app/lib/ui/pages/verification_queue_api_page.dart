@@ -18,6 +18,7 @@ import '../../styles/app_theme.dart';
 import '../widgets/home/home_dialogs.dart';
 import '../widgets/moderator_takedown.dart' show kTakedownNoteMax, takedownNote;
 import '../widgets/notifications/arabic_relative_time.dart' show arabicRelativeTime;
+import '../widgets/quotes/step_comment.dart' show isolatedPersonName;
 import '../widgets/reads_again_when_shown.dart';
 import '../widgets/reviews/review_words_limit.dart' show CodePointCounter, CodePointLimit;
 
@@ -79,7 +80,7 @@ const String kQueueOwnRemoveAlone = 'لا يمكنك إزالة توثيق حس�
 /// «تم التوثيق منذ 3 أيام»: the moment the badge was given, in the app's own «منذ» words.
 String queueVerifiedAgo(DateTime decidedAt, {DateTime? now}) => 'تم التوثيق ${arabicRelativeTime(decidedAt, now: now)}';
 /// The dialog's line, naming the account.
-String queueRemoveMessage(String name) => 'سيختفي شعار «موثّق» من حساب $name لدى الجميع، وسيصله إشعار بالإزالة وسببها.';
+String queueRemoveMessage(String name) => 'سيختفي شعار «موثّق» من حساب ${isolatedPersonName(name)} لدى الجميع، وسيصله إشعار بالإزالة وسببها.';
 
 class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> with ReadsAgainWhenShown<VerificationQueueApiPage> {
   late final VerificationQueueApi _queue = widget.queue ?? VerificationQueueApi.fromEnvironment();
@@ -283,7 +284,7 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
       final bool confirmed = await showConfirmDialog(
         context,
         title: 'توثيق الحساب',
-        message: 'سيظهر شعار «موثق» على حساب ${row.name} '
+        message: 'سيظهر شعار «موثق» على حساب ${isolatedPersonName(row.name)} '
             'لكل العملاء. هل راجعت الوثيقة؟',
         confirmText: 'نعم، وثّق الحساب',
       );

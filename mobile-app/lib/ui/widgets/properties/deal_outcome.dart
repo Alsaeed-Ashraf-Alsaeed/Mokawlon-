@@ -8,6 +8,7 @@ import '../../../data/models/property_model.dart';
 import '../../../data/properties/property_schema.dart';
 import '../../../logic/push/push_service.dart';
 import '../../../styles/app_theme.dart';
+import '../quotes/step_comment.dart' show isolatedPersonName;
 import '../reviews/review_widgets.dart';
 
 // WHAT BECAME OF A CLOSED PROPERTY, to its owner (0424; owner, 12 Nov 2026, first-hand: «when the user presses my properties and a
@@ -35,7 +36,7 @@ String dealDoneTo(Property p) {
 const String kDealChatLink = 'للاطلاع على المحادثة اضغط هنا';
 
 /// Above the rating: who wrote it, about this property.
-String dealRatedBy(PropertyDealRating r) => 'قيّمك ${r.raterName} على هذا العقار';
+String dealRatedBy(PropertyDealRating r) => 'قيّمك ${isolatedPersonName(r.raterName)} على هذا العقار';
 
 /// Whether [DealOutcome] has anything to draw for [p].
 bool showsDealOutcome(Property p) => p.taker != null || p.dealRating != null;
@@ -88,7 +89,7 @@ class DealOutcome extends StatelessWidget {
         Text.rich(
           TextSpan(children: <InlineSpan>[
             TextSpan(text: '${dealDoneTo(property)} '),
-            TextSpan(text: taker.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+            TextSpan(text: isolatedPersonName(taker.name), style: const TextStyle(fontWeight: FontWeight.bold)),
           ]),
           key: const ValueKey<String>('dealOutcomeTaker'),
           maxLines: 2,

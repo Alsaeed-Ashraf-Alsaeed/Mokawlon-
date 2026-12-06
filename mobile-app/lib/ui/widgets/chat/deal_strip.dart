@@ -9,6 +9,7 @@ import '../../../data/api/deals_api.dart';
 import '../../../logic/deal_cubit/deal_cubit.dart';
 import '../../../styles/app_theme.dart';
 import '../../../styles/my_style.dart';
+import '../quotes/step_comment.dart' show isolatedPersonName;
 import '../reviews/review_widgets.dart' show ReviewStars, kStarGold;
 import 'deal_review_sheet.dart';
 
@@ -18,6 +19,13 @@ import 'deal_review_sheet.dart';
 
 /// The other party's name when the room has none to give.
 const String kDealFallbackName = 'الطرف الآخر';
+
+/// The name every one of a deal's sentences says (pathwalk NAME-ISO, 6 Dec 2026): the other party's, trimmed, as ONE isolate
+/// ([isolatedPersonName]), so a Latin name such as «Al Waha Contracting & Maintenance Est.» keeps its full stop at its own end inside
+/// the Arabic sentence; [kDealFallbackName] bare when the room gives none. The strip and the answer dialog take their name from here and
+/// hand it, isolated, to the sentence builders below and to [showDealReviewSheet], which therefore never isolate it again: a second
+/// isolate would draw two nested pairs. The builders keep the name as they are given it (the site's tests read their lines).
+String dealSaidName(String otherName) => otherName.trim().isEmpty ? kDealFallbackName : isolatedPersonName(otherName);
 
 // GOODS TOO (S-G2; owner, 12 Nov 2026: «goods too, like property, with a button in the chat ... both accepts then the who buys
 // can rate the one who published the same as the property»): the same sentences, with «السلعة» where a property's say «العقار».
@@ -173,7 +181,7 @@ class DealStrip extends StatelessWidget {
   /// can be proposed or answered (the owner's approved chats plan, 13 Nov 2026).
   final bool deals;
 
-  String get _name => otherName.trim().isEmpty ? kDealFallbackName : otherName.trim();
+  String get _name => dealSaidName(otherName);
 
   /// The title a band names for [advertId]'s advert: [title], unless the card's header already names that advert.
   String _titleOf(String advertId, String title) => header != null && advertId == aboutAdvertId ? '' : title;
@@ -894,7 +902,7 @@ class DealQuestionsAsked {
 Future<void> showDealAnswerDialog(BuildContext context, {required DealCubit cubit, required Deal deal, required String name}) =>
     showDialog<void>(
       context: context,
-      builder: (BuildContext _) => _AnswerDialog(cubit: cubit, deal: deal, name: name.trim().isEmpty ? kDealFallbackName : name.trim()),
+      builder: (BuildContext _) => _AnswerDialog(cubit: cubit, deal: deal, name: dealSaidName(name)),
     );
 
 class _AnswerDialog extends StatefulWidget {
