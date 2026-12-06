@@ -22,6 +22,8 @@ import 'package:real_state/data/api/trades_api.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/styles/app_theme.dart' show AppChip;
 import 'package:real_state/ui/pages/request_queue_api_page.dart';
+import 'package:real_state/ui/widgets/reviews/review_words_limit.dart' show CodePointCounter;
+import 'moderator_note_box_support.dart';
 import 'stale_press_support.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
@@ -401,5 +403,31 @@ void main() {
         expect(find.textContaining('يعرض هذا الجدول'), findsNothing, reason: 'two is not a full page');
       });
     }
+
+    // PWR5-CPM (CP-UNITS): the box counts and stops in CODE POINTS, as the route does.
+    noteBoxTests('the request queue\'s refusal box («سبب الرفض»)', max: 500, open: (WidgetTester tester) async {
+      await pump(tester, _Server(_items(<Map<String, dynamic>>[_row(_r1)])));
+      await tester.tap(find.text('رفض'));
+      await _settle(tester);
+      return find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField));
+    });
+
+    // The counter shares a row with the error sentence (errorMaxLines 2, rev22 Q-N1): an empty note refused draws both, side by side and inside the box (a layout check in the test's face).
+    testWidgets('AN EMPTY NOTE REFUSED draws the sentence and the «0 / 500» counter on one row, not over each other and inside the box', (WidgetTester tester) async {
+      await pump(tester, _Server(_items(<Map<String, dynamic>>[_row(_r1)])));
+      await tester.tap(find.text('رفض'));
+      await _settle(tester);
+      await tester.tap(find.text('رفض المشروع'));
+      await _settle(tester);
+      final Finder box = find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField));
+      final Finder counter = find.descendant(of: box, matching: find.byType(CodePointCounter));
+      expect(find.text(_needsReason), findsOneWidget);
+      expect(tester.widget<Text>(find.descendant(of: counter, matching: find.byType(Text))).data, '0 / 500');
+      final Rect sentence = tester.getRect(find.text(_needsReason)), count = tester.getRect(counter), frame = tester.getRect(box);
+      expect(sentence.overlaps(count), isFalse, reason: 'the counter sits over the sentence');
+      expect(<bool>[sentence.left >= frame.left, sentence.right <= frame.right, count.left >= frame.left, count.right <= frame.right], <bool>[true, true, true, true]);
+      expect(tester.widget<TextField>(box).decoration!.errorMaxLines, 2, reason: 'two lines for the sentence (rev22, Q-N1)');
+      expect(tester.takeException(), isNull);
+    });
   });
 }

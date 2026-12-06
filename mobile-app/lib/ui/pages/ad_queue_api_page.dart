@@ -2,6 +2,7 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show TextInputFormatter;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
@@ -25,6 +26,7 @@ import '../widgets/moderation/queue_history.dart';
 import '../widgets/moderation/queue_person_line.dart';
 import '../widgets/moderator_takedown.dart';
 import '../widgets/reads_again_when_shown.dart';
+import '../widgets/reviews/review_words_limit.dart' show CodePointCounter, CodePointLimit;
 
 /// «إدارة الإعلانات»: the adverts waiting, oldest first (I10), each approved
 /// or refused with a note the publisher reads (I11), whose door tells the
@@ -484,10 +486,13 @@ class _ReasonDialogState extends State<_ReasonDialog> {
           controller: _reason,
           autofocus: true,
           maxLines: 3,
-          maxLength: AdQueueApi.noteMax,
+          // The note is bounded in CODE POINTS, which is what the route counts (`note` maxLength 300, Ajv): the shared stop and a counter in the same unit, in place of the field's own
+          // `maxLength`, which counts what a reader sees as one letter (a letter typed with its fatha passed it at twice the server's count). Pwr5-CPM, as goods' IN-2.
+          inputFormatters: const <TextInputFormatter>[CodePointLimit(AdQueueApi.noteMax)],
           textAlign: TextAlign.right,
           style: TextStyle(fontSize: 14.r),
           decoration: InputDecoration(
+            counter: CodePointCounter(controller: _reason, max: AdQueueApi.noteMax),
             hintText: 'يصل هذا النص لصاحب الإعلان — اشرح ما يجب تعديله',
             hintStyle: TextStyle(fontSize: 12.r, color: AppTheme.textFaint),
             border: const OutlineInputBorder(),

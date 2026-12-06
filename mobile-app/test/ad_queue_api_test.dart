@@ -21,6 +21,7 @@ import 'package:real_state/data/api/trades_api.dart';
 import 'package:real_state/data/models/sponsored_ad_model.dart';
 import 'package:real_state/ui/pages/ad_queue_api_page.dart';
 import 'package:real_state/ui/widgets/moderation/queue_person_line.dart';
+import 'moderator_note_box_support.dart';
 import 'stale_press_support.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
@@ -451,6 +452,14 @@ void main() {
       expect(posts.single.url.path, endsWith('/admin/ads/$_ad1/decision'));
       expect(jsonDecode(posts.single.body), <String, dynamic>{'status': 'rejected', 'note': 'مخالف لشروط النشر', 'seenStatus': 'approved'});
       await _drainToasts(tester);
+    });
+
+    // PWR5-CPM (CP-UNITS): the box counts and stops in CODE POINTS, as the route does.
+    noteBoxTests('the ad queue\'s refusal box («سبب الرفض»)', max: 300, open: (WidgetTester tester) async {
+      await pump(tester, _Server(_items(<Map<String, dynamic>>[_row(_ad1)])));
+      await tester.tap(find.text('رفض'));
+      await _settle(tester);
+      return find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField));
     });
   });
 }

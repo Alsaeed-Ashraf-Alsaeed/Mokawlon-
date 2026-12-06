@@ -32,6 +32,7 @@ import 'package:real_state/ui/pages/complaint_queue_api_page.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart';
 import 'package:real_state/ui/pages/report_queue_api_page.dart' show kReportQueueNoPage;
 import 'package:real_state/data/api/page.dart';
+import 'moderator_note_box_support.dart';
 import 'stale_press_support.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
@@ -368,8 +369,11 @@ void main() {
   group('the page', () {
     /// [hub]: the page is opened from a screen of its own, as the hub opens it, so a page that
     /// left twice would take that screen with it.
-    Future<_Moderator> pump(WidgetTester tester, _Server s, {bool hub = false, Widget Function(Uint8List, String)? pdfView}) async {
-      tester.view.physicalSize = const Size(1080, 2400);
+    ///
+    /// [size] is the face: the Small_Phone's by default. The note box draws a counter now (PWR5-CPM: «N / 1000», in code points), which makes each card one row taller, so a test that
+    /// reaches for the SECOND card's box, or for the end of the list under a card, asks for a taller face: what it tests is the drafts and the retry, not the layout.
+    Future<_Moderator> pump(WidgetTester tester, _Server s, {bool hub = false, Widget Function(Uint8List, String)? pdfView, Size size = const Size(1080, 2400)}) async {
+      tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 2.625;
       addTearDown(tester.view.reset);
       final _Moderator users = _Moderator();
@@ -565,7 +569,7 @@ void main() {
 
     testWidgets('A PRESS ANSWERED 409 «routed» (a tie made since the read, or a server that never sent the flag) FLIPS that row: the sentence up front, no more moves — and another case\'s draft is untouched', (WidgetTester tester) async {
       final _Server s = _Server(<Map<String, dynamic>>[_row(_c1, action: 'adCorrected'), _row(_c2, subject: 'الثانية', action: 'adCorrected')]);
-      await pump(tester, s);
+      await pump(tester, s, size: const Size(1080, 2800));
       await tester.enterText(find.byType(TextField).first, 'يرجى توضيح تاريخ الواقعة');
       await tester.enterText(find.byType(TextField, skipOffstage: false).at(1), 'مسودة الثانية');
       expect(<int>[find.text(kComplaintQueueRouted).evaluate().length, find.text('بدء المعالجة', skipOffstage: false).evaluate().length], <int>[0, 2],
@@ -862,7 +866,7 @@ void main() {
     testWidgets('ANOTHER CASE\'S UNSENT DRAFT SURVIVES a move made on this one — one that keeps the case open and one that closes it — '
         'and so does its keyboard focus', (WidgetTester tester) async {
       final _Server s = _Server(<Map<String, dynamic>>[_row(_c1, action: 'adCorrected'), _row(_c2, subject: 'الثانية')]);
-      await pump(tester, s);
+      await pump(tester, s, size: const Size(1080, 2800));
       await tester.enterText(find.byType(TextField).first, 'يرجى توضيح تاريخ الواقعة');
       await tester.enterText(find.byType(TextField, skipOffstage: false).at(1), 'مسودة الثانية');
       EditableText second() => tester.widget<EditableText>(find.byType(EditableText, skipOffstage: false).at(1));
@@ -1215,7 +1219,7 @@ void main() {
       s.rows = (http.Request req) => Future<http.Response>.value(req.url.queryParameters['cursor'] == null
           ? http.Response(jsonEncode(<String, dynamic>{'items': <Object>[_row(_c1, action: 'adRemoved')], 'nextCursor': 'next-1'}), 200, headers: _json)
           : _refusal(500, 'internal'));
-      await pump(tester, s);
+      await pump(tester, s, size: const Size(1080, 2800));
       expect(s.said, <String>[_open, '$_open&cursor=next-1'], reason: 'CONTROL: the list\'s end is drawn, and its next page asked and failed');
       expect(find.text('إعادة المحاولة'), findsOneWidget);
       await _drainToasts(tester);
@@ -1347,6 +1351,12 @@ void main() {
       await _settle(tester);
       expect(<Object>[ModeratorSession.instance.isElevated, find.byType(ComplaintQueueApiPage).evaluate().length, launched.length, drawn.length],
           <Object>[false, 0, 0, 1]);
+    });
+
+    // PWR5-CPM (CP-UNITS): the box counts and stops in CODE POINTS, as the route does.
+    noteBoxTests('the complaint queue\'s note box (on the card, «ما يُسجَّل في السجل ويصل لمقدم الشكوى»)', max: 1000, open: (WidgetTester tester) async {
+      await pump(tester, _Server(<Map<String, dynamic>>[_row(_c1)]));
+      return find.byType(TextField);
     });
   });
 }

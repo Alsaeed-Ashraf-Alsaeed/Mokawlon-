@@ -27,7 +27,6 @@ import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/api/trades_api.dart';
 import 'package:real_state/data/api/verification_queue_api.dart';
 import 'package:real_state/data/models/complaint.dart';
-import 'package:real_state/data/models/verification.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
 const String _id = '01a0c1d2-0000-7000-8000-0000000ab001';

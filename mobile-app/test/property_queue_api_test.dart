@@ -24,6 +24,7 @@ import 'package:real_state/data/models/property_model.dart';
 import 'package:real_state/data/properties/property_schema.dart';
 import 'package:real_state/ui/pages/property_queue_api_page.dart';
 import 'package:real_state/ui/widgets/moderation/property_queue_filters.dart';
+import 'moderator_note_box_support.dart';
 import 'stale_press_support.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
@@ -483,5 +484,13 @@ void main() {
         expect(find.textContaining('يعرض هذا الجدول'), findsNothing, reason: 'two is not a full page');
       });
     }
+
+    // PWR5-CPM (CP-UNITS): the box counts and stops in CODE POINTS, as the route does.
+    noteBoxTests('the property queue\'s refusal box («سبب الرفض»)', max: 300, open: (WidgetTester tester) async {
+      await pump(tester, _Server(_items(<Map<String, dynamic>>[_row(_p1)])));
+      await tester.tap(find.text('رفض'));
+      await _settle(tester);
+      return find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField));
+    });
   });
 }

@@ -28,6 +28,7 @@ import 'package:real_state/data/images/private_image.dart';
 import 'package:real_state/ui/pages/admin_hub_page.dart';
 import 'package:real_state/ui/pages/verification_queue_api_page.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
+import 'moderator_note_box_support.dart';
 import 'stale_press_support.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
@@ -982,10 +983,25 @@ void main() {
           expect(held(tester), '${'ب' * 295}👨‍👩‍👧', reason: 'a paste past the room is cut at 300 code points: the family (five) fits whole and the letter after it is left out');
           expect(counted(tester), '300 / 300');
           // A paste that would make a FULL field longer is refused whole, as a field with a `maxLength` refuses it (and as the offer's message does): nothing already written is pushed out.
+          // The paste is one at the caret in the middle (the keyboard's own edit), which is what a paste is; the shared `CodePointLimit` has no room to give it.
           final String before = held(tester);
+          await typeAt(tester, before, 150, 'ت' * 20);
+          expect(held(tester), before, reason: 'a longer text pasted into a full reason took its end off');
+          // A text typed OVER the whole field (select all, then paste) replaces what was there, so the shared stop gives that room back and keeps the first 300 code points of the new text
+          // (the private stop this replaced refused it and left the old text: that case is the only one where the two differ, and it is not a letter pushed out of a reason being edited).
           await type(tester, 'ت' * 320);
-          expect(held(tester), before, reason: 'a longer text pasted over a full reason took its end off');
+          expect(held(tester), 'ت' * 300, reason: 'a text pasted over the whole reason is cut at 300 code points');
         });
+      });
+
+      // PWR5-CPM (CP-UNITS): A5's removal reason stops in CODE POINTS with the SHARED `CodePointLimit` (its private `_ReasonLimit` is gone); its counter is its own, proved above.
+      noteBoxTests('the removal reason box («سبب الإزالة»)', max: 300, counter: false, open: (WidgetTester tester) async {
+        final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[])], verifiedPages: <http.Response Function()>[_page(<Map<String, dynamic>>[badge(_a1, name: 'مقاول أول')])]);
+        await pump(tester, s);
+        await openVerified(tester);
+        await tester.tap(remove(_a1));
+        await _settle(tester);
+        return find.byKey(const ValueKey<String>('verification-removal-note'));
       });
 
       testWidgets('THE REMOVAL: one POST to /removal with the submission read and the trimmed note and nothing else; the row leaves, the toast says the person was told, and a read that was started BEFORE the press and answers AFTER it does not bring the row back', (WidgetTester tester) async {
@@ -1515,6 +1531,14 @@ void main() {
         expect(find.text('مقاول ثالث'), findsNothing);
         expect(find.text('مقاول ثان'), findsOneWidget);
       });
+    });
+
+    // PWR5-CPM (CP-UNITS): the refusal box counts and stops in CODE POINTS, as the route does (`note` maxLength 500, `verification-admin-routes.ts`: its literal 300 is the client's `noteMax`).
+    noteBoxTests('the verification queue\'s refusal box («سبب الرفض»)', max: 500, open: (WidgetTester tester) async {
+      await pump(tester, _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[_row(_a1)])]));
+      await tester.tap(find.text('رفض').first);
+      await _settle(tester);
+      return find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField));
     });
   });
 

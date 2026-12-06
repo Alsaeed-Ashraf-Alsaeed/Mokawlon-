@@ -20,6 +20,8 @@ import 'package:real_state/ui/widgets/moderator_elevation.dart';
 import 'package:real_state/ui/widgets/moderator_takedown.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'moderator_note_box_support.dart';
+
 /// The site's words, written out so a word that drifts fails here.
 const Map<String, String> _siteCopy = <String, String>{
   'open': 'إخفاء المحتوى',
@@ -144,7 +146,7 @@ void main() {
     await tester.tap(find.byKey(_button));
     await tester.pumpAndSettle();
     expect(find.text('سبب الإخفاء (يصل لصاحب الإعلان)'), findsOneWidget);
-    expect(tester.widget<TextField>(find.byKey(_field)).maxLength, 300);
+    expect(tester.widget<TextField>(find.byKey(_field)).maxLength, isNull, reason: 'the bound is the shared CodePointLimit (300 code points), not the field\'s own maxLength');
     await tester.enterText(find.byKey(_field), '  ab ');
     await tester.pump();
     expect(tester.widget<TextButton>(find.byKey(_hide)).onPressed, isNull);
@@ -280,7 +282,7 @@ void main() {
       expect(find.byKey(_warning), findsOneWidget);
       expect(tester.getRect(find.byKey(_warning)).bottom, lessThanOrEqualTo(tester.getRect(find.byKey(_field)).top), reason: 'above the reason field');
       expect(find.text('سبب الإخفاء (يصل لصاحب الإعلان)'), findsOneWidget, reason: 'the field keeps its label');
-      expect(tester.widget<TextField>(find.byKey(_field)).maxLength, 300);
+      expect(tester.widget<TextField>(find.byKey(_field)).maxLength, isNull, reason: 'the bound is the shared CodePointLimit (300 code points), not the field\'s own maxLength');
       await tester.enterText(find.byKey(_field), '  abc ');
       await tester.pump();
       await tester.tap(find.byKey(_hide));
@@ -320,5 +322,14 @@ void main() {
       ];
       expect(typed, <String>['lib/data/mod_cancel_words.dart']);
     });
+  });
+
+  // PWR5-CPM (CP-UNITS): the reason box counts and stops in CODE POINTS (the tightest of the four routes' caps, 300), as the routes do; the cut at `takedownNote` was already in them.
+  noteBoxTests('the takedown box («سبب الإخفاء»)', max: 300, open: (WidgetTester tester) async {
+    ModeratorSession.instance.standing(listed: true, elevated: true);
+    await _pump(tester, hide: (String _) async {});
+    await tester.tap(find.byKey(_button));
+    await tester.pumpAndSettle();
+    return find.byKey(_field);
   });
 }

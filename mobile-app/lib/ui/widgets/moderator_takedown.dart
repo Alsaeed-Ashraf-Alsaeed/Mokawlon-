@@ -8,6 +8,7 @@
 // kept with the note, it leaves every board and page, and the owner is told the note and may edit
 // and resubmit. Nothing is erased. The words and the bound are the site's.
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show TextInputFormatter;
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data.dart' show Moderators, ModeratorSession;
@@ -19,6 +20,7 @@ import '../../data/models/sponsored_ad_model.dart';
 import '../../shared.dart';
 import '../pages/admin_hub_page.dart';
 import 'moderator_elevation.dart';
+import 'reviews/review_words_limit.dart' show CodePointCounter, CodePointLimit;
 
 // W7 (the owner's words of 30 Nov 2026): the sentence a project's takedown shows above the reason field. It lives in the modcancel batch's one table of words and is
 // re-exported here beside [kTakedownCopy], which is where a reader of this file looks for what the box says.
@@ -159,9 +161,14 @@ class _TakedownDialogState extends State<TakedownDialog> {
       autofocus: true,
       minLines: 2,
       maxLines: 5,
-      maxLength: kTakedownNoteMax,
+      // The reason is bounded in CODE POINTS, which is what the routes count (`note` maxLength 300 at the tightest, Ajv; [takedownNote] cuts in them too): the shared stop and a
+      // counter in the same unit, in place of the field's own `maxLength`, which counts what a reader sees as one letter. Pwr5-CPM, as goods' IN-2.
+      inputFormatters: const <TextInputFormatter>[CodePointLimit(kTakedownNoteMax)],
       onChanged: (_) => setState(() {}),
-      decoration: InputDecoration(labelText: kTakedownCopy['reason']),
+      decoration: InputDecoration(
+        labelText: kTakedownCopy['reason'],
+        counter: CodePointCounter(controller: _note, max: kTakedownNoteMax),
+      ),
     );
     final String? warning = widget.warning;
     if (warning == null) return field;

@@ -30,6 +30,7 @@ import 'package:real_state/ui/pages/each_worker_page.dart';
 import 'package:real_state/ui/pages/report_queue_api_page.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart';
 import 'package:real_state/data/api/page.dart';
+import 'moderator_note_box_support.dart';
 import 'stale_press_support.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
@@ -948,6 +949,14 @@ void main() {
       await _settle(tester);
       expect(users.asked.take(2), <String>[_reported, _reported]);
       expect(find.byType(EachWorkerPage), findsOneWidget);
+    });
+
+    // PWR5-CPM (CP-UNITS): the box counts and stops in CODE POINTS, as the route does.
+    noteBoxTests('the report queue\'s closing box («ما الذي تم عمله؟»)', max: 300, open: (WidgetTester tester) async {
+      await pump(tester, _Server(<Map<String, dynamic>>[_row(_r1)]));
+      await tester.tap(find.widgetWithText(ElevatedButton, 'تمت المعالجة').first);
+      await _settle(tester);
+      return find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField));
     });
   });
 }

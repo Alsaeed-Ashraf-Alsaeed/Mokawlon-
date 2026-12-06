@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import 'package:flutter/foundation.dart' show Uint8List;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show TextInputFormatter;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:pdfrx/pdfrx.dart';
@@ -20,6 +21,7 @@ import '../../logic/users_cubit/user_cubit.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/reads_again_when_shown.dart';
+import '../widgets/reviews/review_words_limit.dart' show CodePointCounter, CodePointLimit;
 import 'each_worker_page.dart';
 import 'report_queue_api_page.dart' show kReportQueueNoPage;
 
@@ -1051,6 +1053,7 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
   /// [busy]: a move (or a file) of this case is out. The box takes no words then: they would be no draft for the next move, and
   /// the accept empties the box (they were wiped without a sign; the site disables its box while busy).
   Widget _noteBox(QueuedComplaint c, bool busy) {
+    final TextEditingController note = _noteFor(c.caseNumber);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -1061,17 +1064,19 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
         ),
         SizedBox(height: 6.h),
         TextField(
-          controller: _noteFor(c.caseNumber),
+          controller: note,
           readOnly: busy,
           maxLines: 3,
-          maxLength: ComplaintQueueApi.noteMax,
+          // The note is bounded in CODE POINTS, which is what the route counts (`note` maxLength 1000, Ajv): the shared stop and a counter in the same unit, in place of the field's own
+          // `maxLength`, which counts what a reader sees as one letter (a letter typed with its fatha passed it at twice the server's count). Pwr5-CPM, as goods' IN-2.
+          inputFormatters: const <TextInputFormatter>[CodePointLimit(ComplaintQueueApi.noteMax)],
           textAlign: TextAlign.right,
           style: AppTheme.body.copyWith(fontSize: 12.r),
           onChanged: (_) {
             if (_rowError != null) setState(() => _rowError = null);
           },
           decoration: InputDecoration(
-            counterText: '',
+            counter: CodePointCounter(controller: note, max: ComplaintQueueApi.noteMax),
             hintText: 'يظهر هذا النص لمقدم الشكوى في شاشة متابعة شكواه.',
             hintStyle: AppTheme.caption.copyWith(fontSize: 10.r),
             border: OutlineInputBorder(
