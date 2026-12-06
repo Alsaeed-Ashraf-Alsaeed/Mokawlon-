@@ -371,6 +371,56 @@ describe('report', () => {
     } finally { await app.close(); }
   });
 
+  // pwR5-Q3aN1 (the Opus review of Q3-a, N-1): a report's `same` counts the takedown the press asked for. The first press resolved WITHOUT a takedown; the second, on the stale screen, adds one and says what it saw.
+  test('A resolves WITHOUT a takedown, then presses again WITH one as he saw it (pending): 409 state_changed, the report, the listing and every inbox are as they were; the same body without seenStatus takes it down and tells the owner', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const target = await MAKE.listing!();
+      const id = await file('good', target.id, target.ownerId);
+      const first = await press(app, 'report', m1, id, { status: 'resolved', note: 'تم', seenStatus: 'pending' });
+      assert.equal(first.statusCode, 200, first.body);
+      assert.equal(first.json().report.tookDown, false, 'CONTROL: the first press took nothing down');
+      const before = { s: await state(id), told: await reporterInbox(id), owner: await inbox(target.ownerId), item: await rowOf('listing', target.id), out: await outboxCount() };
+      assert.deepEqual([before.s.s, before.s.took_down, before.s.by], ['resolved', false, m1.id]);
+      assert.equal((await owner!.query('SELECT deleted_at IS NULL AS live FROM listings WHERE id = $1', [target.id])).rows[0].live, true, 'CONTROL: the listing is live');
+      // WRONG PICK: the old answer was 200 `tookDown: false`, nothing written, the listing live behind it.
+      const late = await press(app, 'report', m1, id, { status: 'resolved', note: 'تم', takedown: true, seenStatus: 'pending' });
+      assert.deepEqual(refusal(late), STALE, late.body);
+      assert.deepEqual({ s: await state(id), told: await reporterInbox(id), owner: await inbox(target.ownerId), item: await rowOf('listing', target.id), out: await outboxCount() }, before, 'the refusal wrote nothing and told nobody');
+      assert.equal((await owner!.query('SELECT deleted_at IS NULL AS live FROM listings WHERE id = $1', [target.id])).rows[0].live, true, 'the listing is still live: the refusal is honest, the takedown was not made');
+      // A colleague's same press is refused for the decider, as before.
+      assert.deepEqual(refusal(await press(app, 'report', m2, id, { status: 'resolved', note: 'تم', takedown: true, seenStatus: 'pending' })), STALE);
+      // CONTROL: the same body WITHOUT seenStatus is today's door: it takes the content down, and tells its owner.
+      const ownerTold = (await inbox(target.ownerId)).length;
+      const down = await press(app, 'report', m1, id, { status: 'resolved', note: 'تم', takedown: true });
+      assert.equal(down.statusCode, 200, down.body);
+      assert.equal(down.json().report.tookDown, true);
+      assert.equal((await owner!.query('SELECT deleted_at IS NULL AS live FROM listings WHERE id = $1', [target.id])).rows[0].live, false, 'the listing is hidden');
+      assert.equal((await state(id)).took_down, true);
+      assert.equal((await inbox(target.ownerId)).length, ownerTold + 1, 'its owner is told, once, in the receiver\'s own notifications');
+    } finally { await app.close(); }
+  });
+
+  test('A\'s TAKEDOWN press whose answer was lost, sent again: 200 tookDown true, the listing still hidden and its owner told ONCE (no second notice); B\'s identical press is refused', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const target = await MAKE.listing!();
+      const id = await file('good', target.id, target.ownerId);
+      const body = { status: 'resolved', note: 'مخالف', takedown: true, seenStatus: 'pending' };
+      const first = await press(app, 'report', m1, id, body);
+      assert.equal(first.statusCode, 200, first.body);
+      assert.equal(first.json().report.tookDown, true);
+      const before = { s: await state(id), told: await reporterInbox(id), owner: await inbox(target.ownerId), item: await rowOf('listing', target.id), out: await outboxCount() };
+      assert.equal(before.owner.length, 1, 'CONTROL: the owner was told once by the first press');
+      const again = await press(app, 'report', m1, id, body);
+      assert.equal(again.statusCode, 200, again.body);
+      assert.equal(again.json().report.tookDown, true, 'the answer says what the first one said');
+      assert.deepEqual({ s: await state(id), told: await reporterInbox(id), owner: await inbox(target.ownerId), item: await rowOf('listing', target.id), out: await outboxCount() }, before, 'the replay wrote nothing and told nobody a second time');
+      assert.equal((await owner!.query('SELECT deleted_at IS NULL AS live FROM listings WHERE id = $1', [target.id])).rows[0].live, false, 'the listing is still hidden');
+      assert.deepEqual(refusal(await press(app, 'report', m2, id, body)), STALE, 'WRONG PICK: a colleague\'s identical press');
+    } finally { await app.close(); }
+  });
+
   test('A\'s own verdict replayed is the quiet success (no new notice); B\'s identical one is refused; a key with no row is the door\'s 404', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
