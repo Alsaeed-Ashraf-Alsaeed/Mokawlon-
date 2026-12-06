@@ -437,7 +437,8 @@ int roundNoteLength(String raw) => codePointCount(raw.trim().replaceAll(RegExp(r
 /// its lines stay lines), the price sheets send what `clampRoundNote` files, trimmed and collapsed ([roundNoteLength]). Leading and trailing
 /// spaces are not the person's words in either (offrw B6b, b2cfix «Left» 2).
 class OfferMessageField extends StatelessWidget {
-  const OfferMessageField({super.key, required this.controller, required this.hint, required this.onChanged, this.count = quoteMessageLength});
+  const OfferMessageField(
+      {super.key, required this.controller, required this.hint, required this.onChanged, this.count = quoteMessageLength, this.readOnly = false});
 
   final TextEditingController controller;
   final String hint;
@@ -445,6 +446,9 @@ class OfferMessageField extends StatelessWidget {
 
   /// The number the counter shows and the red is judged by.
   final int Function(String text) count;
+
+  /// Held while the sheet's send is in flight (the look stays: not `enabled`).
+  final bool readOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -457,6 +461,7 @@ class OfferMessageField extends StatelessWidget {
           controller: controller,
           minLines: 2,
           maxLines: 4,
+          readOnly: readOnly,
           onChanged: (_) => onChanged(),
           decoration: offerSheetField(hint),
         ),
@@ -570,7 +575,9 @@ class _AmountList {
   /// Each row says its own sentence under its box while it holds what it cannot read, except the row the footer is saying ([footId]): one sentence in view for
   /// one box. The sum line and «وزّع تلقائيًا» need a [price] AND rows that all have a value: while the price or any row is named the sum line is hidden and
   /// the button is off, so nothing is added up or typed over a box of no value.
-  List<Widget> rows({required num? price, required VoidCallback onChanged, required VoidCallback onAuto, bool canAuto = true, String? footId}) => <Widget>[
+  List<Widget> rows(
+          {required num? price, required VoidCallback onChanged, required VoidCallback onAuto, bool canAuto = true, String? footId, bool held = false}) =>
+      <Widget>[
         for (int i = 0; i < controllers.length; i++)
           Padding(
             padding: EdgeInsets.only(bottom: 10.h),
@@ -586,6 +593,7 @@ class _AmountList {
                   key: ValueKey<String>(keyOf(i)),
                   controller: controllers[i],
                   keyboardType: TextInputType.number,
+                  readOnly: held,
                   inputFormatters: _amountFormatters,
                   // Digits stay left-to-right inside the RTL sheet, as the offer's sheet keeps them.
                   textDirection: TextDirection.ltr,
@@ -767,9 +775,12 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
   /// The id of the box the footer is saying the sentence of right now, or null: the refused send named it, and nothing was edited since.
   String? get _footId => _gate != null && _error == _gate!.sentence ? _gate!.id : null;
 
-  /// A box was edited: the footer's sentence about a box is gone with the text it was about.
+  /// A box was edited (the price, a row or the message): every line the footer says is about the values the last send checked ([_gate]'s sentence about a box, the
+  /// price that is 0, the price that is the one on the table, the message that is missing or too long, what a door answered), and the values have changed, so
+  /// the lines go in the same frame and one sentence about a box is in view (offrw MONEY B1b, fix round 1, the review's F2). The one line that stays is the
+  /// wait after a 429 while it runs: it says the door is waiting, not what is in a box, and the send stays off for it.
   void _edited() => setState(() {
-        if (_gate != null && _error == _gate!.sentence) _error = null;
+        if (!metered) _error = null;
         _gate = null;
       });
 
@@ -1125,6 +1136,9 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
             key: const ValueKey<String>('priceSheetPrice'),
             controller: _price,
             keyboardType: TextInputType.number,
+            // Held while the send is in flight: the number has left, and a box that still takes keys would show another (offrw MONEY B1b, fix round 1, the review's F3).
+            // `readOnly`, not `enabled`: the box keeps its look.
+            readOnly: _sending,
             inputFormatters: _amountFormatters,
             textDirection: TextDirection.ltr,
             textAlign: TextAlign.right,
@@ -1140,8 +1154,9 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
           OfferMessageField(
             controller: _note,
             hint: accepting ? kAcceptMessageField : kNewPriceMessageField,
-            onChanged: () => setState(() {}),
+            onChanged: _edited,
             count: roundNoteLength,
+            readOnly: _sending,
           ),
         if (stages != null) ...<Widget>[
           SizedBox(height: 10.h),
@@ -1156,6 +1171,7 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
             }),
             canAuto: !_halalaMismatch,
             footId: footId,
+            held: _sending,
           ),
           // Not while a row is named: «اكتب مبلغًا لكل مرحلة» says a row is blank or zero, and a named row has its own sentence under it (V3).
           if (!stages.anyHeld && !stages.allPositive)
@@ -1174,6 +1190,7 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
             }),
             canAuto: !_halalaMismatch,
             footId: footId,
+            held: _sending,
           ),
           if (!parts.anyHeld && !parts.allPositive)
             Text(kPartsAmountLine, key: const ValueKey<String>('priceSheetPartsAmount'), style: TextStyle(fontSize: 11.5.r, color: kOfferSheetRed)),
