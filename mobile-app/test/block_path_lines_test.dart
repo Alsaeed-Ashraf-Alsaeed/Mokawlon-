@@ -22,12 +22,12 @@ import 'package:real_state/ui/pages/profile_page.dart' show kBlockedListPath;
 import 'package:real_state/ui/widgets/quotes/offer_door_run.dart';
 import 'package:real_state/ui/widgets/request/invite_to_bid_sheet.dart';
 
-const String _path = 'حسابي ← الإعدادات ← الحسابات المحظورة';
+const String _path = 'حسابي\u00A0←\u00A0الإعدادات\u00A0←\u00A0الحسابات المحظورة';
 const String _s5 = 'لا يمكنك تقديم عرض على هذا المشروع بسبب حظر صاحبه لك. يمكنك التقديم على مشاريع أخرى.';
 const String _s6 = 'لا يمكنك تقديم عرض على هذا المشروع لأنك حظرت صاحبه.';
-const String _s7 = 'يمكنك إلغاء الحظر من: حسابي ← الإعدادات ← الحسابات المحظورة.';
+const String _s7 = 'يمكنك إلغاء الحظر من: حسابي\u00A0←\u00A0الإعدادات\u00A0←\u00A0الحسابات المحظورة.';
 const String _s8First = 'لا يمكنك دعوة حساب حظرته.';
-const String _s8Second = 'ألغِ الحظر أولًا من: حسابي ← الإعدادات ← الحسابات المحظورة';
+const String _s8Second = 'ألغِ الحظر أولًا من: حسابي\u00A0←\u00A0الإعدادات\u00A0←\u00A0الحسابات المحظورة';
 const String _s9 = 'أُلغي عرض هذا المقاول على هذا المشروع لأنك حظرته، فلا يمكنك دعوته إليه مرة أخرى';
 
 ApiException _conflict(String reason) => ApiException(409, 'conflict', extra: <String, dynamic>{'reason': reason});
@@ -68,7 +68,7 @@ void main() {
   group('S7: a contractor who blocked the customer presses «تقديم عرض»', () {
     test('THE APPLY SHEET says S6, a space, then S7, whole; the sheet closes after its sentence, as for every 409', () async {
       final QuoteSendRefused r = await _apply(_conflict('apply_i_blocked'));
-      expect(r.sentence, 'لا يمكنك تقديم عرض على هذا المشروع لأنك حظرت صاحبه. يمكنك إلغاء الحظر من: حسابي ← الإعدادات ← الحسابات المحظورة.');
+      expect(r.sentence, 'لا يمكنك تقديم عرض على هذا المشروع لأنك حظرت صاحبه. يمكنك إلغاء الحظر من: حسابي\u00A0←\u00A0الإعدادات\u00A0←\u00A0الحسابات المحظورة.');
       expect(r.sentence, '$_s6 $_s7');
       expect(<Object>[r.closeSheet, r.wait], <Object>[true, false], reason: 'a 409: the page reads again once, as before');
     });
@@ -104,7 +104,7 @@ void main() {
 
     test('THE SHEET says S8 whole: its first sentence, a space, its second, the path last with no full stop; an alert, the row kept', () {
       final InviteRefusal r = of('invitation_blocked');
-      expect(r.sentence, 'لا يمكنك دعوة حساب حظرته. ألغِ الحظر أولًا من: حسابي ← الإعدادات ← الحسابات المحظورة');
+      expect(r.sentence, 'لا يمكنك دعوة حساب حظرته. ألغِ الحظر أولًا من: حسابي\u00A0←\u00A0الإعدادات\u00A0←\u00A0الحسابات المحظورة');
       expect(r.sentence, '$_s8First $_s8Second');
       expect(r.sentence, isNot(endsWith('.')), reason: 'the owner wrote S8 without a full stop after the path');
       expect(<Object>[r.alert, r.dropsRow], <Object>[true, false]);

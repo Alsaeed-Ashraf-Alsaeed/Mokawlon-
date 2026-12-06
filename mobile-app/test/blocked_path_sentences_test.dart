@@ -143,6 +143,8 @@ void main() {
     test('the paths the app has, in either arrow, quoted or annotated, with prose running into the first label', () {
       for (final String good in <String>[
         'حسابي ← الإعدادات ← الحسابات المحظورة',
+        // The text the two constants hold since pwR5-L8: the arrows between no-break spaces (U+00A0 is whitespace to the guard, as the plain one is).
+        'حسابي\u00A0←\u00A0الإعدادات\u00A0←\u00A0الحسابات المحظورة.',
         'من: حسابي → الإعدادات → الحسابات المحظورة.',
         'under حسابي (Account) → الإعدادات (Settings) → الحسابات المحظورة (Blocked accounts).',
         'من حسابي ← الإعدادات ← الحسابات المحظورة',
@@ -161,6 +163,7 @@ void main() {
     test('a hop skipped is refused: the old paths, in «←» and in «→»', () {
       for (final String bad in <String>[
         'حسابي ← الحسابات المحظورة',
+        'حسابي\u00A0←\u00A0الحسابات المحظورة',
         'حسابي → الحسابات المحظورة',
         'حسابي (Account) → الحسابات المحظورة (Blocked accounts)',
         'حسابي ← حذف الحساب',

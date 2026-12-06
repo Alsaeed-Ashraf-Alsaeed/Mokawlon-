@@ -190,7 +190,7 @@ void main() {
       expect(quotes.filed, 1, reason: '$reason: the door was asked once');
       // BL3: for `apply_i_blocked` the app says S6 (the table's entry) and S7 after it, a space between: the owner's words, written out.
       final String said = reason == 'apply_i_blocked'
-          ? 'لا يمكنك تقديم عرض على هذا المشروع لأنك حظرت صاحبه. يمكنك إلغاء الحظر من: حسابي ← الإعدادات ← الحسابات المحظورة.'
+          ? 'لا يمكنك تقديم عرض على هذا المشروع لأنك حظرت صاحبه. يمكنك إلغاء الحظر من: حسابي\u00A0←\u00A0الإعدادات\u00A0←\u00A0الحسابات المحظورة.'
           : kApiConflictMessages[reason]!;
       expect(find.text(said), findsOneWidget, reason: '$reason: its sentence is on screen');
       expect(find.byType(QuoteFormSheet), findsNothing, reason: '$reason: the sheet is gone');
@@ -339,7 +339,7 @@ void main() {
     (reason: 'apply_blocked', sentence: 'لا يمكنك تقديم عرض على هذا المشروع بسبب حظر صاحبه لك. يمكنك التقديم على مشاريع أخرى.', stuck: false),
     (
       reason: 'apply_i_blocked',
-      sentence: 'لا يمكنك تقديم عرض على هذا المشروع لأنك حظرت صاحبه. يمكنك إلغاء الحظر من: حسابي ← الإعدادات ← الحسابات المحظورة.',
+      sentence: 'لا يمكنك تقديم عرض على هذا المشروع لأنك حظرت صاحبه. يمكنك إلغاء الحظر من: حسابي\u00A0←\u00A0الإعدادات\u00A0←\u00A0الحسابات المحظورة.',
       stuck: false,
     ),
     (
