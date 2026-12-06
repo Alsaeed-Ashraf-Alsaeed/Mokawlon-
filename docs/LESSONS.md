@@ -4142,6 +4142,7 @@ One thing the re-review of B5's fixes taught:
 
 1. **Read a survivor's killers before you write a test for it.** The first mutation round logged S11 (`decided_by` left NULL) and S16 (the request lock dropped) as SURVIVED while four tests and one test, respectively, failed on them. The script counts a kill only when a test named in the mutant's `aimed` list fails, and the names had been guessed. Print every failing name, then decide: a survivor with NO failing test (S4) needs a test; a survivor with killers needs a corrected aim.
 2. **A guard's two halves need a fixture where only one is true.** S4 dropped `was <> 'verified'` (the request's state) and survived all 20 cases, because every fixture that reached the guard had an account and a request that agreed. The doors cannot make the disagreement; the owner's `UPDATE accounts SET verification_status = 'verified'` over a pending request does (a legacy mark). The control twin is the same account given a verified request through the verdict door (`verification_decide`), which IS removed. A direct `UPDATE verification_requests SET status = 'verified'` is refused by `verification_requests_check` (a verified request carries its decider and its date), so make the verified request through the door.
+   Example (offrw B-NAV, 6 Dec): with the mark in place, the contractor's page (pushed from the offers page, so under no mark) pushes whether or not the `kind == offer` clause is there, so the row on the real page cannot kill «every menu goes back» (RC1, M14b); only a seam row that puts a profile menu UNDER the mark does (no page does this today, and the row says so). For each guard, name the row that is red when ONLY that guard is gone.
 3. **An equivalent mutant is shown, not forced.** S2 (`IS NOT DISTINCT FROM` → `=` on the party line of `verification_remove`) differs only when both sides are NULL, and after the elevation gate `app_account_id()` is never NULL (`app_is_moderator()` joins `s.account_id = app_account_id()`, which is NULL when no account is named). `pathwalk/r5A5-logs/s2-equivalence-probe.mjs` shows the gate refusing a live elevated session that names no account. No input tells the two apart; the log says why. Move the party line before the gate and the same mutant becomes killable, so the order is part of the argument.
 4. **A mutant CHECK is installed `NOT VALID`.** `account_moderation` is append-only, so the rows carrying the word the mutant drops stay behind from the earlier mutants' runs. `ADD CONSTRAINT … CHECK (action IN ('suspend','unsuspend'))` validates them, is refused, and crashed the script (C2). `NOT VALID` enforces new rows only, which is what the test needs; the restore is a full, validating `ADD CONSTRAINT`.
 5. **A stale-answer guard that returns without drawing strands the list that replaced it.** `_more` kept `_loadingMore` set while a next page was out and dropped the answer of a replaced walk (`read != _listReads`) without a rebuild. The replacing list's end, drawn meanwhile, had asked and been told to wait, so it stayed a spinner until something else rebuilt the page. It was reachable before (a pull); with two tabs one tap away it is easy. The page now draws again when it drops such an answer. Any flag that stops a fetch from starting twice needs the test «the list that replaced the one that set it still asks» (red before, `A NEXT PAGE of the tab left`).
@@ -4646,3 +4647,58 @@ Goods' `listingAnswerProblem` now calls the shared `specAnswerProblem` for the n
    cache), and the list's end «إعادة المحاولة» was not built. Seven tests that are about drafts and a retry, not layout (three in `complaint_queue_api_test.dart`, four in `complaint_queue_reads_again_test.dart`, which a
    per-file run of the six queue tests did not include: only the full `flutter test` found them), ask for a taller face (`pump(..., size:)`); the layout is the
    render's to judge, not those tests'. Run the whole suite, not the files you edited, before saying a box change is green.
+
+## 2026-12-06 — a door that pops must ask which page it is leaving, `ModalRoute.of` asked from a page's State rebuilds the page, and the mark, not the stack, says who opened a page (offrw B-NAV: «فتح المشروع» goes back to the project page underneath)
+
+The block refusal's «فتح المشروع» on an offer card goes back to the project page that itself opened the offers page (the project page marks the two pages it opens, `OpenedFromProjectPage`; the accepted-offer page passes its mark on); opened any other way (a chat's offer row, a notice, another project's pages), it pushes the project page as before. A per-project route registry (`project_page_routes.dart`, held by a small `ProjectRouteHolder` around the Scaffold) answers which route that is. App only.
+
+1. **A door that pops must ask WHICH page it is leaving, not only where it goes.** «فتح المشروع» went back to the project page from EVERY menu that can draw
+   the refusal, because the lookup only asked "is there a project page underneath?". From the hire's chat (opened by «قبول» over the offers page) it closed
+   the chat with the message the customer had typed and not sent, and Back from the project no longer returned to it (review F1, probe P1 on the real
+   `ChatRoomPage`: `chat=0 offers=0 draft=0`). Round 1 took the pop only from an OFFER card's menu (`kind == ReportedContentKind.offer`); round 2 narrowed it
+   to a page the project page itself opened (lesson 7). Ask the same two questions of any `popUntil` door: what is between here and the target (a draft, a
+   sheet with a pending Future, a flow with a result), and is the target the page that does what the sentence on the button promises (F2: a board-row copy
+   of the customer's own project draws no «إلغاء المشروع», the button the dialog names). Test it on the REAL host that sits in between (the chat), not on a
+   bare menu, and on a target that is the wrong copy (the board row).
+2. **`ModalRoute.of(context)` subscribes the context to the route's scope, which changes on every cover and uncover; asked from a page's own State it
+   rebuilds the whole page.** First build: the registry took the route in the page State's `didChangeDependencies`, so every page, dialog, sheet or popup
+   menu opening over the project page and closing again rebuilt it (probe P4: 511 element rebuilds on a push against 271 at the base, the page itself
+   `page=1` each step). Fix: a tiny holder widget around the Scaffold asks from its own context and returns the SAME `child`, which the framework does
+   not rebuild (272 on the push, `page=0` on all six steps; one element more than the base). Record the route ONCE: the scope changes on every cover, and a
+   second take is a leak (mutant M13).
+3. **A site test reads a State class's declaration word for word, so a new mixin is a site change.** `webapp/src/lib/__tests__/projectPagesReadAgain.test.ts:48`
+   matches `class _FullAskedServcePogeState extends State<\w+> with ReadsAgainWhenShown<\w+>(?:, OwnHold<\w+>)? \{` on ONE line. Hold the thing as a widget in
+   the tree (`ProjectRouteHolder`), not as a mixin on the State. Before touching a class line of any page a site twin is pinned to, grep
+   `webapp/src/lib/__tests__` for the class name.
+4. **A lookup that filters by `Route.isActive` hides a registry that is never cleared.** A disposed route is no longer active, so a behaviour test ("press, a page
+   is pushed") stays green when the entry is never removed. Assert the registry's own state after the pop (`ProjectPageRoutes.count`, and `projectsHeld`
+   for an emptied id, mutant M17), and test the mid-pop frame too: the page is still built, its entry still held, and `isActive` is already false, so the
+   lookup must not answer it (mutant M6). A registry row that removes the LOWER of two copies (`removeRoute`) pins "removes exactly its own entry" (M18);
+   no production path removes a non-top route today, so that row guards the contract, not a screen.
+5. **`Navigator.popUntil` to a route that is not in this navigator pops EVERYTHING it can.** The predicate is never satisfied, so it walks to the bottom. Check
+   `identical(route.navigator, Navigator.of(context))` and `route is PageRoute` before the pop, and give the other-navigator test a route ABOVE the project
+   page in its own navigator: a lone route is that navigator's current route, which the "not on top" check already refuses, so the navigator check alone would
+   never be tested (the first build of the test let mutant M7 survive for this reason).
+6. **A probe can carry a singleton's queue between tests.** At the base the reviewer's probe printed `asked=[] dialog=false` for its third host
+   (`AcceptedOfferPage`), where the first two asked the server once each: `BlockedUsers` runs each send behind `_sending`, and the second test chained on a
+   turn Future created in the FIRST test's fake-async zone, whose callback never runs, so the server is never asked and no dialog is drawn. `clearInMemory()`
+   and `await load(owner:)` in EVERY `setUp` reset `_sending` (with `ModerationMenu.forgetBlocksOut()` and `ProjectPageRoutes.clearForTesting()`).
+7. **A registry that answers «a page of this id is somewhere below» does not answer «it is DIRECTLY below», and the mark, not the stack, says who opened the page.**
+   Round 1 let an offer card's menu go back to the newest project page of the id anywhere under it, because an offers page "always" sat on the project page. It does
+   not: a chat's «عرض المقاول» row and an old offer notice open the same offers page over a chat, over the notices, or over another project's pages (the same
+   contractor hired on two projects: the refusal names the first hire, by `hired_at, id`, 0525), and `popUntil` closed everything between, the chat with the
+   message the customer had typed (re-check R2a, R2b, R2c; a regression against the base, where it always pushed). The fix is not a better lookup but a fact the
+   opener writes: the project page wraps the two pages it opens in a small `InheritedWidget` naming its project (`OpenedFromProjectPage`), the accepted-offer page
+   passes the mark it holds to the offers it opens, and the door goes back only when the mark read from ITS OWN context names the refused project. Whoever opens a
+   page any other way writes no mark, and the door pushes, which is what it did before. Read the mark from the menu's context, not a dialog's: a dialog route is not
+   under the page's widgets and inherits nothing of the page's (it does inherit what is above the navigator; mutant N4 reads it from the navigator's context). Read
+   it with `getInheritedWidgetOfExactType` (no dependency, no rebuild) and `updateShouldNotify` false: a mark never changes.
+8. **A test that pushes a page the way a button would must push the mark the button writes.** `block_refusal_hosts_test.dart` pushed the offers page bare, which
+   now means «a chat or a notice opened it»: six rows went red under the re-check's sketch, and others would have stayed green for the wrong reason (a row about
+   the registry passing because the mark was missing, not because the registry was empty). Use one helper (`pushOffers`) that wraps the page as the project page's
+   own `_openAllOffers` does, and leave a bare push only where the row is about a page a notice or a chat opened. A row that is green under both is not pinning the
+   thing its name says.
+9. **A holder that returns its `child` is pinned by identity, not by a rebuild count.** Counting rebuilds of the page above a holder cannot see the holder
+   re-creating what is below it (`KeyedSubtree(key: UniqueKey(), child: widget.child)`: the page's Scaffold and everything under it is rebuilt from scratch on
+   every cover, at least one quotes read per step, the page's own count stays 0). Hold `identical(tester.element(scaffold), before)` after every cover and
+   uncover (a page, a dialog, a sheet).
