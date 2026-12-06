@@ -4490,3 +4490,22 @@ Fix round 1 (the review's F2 and F3):
     (milestones, parts) as well as the price and the message: a `held:` passed to one list and forgotten on the other is a real slip.
 
 14. **A new parameter on a shared widget defaults to today's behaviour.** `OfferMessageField(readOnly:)` defaults to false: the accept and decline sheets (which share it) keep their look and their keys; only `_AmountsSheet` passes `_sending`.
+
+## 2026-12-06 — a box that names what it cannot read must also be OPENED on the number as stored, and halalas are decided in whole halalas (offrw MONEY B1c: a stored amount with halalas opens WITH them, from the B1b review's F1)
+
+1. **A box that cannot read a number must be given the number as stored, or «names it, does not send, never guesses» is only true of what a person types.** B1a and B1b put
+   K1 behind every key; the OPENERS wrote `v.round()` before K1 ever saw the text, so a stored 4500.40 came in as a readable «4,500» and was re-filed. The question to ask of
+   every box that names a text is not «what happens when a person types it» but «who else writes into this controller»: grep the `.text =` and `TextEditingController(text:`
+   of the file, then classify each as a stored value (write it exactly) or a value the app computed (a whole number, rounding is its own business).
+
+2. **Decide halalas in whole halalas, `(v * 100).round()`, never on the double.** The server keeps `round(x, 2)`: a stored 4500.004 is 450000 halalas, a whole 4,500, and
+   `v != v.round()` calls it a fraction and names a box that holds nothing the server keeps. The other way round is a trap as well: `.floor()` or `.truncate()` of `v * 100`
+   loses a halala on doubles that sit a hair under their count (1.15 * 100 is 114.99999999999999, 4.35 * 100 is 434.99999999999994), so write the pure row with those inputs.
+
+3. **A split that adds up to the halala never opens a sheet.** 4500.40 + 4499.60 against a 9,000 on the table sums to exactly 9,000 and the accept goes straight through,
+   filing no amounts; the sheet (and the box that names the halalas) rises only when `stagedTotal != standing`. A row that needs the named box must pick a total that
+   does not match, or it tests a sheet that never opens.
+
+4. **The hidden twin of a box keeps its controller.** In «حدد السعر» over an offer whose price stands, the milestones' amounts are drawn as text and the controller still
+   holds the opener's text; the send files the offer's own amounts, not the controller's, so a halala text there is named by nobody and used by nobody. A new opener must be
+   checked against the sheets that draw the same rows read only.
