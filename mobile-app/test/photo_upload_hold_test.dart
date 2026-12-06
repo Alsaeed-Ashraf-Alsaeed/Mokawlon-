@@ -48,7 +48,7 @@ const String _phone = '+966500000001';
 
 // The words, written out: an expectation read from the code would agree with whatever the code says.
 const String _uploading = 'جارٍ رفع الصور…';
-const String _waitGoods = 'انتظر حتى يكتمل رفع الصور ثم أرسل عرضك للمراجعة';
+const String _waitGoods = 'انتظر حتى يكتمل رفع الصور ثم أرسل إعلانك للمراجعة';
 const String _waitAd = 'انتظر حتى يكتمل رفع الصور ثم أرسل إعلانك للمراجعة';
 const String _waitPortfolio = 'انتظر حتى يكتمل رفع الصور ثم أضف المشروع';
 

@@ -77,6 +77,8 @@ void main() {
     expect(await viaApi.publish(_draft()), 'L1');
     await _settle();
     expect(viaApi.state, isA<ListingsActionSuccessState>());
+    expect((viaApi.state as ListingsActionSuccessState).message, 'تم إرسال إعلانك للمراجعة، وسيظهر في السوق بعد اعتماده',
+        reason: 'goods D1: a wish is sent as a «إعلان» too, never as an «عرض»');
     expect(api.published.single.uploadIds, <String?>['01a0c1d2-0000-7000-8000-000000000001'],
         reason: 'the uploads ride the listing to the writes');
     expect(await viaApi.resubmit(_draft(id: 'L1')), isTrue);
@@ -177,7 +179,7 @@ void main() {
       expect(await cubit.resubmit(_draft(id: 'L1')), isTrue);
       expect(<Object?>[cubit.mine.length, identical(cubit.mine.single, was), cubit.mine.single.status], <Object?>[1, true, kept],
           reason: '$kept');
-      expect((cubit.state as ListingsActionSuccessState).message, 'لم يتغيّر شيء في العرض، فبقي كما كان', reason: '$kept');
+      expect((cubit.state as ListingsActionSuccessState).message, 'لم يتغيّر شيء في الإعلان، فبقي كما كان', reason: '$kept');
     }
 
     final _ApiWrites api = _ApiWrites();

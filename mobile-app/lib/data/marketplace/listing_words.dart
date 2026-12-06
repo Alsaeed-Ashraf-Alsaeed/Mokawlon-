@@ -426,17 +426,21 @@ extension ListingOfferChoiceInfo on ListingOfferChoice {
   }
 }
 
-const String kFormFamilyLabel = 'نوع المعروض';
-const String kFormFamilyHint = 'اختر ما ينطبق على ما تعرضه: مواد بناء، أو معدة، أو عدة وأداة، أو قطعة غيار';
+/// «نوع المعروض» of a sale or a hire, «نوع المطلوب» of a wish (goods D1): the words about the item follow the mode, as the page's title does; with no mode
+/// chosen yet the sale's, as the title's.
+String listingFamilyLabel({required bool wanted}) => wanted ? 'نوع المطلوب' : 'نوع المعروض';
+String listingFamilyHint({required bool wanted}) => 'اختر ما ينطبق على ما ${wanted ? 'تطلبه' : 'تعرضه'}: مواد بناء، أو معدة، أو عدة وأداة، أو قطعة غيار';
 const String kFormGroupLabel = 'القسم';
 const String kFormGroupHint = 'القسم يحدد أين يظهر إعلانك في السوق';
 const String kFormTypeLabel = 'الصنف';
-const String kFormTypeHint = 'اختر الأقرب لما تعرضه، فالأسئلة التالية تتغير حسبه';
-const String kFormOfferLabel = 'نوع العرض';
+String listingTypeHint({required bool wanted}) => 'اختر الأقرب لما ${wanted ? 'تطلبه' : 'تعرضه'}، فالأسئلة التالية تتغير حسبه';
+
+/// «نوع الإعلان», not «نوع العرض»: its chips are للبيع، للإيجار and مطلوب, and a wish is an ad, not an offer (goods D1).
+const String kFormOfferLabel = 'نوع الإعلان';
 const String kFormWantedKindLabel = 'ماذا تطلب؟';
 const String kFormWantedKindHint = 'الشراء يُسعَّر بالوحدة، والاستئجار يُسعَّر بالمدة';
 
-/// Under «نوع العرض». A type never rented offers two chips, so it does not describe the third, and says why there are two.
+/// Under «نوع الإعلان». A type never rented offers two chips, so it does not describe the third, and says why there are two.
 String listingOfferHint({required bool rentable}) => rentable
     ? 'للبيع: تبيع ما تملك. للإيجار: تؤجّره بسعر لكل مدة. مطلوب: تبحث عمّن يبيعك أو يؤجّرك'
     : 'للبيع: تعرض ما تملكه للبيع. مطلوب: تبحث عمّن يبيعك ما تحتاجه. هذا الصنف لا يُعرض للإيجار.';
@@ -453,7 +457,7 @@ const String kFormWantedNote = 'إعلان «مطلوب» يصف ما تبحث �
 
 const String kFormErrorGroup = 'اختر القسم';
 const String kFormErrorType = 'اختر الصنف';
-const String kFormErrorOffer = 'اختر نوع العرض: للبيع أو للإيجار أو مطلوب';
+const String kFormErrorOffer = 'اختر نوع الإعلان: للبيع أو للإيجار أو مطلوب';
 const String kFormErrorWantedKind = 'اختر ما تطلبه: شراء أو استئجار';
 
 /// The title of step 3 (§3.3), by mode. With no offer picked yet the sale's.

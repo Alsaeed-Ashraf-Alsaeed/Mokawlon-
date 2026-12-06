@@ -28,7 +28,7 @@ const String _seller = '+966552170078';
 
 // The sentences, written out: an expectation read from the code would agree with whatever the code says.
 const String _cap = 'لديك 10 عروض قيد المراجعة — انتظر اعتمادها قبل إضافة المزيد';
-const String _formGeneral = 'تعذر إرسال العرض، برجاء المحاولة مرة أخرى';
+const String _formGeneral = 'تعذر إرسال الإعلان، برجاء المحاولة مرة أخرى';
 const String _myListingsGeneral = 'تعذر تنفيذ العملية، حاول مرة أخرى';
 const String _apiUnavailable = 'الخدمة غير متاحة حاليًا، برجاء المحاولة لاحقا';
 const String _noConnection = 'لا يوجد اتصال بالإنترنت، حاول مرة أخرى';
@@ -299,7 +299,7 @@ void main() {
     expect(api.published.single.title, 'مطلوب للشراء بالرياض');
     expect(api.published.single.contactPhone, '', reason: 'the form asks no number, and never fills in the login one (owner, 10 Nov)');
     expect(<int>[find.text(_cap).evaluate().length, find.text(_formGeneral).evaluate().length], <int>[0, 0]);
-    await tester.pump(const Duration(seconds: 5)); // «تم إرسال عرضك للمراجعة»'s toast, gone
+    await tester.pump(const Duration(seconds: 5)); // «تم إرسال إعلانك للمراجعة»'s toast, gone
   });
 
   testWidgets('«عروضي» WORDS A REFUSAL AS THE FORM DOES: its listener says the same sentence for the same token — '
@@ -339,16 +339,16 @@ void main() {
     await _fromMyListings(tester, mine: <Listing>[_live()], api: api);
     expect(api.published, hasLength(1));
     expect(<int>[
-      find.text('تم إرسال عرضك للمراجعة').evaluate().length,
-      find.text('تم إرسال عرضك للمراجعة، وسيظهر في السوق بعد اعتماده').evaluate().length,
+      find.text('تم إرسال إعلانك للمراجعة').evaluate().length,
+      find.text('تم إرسال إعلانك للمراجعة، وسيظهر في السوق بعد اعتماده').evaluate().length,
     ], <int>[1, 0]);
     await tester.pump(const Duration(seconds: 5)); // the toast, gone
   });
 
   // R22-W13-1: H5 answers the status an edit left the listing in, and since 0347 an edit that changed nothing keeps
-  // its approval. The form said «تم إرسال عرضك للمراجعة» and «عروضي» showed the draft, pending, whatever the answer.
+  // its approval. The form said «تم إرسال إعلانك للمراجعة» and «عروضي» showed the draft, pending, whatever the answer.
   for (final MapEntry<ListingStatus, List<String>> arm in <ListingStatus, List<String>>{
-    ListingStatus.approved: <String>['لم يتغيّر شيء في العرض، فبقي كما كان', 'منشور'],
+    ListingStatus.approved: <String>['لم يتغيّر شيء في الإعلان، فبقي كما كان', 'منشور'],
     ListingStatus.pending: <String>['تم إرسال التعديل للمراجعة', 'قيد المراجعة'],
   }.entries) {
     testWidgets('AN EDIT FROM «عروضي» ANSWERED ${arm.key.name}: the form says «${arm.value[0]}», and «عروضي» reads '
@@ -357,7 +357,7 @@ void main() {
       final ListingsCubit cubit = await _fromMyListings(tester, mine: <Listing>[_liveWanted()], api: api, edit: true);
       expect(api.updated, hasLength(1), reason: 'the edit reached the store');
       expect(api.updated.single.contactPhone, _seller, reason: 'the stored number goes back as it was; the form has no field to lose it from');
-      final List<String> sentences = <String>['لم يتغيّر شيء في العرض، فبقي كما كان', 'تم إرسال التعديل للمراجعة', 'تم إرسال عرضك للمراجعة'];
+      final List<String> sentences = <String>['لم يتغيّر شيء في الإعلان، فبقي كما كان', 'تم إرسال التعديل للمراجعة', 'تم إرسال إعلانك للمراجعة'];
       expect(<int>[for (final String s in sentences) find.text(s).evaluate().length],
           <int>[for (final String s in sentences) s == arm.value[0] ? 1 : 0]);
       await tester.pumpAndSettle(const Duration(seconds: 5)); // the toast gone, the form popped

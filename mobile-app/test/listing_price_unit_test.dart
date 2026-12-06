@@ -61,7 +61,7 @@ void main() {
     testWidgets('A SEND THE SERVER REFUSES that way says it on the form, in its own sentence — not the general one', (WidgetTester tester) async {
       // The form would not send it; a stale build, or a client that did, gets the server\'s word and the seller reads what to change.
       const String said = 'السعر لكل ساعة أو يوم أو أسبوع أو شهر للإيجار فقط، اختر السعر لكل وحدة أو الإجمالي';
-      const String general = 'تعذر إرسال العرض، برجاء المحاولة مرة أخرى';
+      const String general = 'تعذر إرسال الإعلان، برجاء المحاولة مرة أخرى';
       final ApiWrites api = await openGoodsForm(tester,
           draft: <String, dynamic>{
             ...placeAndTitleDraft(),

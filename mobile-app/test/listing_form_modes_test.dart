@@ -64,7 +64,7 @@ void main() {
       for (final String old in <String>['تصفية', 'مبادلة', 'إيجار يومي', 'إيجار أسبوعي', 'إيجار شهري', 'إيجار مع مشغّل', 'مطلوب للشراء', 'مطلوب للإيجار']) {
         expect(chip(old), findsNothing, reason: old);
       }
-      expect(find.text('نوع العرض'), findsOneWidget);
+      expect(find.text('نوع الإعلان'), findsOneWidget);
       expect(find.text('للبيع: تعرض ما تملكه للبيع. مطلوب: تبحث عمّن يبيعك ما تحتاجه. هذا الصنف لا يُعرض للإيجار.'), findsOneWidget);
     });
 
@@ -172,7 +172,7 @@ void main() {
       expect(find.byKey(const ValueKey<String>('wanted-buy-only')), findsNothing);
       await nextStep(tester);
       expectMarked(tester, 'wantedKind', 'اختر ما تطلبه: شراء أو استئجار');
-      expect(find.text('الخطوة 1 من 5 — الصنف ونوع العرض'), findsOneWidget);
+      expect(find.text('الخطوة 1 من 5 — الصنف ونوع الإعلان'), findsOneWidget);
       // A way picked on the first type survives a switch to another that is hired (the offer is still one it has).
       await tapKey(tester, 'wanted-kind-wantedRent');
       await tapChip(tester, kListingTypes['excavator']!.label);
@@ -188,7 +188,7 @@ void main() {
       expectMarked(tester, 'type', 'اختر الصنف');
       await tapChip(tester, 'أسمنت');
       await nextStep(tester);
-      expectMarked(tester, 'offer', 'اختر نوع العرض: للبيع أو للإيجار أو مطلوب');
+      expectMarked(tester, 'offer', 'اختر نوع الإعلان: للبيع أو للإيجار أو مطلوب');
       // A type that is hired, «مطلوب» picked and no way of wanting.
       await tapChip(tester, 'معدات');
       await tapChip(tester, 'المعدات الثقيلة');

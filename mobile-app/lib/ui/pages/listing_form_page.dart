@@ -138,7 +138,7 @@ class ListingFormPage extends StatefulWidget {
 
 class _ListingFormPageState extends State<ListingFormPage> {
   static const List<String> _stepTitles = <String>[
-    'الصنف ونوع العرض',
+    'الصنف ونوع الإعلان',
     'المواصفات',
     'الكمية والسعر',
     'الموقع',
@@ -1060,7 +1060,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
     final String uid = _sessionPhone;
     if (uid.isEmpty) {
       setState(() =>
-          _error = 'انتهت جلسة الدخول. سجّل الدخول مرة أخرى لنشر عرضك');
+          _error = 'انتهت جلسة الدخول. سجّل الدخول مرة أخرى لنشر إعلانك');
       return;
     }
 
@@ -1105,7 +1105,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
       // A district the catalogue does not hold for the city, in the site's sentence (rule 3).
       final String said = code == 'unknown_district'
           ? Districts.refusal(_city.trim())
-          : ListingsCubit.failureText(code, otherwise: 'تعذر إرسال العرض، برجاء المحاولة مرة أخرى');
+          : ListingsCubit.failureText(code, otherwise: 'تعذر إرسال الإعلان، برجاء المحاولة مرة أخرى');
       // A refusal that names a field the form draws is marked on that field, like a problem found here (§8.1.6); one that names none, or one the form does not
       // show for this offer, is the banner alone.
       final String? field = code == 'unknown_district' ? ListingFieldIds.place : _formFieldOf(named);
@@ -1127,7 +1127,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
     // state in.
     final ListingsStates done = cubit.state;
     final String said =
-        _isEditing && done is ListingsActionSuccessState ? done.message : 'تم إرسال عرضك للمراجعة';
+        _isEditing && done is ListingsActionSuccessState ? done.message : 'تم إرسال إعلانك للمراجعة';
     await _clearDraft();
     if (!mounted) return;
     showDoneToast(said, context);
@@ -1446,7 +1446,8 @@ class _ListingFormPageState extends State<ListingFormPage> {
       _framed(
         ListingFieldIds.family,
         _question(
-          _label(kFormFamilyLabel, kFormFamilyHint),
+          // The words about the item follow the mode, as the page's title does (goods D1): a wish asks what is wanted.
+          _label(listingFamilyLabel(wanted: _isWanted), listingFamilyHint(wanted: _isWanted)),
           Wrap(
             spacing: 8.w,
             runSpacing: 8.h,
@@ -1509,7 +1510,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
         _framed(
           ListingFieldIds.type,
           _question(
-            _label(kFormTypeLabel, kFormTypeHint),
+            _label(kFormTypeLabel, listingTypeHint(wanted: _isWanted)),
             Wrap(
               spacing: 8.w,
               runSpacing: 8.h,
@@ -2212,7 +2213,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
       SizedBox(height: 18.h),
       // Said before the button, not discovered after it.
       _aligned(_note(
-        'يُراجع فريق مقاولون كل عرض قبل نشره. سيصلك إشعار عند الاعتماد أو '
+        'يُراجع فريق مقاولون كل إعلان قبل نشره. سيصلك إشعار عند الاعتماد أو '
         'الرفض مع السبب، وتجده في «عروضي» على أي حال.',
       )),
     ]);
@@ -2240,5 +2241,5 @@ class _ListingFormPageState extends State<ListingFormPage> {
 
 /// What the form says when its send is tapped while a photo is still uploading ([SitePhotoPicker.onUploadingChanged]).
 abstract final class ListingFormPageWait {
-  static const String text = 'انتظر حتى يكتمل رفع الصور ثم أرسل عرضك للمراجعة';
+  static const String text = 'انتظر حتى يكتمل رفع الصور ثم أرسل إعلانك للمراجعة';
 }

@@ -688,7 +688,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
 
       _push(ListingsActionSuccessState(
         operation: 'publish',
-        message: 'تم إرسال عرضك للمراجعة، وسيظهر في السوق بعد اعتماده',
+        message: 'تم إرسال إعلانك للمراجعة، وسيظهر في السوق بعد اعتماده',
       ));
       return id;
     } catch (e, s) {
@@ -704,7 +704,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
 
   /// What the form says when an edit changed nothing, so the store kept the
   /// status it had — an approval or a refusal (R22-W13-1).
-  static const String unchangedEditText = 'لم يتغيّر شيء في العرض، فبقي كما كان';
+  static const String unchangedEditText = 'لم يتغيّر شيء في الإعلان، فبقي كما كان';
 
   /// The seller's own edit — back into review whenever it changed anything;
   /// the alternative is an approved listing being edited into something nobody

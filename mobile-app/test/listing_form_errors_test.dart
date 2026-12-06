@@ -104,7 +104,7 @@ void main() {
       await nextStep(tester);
       expectMarked(tester, 'group', 'اختر القسم');
       expect(frameBorderOf(tester, 'family'), isNot(_red), reason: 'the family starts on «مواد بناء» and is never wrong');
-      expect(find.text('الخطوة 1 من 5 — الصنف ونوع العرض'), findsOneWidget, reason: 'it stays on the step');
+      expect(find.text('الخطوة 1 من 5 — الصنف ونوع الإعلان'), findsOneWidget, reason: 'it stays on the step');
       expect(_taps, 1, reason: 'one light tap of the phone for the marking');
     });
 
@@ -489,7 +489,7 @@ void main() {
       await _toTheSend(tester, refuse: refusal('offer_not_for_category', 'offerType'));
       await sendForm(tester);
       await frames(tester, 20);
-      expect(find.text('الخطوة 1 من 5 — الصنف ونوع العرض'), findsOneWidget);
+      expect(find.text('الخطوة 1 من 5 — الصنف ونوع الإعلان'), findsOneWidget);
       expectMarked(tester, 'offer', 'هذا النوع من العرض لا يناسب هذه الفئة', banner: false);
       expect(bannerText(tester), 'الخطوة 1: هذا النوع من العرض لا يناسب هذه الفئة');
     });
@@ -570,7 +570,7 @@ void main() {
       expect(stepOffset(tester), greaterThan(0));
     });
 
-    testWidgets('A TYPE opens «نوع العرض» below the screen: the list scrolls down to it', (WidgetTester tester) async {
+    testWidgets('A TYPE opens «نوع الإعلان» below the screen: the list scrolls down to it', (WidgetTester tester) async {
       await openGoodsForm(tester, screen: _short);
       await tapVisible(tester, chip('معدات'));
       await tapVisible(tester, chip('المعدات الثقيلة'));

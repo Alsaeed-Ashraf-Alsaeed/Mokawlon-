@@ -7,7 +7,7 @@ import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 
 // The sentences, written out: an expectation read from the code would agree with whatever the code says.
 const String _cap = 'لديك 10 عروض قيد المراجعة — انتظر اعتمادها قبل إضافة المزيد';
-const String _formGeneral = 'تعذر إرسال العرض، برجاء المحاولة مرة أخرى';
+const String _formGeneral = 'تعذر إرسال الإعلان، برجاء المحاولة مرة أخرى';
 const String _myListingsGeneral = 'تعذر تنفيذ العملية، حاول مرة أخرى';
 
 void main() {
