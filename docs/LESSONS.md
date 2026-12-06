@@ -4734,3 +4734,26 @@ The property form's six text boxes, its two minimums, the property queue's searc
 4. **A length-keeping formatter has no observable place in a list.** `[LatinDigitsFormatter(), CodePointLimit(40)]` and the reverse give the same text for every input (every digit folded is one code point in and one out), so no test can pin the ORDER; the test pins that the fold is still there (a box that loses it is killed), and the order stays a convention written in the comment. Say so in the report instead of claiming the order is held.
 
 5. **The property form's step 5 overflows in the 411-wide face under the test font** (`profile_section.dart:140`, the `Row` inside `ProfileActionButton`: the step's SEND BUTTON, label «إعادة الإرسال للمراجعة», `property_form_page.dart:1184`: 97 px over), which a phone's real font does not: the reviewer rendered step 5 with the real font (Noto Naskh Arabic UI) at 411 x1.0 and x1.3 and at 360 2x, and none of the four faces overflows, so it is the test font only. Every test of that form draws it on the default 800 x 600 surface for that reason (`property_form_numbers_test.dart` says so); a first version in the Small_Phone's face failed all of its tests on that row. A fit claim for those boxes (the counter's place, the box's height) is made from a render in the phone's face, not from this file; its geometry rows only say «under the text, within 24 logical px».
+
+## 2026-12-06 — a column added to a function's RETURNS TABLE moves every pin on its result type, a RETURN QUERY one column short fails for every caller, a required `T | null` field lets tsc find every sender, and a key sent only when set is pinned absent (offrw Batch C, R1: a push about an offer carries the offer's id)
+
+Migration 0537 restates `push_job` with `application_id` as its last column and comments the column; the worker, `PushMessage` and `fcmMessage` carry `applicationId` (sent only when set); the app's push tap passes it, if `isApiId`, so the tray, banner and launch taps open the offers list at that offer over the notifications page. Server + app; database deploy after the push.
+
+1. **A column added to a function's RETURNS TABLE moves every pin on that function's result type, and the old test of the PREVIOUS
+   restatement is one of them.** 0416's test pinned the exact key list and the result type of `push_job`; adding `application_id` made two
+   of its six rows red (proved: the HEAD copy of the 0416 test, run against the new database, failed 2 of 6) while 0294 and 0374, which
+   read columns by name, stayed green. The pins that move in the same commit are the ones that spell the whole row.
+2. **`CREATE FUNCTION ... RETURN QUERY` with one column too few does not return NULL for the missing one: it fails at run time (42804),
+   for every caller.** The mutant «select without n.application_id» therefore kills every consumer of `push_job` (15 of 17 rows of the worker's
+   db suite, 5 of 8 of the new file), which says «the function is called» and nothing about «the offer is answered». The aimed mutant is
+   `NULL::uuid` in that place: it killed exactly the three rows about the offer (two in the new test, one in the worker's db test) and the
+   two «installed text is the last migration's body» rows. Run both, and name which one proves which.
+3. **A `PushMessage` field that is `T | null` and REQUIRED turns every test literal of the message into a tsc error**, which is the point:
+   `tsc --noEmit` lists every sender and fake that builds the message (18 sites here) before a test run does. An optional field would have
+   let a sender forget it, and `undefined` would then have read as «absent» in FCM's data without anyone deciding it.
+4. **A push key that is sent only when set must be pinned absent, not just present**: the row that holds the project notice and the chat
+   message deep-equals FCM's `data` (so a `''` or a `'null'` sent for an absent offer fails), and the mutant that sends `''` killed 6 of 17 rows
+   of the db suite, all of them rows about notices with no offer.
+5. **The app takes the key only if `isApiId`**, as the notice's own id does (`_markTheNoticeRead`): the test row list has eight junk values
+   (blank, a space, a space either end, one hex digit too many, the old short id, words, a path); the mutant that removes the check killed the
+   one row that holds them, and no other.
