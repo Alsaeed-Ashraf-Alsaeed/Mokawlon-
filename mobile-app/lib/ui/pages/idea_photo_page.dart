@@ -25,6 +25,11 @@ import '../widgets/profile/profile_sheets.dart';
 import '../widgets/quotes/step_comment.dart' show isolatedPersonName;
 import 'each_worker_page.dart';
 
+/// Where the request form says its reference photo came from (drawn there as «من …»): «أعمال …» with the contractor's name as
+/// ONE isolate (pathwalk NAME-ISO), so a Latin name keeps its full stop at its own end; null for a photo that names nobody.
+String? ideaInspirationSource(IdeaPhoto photo) =>
+    photo.contractorName.trim().isEmpty ? null : 'أعمال ${isolatedPersonName(photo.contractorName)}';
+
 /// One idea photo, full screen, with the two things a person looking at it
 /// wants next: who built it, and how to get one.
 ///
@@ -174,9 +179,7 @@ class _IdeaPhotoPageState extends State<IdeaPhotoPage> {
         user: me,
         initialServices: _photo.trades.take(3).toList(),
         initialInspiration: <String>[_photo.imageUrl],
-        inspirationSource: _photo.contractorName.trim().isEmpty
-            ? null
-            : 'أعمال ${isolatedPersonName(_photo.contractorName)}',
+        inspirationSource: ideaInspirationSource(_photo),
       );
     } finally {
       if (mounted) setState(() => _requesting = false);
