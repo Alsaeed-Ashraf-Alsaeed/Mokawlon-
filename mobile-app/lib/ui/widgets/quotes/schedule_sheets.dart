@@ -87,7 +87,7 @@ enum ScheduleLengthText {
 /// What the days box holds, and the number of days when it is [ScheduleLengthText.days] (0 otherwise). The reading is goods' (`readFormNumber`, the
 /// whole-number kind, the one reader every number box shares) after the invisible marks a pasted text carries are taken out (`stripBidi`, as every money
 /// box does). It is NOT `readAmountBox`: that one skips a unit word of RIYALS at an end («5 ريال» reads 5), and a days box takes no unit word at all, so
-/// «5 ريال» and «5 يوم» are both named. No `int.parse` and no `toInt` on the typed text: a text of any length is answered, and one above the ceiling is
+/// «5 ريال» and «5 يوم» are both named. The typed text is never parsed into an integer here: a text of any length is answered, and one above the ceiling is
 /// ignored, never a throw.
 ({ScheduleLengthText state, int days}) readScheduleLength(String text) {
   final String clean = stripBidi(text).trim();
