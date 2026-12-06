@@ -1620,6 +1620,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
       _label('عنوان الإعلان', 'سطر واحد يظهر على البطاقة: النوع، أهم ميزة، الحي'),
       SizedBox(height: 8.h),
       CustomField(
+        key: const ValueKey<String>('propertyTitleField'),
         width: double.infinity,
         height: 56.h,
         maxLength: _Limits.title,
@@ -1633,6 +1634,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
       _label('وصف العقار', 'حالة العقار، أهم ما يميزه، وما حوله من خدمات'),
       SizedBox(height: 8.h),
       CustomField(
+        key: const ValueKey<String>('propertyDescriptionField'),
         width: double.infinity,
         height: 130.h,
         maxLines: 6,
@@ -1702,6 +1704,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
         _label('رقم رخصة فال للوساطة العقارية', 'رخصة الوسيط العقاري من الهيئة العامة للعقار'),
         SizedBox(height: 8.h),
         CustomField(
+          key: const ValueKey<String>('falLicenceField'),
           width: double.infinity,
           height: 52.h,
           maxLength: _Limits.licence,
@@ -1719,6 +1722,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
         _label(_offer!.extraLicenceLabel!, _offer!.extraLicenceHint),
         SizedBox(height: 8.h),
         CustomField(
+          key: const ValueKey<String>('extraLicenceField'),
           width: double.infinity,
           height: 52.h,
           maxLength: _Limits.licence,
@@ -1755,6 +1759,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
       if (_hasDisputes) ...<Widget>[
         SizedBox(height: 8.h),
         CustomField(
+          key: const ValueKey<String>('rightsNotesField'),
           width: double.infinity,
           height: 90.h,
           maxLines: 4,
