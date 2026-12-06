@@ -29,7 +29,7 @@ class AdQueueApi {
   /// full page says there may be more.
   static const int pageSize = 50;
 
-  /// I11's note: its route's cap.
+  /// I11's note: its route's cap, in CODE POINTS (the route's `note` maxLength, Ajv, counts code points): the box that writes it ([CodePointLimit] with a [CodePointCounter]) and [decide]'s cut count in the same unit.
   static const int noteMax = 300;
 
   /// I10: the adverts waiting, oldest first, each as the card draws it — the
@@ -76,7 +76,7 @@ class AdQueueApi {
   /// `state_changed` when the row is no longer in it (Q3: nothing is saved, nobody is told). Required, with no default: a caller that forgot
   /// it would compile and overwrite a colleague's decision.
   Future<void> decide(String id, {required bool approve, required String seen, String note = '', int? runDays}) async {
-    final String cut = cutText(note.trim(), noteMax);
+    final String cut = cutTextToCodePoints(note.trim(), noteMax);
     await _client.postJson('/admin/ads/${Uri.encodeComponent(id)}/decision', <String, dynamic>{
       'status': approve ? 'approved' : 'rejected',
       'note': cut.isEmpty ? null : cut,

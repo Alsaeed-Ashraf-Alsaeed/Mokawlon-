@@ -279,7 +279,7 @@ class ComplaintQueueApi {
   /// A page: Q7's default, as the site reads it.
   static const int pageSize = 20;
 
-  /// Q9's note: its route's cap and its column's.
+  /// Q9's note: its route's cap and its column's, in CODE POINTS (the route's `note` maxLength, Ajv, counts code points): the box that writes it ([CodePointLimit] with a [CodePointCounter]) and [decide]'s cut count in the same unit.
   static const int noteMax = 1000;
 
   /// Q7: the open half ([open] true) or the closed half, newest registered
@@ -313,7 +313,7 @@ class ComplaintQueueApi {
   /// `awaitingComplainant` or `appealed`). Required, with no default.
   Future<ComplaintCase> decide(String caseNumber,
       {required ComplaintStatus status, required ComplaintAction action, required String seen, String note = ''}) async {
-    final String cut = cutText(note.trim(), noteMax);
+    final String cut = cutTextToCodePoints(note.trim(), noteMax);
     final Map<String, dynamic> json = await _client.postJson(
         '/admin/complaints/${Uri.encodeComponent(caseNumber)}/decision',
         <String, dynamic>{'status': status.key, 'action': action.key, 'note': cut.isEmpty ? null : cut, 'seenStatus': seen},

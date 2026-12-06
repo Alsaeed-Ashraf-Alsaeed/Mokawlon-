@@ -139,22 +139,22 @@ void main() {
       expect(s.said.last, 'GET /admin/verification?status=pending&limit=20&cursor=next-1');
     });
 
-    test('P5: the verdict on the submission read, the note trimmed and cut at 500 (UTF-16 units, as cutText counts — within the route\'s cap) between characters — none when empty', () async {
+    test('P5: the verdict on the submission read, the note trimmed and cut at 500 CODE POINTS (the route\'s unit: Ajv\'s maxLength) between characters — none when empty', () async {
       final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[])]);
       final VerificationRow row = VerificationRow.fromJson(_row(_a1, submissions: 3));
-      // The family is one character of eight units: at 492 it fits, at 493 it is left out whole.
+      // The family is one character of five code points (eight UTF-16 units): at 495 letters it makes 500 and fits, at 496 it is left out whole.
       const String family = '👨‍👩‍👧';
-      expect(family.length, 8);
+      expect(<int>[family.runes.length, family.length], <int>[5, 8]);
       await s.api.decide(row, approve: true, seen: 'pending');
-      await s.api.decide(row, approve: false, seen: 'pending', note: '  ${'ب' * 492}$family  ');
-      await s.api.decide(row, approve: false, seen: 'pending', note: '${'ب' * 493}$family');
+      await s.api.decide(row, approve: false, seen: 'pending', note: '  ${'ب' * 495}$family  ');
+      await s.api.decide(row, approve: false, seen: 'pending', note: '${'ب' * 496}$family');
       await s.api.decide(row, approve: false, seen: 'pending', note: '   ');
       expect(s.said, List<String>.filled(4, 'POST /admin/verification/$_a1/decision'));
       // Q3: the WHOLE body, `seenStatus` with it (the status the screen drew the request in).
       Map<String, dynamic> body(int i) => jsonDecode(s.requests[i].body) as Map<String, dynamic>;
       expect(body(0), <String, dynamic>{'status': 'verified', 'submissions': 3, 'note': null, 'seenStatus': 'pending'});
-      expect(body(1), <String, dynamic>{'status': 'rejected', 'submissions': 3, 'note': '${'ب' * 492}$family', 'seenStatus': 'pending'});
-      expect(body(2), <String, dynamic>{'status': 'rejected', 'submissions': 3, 'note': 'ب' * 493, 'seenStatus': 'pending'});
+      expect(body(1), <String, dynamic>{'status': 'rejected', 'submissions': 3, 'note': '${'ب' * 495}$family', 'seenStatus': 'pending'});
+      expect(body(2), <String, dynamic>{'status': 'rejected', 'submissions': 3, 'note': 'ب' * 496, 'seenStatus': 'pending'});
       expect(body(3), <String, dynamic>{'status': 'rejected', 'submissions': 3, 'note': null, 'seenStatus': 'pending'});
     });
 

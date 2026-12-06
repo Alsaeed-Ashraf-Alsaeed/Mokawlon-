@@ -29,7 +29,7 @@ class PropertyQueueApi {
   /// page says there may be more.
   static const int pageSize = 50;
 
-  /// G14's note: its route's cap.
+  /// G14's note: its route's cap, in CODE POINTS (the route's `note` maxLength, Ajv, counts code points): the box that writes it ([CodePointLimit] with a [CodePointCounter]) and [decide]'s cut count in the same unit.
   static const int noteMax = 300;
 
   /// G13: the advertisements waiting, oldest first, each as the card draws it,
@@ -112,7 +112,7 @@ class PropertyQueueApi {
   /// it would compile and overwrite a colleague's decision.
   Future<void> decide(String id,
       {required bool approve, required String seen, int runDays = kPropertyDurationDays, String note = ''}) async {
-    final String cut = cutText(note.trim(), noteMax);
+    final String cut = cutTextToCodePoints(note.trim(), noteMax);
     await _client.postJson(
         '/admin/properties/${Uri.encodeComponent(id)}/decision',
         approve

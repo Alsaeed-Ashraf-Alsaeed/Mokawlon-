@@ -120,7 +120,7 @@ void main() {
       expect(ads.last.publisherName, '', reason: 'a publisher I10 names with none is no one, not an error');
     });
 
-    test('I11: the verdict and the note — trimmed, cut between characters within the route\'s 300 (cutText counts UTF-16 units, so it never passes the cap), none when empty', () async {
+    test('I11: the verdict and the note — trimmed, cut between characters within the route\'s 300 CODE POINTS (cutTextToCodePoints, the unit of Ajv\'s maxLength), none when empty', () async {
       final _Server s = _Server(_items(<Map<String, dynamic>>[]));
       await s.api.decide(_ad1, approve: true, seen: 'pending');
       await s.api.decide(_ad1, approve: false, seen: 'pending', note: '  الصورة لا تخص الإعلان  ');
@@ -134,7 +134,7 @@ void main() {
       final List<Object?> bodies = <Object?>[for (final http.Request r in s.requests) jsonDecode(r.body)];
       expect(bodies[0], <String, dynamic>{'status': 'approved', 'note': null, 'seenStatus': 'pending'});
       expect(bodies[1], <String, dynamic>{'status': 'rejected', 'note': 'الصورة لا تخص الإعلان', 'seenStatus': 'pending'});
-      expect((bodies[2]! as Map<String, dynamic>)['note'], '😀' * 150, reason: 'each emoji is two units: the 151st crosses 300');
+      expect((bodies[2]! as Map<String, dynamic>)['note'], '😀' * 300, reason: 'each emoji is one code point, which is what the route counts: the 301st crosses 300, and the cut in UTF-16 units sent only 150');
       expect(bodies[3], <String, dynamic>{'status': 'rejected', 'note': null, 'seenStatus': 'pending'});
       // The run chosen goes with an approval and only with one (item 39): I11 takes `runDays`, 1 to 365, thirty when none.
       expect(bodies[4], <String, dynamic>{'status': 'approved', 'note': null, 'runDays': 60, 'seenStatus': 'pending'});

@@ -313,7 +313,7 @@ void main() {
       expect(app, contains("reporterName: j['reporterName'] is String ? (j['reporterName'] as String).trim() : null,"));
     });
 
-    test('O3: the verdict and the note — trimmed, cut between characters within the route\'s 300, none when empty; no takedown is asked', () async {
+    test('O3: the verdict and the note — trimmed, cut between characters within the route\'s 300 CODE POINTS, none when empty; no takedown is asked', () async {
       final _Server s = _Server(<Map<String, dynamic>>[]);
       await s.api.decide(_r1, resolved: true, seen: 'pending', note: '  تم حذف الرسالة  ');
       await s.api.decide(_r1, resolved: false, seen: 'pending');
@@ -324,7 +324,7 @@ void main() {
       // Q3: the report's status as the card drew it, and NO `takedown` beside it (the server's `same` answer ignores that flag: Q3-a head review N-1).
       expect(bodies[0], <String, dynamic>{'status': 'resolved', 'note': 'تم حذف الرسالة', 'seenStatus': 'pending'});
       expect(bodies[1], <String, dynamic>{'status': 'dismissed', 'note': null, 'seenStatus': 'pending'});
-      expect((bodies[2]! as Map<String, dynamic>)['note'], '😀' * 150, reason: 'each emoji is two units: the 151st crosses 300');
+      expect((bodies[2]! as Map<String, dynamic>)['note'], '😀' * 300, reason: 'each emoji is one code point, which is what the route counts: the 301st crosses 300, and the cut in UTF-16 units sent only 150');
       expect(bodies[3], <String, dynamic>{'status': 'resolved', 'note': null, 'seenStatus': 'pending'});
       expect(<bool>[for (final Object? b in bodies) (b! as Map<String, dynamic>).containsKey('takedown')], <bool>[false, false, false, false]);
       expect(s.requests.every((http.Request r) => r.headers['authorization'] == 'Bearer acc'), isTrue);

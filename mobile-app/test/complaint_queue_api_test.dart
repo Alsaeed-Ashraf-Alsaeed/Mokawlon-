@@ -316,12 +316,12 @@ void main() {
           reason: 'each file\'s address is one the client will sign for');
     });
 
-    test('Q9: the move by the vocabularies\' keys, the note trimmed, cut between characters within 1000, none when empty; the case as the door answers it', () async {
+    test('Q9: the move by the vocabularies\' keys, the note trimmed, cut between characters within 1000 CODE POINTS, none when empty; the case as the door answers it', () async {
       final _Server s = _Server(<Map<String, dynamic>>[]);
       final ComplaintCase got =
           await s.api.decide(_c1, status: ComplaintStatus.awaitingComplainant, action: ComplaintAction.clarificationRequested, seen: 'received', note: '  أرسل صورة الإعلان  ');
       await s.api.decide(_c1, status: ComplaintStatus.inReview, action: ComplaintAction.underStudy, seen: 'awaitingComplainant');
-      await s.api.decide(_c1, status: ComplaintStatus.resolved, action: ComplaintAction.adRemoved, seen: 'inReview', note: '😀' * 501);
+      await s.api.decide(_c1, status: ComplaintStatus.resolved, action: ComplaintAction.adRemoved, seen: 'inReview', note: '😀' * 1001);
       // Q3: a move sends the status the row was DRAWN in, each of the four open ones.
       await s.api.decide(_c1, status: ComplaintStatus.inReview, action: ComplaintAction.underStudy, seen: ComplaintStatus.appealed.key);
       expect(s.said, List<String>.filled(4, 'POST /admin/complaints/$_c1/decision'));
@@ -330,7 +330,7 @@ void main() {
       expect(bodies[1], <String, dynamic>{'status': 'inReview', 'action': 'underStudy', 'note': null, 'seenStatus': 'awaitingComplainant'});
       expect((bodies[2]! as Map<String, dynamic>)['seenStatus'], 'inReview');
       expect(bodies[3], <String, dynamic>{'status': 'inReview', 'action': 'underStudy', 'note': null, 'seenStatus': 'appealed'});
-      expect((bodies[2]! as Map<String, dynamic>)['note'], '😀' * 500, reason: 'each emoji is two units: the 501st crosses 1000');
+      expect((bodies[2]! as Map<String, dynamic>)['note'], '😀' * 1000, reason: 'each emoji is one code point, which is what the route counts: the 1001st crosses 1000, and the cut in UTF-16 units sent only 500');
       expect(<Object>[got.row.status, got.row.lastAction, got.file.resolutionNote],
           <Object>[ComplaintStatus.awaitingComplainant, ComplaintAction.clarificationRequested, 'أرسل صورة الإعلان']);
     });

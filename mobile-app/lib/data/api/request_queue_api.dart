@@ -30,7 +30,7 @@ class RequestQueueApi {
   static const int pageSize = 50;
 
   /// D21's note: the column's own cap (0040), and the site's
-  /// `PROJECT_NOTE_MAX`.
+  /// `PROJECT_NOTE_MAX`, which is also the route's `note` maxLength, in CODE POINTS (the route's `note` maxLength, Ajv, counts code points): the box that writes it ([CodePointLimit] with a [CodePointCounter]) and [decide]'s cut count in the same unit.
   static const int noteMax = 500;
 
   /// D20: the projects waiting, oldest first, each as the card draws it — the
@@ -90,7 +90,7 @@ class RequestQueueApi {
         '/admin/requests/${Uri.encodeComponent(id)}/decision',
         publish
             ? <String, dynamic>{'status': 'open', 'seenStatus': seen}
-            : <String, dynamic>{'status': 'rejected', 'note': cutText(note.trim(), noteMax), 'seenStatus': seen},
+            : <String, dynamic>{'status': 'rejected', 'note': cutTextToCodePoints(note.trim(), noteMax), 'seenStatus': seen},
         auth: true);
   }
 }

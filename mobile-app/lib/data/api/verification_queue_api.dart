@@ -146,7 +146,7 @@ class VerificationQueueApi {
   /// A page of the queue.
   static const int pageSize = 20;
 
-  /// P5's note: its route's cap, and its column's.
+  /// P5's note: its route's cap, and its column's, in CODE POINTS (the route's `note` maxLength, Ajv, counts code points): the box that writes it ([CodePointLimit] with a [CodePointCounter]) and [decide]'s cut count in the same unit.
   static const int noteMax = 500;
 
   /// The removal's note: the takedown routes' bound, and this route's (0531), in CODE POINTS: what the route's schema (`maxLength`, Ajv) counts, and not
@@ -181,7 +181,7 @@ class VerificationQueueApi {
   /// [seen] is the status the screen DREW the request in, as the wire says it ([VerificationTab.wire] of the tab the row stood in):
   /// the server refuses the press when the request is no longer in it. Required, with no default.
   Future<void> decide(VerificationRow row, {required bool approve, required String seen, String note = ''}) async {
-    final String cut = cutText(note.trim(), noteMax);
+    final String cut = cutTextToCodePoints(note.trim(), noteMax);
     await _client.postJson('/admin/verification/${row.accountId}/decision', <String, dynamic>{
       'status': approve ? 'verified' : 'rejected',
       'submissions': row.submissions,

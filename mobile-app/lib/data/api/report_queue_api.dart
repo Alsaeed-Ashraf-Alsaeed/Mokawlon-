@@ -203,7 +203,7 @@ class ReportQueueApi {
   /// A page of a tab: O2's default, as the site reads it.
   static const int pageSize = 20;
 
-  /// O3's note: its route's cap.
+  /// O3's note: its route's cap, in CODE POINTS (the route's `note` maxLength, Ajv, counts code points): the box that writes it ([CodePointLimit] with a [CodePointCounter]) and [decide]'s cut count in the same unit.
   static const int noteMax = 300;
 
   /// O2: the reports in [status], newest filed first. O2 serves the three
@@ -241,7 +241,7 @@ class ReportQueueApi {
   /// report has moved (Q3: nothing is saved, nobody is told). Required, with no default. NEVER send `takedown` with it: the server's `same`
   /// answer ignores the flag (Q3-a head review N-1), so a repeated press that asked for a takedown would answer 200 and take nothing down.
   Future<void> decide(String id, {required bool resolved, required String seen, String note = ''}) async {
-    final String cut = cutText(note.trim(), noteMax);
+    final String cut = cutTextToCodePoints(note.trim(), noteMax);
     await _client.postJson('/admin/reports/${Uri.encodeComponent(id)}/resolve', <String, dynamic>{
       'status': resolved ? ReportStatus.resolved.name : ReportStatus.dismissed.name,
       'note': cut.isEmpty ? null : cut,
