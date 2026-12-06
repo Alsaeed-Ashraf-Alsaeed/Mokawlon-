@@ -448,6 +448,12 @@ num sumOfAmounts(Iterable<num> amounts) {
   return halalas / 100;
 }
 
+/// Whether [a] and [b] are within one riyal of each other (one riyal apart still counts), compared in whole halalas (offrw A2, B4 review F2):
+/// `(a - b).abs() <= 1` on doubles says «differs» for 2.18 and 1.18 (they are 1.0000000000000002 apart) and for 4095.60 and 4096.60, though both
+/// pairs are exactly one riyal apart. Every «within one riyal» the offer card says goes through here, so the one-riyal tolerance (a display
+/// decision, not an enforced one) is the same rule in every place and exact at every size.
+bool amountsWithinOneRiyal(num a, num b) => ((a * 100).round() - (b * 100).round()).abs() <= 100;
+
 /// The platform's cut, as stated in the usage agreement (المادة الثانية) and on
 /// the commission panel: 1% of the value of the deal.
 ///
@@ -886,7 +892,7 @@ class ServiceApplication {
   /// Whether the milestones add up to the stated total, within one riyal.
   /// Said on the card, never enforced — the same call the cost breakdown makes.
   bool get stagedMatchesPrice =>
-      !isStaged || !hasPrice || (stagedTotal - price).abs() <= 1;
+      !isStaged || !hasPrice || amountsWithinOneRiyal(stagedTotal, price);
 
   /// The last move, or null when nobody has haggled.
   QuoteRound? get latestRound => rounds.isEmpty ? null : rounds.last;
@@ -1002,7 +1008,7 @@ class ServiceApplication {
   /// Whether the lines are the split of the price that STANDS, within one riyal: they sum to it. A contractor's own new price
   /// re-splits the parts to it in the same call (0512), so a new offer's lines always do; an older offer's, or one a talk never
   /// re-split, do not.
-  bool get _linesMakeThePrice => hasBreakdown && hasPrice && (breakdownTotal - price).abs() <= 1;
+  bool get _linesMakeThePrice => hasBreakdown && hasPrice && amountsWithinOneRiyal(breakdownTotal, price);
 
   /// Whether the lines still explain the price AS SENT and not the one that stands (offrw B2, M-6; 0501's `filedPrice` beside
   /// the price that stands): a talk moved the price and the lines were not re-split to it, so the cards say «تفصيل السعر كما
@@ -1021,7 +1027,7 @@ class ServiceApplication {
   /// their sum by the door's own rule. Rounding is real, so this is a tolerance rather than an equality, and a *display*
   /// decision.
   bool get breakdownMatchesPrice =>
-      !hasBreakdown || linesPrice <= 0 || (breakdownTotal - linesPrice).abs() <= 1;
+      !hasBreakdown || linesPrice <= 0 || amountsWithinOneRiyal(breakdownTotal, linesPrice);
 
   /// The platform's 1% on this offer, or `0` when it carries no price.
   ///
