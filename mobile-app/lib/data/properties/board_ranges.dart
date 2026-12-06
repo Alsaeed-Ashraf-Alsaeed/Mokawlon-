@@ -71,6 +71,11 @@ class BoardRanges {
   String toString() => 'BoardRanges($query)';
 }
 
+/// Decided by the lead (pathwalk, 6 Dec 2026, under the owner's «use the best» for the words of a refusal): what the filter's area boxes say of a number past [BoardRanges.maxArea]. It is K1's owner-approved range template
+/// («اكتب مبلغًا من 0 إلى N ريال», `kAmountRangeFromZeroSentence`) with the area's noun, this board's own ceiling and the unit «م²». The zero is true: an area of 0 is read
+/// and means no filter ([boardWholeNumber]).
+const String kBoardAreaRangeSentence = 'اكتب مساحة من 0 إلى 10,000,000 م²';
+
 /// The site's rule for a board range: a whole number above zero and within [max], or no filter at
 /// all — never clamped. A zero, a fraction or a number past the bound is what a control could not
 /// have meant, and the site drops it rather than guessing.

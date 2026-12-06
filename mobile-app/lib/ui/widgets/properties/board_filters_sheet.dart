@@ -112,12 +112,18 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
   /// What an AREA box holds: not riyals, so no unit word is read and no grouping is written, but a whole number all the same, read by the shared reader
   /// (`readFormNumber(text, NumberBoxKind.whole)`). [problem] is what the reader names («4,5» a mark, «1.2.3» a second point, «10.5» and «10.000» a fraction);
   /// a lone point has no reading at all and is named as a point. [value] is the number only where there is no problem.
-  ({int? value, NumberTextProblem? problem}) _areaReading(TextEditingController c) {
+  ({int? value, NumberTextProblem? problem, bool over}) _areaReading(TextEditingController c) {
     final FormNumberReading r = readFormNumber(c.text, NumberBoxKind.whole);
-    if (r.problem != null) return (value: null, problem: r.problem);
+    if (r.problem != null) return (value: null, problem: r.problem, over: false);
     final num? n = r.value;
-    if (n == null || !n.isFinite) return (value: null, problem: c.text.trim().isEmpty ? null : NumberTextProblem.point);
-    return (value: n.toInt(), problem: null);
+    if (n == null || !n.isFinite) return (value: null, problem: c.text.trim().isEmpty ? null : NumberTextProblem.point, over: false);
+    if (n > BoardRanges.maxArea) return (value: null, problem: null, over: true);
+    return (value: n.toInt(), problem: null, over: false);
+  }
+
+  bool _areaBoxHeld(TextEditingController c) {
+    final ({int? value, NumberTextProblem? problem, bool over}) r = _areaReading(c);
+    return r.problem != null || r.over;
   }
 
   /// The area the board is asked for: the reader's number through [boardWholeNumber] (a zero is no filter; a number past [BoardRanges.maxArea] is still dropped
@@ -172,7 +178,7 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
   bool get _priceHeld => amountBoxHoldsProblem(_priceReading(_priceMin).state) || amountBoxHoldsProblem(_priceReading(_priceMax).state);
 
   /// The same of the area boxes, and only while the area is shown (a held text in a block that is not there holds nothing shut).
-  bool get _areaHeld => _areaLabel != null && (_areaReading(_areaMin).problem != null || _areaReading(_areaMax).problem != null);
+  bool get _areaHeld => _areaLabel != null && (_areaBoxHeld(_areaMin) || _areaBoxHeld(_areaMax));
 
   bool get _valid => _priceError == null && _areaError == null && !_priceHeld && !_areaHeld;
 
@@ -187,7 +193,9 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
   /// The line under the area row for a HELD area box, in the same shape, labelled «أقل مساحة: » or «أعلى مساحة: »: a fraction in the forms' own words
   /// («{label}: أدخل رقمًا صحيحًا بلا كسور»), a mark or a second point in the shared reader's ([numberBoxSentence]). Null where the box is blank or readable.
   String? _areaLine(String label, TextEditingController c) {
-    final NumberTextProblem? problem = _areaReading(c).problem;
+    final ({int? value, NumberTextProblem? problem, bool over}) r = _areaReading(c);
+    if (r.over) return '$label: $kBoardAreaRangeSentence';
+    final NumberTextProblem? problem = r.problem;
     if (problem == null) return null;
     return problem == NumberTextProblem.fraction ? '$label: أدخل رقمًا صحيحًا بلا كسور' : numberBoxSentence(problem, NumberBoxKind.whole, label: label);
   }
