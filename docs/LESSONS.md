@@ -4573,3 +4573,33 @@ API rows on the offer round (`application_round`) and the one re-split (`quote_a
 5. **Read a numeric(12,2) back as text and the expected text from a literal.** `amount::text` is `0.07`, `19.99`, `100.00`; read through `::float` or a JS number the same
    column would show `0.07` for a stored `0.0700000001` if the column were ever widened. The rows write each expected text out by hand (`'0.07'`), never `a.toFixed(2)`,
    so a mistake in the loop's own expectation cannot agree with the mistake it checks.
+
+## 2026-12-06 — a sum of money belongs in the model in whole halalas because only a COMPARISON shows the double, a source pin that reads nothing is green, and a pin on a fragment misses a tear-off (offrw MONEY B4: every stored offer amount drawn as stored)
+
+51 call lines in 14 offer files draw a stored amount through `priceLabelOf` («1,000.50 ريال»; a whole amount exactly as before); `stagedTotal`, `breakdownTotal` and the price-talk sheet's parts sum add in whole halalas (`sumOfAmounts`); the offer card reads `quoteNow()`.
+
+1. **A sum computed on doubles and then drawn through a halalas label is an EQUIVALENT mutant for display.** `priceLabelOf` rounds to whole halalas before it
+   decides, so 1000.20 + 2000.40 = 3000.6000000000004 still draws «3,000.60 ريال». The double only shows where the sum is COMPARED (`acceptNeedsResplit`:
+   `stagedTotal != price`), so the sum belongs in the model getter (`sumOfAmounts`, whole halalas, one division) and the rows that kill the double are
+   equality rows, not drawing rows. A mutant round that only looks at the screen will call the double harmless and be right about the screen and wrong about the sheet.
+2. **A source pin that cannot read anything is green.** A scan over an empty file list, or over files that came back empty, passes every «never draws X» test.
+   The pin asserts it read every listed file, that each is longer than a stub and holds the replacement call (`priceLabelOf(`), and its allowlist is stale-checked
+   (each entry names a fragment that matches exactly one line, and fails when it matches none), and a self-test shows it fires on planted lines. Allowlist by
+   FRAGMENT of the line, never by line number: numbers decay on the next edit (`cross-file-line-numbers-decay`).
+3. **Classify a call by what its number IS, not by what it is next to.** `formatRiyals(x)` on a stored offer amount rounds away its halalas, so it moves;
+   on a value TYPED in a whole-riyal (K1) box it is whole by construction and moving it changes nothing a person can see, so it stays with its reason
+   in the pin; on a computed value (the platform's commission), whether a «1,000.50» is wanted is the owner's call, not the sweep's.
+   Four classes: (a) stored, move; (b) sum or difference of stored, add in halalas then move; (c) typed in K1, leave; (d) not an offer (plan pages, share text, budget chip), not this lane's.
+4. **A site test that reads a Dart file pins the call, not the words.** Eleven site pins were of the form `toContain("'… ${formatRiyals(x)}'")`, so swapping the
+   function for `priceLabelOf` breaks them although the Arabic did not move. Before attributing a red site pin to a batch, check the string against the base
+   (`git show <base>:<file>`): six pins in `priceTalkWords.test.ts` were already absent from the Dart at the base, left by earlier app batches while the site is paused.
+5. **A heavy step is gated by a script that WAITS, not by a `ps` line you print and then ignore.** A command that prints the running push and goes on is not a gate
+   (the first mutation arms ran beside another lane's push, under a load of 7 to 8; harmless here, but not the rule). `gated.sh` (b4/) polls `^(git push|bash .*pre-push)` and the
+   1-minute load, and only then runs its argument.
+6. **Never leave a line that RUNS a script in the same call that writes it.** A trailing `./arms1.sh &` after the heredoc started a second mutation run on the same
+   tree; killing it by `pkill -f` on the path did not match (`/bin/bash ./arms1.sh` is how a relative start shows in `ps`), the runner was killed mid-arm and left two mutated
+   files behind. Kill by pid, restore by path (`git checkout -- <file>`), confirm `git status --short` is empty, and only then go on. Two mutation runs on one tree lie to each other.
+7. **A killed mutant is only a kill by name.** Print the killers: an arm that is killed by the pin alone proves the pin, not the rows; the rows are proved by the arms
+   the widget and page rows kill without the pin (the log lists both).
+
+8. **A pin that matches a FRAGMENT of an allowed line cannot see a second, stored amount added to that line, nor a tear-off** (`.map(formatRiyals)`). The B4 review planted both (M1, M5): the pin stayed green and rows on screen killed them. A source pin is a tripwire for the obvious case; the rows that read the screen are the guard. Queued (OPEN-ITEMS, Batch A): the three «within one riyal» checks still subtract on doubles (display only), and one card row (lines 1000.20 + 2000.40 under 2,999.60) that kills `breakdownTotal` put back on doubles.
