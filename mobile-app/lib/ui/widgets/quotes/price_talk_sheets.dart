@@ -43,7 +43,7 @@ import '../project_plan/plan_widgets.dart' show formatAmount, formatRiyals;
 import 'offer_door_run.dart';
 import 'offer_standing.dart';
 import 'quote_form.dart'
-    show breakdownDisagrees, breakdownMismatchText, kBreakdownEdit, kBreakdownMismatchTitle, kBreakdownSendAnyway, quoteAmountText;
+    show breakdownDisagrees, breakdownMismatchText, kBreakdownEdit, kBreakdownMismatchTitle, kBreakdownSendAnyway, quoteAmountOpenText, quoteAmountText;
 import 'quote_message_limit.dart' show quoteMessageLength;
 import 'quote_terms.dart' show riyadhToday, stageEndLabel;
 import 'riyal_amount_box.dart' show RiyalAmountFormatter;
@@ -494,7 +494,7 @@ class _AmountList {
         ends = ends ?? List<String>.filled(titles.length, ''),
         endKeys = endKeys ?? List<String>.filled(titles.length, ''),
         controllers = <TextEditingController>[
-          for (final num a in amounts) TextEditingController(text: quoteAmountText(a)),
+          for (final num a in amounts) TextEditingController(text: quoteAmountOpenText(a)),
         ];
 
   /// The list's name in keys: `stages` or `parts` (`priceSheetStagesSum`, `priceSheetAutoParts` …).

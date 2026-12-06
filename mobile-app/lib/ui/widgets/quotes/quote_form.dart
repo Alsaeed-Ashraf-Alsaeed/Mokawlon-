@@ -376,8 +376,24 @@ num quoteAmountOf(String text) {
   return digits.isEmpty ? 0 : int.parse(digits);
 }
 
-/// A whole number of riyals as the fields show it, grouped («150,000»); '' for 0.
+/// A whole number of riyals the APP COMPUTED, as the fields show it, grouped («150,000»); '' for 0. For a value the app itself worked out in whole riyals
+/// (the sum of the parts, a «وزّع تلقائيًا» share). It ROUNDS: never for an amount that was stored, which has halalas the person never typed ([quoteAmountOpenText]).
 String quoteAmountText(num v) => v > 0 ? groupDigits(v.round()) : '';
+
+/// What a box of whole riyals (K1) opens on for an amount that was STORED (an offer's milestone or part, a draft's number): a whole amount as the fields show it
+/// («4,500»), and an amount with halalas WITH them, grouped, two decimals («4,500.40», «0.40»), so the box reads it, names it («اكتب المبلغ بالريال الكامل بلا
+/// كسور مثل 4500») and the send stays off until the person types whole riyals. A stored amount is never rounded into a box: a number nobody typed would be filed
+/// (the owner, 4 Dec 2026: a box that cannot read a price keeps it, says so, does not send, and never guesses). '' for an amount of no halalas at all.
+///
+/// Whether there are halalas is decided in whole halalas, `(v * 100).round()`, as the server stores them (`numeric(12,2)`): 4500.004 is 450000 halalas, a whole
+/// 4,500, and `v != v.round()` on the double would call it a fraction and name a box that holds nothing the server keeps.
+String quoteAmountOpenText(num v) {
+  final int halalas = (v * 100).round();
+  if (halalas <= 0) return '';
+  final String riyals = groupDigits(halalas ~/ 100);
+  final int fraction = halalas % 100;
+  return fraction == 0 ? riyals : '$riyals.${fraction.toString().padLeft(2, '0')}';
+}
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // The sheet
@@ -465,7 +481,7 @@ class _AmountBox {
 class _LineRow {
   _LineRow(this.id, String label, num amount)
       : label = TextEditingController(text: label),
-        amount = TextEditingController(text: quoteAmountText(amount));
+        amount = TextEditingController(text: quoteAmountOpenText(amount));
   final String id;
   final TextEditingController label;
   final TextEditingController amount;
@@ -479,7 +495,7 @@ class _StageRow {
   _StageRow(ProposedStage s)
       : stage = s,
         title = TextEditingController(text: s.title),
-        amount = TextEditingController(text: quoteAmountText(s.amount));
+        amount = TextEditingController(text: quoteAmountOpenText(s.amount));
   ProposedStage stage;
   final TextEditingController title;
   final TextEditingController amount;
@@ -535,7 +551,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
   /// Every field from [v], the rows built again.
   void _take(QuoteSheetValues v) {
     _message.text = v.message;
-    _total.text = quoteAmountText(v.total);
+    _total.text = quoteAmountOpenText(v.total);
     _warranty.text = v.warranty;
     _mode = v.mode;
     _startsOn = v.startsOn;
