@@ -207,7 +207,7 @@ void main() {
     test('a contractor the customer blocked: S8 whole (its first sentence, then where to lift the block, no full stop at the end), in an alert, the row kept', () {
       final InviteRefusal r = of(409, 'conflict', 'invitation_blocked');
       expect(<Object>[r.sentence, r.alert, r.dropsRow],
-          <Object>['لا يمكنك دعوة حساب حظرته. ألغِ الحظر أولًا من: حسابي\u00A0←\u00A0الإعدادات\u00A0←\u00A0الحسابات المحظورة', true, false]);
+          <Object>['لا يمكنك دعوة حساب حظرته. ألغِ الحظر أولًا من: حسابي\u00A0← الإعدادات\u00A0← الحسابات المحظورة', true, false]);
     });
 
     test('an offer his block ended, after the block was lifted: S9, in an alert, the row kept; the door\'s own «quote_blocked» says the same', () {
@@ -369,7 +369,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
       expect(find.byType(AlertDialog), findsOneWidget);
-      expect(find.text('لا يمكنك دعوة حساب حظرته. ألغِ الحظر أولًا من: حسابي\u00A0←\u00A0الإعدادات\u00A0←\u00A0الحسابات المحظورة'), findsOneWidget);
+      expect(find.text('لا يمكنك دعوة حساب حظرته. ألغِ الحظر أولًا من: حسابي\u00A0← الإعدادات\u00A0← الحسابات المحظورة'), findsOneWidget);
       await tester.tap(find.text('حسنًا'));
       for (int i = 0; i < 5; i++) {
         await tester.pump(const Duration(milliseconds: 100));

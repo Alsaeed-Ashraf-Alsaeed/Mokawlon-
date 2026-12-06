@@ -22,7 +22,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _phone = '+966552160053';
 
-const String _forContractor = 'أضف صور أعمالك السابقة من: حسابي\u00A0←\u00A0ملفي الشخصي\u00A0←\u00A0أعمالي و مشاريعي السابقة، لتظهر هنا لكل العملاء.';
+const String _forContractor = 'أضف صور أعمالك السابقة من: حسابي\u00A0← ملفي الشخصي\u00A0← أعمالي و مشاريعي السابقة، لتظهر هنا لكل العملاء.';
 const String _forEveryoneElse = 'سيظهر هنا معرض أعمال المقاولين فور نشرها.';
 const String _title = 'لا توجد أعمال منشورة بعد';
 
@@ -78,7 +78,7 @@ void main() {
   }
 
   test('THE PATH IS THE THREE LABELS A CONTRACTOR TAPS, in order', () {
-    expect(kMyWorkPath, 'حسابي\u00A0←\u00A0ملفي الشخصي\u00A0←\u00A0أعمالي و مشاريعي السابقة');
+    expect(kMyWorkPath, 'حسابي\u00A0← ملفي الشخصي\u00A0← أعمالي و مشاريعي السابقة');
     expect(_forContractor, 'أضف صور أعمالك السابقة من: $kMyWorkPath، لتظهر هنا لكل العملاء.');
   });
 

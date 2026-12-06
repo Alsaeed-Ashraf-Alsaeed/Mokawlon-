@@ -101,9 +101,9 @@ void main() {
     // The three labels of the path are constants, and the path is composed from them, in this order.
     expect(code, contains("const String kProfileTabTitle = 'حسابي';"));
     expect(code, contains("const String kSettingsTitle = 'الإعدادات';"));
-    expect(code, contains(r"const String kBlockedListPath = '$kProfileTabTitle\u00A0←\u00A0$kSettingsTitle\u00A0←\u00A0$kBlockedAccountsTitle';"));
+    expect(code, contains(r"const String kBlockedListPath = '$kProfileTabTitle\u00A0← $kSettingsTitle\u00A0← $kBlockedAccountsTitle';"));
     expect(code, contains("const String kMyWorkTitle = 'أعمالي و مشاريعي السابقة';"));
-    expect(code, contains(r"const String kMyWorkPath = '$kProfileTabTitle\u00A0←\u00A0$kMyProfileTitle\u00A0←\u00A0$kMyWorkTitle';"));
+    expect(code, contains(r"const String kMyWorkPath = '$kProfileTabTitle\u00A0← $kMyProfileTitle\u00A0← $kMyWorkTitle';"));
     // The tab's label is the same constant (a rename of the tab reaches the sentence), and so is the blocked page's bar, and the
     // welcome notice's page of «حسابي» (N2: it drew the word on its own).
     String codeOf(String path) =>

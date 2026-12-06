@@ -407,7 +407,7 @@ void main() {
     testWidgets('THE BLOCK DIALOG says where the list is by its true path, built from the one constant (pwR5-A2, item 44)', (WidgetTester tester) async {
       // The path is three real labels (حسابي → الإعدادات → الحسابات المحظورة): the old sentence sent people to a «صفحة» «داخل حسابي»
       // that is not on «حسابي», which was the wrong pick this test is written against.
-      expect(kBlockedListPath, 'حسابي\u00A0←\u00A0الإعدادات\u00A0←\u00A0الحسابات المحظورة');
+      expect(kBlockedListPath, 'حسابي\u00A0← الإعدادات\u00A0← الحسابات المحظورة');
       await menu(tester, content: const ContentRef(ContentRefKind.property, _advert));
       await choose(tester, 'حظر هذا الحساب');
       final Finder sentence = find.descendant(of: find.byType(AlertDialog), matching: find.textContaining('يمكنك إلغاء الحظر'));
@@ -415,7 +415,7 @@ void main() {
       final String said = tester.widget<Text>(sentence).data!;
       expect(said, 'لن تظهر لك إعلاناته أو طلباته أو رسائله بعد الآن. يمكنك إلغاء الحظر في أي وقت من: $kBlockedListPath.',
           reason: 'the dialog is pinned to the constant');
-      expect(said, endsWith('من: حسابي\u00A0←\u00A0الإعدادات\u00A0←\u00A0الحسابات المحظورة.'), reason: 'and the constant is the words the owner approved');
+      expect(said, endsWith('من: حسابي\u00A0← الإعدادات\u00A0← الحسابات المحظورة.'), reason: 'and the constant is the words the owner approved');
       expect(said, isNot(contains('صفحة')));
       expect(said, isNot(contains('داخل حسابي')));
       expect(said, isNot(contains('"')));

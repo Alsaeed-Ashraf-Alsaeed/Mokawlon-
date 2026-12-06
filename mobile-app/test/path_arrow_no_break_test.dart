@@ -2,28 +2,27 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// pwR5-L8 (the block review's N-1; offrw's R11): a path «حسابي ← الإعدادات ← الحسابات المحظورة» never breaks a line beside an arrow. The two
+// pwR5-L8 (the block review's N-1; offrw's R11): a path «حسابي ← الإعدادات ← الحسابات المحظورة» never begins a line with an arrow, and never cuts a word. The two
 // constants that hold a path (`kBlockedListPath`, `kMyWorkPath`) joined their three labels with «←» between plain spaces, so in a narrow box or at a large
-// text size a line could end in «… الإعدادات ←» or begin with «← الحسابات المحظورة», which reads as a path cut in two. Each space beside an arrow is now
-// U+00A0 NO-BREAK SPACE (not U+2060 WORD JOINER: a joiner beside an ordinary space still leaves the break after the space). A line may still break INSIDE a
-// label of two words («الحسابات المحظورة»); only the breaks at an arrow are gone.
+// text size a line could end in «… الإعدادات ←» or begin with «← الحسابات المحظورة», which reads as a path cut in two. The space BEFORE each arrow is now
+// U+00A0 NO-BREAK SPACE and the one after it stays plain (the lead's call, pwR5-L8): the arrow stays with the label it follows, so a line may END with the
+// arrow (it points on to the next line) and never BEGINS with one. Both sides glued (the first build) made «حسابي ← الإعدادات ← الحسابات» one piece, 349 wide
+// at text ×2.0 in the phone's face, which the block confirmation's box (315 on a 411 dp phone, 264 on a 360 dp one) cut mid-word («الحسابا» / «ت المحظورة»).
 //
 // WHAT IT HOLDS:
-//  1. THE TEXT: each arrow of each constant has U+00A0 on both sides and no plain space touches it (the character, not only the layout).
+//  1. THE TEXT: each arrow of each constant has U+00A0 before it and a plain space after it (the character, not only the layout).
 //  2. THE LAYOUT: the two constants and the four sentences that carry one (the apply sheet's line, the invite sheet's line, the block confirmation's
 //     sentence and the idea gallery's empty state, the last two read from the widgets that draw them) are laid out with a `TextPainter` (right to left)
-//     at every width from 120 to 411 logical pixels, in two faces, at text ×1.0 and ×2.0; no line begins or ends with «←» once the edge spaces (plain,
+//     at every width from 120 to 411 logical pixels, in two faces, at text ×1.0 and ×2.0; no line begins with «←» once the edge spaces (plain,
 //     no-break, word joiner, direction marks) are trimmed, in any box that can hold the widest piece with no break opportunity in it (see THE LIMIT).
-//     The control arm lays out the old plain-space path and finds the broken lines.
+//     The control arm lays out the old plain-space path and finds a line that begins with the arrow.
 //  3. THE RENDER: the block confirmation and the gallery's empty state, as a contractor sees them, at 411 and 360 wide, text ×1.0 and ×2.0, with no
-//     overflow, no missed tap, and, in a box that holds that piece, no drawn line that begins or ends with the arrow. With `R5L8_PNG_DIR` set, each frame is
+//     overflow, no missed tap, a box that holds every piece (so no word is cut), and no drawn line that begins with the arrow. With `R5L8_PNG_DIR` set, each frame is
 //     written there as a PNG, and one line of facts per frame (its box, its widest piece, its lines) to `lines.txt` (no golden is compared).
 //
-// THE LIMIT, measured (the lead's decision, written here so the next reader does not take the glue for more than it is): the no-break spaces make
-// «حسابي ← الإعدادات ← الحسابات» ONE piece, with no break opportunity in it. In a box narrower than that piece the engine breaks it at a character, wherever
-// the line is full: «الحسابات» is split in two, and the cut can fall beside an arrow too (in the sweep, at about one width in five below the piece's width).
-// In the phone's face the piece is 175 wide at ×1.0 (every box fits) and 349 at ×2.0: the block confirmation's box is 315 on a 411 dp phone and 264 on a
-// 360 dp one, so at the largest text size that sentence's path is cut mid-word there. The gallery's empty state holds its piece at both sizes.
+// THE LIMIT, measured: the glue adds only the arrow to the label before it («الإعدادات ←»), so the widest piece with no break opportunity stays a word and
+// an arrow, and every box in the render holds it at ×1.0 and ×2.0. In a box narrower than a piece the engine breaks it at a character, wherever the line is
+// full (no text can stop that); the sweep names those widths apart, and the render refuses a frame whose box is narrower than its widest piece.
 // Every word expected is written out here, never read from the code, except the two sentences that no constant holds.
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -37,7 +36,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/blocked_remote.dart';
 import 'package:real_state/data/api/content_ref.dart';
 import 'package:real_state/data/api/ideas_reads.dart';
-import 'package:real_state/data/api/reports_api.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/content_report_model.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
@@ -47,7 +45,6 @@ import 'package:real_state/ui/pages/idea_gallery_page.dart';
 import 'package:real_state/ui/pages/profile_page.dart'
     show kBlockedListPath, kMyWorkPath;
 import 'package:real_state/ui/widgets/moderation/moderation_menu.dart';
-import 'package:real_state/ui/widgets/moderation/report_sheet.dart';
 import 'package:real_state/ui/widgets/quotes/offer_door_run.dart';
 import 'package:real_state/ui/widgets/request/invite_to_bid_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -58,10 +55,9 @@ const String _mine = '01a0c1d2-0000-7000-8000-0000000000c9';
 const String _poster = '01a0c1d2-0000-7000-8000-0000000000a1';
 
 /// The owner's two paths, written out: every arrow between two U+00A0, the spaces inside a label plain.
-const String _blockedPath =
-    'حسابي\u00A0←\u00A0الإعدادات\u00A0←\u00A0الحسابات المحظورة';
+const String _blockedPath = 'حسابي\u00A0← الإعدادات\u00A0← الحسابات المحظورة';
 const String _workPath =
-    'حسابي\u00A0←\u00A0ملفي الشخصي\u00A0←\u00A0أعمالي و مشاريعي السابقة';
+    'حسابي\u00A0← ملفي الشخصي\u00A0← أعمالي و مشاريعي السابقة';
 
 /// The old shape (plain spaces), the wrong pick the sweep is written against.
 const String _oldBlockedPath = 'حسابي ← الإعدادات ← الحسابات المحظورة';
@@ -103,7 +99,7 @@ List<String> _linesFrom(
 
 bool _edgeArrow(String line) {
   final String t = _trimEdges(line);
-  return t.startsWith('←') || t.endsWith('←');
+  return t.startsWith('←');
 }
 
 /// The width of the widest piece of [text] that has no break opportunity in it: the stretch between two plain spaces. Every no-break space joins a hop of
@@ -124,10 +120,10 @@ double _widestPiece(String text,
   return widest;
 }
 
-/// One line of [text] that begins or ends with «←» at [width].
+/// One line of [text] that begins with «←» at [width].
 typedef _Broken = ({int width, bool ends, String line});
 
-/// Every width from 120 to 411 logical pixels (steps of 1) at which a line of [text] begins or ends with «←».
+/// Every width from 120 to 411 logical pixels (steps of 1) at which a line of [text] begins with «←» (a line that ends with it is allowed: it points on).
 List<_Broken> _brokenAtArrow(String text,
     {required String? face, required double scale}) {
   final List<_Broken> bad = <_Broken>[];
@@ -146,7 +142,6 @@ List<_Broken> _brokenAtArrow(String text,
         reason: 'width $w, ×$scale: the lines read are the whole text');
     for (final String line in lines) {
       final String t = _trimEdges(line);
-      if (t.endsWith('←')) bad.add((width: w, ends: true, line: line));
       if (t.startsWith('←')) bad.add((width: w, ends: false, line: line));
     }
     p.dispose();
@@ -174,7 +169,7 @@ List<_Broken> _brokenAtArrow(String text,
   return (stranded: stranded, emergency: emergency);
 }
 
-/// Fails, naming the first widths, if a line of [text] begins or ends with the arrow in any box that can hold its widest unbreakable piece.
+/// Fails, naming the first widths, if a line of [text] begins with the arrow in any box that can hold its widest unbreakable piece.
 void _noneStranded(String text) {
   final List<String> stranded = _sweep(text).stranded;
   expect(stranded.length, 0,
@@ -276,7 +271,7 @@ void main() {
   });
 
   group(
-      'THE TEXT: every arrow of both paths has a no-break space on each side, and no plain space touches it',
+      'THE TEXT: every arrow of both paths has a no-break space before it and a plain space after it',
       () {
     void joined(String path, {required String label}) {
       final List<int> runes = path.runes.toList();
@@ -289,28 +284,26 @@ void main() {
         expect(runes[i - 1], 0x00A0,
             reason:
                 '$label: the character before the arrow at $i is U+00A0, not a plain space');
-        expect(runes[i + 1], 0x00A0,
+        expect(runes[i + 1], 0x0020,
             reason:
-                '$label: the character after the arrow at $i is U+00A0, not a plain space');
+                '$label: the character after the arrow at $i is a plain space, so a line may break after the arrow and the hop is not one piece');
       }
       expect(runes, isNot(contains(0x2060)),
           reason:
               '$label holds no word joiner: it would leave the break after a plain space');
       expect(path.contains(' ←'), isFalse,
           reason: '$label: no plain space before an arrow');
-      expect(path.contains('← '), isFalse,
-          reason: '$label: no plain space after an arrow');
     }
 
     test(
-        'kBlockedListPath is «حسابي ← الإعدادات ← الحسابات المحظورة» with U+00A0 beside both arrows',
+        'kBlockedListPath is «حسابي ← الإعدادات ← الحسابات المحظورة» with U+00A0 before each arrow',
         () {
       expect(kBlockedListPath, _blockedPath);
       joined(kBlockedListPath, label: 'kBlockedListPath');
     });
 
     test(
-        'kMyWorkPath is «حسابي ← ملفي الشخصي ← أعمالي و مشاريعي السابقة» with U+00A0 beside both arrows',
+        'kMyWorkPath is «حسابي ← ملفي الشخصي ← أعمالي و مشاريعي السابقة» with U+00A0 before each arrow',
         () {
       expect(kMyWorkPath, _workPath);
       joined(kMyWorkPath, label: 'kMyWorkPath');
@@ -334,27 +327,25 @@ void main() {
   });
 
   group(
-      'THE LAYOUT: no line begins or ends with «←», at every width from 120 to 411, in two faces, at text ×1.0 and ×2.0',
+      'THE LAYOUT: no line begins with «←», at every width from 120 to 411, in two faces, at text ×1.0 and ×2.0',
       () {
     test(
-        'THE CONTROL: the old plain-space paths DO break beside an arrow, in boxes that hold every piece, and the no-break ones do not (the sweep reads real lines)',
+        'THE CONTROL: the old plain-space paths DO begin a line with an arrow, in boxes that hold every piece, and the glued ones do not (the sweep reads real lines)',
         () {
       for (final (String old, String now) in <(String, String)>[
         (_oldBlockedPath, _blockedPath),
         (_oldWorkPath, _workPath)
       ]) {
         final List<String> broken = _sweep(old).stranded;
-        expect(broken.where((String b) => b.contains('ENDS')), isNotEmpty,
-            reason:
-                'the old shape ended a line with the arrow somewhere in the sweep, or the sweep sees nothing');
         expect(broken.where((String b) => b.contains('BEGINS')), isNotEmpty,
-            reason: 'and began a line with it somewhere');
+            reason:
+                'the old shape began a line with the arrow somewhere in the sweep, or the sweep sees nothing');
         _noneStranded(now);
       }
     });
 
     test(
-        'THE LIMIT, measured: a box narrower than the widest glued piece («حسابي ← الإعدادات ← الحسابات») is broken at a character by the engine, and the sweep names those widths apart',
+        'THE LIMIT, measured: the glue adds only an arrow to a piece, so the widest piece stays short; gluing both sides would make one long piece (cut mid-word at ×2.0)',
         () {
       // Holds the sweep honest: the pieces are the ones the text really has, so «wide enough» is not a number picked to make the sweep pass.
       final double widest = _widestPiece(kBlockedListPath,
@@ -363,9 +354,17 @@ void main() {
       final double plain = _widestPiece(_oldBlockedPath,
           style: const TextStyle(fontSize: 14, fontFamily: _repoFace),
           scaler: TextScaler.noScaling);
-      expect(widest, greaterThan(plain * 1.5),
+      expect(widest, lessThan(plain * 1.5),
           reason:
-              'the glue made one long piece of what were three short ones ($widest vs $plain)');
+              'the glue added only the arrow to a piece ($widest vs $plain)');
+      final String bothSides = kBlockedListPath.replaceAll('← ', '←\u00A0');
+      expect(
+          _widestPiece(bothSides,
+              style: const TextStyle(fontSize: 14, fontFamily: _repoFace),
+              scaler: TextScaler.noScaling),
+          greaterThan(plain * 1.5),
+          reason:
+              'CONTROL: no-break spaces on both sides make one long piece of what were three short ones');
       expect(
           _widestPiece(kBlockedListPath,
               style: const TextStyle(fontSize: 14, fontFamily: _repoFace),
@@ -438,15 +437,15 @@ void main() {
       if (line.isNotEmpty) lines.add(line.toString());
       return (
         lines: lines,
-        box: (paragraph.constraints as BoxConstraints).maxWidth,
+        box: paragraph.constraints.maxWidth,
         piece: _widestPiece(text,
             style: (paragraph.text as TextSpan).style,
             scaler: paragraph.textScaler),
       );
     }
 
-    /// What the drawn sentence must be, whole, and the frame it is drawn in. A line that begins or ends with the arrow is refused in a box that holds the widest
-    /// piece (the glue's claim); in a narrower one the engine breaks that piece where the line is full, which no text can stop, so the lines are only written down.
+    /// What the drawn sentence must be, whole, and the frame it is drawn in: the box holds the widest piece (so the engine never cuts a word), and no drawn
+    /// line begins with the arrow.
     Future<void> look(WidgetTester tester, Finder sentence, GlobalKey boundary,
         String name, String expected) async {
       final String said = tester.widget<Text>(sentence).data!;
@@ -466,11 +465,11 @@ void main() {
           reason:
               'CONTROL: the sentence wraps here, so a break could have fallen at an arrow: ${d.lines}');
       expect(d.lines.join(), said);
-      if (d.box >= d.piece) {
-        expect(d.lines.where(_edgeArrow), isEmpty,
-            reason:
-                'drawn lines, none may begin or end with the arrow: ${d.lines}');
-      }
+      expect(d.box, greaterThanOrEqualTo(d.piece),
+          reason:
+              'the box holds the widest piece, so no word is cut: ${d.lines}');
+      expect(d.lines.where(_edgeArrow), isEmpty,
+          reason: 'drawn lines, none may begin with the arrow: ${d.lines}');
       await shoot(tester, boundary, '$name.png');
       expect(said, expected);
       // The sentence's own sweep, from the widget that drew it (not retyped).
@@ -520,7 +519,7 @@ void main() {
             BlocProvider<UsersCubit>.value(
               value: users,
               child: Scaffold(
-                appBar: AppBar(actions: <Widget>[
+                appBar: AppBar(actions: const <Widget>[
                   ModerationMenu(
                       authorPhone: '',
                       authorId: _poster,
