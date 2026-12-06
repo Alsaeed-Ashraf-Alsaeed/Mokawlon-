@@ -176,8 +176,9 @@ void main() {
     testWidgets('DRAWN: the publisher\'s wait «بانتظار تأكيد …» holds the name once', (WidgetTester tester) async {
       final _Store store = _Store()..thread = ThreadDeal(deal: _deal());
       await _pumpStrip(tester, store, _latin);
-      _holds(_drawn(tester, find.descendant(of: find.byKey(const ValueKey<String>('dealWaitingLine')), matching: find.byType(Text))));
-      expect(find.text('بانتظار تأكيد \u2068Al Waha Contracting & Maintenance Est.\u2069 لأخذ العقار'), findsOneWidget);
+      final Finder wait = find.text('بانتظار تأكيد \u2068Al Waha Contracting & Maintenance Est.\u2069 لأخذ العقار');
+      expect(wait, findsOneWidget);
+      _holds(_drawn(tester, wait));
     });
 
     testWidgets('DRAWN: a confirmed deal\'s «قيّم …» and the rating sheet it opens hold the name once each (never nested)',
