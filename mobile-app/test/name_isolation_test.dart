@@ -40,6 +40,7 @@ import 'package:real_state/ui/pages/project_milestones_page.dart';
 import 'package:real_state/ui/widgets/applications_section.dart';
 import 'package:real_state/ui/widgets/milestones/milestone_chat_cards.dart';
 import 'package:real_state/ui/widgets/milestones/milestone_sheets.dart';
+import 'package:real_state/ui/widgets/reviews/review_widgets.dart' show CustomerReviewSheet, ReviewComposerSheet, ReviewReplySheet;
 
 const String _fsi = '\u2068';
 const String _pdi = '\u2069';
@@ -488,6 +489,21 @@ final List<_Line> _lines = <_Line>[
   _Line('page: their removal asks me', (String w) => 'طلب حذف هذه المرحلة من $w',
       (WidgetTester t, String n) => _pageText(t, n, _pageOf(<Map<String, dynamic>>[_pm('m1', ask: _pAsk('remove'))]),
           () => find.textContaining('طلب حذف هذه المرحلة من'))),
+  // ---- offrw N2: the rating boxes' titles (review_widgets.dart), through the real boxes. The chat's «قيّم …» button isolates the name (A1): the box it opens says it the same way.
+  _Line('rating box: the customer\'s box names the contractor', (String w) => 'قيّم $w', (WidgetTester t, String n) async {
+    await _pumpAlone(t, ReviewComposerSheet(contractorName: n, raterPhone: '', raterName: '', raterImageUrl: '', projectDate: ''));
+    return _textAt(t, _k('rating-box-title'));
+  }),
+  _Line('rating box: the contractor\'s box names the customer (no name: «قيّم العميل», bare)',
+      (String w) => w.isEmpty ? 'قيّم العميل' : 'قيّم $w', (WidgetTester t, String n) async {
+    await _pumpAlone(t, CustomerReviewSheet(raterName: '', customerName: n));
+    return _textAt(t, _k('rating-box-title'));
+  }),
+  _Line('rating box: the reply box names the rater (no name: «عميل», bare)',
+      (String w) => 'ردك على تقييم ${w.isEmpty ? 'عميل' : w}', (WidgetTester t, String n) async {
+    await _pumpAlone(t, ReviewReplySheet(review: RateModel(rateAdderPhone: _customer, date: '2026-12-01', rate: 4, raterName: n)));
+    return _textAt(t, find.textContaining('ردك على تقييم'));
+  }),
 ];
 
 

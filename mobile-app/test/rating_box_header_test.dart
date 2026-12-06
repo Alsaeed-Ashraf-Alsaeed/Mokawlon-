@@ -45,8 +45,8 @@ String _said(WidgetTester tester, Finder f) => tester.widget<Text>(f).data!;
 
 void main() {
   test('THE WORDS: the title is «قيّم <name>», «قيّم العميل» where no name is known, and the two purposes are the two sides\' own lines', () {
-    expect(rateCustomerBoxTitle('مستخدم 1'), 'قيّم مستخدم 1');
-    expect(rateCustomerBoxTitle('  سلطان  '), 'قيّم سلطان', reason: 'trimmed, as a name on a title is');
+    expect(rateCustomerBoxTitle('مستخدم 1'), 'قيّم \u2068مستخدم 1\u2069', reason: 'the name as ONE isolate (offrw N2)');
+    expect(rateCustomerBoxTitle('  سلطان  '), 'قيّم \u2068سلطان\u2069', reason: 'trimmed, as a name on a title is');
     expect(rateCustomerBoxTitle(''), kRateCustomerTitle);
     expect(rateCustomerBoxTitle('   '), kRateCustomerTitle, reason: 'a name of spaces is no name');
     expect(kRateCustomerTitle, 'قيّم العميل');
@@ -57,7 +57,7 @@ void main() {
   group('«قيّم العميل» — the contractor\'s box', () {
     testWidgets('names the customer, says what the rating is for, and names the project in the chip', (WidgetTester tester) async {
       await _open(tester, const CustomerReviewSheet(raterName: 'مقاول', customerName: 'مستخدم 1', projectSummary: _project));
-      expect(_said(tester, _title), 'قيّم مستخدم 1');
+      expect(_said(tester, _title), 'قيّم \u2068مستخدم 1\u2069');
       expect(_said(tester, _purpose), kRateCustomerPurpose);
       expect(find.descendant(of: _chip, matching: find.text(_project)), findsOneWidget);
       expect(find.byType(RatingBoxHeader), findsOneWidget);
@@ -73,7 +73,7 @@ void main() {
     testWidgets('CONTROL: with no project to name there is no chip, and nothing else is missing', (WidgetTester tester) async {
       await _open(tester, const CustomerReviewSheet(raterName: 'مقاول', customerName: 'مستخدم 1'));
       expect(_chip, findsNothing);
-      expect(_said(tester, _title), 'قيّم مستخدم 1');
+      expect(_said(tester, _title), 'قيّم \u2068مستخدم 1\u2069');
       expect(_said(tester, _purpose), kRateCustomerPurpose);
       expect(find.text(kRateCustomerSend), findsOneWidget, reason: 'CONTROL: the rest of the box is there');
     });
@@ -114,7 +114,7 @@ void main() {
           tester,
           const ReviewComposerSheet(
               contractorName: 'مؤسسة البناء', raterPhone: '', raterName: 'عميل', raterImageUrl: '', projectDate: '', projectSummary: _project));
-      expect(_said(tester, _title), 'قيّم مؤسسة البناء');
+      expect(_said(tester, _title), 'قيّم \u2068مؤسسة البناء\u2069');
       expect(_said(tester, _purpose), kRateContractorPurpose);
       expect(find.descendant(of: _chip, matching: find.text(_project)), findsOneWidget);
       expect(find.byType(RatingBoxHeader), findsOneWidget);
@@ -124,7 +124,7 @@ void main() {
       await _open(tester,
           const ReviewComposerSheet(contractorName: 'مؤسسة البناء', raterPhone: '', raterName: 'عميل', raterImageUrl: '', projectDate: ''));
       expect(_chip, findsNothing);
-      expect(_said(tester, _title), 'قيّم مؤسسة البناء');
+      expect(_said(tester, _title), 'قيّم \u2068مؤسسة البناء\u2069');
     });
   });
 

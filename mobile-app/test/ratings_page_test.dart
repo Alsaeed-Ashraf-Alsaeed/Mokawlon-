@@ -244,7 +244,7 @@ void main() {
     expect(find.byKey(const ValueKey<String>('review-thread-line')), findsOneWidget, reason: 'the property, answered already');
     await tester.tap(find.text('رد على التقييم').first);
     await tester.pumpAndSettle();
-    expect(find.text('ردك على تقييم ناصر'), findsOneWidget);
+    expect(find.text('ردك على تقييم \u2068ناصر\u2069'), findsOneWidget);
     await tester.enterText(find.byType(TextField), '  شكرًا على الثقة  ');
     await tester.tap(find.text('نشر الرد'));
     await tester.pumpAndSettle();

@@ -349,7 +349,7 @@ void main() {
 
     await openBox('contractor', name: 'سلطان', label: 'ترميم حمامين');
     expect(find.byType(CustomerReviewSheet), findsOneWidget);
-    expect(title(), 'قيّم سلطان');
+    expect(title(), 'قيّم \u2068سلطان\u2069');
     expect(chip('ترميم حمامين'), findsOneWidget);
     await tester.pump(const Duration(seconds: 6));
 
@@ -360,7 +360,7 @@ void main() {
 
     await openBox('customer', name: 'سلطان', label: 'ترميم حمامين');
     expect(find.byType(ReviewComposerSheet), findsOneWidget);
-    expect(title(), 'قيّم مقاول', reason: 'the customer\'s box names the contractor, as it did');
+    expect(title(), 'قيّم \u2068مقاول\u2069', reason: 'the customer\'s box names the contractor, as it did');
     expect(chip('ترميم حمامين'), findsOneWidget, reason: 'and now the project, as the other doors\' customer boxes do');
     await tester.pump(const Duration(seconds: 6));
   });

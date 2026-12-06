@@ -1062,7 +1062,7 @@ void main() {
     expect(find.byType(ReviewComposerSheet), findsNothing);
     // The box says who is rated and which project, from what the room holds: the other side's name (the chat's own header) and the
     // project's title, as the customer's box carries them.
-    expect(tester.widget<Text>(find.byKey(const ValueKey<String>('rating-box-title'))).data, 'قيّم $_name');
+    expect(tester.widget<Text>(find.byKey(const ValueKey<String>('rating-box-title'))).data, 'قيّم $_nameIso');
     expect(tester.widget<Text>(find.byKey(const ValueKey<String>('rating-box-purpose'))).data, kRateCustomerPurpose);
     expect(find.descendant(of: find.byKey(const ValueKey<String>('rating-box-project')), matching: find.text('ترميم مطبخ كامل')), findsOneWidget);
     final int reads = plans.said.where((String w) => w == 'page $_chat').length;

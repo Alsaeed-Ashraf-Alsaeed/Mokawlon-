@@ -130,7 +130,7 @@ void main() {
     await _open(tester);
     expect(find.byType(ReviewComposerSheet), findsOneWidget);
     expect(find.byType(CustomerReviewSheet), findsNothing);
-    expect(find.text('قيّم مقاول'), findsOneWidget, reason: 'the box is titled by the contractor it rates');
+    expect(find.text('قيّم \u2068مقاول\u2069'), findsOneWidget, reason: 'the box is titled by the contractor it rates');
     expect(find.text('تقييم تفصيلي (اختياري)'), findsOneWidget);
     for (final String label in _contractorFour) {
       expect(find.text(label), findsOneWidget, reason: label);

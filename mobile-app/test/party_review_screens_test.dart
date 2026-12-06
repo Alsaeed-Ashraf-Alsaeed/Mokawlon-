@@ -182,7 +182,7 @@ void main() {
       (WidgetTester tester) async {
     await _pump(tester, _Cubit(_Quotes(<ServiceApplication>[_quote()]), _Party()), _project('completed', poster: 'سلطان'));
     await _openSheet(tester);
-    expect(tester.widget<Text>(find.byKey(const ValueKey<String>('rating-box-title'))).data, 'قيّم سلطان');
+    expect(tester.widget<Text>(find.byKey(const ValueKey<String>('rating-box-title'))).data, 'قيّم \u2068سلطان\u2069');
     expect(tester.widget<Text>(find.byKey(const ValueKey<String>('rating-box-purpose'))).data, kRateCustomerPurpose);
     expect(find.descendant(of: find.byKey(const ValueKey<String>('rating-box-project')), matching: find.text('ترميم مطبخ')), findsOneWidget,
         reason: 'the project\'s label, as the customer\'s box draws it');

@@ -14,6 +14,7 @@ import '../../../data/text_cut.dart';
 import '../../../styles/app_theme.dart';
 import '../moderation/moderation_menu.dart';
 import '../home/remote_image.dart';
+import '../quotes/step_comment.dart' show isolatedPersonName;
 import 'review_words_limit.dart';
 import 'package:real_state/data/riyadh_time.dart';
 
@@ -800,10 +801,22 @@ const String kRateContractorPurpose = 'تقييمك يساعد غيرك على �
 const String kRateCustomerPurpose = 'تقييمك يساعد المقاولين الآخرين على معرفة العميل';
 
 /// The contractor's box's title: «قيّم <the customer's name>», or [kRateCustomerTitle] when the name is not known. The customer's box
-/// names the contractor the same way (`قيّم ${contractorName}`). The name is the project's own poster name, with no read of its own.
+/// names the contractor the same way ([rateContractorBoxTitle]). The name is the project's own poster name, with no read of its own, and it is said
+/// as ONE isolate (offrw N2): the caller hands the RAW name, here, so a Latin name that ends in a full stop reads in its own order.
 String rateCustomerBoxTitle(String customerName) {
   final String name = customerName.trim();
-  return name.isEmpty ? kRateCustomerTitle : 'قيّم $name';
+  return name.isEmpty ? kRateCustomerTitle : 'قيّم ${isolatedPersonName(name)}';
+}
+
+/// The customer's box's title: «قيّم <the contractor's name>», the contractor's name as ONE isolate (offrw N2), trimmed, and nothing at all for a name
+/// that is empty (the title is then «قيّم », as it was). The caller hands the RAW name, the way the chat's own button (`chatRateLabel`) does.
+String rateContractorBoxTitle(String contractorName) => 'قيّم ${isolatedPersonName(contractorName)}';
+
+/// The reply box's title: «ردك على تقييم <the rater>», the rater's name as ONE isolate (offrw N2); a rating that names nobody says [RateModel.displayName]'s
+/// own word for it, bare: there is no name to isolate.
+String ratingReplyTitle(RateModel review) {
+  final String named = isolatedPersonName(review.raterName);
+  return 'ردك على تقييم ${named.isEmpty ? review.displayName : named}';
 }
 
 /// The head of both project boxes, one widget so the two cannot drift (the owner, 24 Nov 2026, fix 14: the contractor's box
@@ -1251,7 +1264,7 @@ class _ReviewComposerSheetState extends State<ReviewComposerSheet> with SendsFro
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
                   RatingBoxHeader(
-                    title: 'قيّم ${widget.contractorName}',
+                    title: rateContractorBoxTitle(widget.contractorName),
                     purpose: kRateContractorPurpose,
                     projectSummary: widget.projectSummary,
                   ),
@@ -1417,7 +1430,7 @@ class _ReviewReplySheetState extends State<ReviewReplySheet> with SendsFromBox<R
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
                   Text(
-                    'ردك على تقييم ${widget.review.displayName}',
+                    ratingReplyTitle(widget.review),
                     textAlign: TextAlign.center,
                     style: AppTheme.title,
                   ),
