@@ -100,6 +100,14 @@ Future<void> _holdsTheSentence(WidgetTester tester, SpecFieldInput q) async {
   await tester.pump();
   expect(tester.widget<TextField>(box).controller!.text, '45');
   expect(_sentenceOf(q), findsNothing, reason: 'a whole number says nothing');
+  // The box KEEPS a mark it cannot read and names it, in every form (goods E12: the box that dropped the comma and said 45 is gone): «4,5» stays «4,5», and the sentence under it is the mark's, never the fraction one.
+  await tester.enterText(box, '4,5');
+  await tester.pump();
+  expect(tester.widget<TextField>(box).controller!.text, '4,5', reason: '«4,5» is kept, never 45');
+  final Finder marks = find.byKey(ValueKey<String>('spec-marks-${q.field.key}'));
+  expect(marks, findsOneWidget);
+  expect(tester.widget<Text>(marks).data, '${q.field.label}: اكتب رقمًا صحيحًا بلا فاصلة أو مسافة مثل 4500');
+  expect(_sentenceOf(q), findsNothing, reason: 'the mark\'s sentence, not the fraction one');
   expect(tester.takeException(), isNull);
 }
 

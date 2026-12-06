@@ -4,8 +4,8 @@
 //
 // THE NUMBER BOXES KEEP WHAT THEY CANNOT READ AND NAME IT (goods IN-4; PLAN-IN4 §1b, decisions R62, R65, R66). The integer, decimal and «ريال» boxes are `SpecFieldInput`'s, shared by the goods, property and project
 // forms. A comma, a thousands mark, a space or a second point was dropped or refused AT THE KEY, without a word, and the next digit landed after the gap: typed «4,5» was 45, typed «1.2.3» was «1.23», and a «ريال»
-// question's «10.000» was read as ten riyals. With `sendsFraction: true` (the goods form: R66, the form that REFUSES what the box names) the box now keeps the text as it is typed, READS a clean grouping («10,000»,
-// «4 500») and names everything else under itself; with `sendsFraction: false` (property, project, request) it is the box it was, byte for byte.
+// question's «10.000» was read as ten riyals. The box now keeps the text as it is typed, READS a clean grouping («10,000», «4 500») and names everything else under itself, in every form (goods IN-4 R66; the property
+// and project forms moved in pwR5-PROPNUM-A and E10, and the box that dropped the marks is gone: goods E12).
 //
 // Every expectation is written out by hand: the box text, the sentence (its key and its words) and the answer with its type. TYPED is one edit per character at the end of what the box holds NOW (a keyboard
 // commits a key against the box's own value, a refused key included); PASTED is one edit with the whole text. Driven in the phone's face (411 x 914 at 2.625).
@@ -37,7 +37,7 @@ _Row _r(String input, {String? typed, String? pasted, String? key, String? words
 Finder _sentenceOf(SpecField f, String key) => find.byKey(ValueKey<String>('spec-$key-${f.key}'));
 Finder get _field => find.byType(TextField);
 
-Future<List<dynamic>> _pump(WidgetTester tester, SpecField field, {dynamic value, bool? sendsFraction = true, bool alreadyMarked = false}) async {
+Future<List<dynamic>> _pump(WidgetTester tester, SpecField field, {dynamic value, bool alreadyMarked = false}) async {
   final List<dynamic> emitted = <dynamic>[];
   tester.view.physicalSize = const Size(411 * 2.625, 914 * 2.625);
   tester.view.devicePixelRatio = 2.625;
@@ -47,9 +47,7 @@ Future<List<dynamic>> _pump(WidgetTester tester, SpecField field, {dynamic value
     builder: (BuildContext context, Widget? _) => MaterialApp(
       home: Scaffold(
         body: SingleChildScrollView(
-          child: sendsFraction == null
-              ? SpecFieldInput(key: UniqueKey(), field: field, value: value, onChanged: emitted.add, alreadyMarked: alreadyMarked)
-              : SpecFieldInput(key: UniqueKey(), field: field, value: value, onChanged: emitted.add, sendsFraction: sendsFraction, alreadyMarked: alreadyMarked),
+          child: SpecFieldInput(key: UniqueKey(), field: field, value: value, onChanged: emitted.add, sendsFraction: true, alreadyMarked: alreadyMarked),
         ),
       ),
     ),
@@ -147,7 +145,7 @@ void main() {
   tearDown(() => WidgetController.hitTestWarningShouldBeFatal = false);
 
   // ---------------------------------------------------------------------------------------------------------------- the integer box, goods
-  _rowsOf('S1 THE INTEGER BOX (goods, sendsFraction true): a clean grouping is READ; anything else with a mark is kept and named', _hours, <_Row>[
+  _rowsOf('S1 THE INTEGER BOX (a whole-number question): a clean grouping is READ; anything else with a mark is kept and named', _hours, <_Row>[
     _r('4,5', key: 'marks', words: _s2, answer: '4,5'),
     _r('4٬5', key: 'marks', words: _s2, answer: '4٬5'),
     _r('4،5', key: 'marks', words: _s2, answer: '4،5'),
@@ -210,6 +208,8 @@ void main() {
     _r('4,5', key: 'marks', words: _s1, answer: '4,5'),
     _r('10,00', key: 'marks', words: _s1, answer: '10,00'),
     _r('1.000.000', key: 'marks', words: _s3, answer: '1.000.000'),
+    // The one row the box that dropped the marks held alone (its S4): a point-and-comma tail has no reading, so it is kept and named by the mark's sentence, never cut to «1.234».
+    _r('1.234,5', key: 'marks', words: _s1, answer: '1.234,5'),
     _r('10,000', answer: 10000),
     _r('10،000', answer: 10000),
     _r('10 000', answer: 10000),
@@ -218,48 +218,6 @@ void main() {
     _r('10.5', answer: 10.5),
     _r('1.2345', typed: '1.234', pasted: '', key: 'marks', words: _s5, answer: '1.234'),
   ]);
-
-  // ---------------------------------------------------------------------------------------------------------------- the box as it was (R66)
-  group('S4 A FORM THAT DOES NOT REFUSE WHAT THE BOX NAMES (sendsFraction false, or left out: property, project, request) HAS THE BOX AS IT WAS, byte for byte', () {
-    // (input, box typed, box pasted, answer): what a property or request form is handed today. No sentence is ever drawn but the integer box's fraction one.
-    final List<({SpecField f, String input, String typed, String pasted, Object? answer})> rows = <({SpecField f, String input, String typed, String pasted, Object? answer})>[
-      (f: _hours, input: '4,5', typed: '45', pasted: '45', answer: 45),
-      (f: _hours, input: '4 500', typed: '4500', pasted: '4500', answer: 4500),
-      (f: _hours, input: '4،500', typed: '4500', pasted: '', answer: 4500),
-      (f: _hours, input: '1.2.3', typed: '1.23', pasted: '', answer: null),
-      (f: _tons, input: '4,5', typed: '45', pasted: '45', answer: 45),
-      (f: _tons, input: '4 500', typed: '4500', pasted: '4500', answer: 4500),
-      (f: _tons, input: '1.2.3', typed: '1.23', pasted: '', answer: 1.23),
-      (f: _tons, input: '2.500', typed: '2.500', pasted: '2.500', answer: 2.5),
-      (f: _tons, input: '4،500', typed: '4500', pasted: '', answer: 4500),
-      (f: _deposit, input: '10.000', typed: '10.000', pasted: '10.000', answer: 10.0),
-      (f: _deposit, input: '4,5', typed: '45', pasted: '45', answer: 45),
-      (f: _deposit, input: '1.234,5', typed: '1.234', pasted: '', answer: 1.234),
-    ];
-    for (final bool? sends in <bool?>[false, null]) {
-      for (final row in rows) {
-        for (final bool typed in <bool>[true, false]) {
-          testWidgets('${sends == null ? 'DEFAULT' : 'false'}: ${typed ? 'TYPED' : 'PASTED'} «${row.input}» in ${row.f.key}', (WidgetTester tester) async {
-            final List<dynamic> out = await _pump(tester, row.f, sendsFraction: sends);
-            if (typed) {
-              await _type(tester, row.input);
-            } else {
-              await _paste(tester, row.input);
-            }
-            final String box = typed ? row.typed : row.pasted;
-            expect(_text(tester), box, reason: 'the box');
-            expect(_sentenceOf(row.f, 'marks'), findsNothing, reason: 'the box as it was draws no «marks» sentence');
-            if (box.isEmpty) {
-              expect(out, isEmpty);
-            } else {
-              expect(_last(out), row.answer, reason: 'the answer');
-              expect(_last(out).runtimeType, row.answer.runtimeType, reason: 'the answer\'s type');
-            }
-          });
-        }
-      }
-    }
-  });
 
   // ---------------------------------------------------------------------------------------------------------------- one sentence, and the box keeps its place
   group('S5 ONE SENTENCE UNDER A QUESTION: the form\'s own mark hides the box\'s (R48), and the box keeps its place in the tree', () {
