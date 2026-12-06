@@ -73,7 +73,6 @@ const PORTS = {
   quote_materials:       'QuoteMaterials',
   quote_vat:             'QuoteVat',
   party_role:            'RoundBy',
-  stage_status:          'StageStatus',
   review_criterion:      'ReviewCriterion',
   moderation_status:     'PropertyStatus',
   property_deal_status:  'PropertyDealStatus',
@@ -233,7 +232,15 @@ describe('the deliberate divergences, so they are decisions and not drift', () =
     const invented = ['request_photo_kind', 'saved_kind', 'device_platform', 'outbox_status', 'upload_kind', 'notification_place',
       'property_deal_state'];
     const external = ['registry_outcome', 'complaint_actor', 'otp_channel', 'notification_target'];
-    const accounted = new Set([...Object.keys(PORTS), ...invented, ...external]);
+    // `stage_status` (0015) is the payment plan's stage lifecycle. Its Dart enum, `StageStatus`, left with the plan's app code
+    // (pathwalk D3; owner, 27 Nov 2026: «the payemnt plan remove it»); the type stays with the plan's kept rows (erase nothing,
+    // 17 Sep), and its order is held above. Retired, so it is not a port: a Dart enum of that name coming back is a port again.
+    const retired = { stage_status: 'StageStatus' };
+    for (const [pgName, dartName] of Object.entries(retired)) {
+      assert.ok(pgEnums.has(pgName), `${pgName} is kept with the plan's rows`);
+      assert.ok(!DART.has(dartName), `${dartName} is back in mobile-app/lib: put ${pgName} back in PORTS`);
+    }
+    const accounted = new Set([...Object.keys(PORTS), ...invented, ...external, ...Object.keys(retired)]);
     const orphans = [...pgEnums.keys()].filter((n) => !accounted.has(n));
     assert.deepEqual(orphans, [],
       `these enums have no stated source: ${orphans.join(', ')}`);

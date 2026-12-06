@@ -43,26 +43,24 @@ void main() {
     ]);
   });
 
-  test('THE CUSTOMER\'S BOX is opened by the offers page, the contractor\'s profile, the chat and the finished plan', () {
+  test('THE CUSTOMER\'S BOX is opened by the offers page, the contractor\'s profile and the chat (the finished payment plan\'s door left with the plan, owner 27 Nov 2026)', () {
     expect(_holding('ReviewComposerSheet('), <String>[
       'lib/ui/pages/chat_room_page.dart',
       'lib/ui/pages/each_worker_page.dart',
       'lib/ui/widgets/applications_section.dart',
-      'lib/ui/widgets/project_plan/plan_widgets.dart',
       'lib/ui/widgets/reviews/review_widgets.dart',
     ]);
   });
 
-  test('THE CONTRACTOR\'S BOX is opened by the hired quote\'s card, the chat and the finished plan', () {
+  test('THE CONTRACTOR\'S BOX is opened by the hired quote\'s card and the chat (the finished payment plan\'s door left with the plan)', () {
     expect(_holding('CustomerReviewSheet('), <String>[
       'lib/ui/pages/chat_room_page.dart',
       'lib/ui/widgets/applications_section.dart',
-      'lib/ui/widgets/project_plan/plan_widgets.dart',
       'lib/ui/widgets/reviews/review_widgets.dart',
     ]);
   });
 
-  test('«قيّم المقاول» is ONE sentence: the hired quote\'s card writes it as a literal (the site reads that literal), the plan\'s card by the constant', () {
+  test('«قيّم المقاول» is ONE sentence: the hired quote\'s card writes it as a literal (the site reads that literal), equal to the constant', () {
     expect(kRateContractorTitle, 'قيّم المقاول');
     expect(File('lib/ui/widgets/applications_section.dart').readAsStringSync(), contains("'$kRateContractorTitle',"));
   });

@@ -9,8 +9,8 @@ import 'package:flutter/painting.dart';
 
 import '../api/signed_reads.dart';
 
-/// A milestone's private photograph, drawn from the API's own address for it (E1's
-/// `/api/v1/requests/…/plan/stages/…/photos/N`).
+/// A private photograph, drawn from the API's own address for it (a chat message's,
+/// `/api/v1/chats/…/messages/…/photo`, J-3).
 ///
 /// The signed store address the API redirects to lapses in five minutes and is new at every
 /// signing, so this keeps none. It asks [SignedReads] for one only when the picture LOADS, and it

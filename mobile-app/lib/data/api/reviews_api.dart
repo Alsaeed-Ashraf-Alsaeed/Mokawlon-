@@ -63,7 +63,7 @@ class ReviewsApi implements ProjectReviews, ContractorReviews, PartyReviews, Pos
   }
 
   /// F4: the stars, and the text when there is any — nobody named; the door finds the other party
-  /// and tells them (0271), as the plan page's rating (`ApiPlanStore.rate`) does.
+  /// and tells them (0271).
   @override
   Future<void> reviewParty(AskedService project, RateModel review) async {
     if (project.apiId.isEmpty) throw StateError('لم يعد هذا المشروع متاحًا');

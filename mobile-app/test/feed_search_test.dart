@@ -1,7 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
-import 'package:real_state/data/models/project_plan_model.dart';
-import 'package:real_state/ui/widgets/project_plan/plan_share.dart';
 
 AskedService _request({
   String details = 'بناء فيلا دورين',
@@ -51,85 +49,6 @@ void main() {
 
     test('ignores surrounding whitespace in the query', () {
       expect(_request().matchesQuery('  فيلا  '), isTrue);
-    });
-  });
-
-  group('planAsText', () {
-    ProjectPlan plan() => ProjectPlan(
-          contractorPhone: '+966500000001',
-          contractorName: 'مؤسسة البناء',
-          acceptedByContractor: true,
-          stages: <ProjectStage>[
-            ProjectStage(
-              id: 's1',
-              title: 'الأساسات',
-              amount: 50000,
-              status: StageStatus.paid,
-            ),
-            ProjectStage(
-              id: 's2',
-              title: 'العظم',
-              amount: 150000,
-              status: StageStatus.approved,
-              note: 'بانتظار الصرف',
-            ),
-          ],
-        );
-
-    test('carries every stage with its amount and status', () {
-      final String text = planAsText(plan());
-      expect(text, contains('الأساسات'));
-      expect(text, contains('50,000 ريال'));
-      expect(text, contains('العظم'));
-      expect(text, contains('150,000 ريال'));
-      expect(text, contains(StageStatus.paid.label));
-    });
-
-    test('carries the totals a reader actually asks about', () {
-      final String text = planAsText(plan());
-      expect(text, contains('الإجمالي: 200,000 ريال'));
-      expect(text, contains('المسدد: 50,000 ريال'));
-      expect(text, contains('مستحق للسداد: 150,000 ريال'));
-    });
-
-    test('includes a stage note when there is one', () {
-      expect(planAsText(plan()), contains('بانتظار الصرف'));
-    });
-
-    test('says what the document is not', () {
-      // Pasted into a group chat, a payment schedule could easily be read as a
-      // payment instrument. No money moves through this app.
-      expect(planAsText(plan()), contains('وليس مستند دفع'));
-    });
-
-    test('reports the contractor acceptance state honestly', () {
-      expect(planAsText(plan()), contains('موافقة المقاول: تمت'));
-
-      final ProjectPlan unaccepted = ProjectPlan(
-        contractorPhone: '+966500000001',
-        contractorName: 'مقاول',
-        stages: <ProjectStage>[
-          ProjectStage(id: 's1', title: 'مرحلة', amount: 10),
-        ],
-      );
-      expect(planAsText(unaccepted), contains('موافقة المقاول: لم تتم بعد'));
-    });
-
-    test('an optional project title is included only when given', () {
-      expect(planAsText(plan(), projectTitle: 'فيلا العليا'),
-          contains('فيلا العليا'));
-      expect(planAsText(plan(), projectTitle: '   '), isNot(contains('   \n')));
-    });
-
-    test('an empty plan still produces readable text', () {
-      final ProjectPlan empty = ProjectPlan(
-        contractorPhone: '+966500000001',
-        contractorName: 'مقاول',
-        stages: <ProjectStage>[],
-      );
-      final String text = planAsText(empty);
-      expect(text, contains('الإجمالي: 0 ريال'));
-      expect(text, isNot(contains('مستحق للسداد')));
     });
   });
 }

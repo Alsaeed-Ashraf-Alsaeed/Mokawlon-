@@ -148,11 +148,6 @@ extension PickedPhotos on List<PickedPhoto> {
 /// A seam, so a test can stand in for the store.
 abstract class PhotoUploads {
   Future<PickedPhoto> uploadPublicImage(File file);
-
-  /// A milestone's evidence photograph (E-3b): on the API a PRIVATE upload
-  /// (`stage_evidence`), served only to the schedule's two parties, so it comes
-  /// back with an upload id and no address — [PickedPhoto.preview] draws it.
-  Future<PickedPhoto> uploadEvidence(File file);
 }
 
 /// The types U1 signs for a public image (0295). Anything else is refused here,
@@ -208,26 +203,20 @@ class ApiPhotoUploads implements PhotoUploads {
     return PickedPhoto(url: up.url, uploadId: up.id);
   }
 
+  /// A contractor's verification document (V1): private, one size, under the
+  /// private kinds' refusals ([_private]) — the photograph of a registration is the last file whose
+  /// camera coordinates should travel. Answers the upload id P1 names.
+  Future<String> uploadVerificationDocument(File file) => _private(file, _uploads.uploadVerificationDocument);
+
+  /// A chat photograph (J-3): private, one size, under the private kinds' refusals — a photo sent in a
+  /// conversation keeps no camera coordinates either. Answers the upload id J5 takes.
+  Future<String> uploadChatImage(File file) => _private(file, _uploads.uploadChatImage);
+
   /// The full size alone — a private object has no smaller rungs, and a signed
   /// address is fetched whole — under the same refusals as a public image: the
   /// original never goes (an original the platform could not re-encode still
   /// carries what the camera wrote into it, the coordinates included), nor a
   /// type U1 does not sign, nor a file past its ceiling.
-  @override
-  Future<PickedPhoto> uploadEvidence(File file) async {
-    final String id = await _private(file, _uploads.uploadEvidence);
-    return PickedPhoto(url: '', uploadId: id, preview: file.path);
-  }
-
-  /// A contractor's verification document (V1): private, one size, under the
-  /// evidence's refusals — the photograph of a registration is the last file whose
-  /// camera coordinates should travel. Answers the upload id P1 names.
-  Future<String> uploadVerificationDocument(File file) => _private(file, _uploads.uploadVerificationDocument);
-
-  /// A chat photograph (J-3): private, one size, under the evidence's refusals — a photo sent in a
-  /// conversation keeps no camera coordinates either. Answers the upload id J5 takes.
-  Future<String> uploadChatImage(File file) => _private(file, _uploads.uploadChatImage);
-
   Future<String> _private(File file, Future<String> Function({required String contentType, required Uint8List bytes}) send) async {
     final String tag = '${DateTime.now().microsecondsSinceEpoch}_${_random.nextInt(1 << 32).toRadixString(16)}';
     final CompressedImage full = await _compressor.fullOnly(file, workTag: tag);

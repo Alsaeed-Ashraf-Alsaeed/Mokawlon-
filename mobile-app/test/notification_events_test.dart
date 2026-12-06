@@ -69,33 +69,6 @@ void main() {
       customerName: 'سارة',
       customerPhone: customer,
     ),
-    'planProposed': NotificationEvents.planProposed(
-      isFirstDraft: true,
-      customerPhone: customer,
-      serviceDate: serviceDate,
-    ),
-    'planAccepted': NotificationEvents.planAccepted(
-      contractorName: 'أحمد',
-      contractorPhone: contractor,
-      customerPhone: customer,
-      serviceDate: serviceDate,
-    ),
-    'stageSubmitted': NotificationEvents.stageSubmitted(
-      stageTitle: 'الأساسات والقواعد',
-      contractorPhone: contractor,
-      customerPhone: customer,
-      serviceDate: serviceDate,
-    ),
-    'stageApproved': NotificationEvents.stageApproved(
-      stageTitle: 'الأساسات والقواعد',
-      customerPhone: customer,
-      serviceDate: serviceDate,
-    ),
-    'stagePaid': NotificationEvents.stagePaid(
-      stageTitle: 'الأساسات والقواعد',
-      customerPhone: customer,
-      serviceDate: serviceDate,
-    ),
     'projectRating': NotificationEvents.projectRating(
       raterName: 'العميل',
       raterPhone: customer,
@@ -190,7 +163,6 @@ void main() {
         'goodInterest',
         'applicationFiled',
         'applicationApproved',
-        'stageSubmitted',
       ]) {
         final NotificationEvent event = catalogue[name]!;
         final NotificationTargetPath? path =

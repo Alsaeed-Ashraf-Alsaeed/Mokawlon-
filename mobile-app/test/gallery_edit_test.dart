@@ -70,8 +70,6 @@ class _Uploads implements PhotoUploads {
     return _p('n$n');
   }
 
-  @override
-  Future<PickedPhoto> uploadEvidence(File file) => throw UnimplementedError();
 }
 
 PortfolioEntry _project(List<PickedPhoto> gallery) => PortfolioEntry(

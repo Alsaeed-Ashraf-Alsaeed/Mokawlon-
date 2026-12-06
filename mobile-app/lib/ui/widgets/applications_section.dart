@@ -225,7 +225,7 @@ UserModel contractorCardOf(ServiceApplication application) => UserModel.fromJson
 
 /// A one-line label for a project's chats: its details on one line, at most 80 characters and an
 /// ellipsis, never half an emoji ([cutText]). The project's one line wherever one is named: a chat's header, the rating boxes'
-/// chip, the payment schedule's door into them (`plan_entry_card.dart`).
+/// chip.
 String projectLabelOf(String serviceDetails) {
   final String raw = serviceDetails.trim().replaceAll(RegExp(r'\s+'), ' ');
   return raw.length <= 80 ? raw : '${cutText(raw, 80)}...';

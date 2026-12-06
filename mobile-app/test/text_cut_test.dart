@@ -8,7 +8,6 @@
 import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/models/idea_model.dart';
-import 'package:real_state/data/models/project_plan_model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/data/notifications/notification_events.dart';
 import 'package:real_state/data/text_cut.dart';
@@ -110,9 +109,7 @@ void main() {
       expect(_whole(UsersCubit.excerptOf('${'ع' * 59}😀 بعده', max: 60)), isTrue);
     });
 
-    test("a project stage's note and a quote round's note (280), read from their documents", () {
-      final String stage = ProjectStage.fromJson(<String, dynamic>{'title': 'الأساسات', 'note': '${'ن' * 279}😀'}).note;
-      expect(stage, 'ن' * 279);
+    test("a quote round's note (280), read from its document", () {
       // price talks (owner 18 Nov): a round's message is counted in CODE POINTS, as the round door counts it (0489's
       // round_note_long): 279 letters and an emoji are 280 and kept whole; a flag is two, so 281, and cut whole.
       final String round = QuoteRound.fromJson(<String, dynamic>{'note': '${'ن' * 279}😀'}).note;

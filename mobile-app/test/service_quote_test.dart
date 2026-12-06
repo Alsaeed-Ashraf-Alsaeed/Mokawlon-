@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:real_state/data/models/project_plan_model.dart';
 import 'package:real_state/data/models/quote_comparison.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 
@@ -229,58 +228,6 @@ void main() {
 
       sortApplications(original, QuoteSort.cheapest);
       expect(original.first, same(wasFirst));
-    });
-  });
-
-  group('ProjectPlan.stagesFromQuote', () {
-    test('an accepted quote is split across the customary stages', () {
-      final List<ProjectStage> stages = ProjectPlan.stagesFromQuote(1000000);
-
-      expect(stages.length, 5);
-      expect(stages[0].amount, 50000); // 5%
-      expect(stages[1].amount, 150000); // 15%
-      expect(stages[2].amount, 400000); // 40%, the shell
-      expect(stages[3].amount, 300000); // 30%
-      expect(stages[4].amount, 100000); // 10%
-    });
-
-    test('the stages always sum to exactly the accepted price', () {
-      // Amounts that do not divide cleanly by the weights are where a plan
-      // silently ends up a few riyals off the number both sides agreed.
-      for (final int total in <int>[1, 7, 333, 99999, 412345, 1000001]) {
-        final List<ProjectStage> stages = ProjectPlan.stagesFromQuote(total);
-        num sum = 0;
-        for (final ProjectStage stage in stages) {
-          sum += stage.amount;
-        }
-        expect(sum, total, reason: 'stages must sum to $total');
-      }
-    });
-
-    test('the rounding remainder lands on the largest stage', () {
-      final List<ProjectStage> stages = ProjectPlan.stagesFromQuote(333);
-      // 40% of 333 rounds to 133; the remainder is carried here, not dropped.
-      expect(stages[2].amount, greaterThanOrEqualTo(133));
-    });
-
-    test('no quote falls back to the blank template', () {
-      for (final num total in <num>[0, -1, double.nan, double.infinity]) {
-        final List<ProjectStage> stages = ProjectPlan.stagesFromQuote(total);
-        expect(stages.length, 5);
-        for (final ProjectStage stage in stages) {
-          expect(stage.amount, 0);
-        }
-      }
-    });
-
-    test('seeded stages keep the ids and statuses of a fresh plan', () {
-      final List<ProjectStage> stages = ProjectPlan.stagesFromQuote(500000);
-      expect(stages.map((ProjectStage s) => s.id).toList(),
-          <String>['s1', 's2', 's3', 's4', 's5']);
-      for (final ProjectStage stage in stages) {
-        expect(stage.status, StageStatus.pending);
-        expect(stage.title, isNotEmpty);
-      }
     });
   });
 }

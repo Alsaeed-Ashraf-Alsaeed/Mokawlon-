@@ -30,7 +30,6 @@ import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/widgets/applications_section.dart';
-import 'package:real_state/ui/widgets/project_plan/plan_entry_card.dart';
 import 'package:real_state/ui/widgets/quotes/negotiation_thread.dart';
 import 'package:real_state/data/api/page.dart';
 
@@ -552,7 +551,6 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(cubit.reads, 1, reason: 'after the refused completion');
-    expect(find.byType(PlanEntryCard), findsNothing, reason: 'the old plan\'s door, retired');
   });
 
   test('FIRESTORE ANSWERS "whose proposal" from the proposer\'s phone; the API\'s flag wins where it was given (API)', () {

@@ -65,10 +65,9 @@ class NotificationEvents {
 
   /// An amount as it reads in a notification body: '420,000 ريال'.
   ///
-  /// Deliberately duplicated from `plan_widgets.dart` rather than imported:
-  /// this catalogue is inert data and knows nothing about the UI layer, and a
-  /// notification must not start depending on a widget file to render its own
-  /// text.
+  /// Deliberately duplicated from `data/money_format.dart`'s `formatRiyals`
+  /// rather than imported: this catalogue is inert data, and a notification's
+  /// text must not start depending on another file to render itself.
   static String _riyals(num amount) {
     final int rounded = amount.round();
     final String digits = rounded.abs().toString();
@@ -545,95 +544,6 @@ class NotificationEvents {
       type: NotificationType.requestUpdate,
       title: 'تم حذف الطلب',
       body: 'حذف ${_name(customerName)} الطلب الذي قدّمت عليه',
-      actorPhone: customerPhone,
-    );
-  }
-
-  // ===========================================================================
-  // Staged payment plan
-  // ===========================================================================
-
-  /// The customer drafted or re-drafted the plan. → the contractor.
-  static NotificationEvent planProposed({
-    required bool isFirstDraft,
-    required String customerPhone,
-    required String serviceDate,
-  }) {
-    return NotificationEvent(
-      type: NotificationType.serviceRequested,
-      title: 'خطة دفعات جديدة',
-      body: isFirstDraft
-          ? 'أرسل لك العميل خطة مراحل ودفعات للمشروع، بانتظار موافقتك'
-          : 'تم تعديل خطة المراحل والدفعات، بانتظار موافقتك مرة أخرى',
-      targetId: NotificationTarget.compose(customerPhone, serviceDate),
-      targetType: NotificationTarget.request,
-      actorPhone: customerPhone,
-    );
-  }
-
-  /// The contractor accepted the plan. → the customer.
-  static NotificationEvent planAccepted({
-    required String contractorName,
-    required String contractorPhone,
-    required String customerPhone,
-    required String serviceDate,
-  }) {
-    return NotificationEvent(
-      type: NotificationType.serviceRequested,
-      title: 'تمت الموافقة على الخطة',
-      body: '${_name(contractorName)} وافق على خطة المراحل والدفعات',
-      targetId: NotificationTarget.compose(customerPhone, serviceDate),
-      targetType: NotificationTarget.request,
-      actorPhone: contractorPhone,
-    );
-  }
-
-  /// The contractor finished a stage. → the customer, who has to sign it off.
-  static NotificationEvent stageSubmitted({
-    required String stageTitle,
-    required String contractorPhone,
-    required String customerPhone,
-    required String serviceDate,
-  }) {
-    return NotificationEvent(
-      type: NotificationType.serviceRequested,
-      title: 'مرحلة بانتظار الاعتماد',
-      body: 'أنهى المقاول مرحلة "${_excerpt(stageTitle, max: 40)}" '
-          'وبانتظار اعتمادك',
-      targetId: NotificationTarget.compose(customerPhone, serviceDate),
-      targetType: NotificationTarget.request,
-      actorPhone: contractorPhone,
-    );
-  }
-
-  /// The customer signed a stage off. → the contractor.
-  static NotificationEvent stageApproved({
-    required String stageTitle,
-    required String customerPhone,
-    required String serviceDate,
-  }) {
-    return NotificationEvent(
-      type: NotificationType.serviceRequested,
-      title: 'تم اعتماد المرحلة',
-      body: 'اعتمد العميل مرحلة "${_excerpt(stageTitle, max: 40)}"',
-      targetId: NotificationTarget.compose(customerPhone, serviceDate),
-      targetType: NotificationTarget.request,
-      actorPhone: customerPhone,
-    );
-  }
-
-  /// The customer confirmed a stage payment. → the contractor.
-  static NotificationEvent stagePaid({
-    required String stageTitle,
-    required String customerPhone,
-    required String serviceDate,
-  }) {
-    return NotificationEvent(
-      type: NotificationType.serviceRequested,
-      title: 'تم تأكيد السداد',
-      body: 'أكد العميل سداد دفعة مرحلة "${_excerpt(stageTitle, max: 40)}"',
-      targetId: NotificationTarget.compose(customerPhone, serviceDate),
-      targetType: NotificationTarget.request,
       actorPhone: customerPhone,
     );
   }

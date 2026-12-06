@@ -770,8 +770,9 @@ class RatingBoxOutcome {
 /// ended, done or cancelled (owner, 9 Nov, item 13; 0389). Word for word as agreed with the site.
 const String kRateCustomerTitle = 'قيّم العميل';
 
-/// «قيّم المقاول»: the customer's button to the box «قيّم …» ([ReviewComposerSheet]) once the hire has ended, on the finished payment
-/// plan's card. The hired contractor's card of the offers page (`applications_section.dart`) writes the same words as a literal,
+/// «قيّم المقاول»: the customer's button to the box «قيّم …» ([ReviewComposerSheet]) once the hire has ended (the finished payment
+/// plan's card drew it by this constant until the plan left, owner 27 Nov 2026). The hired contractor's card of the offers page
+/// (`applications_section.dart`) writes the same words as a literal,
 /// which the site's `hireClose.test.ts` reads; `test/project_rating_one_box_test.dart` holds the two together.
 const String kRateContractorTitle = 'قيّم المقاول';
 const String kRateCustomerCompletedBody = 'تم إنجاز المشروع. كيف كان التعامل مع العميل؟ تقييمك يساعد المقاولين الآخرين.';

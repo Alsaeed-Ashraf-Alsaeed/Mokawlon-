@@ -4,7 +4,7 @@
 //
 // MORE PAGES READ AGAIN WHEN SHOWN AGAIN (the owner, 12 Nov 2026, first-hand: «update any page you navigate to it»,
 // «even if the user popped a page then the next page should update»): «المفضلة»'s tabs, «الطلبات المحفوظة», a
-// contractor's past works, a project's schedule, and the ratings. The signal itself is held in
+// contractor's past works, and the ratings (a project's payment schedule left with the plan, owner 27 Nov 2026). The signal itself is held in
 // reads_again_when_shown_test.dart; here, what each page does with it.
 //
 // Every one of these reads QUIETLY: what is drawn stays drawn while the read runs, and a failure keeps it and says
@@ -12,7 +12,7 @@
 //
 // «المفضلة» is a TabBarView, which leaves every tab it built shown to TickerMode: only the tab in view reads on a pop,
 // one out of view reads when it is chosen next, and moving between tabs otherwise reads nothing (saved_page_test.dart
-// holds that last half). Fixtures: backend/etl/fixtures/known-numbers.txt (the two phones below).
+// holds that last half).
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -26,22 +26,17 @@ import 'package:real_state/data/api/listings_reads.dart';
 import 'package:real_state/data/api/listings_writes.dart';
 import 'package:real_state/data/api/my_ratings_api.dart';
 import 'package:real_state/data/api/page.dart';
-import 'package:real_state/data/api/plan_store.dart';
 import 'package:real_state/data/api/properties_reads.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/property_model.dart';
-import 'package:real_state/data/models/project_plan_model.dart';
 import 'package:real_state/logic/favourites/saved_contractors.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
-import 'package:real_state/logic/project_plan_cubit/project_plan_cubit.dart';
-import 'package:real_state/logic/project_plan_cubit/project_plan_states.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/ratings_cubit/ratings_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/pages/contractor_works_page.dart';
-import 'package:real_state/ui/pages/project_plan_page.dart';
 import 'package:real_state/ui/pages/ratings_page.dart';
 import 'package:real_state/ui/pages/saved_page.dart';
 import 'package:real_state/ui/pages/saved_requests_page.dart';
@@ -49,8 +44,6 @@ import 'package:real_state/ui/widgets/project_card.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'signed_in_saved_stores_support.dart';
-
-const String _contractorPhone = '+966552160050', _customerPhone = '+966552160053';
 
 const String _flat = '01a0c1d2-0000-7000-8000-0000000000a1';
 const String _flatTwo = '01a0c1d2-0000-7000-8000-0000000000a2';
@@ -198,44 +191,6 @@ class _Works {
     );
   }
 }
-
-// ---------------------------------------------------------------------------------------------- the schedule
-
-ProjectPlan _plan(String title) => ProjectPlan(
-      apiRequestId: _project, structureVersion: '5', myRole: 'customer', contractorPhone: '', contractorName: 'مقاول',
-      acceptedByContractor: true,
-      stages: <ProjectStage>[ProjectStage(id: 's1', title: title, amount: 100000, status: StageStatus.pending)],
-    );
-
-/// E1, counted. Each fetch takes the next of [holds] when one is queued, and answers what it is completed with.
-class _PlanStore implements PlanStore {
-  _PlanStore(this.plan);
-  ProjectPlan? plan;
-  int fetches = 0;
-  final List<Completer<ProjectPlan?>> holds = <Completer<ProjectPlan?>>[];
-  Object? fail;
-
-  @override
-  num? get maxStageAmount => ProjectStage.maxAmount;
-
-  @override
-  Future<ProjectPlan?> fetch() async {
-    fetches++;
-    if (holds.isNotEmpty) return holds.removeAt(0).future;
-    if (fail != null) throw fail!;
-    return plan;
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-ProjectPlanCubit _planCubit(_PlanStore store) => ProjectPlanCubit(
-      customerPhone: _customerPhone, serviceDate: '2026-09-24T10:00:00.000Z', contractorPhone: _contractorPhone,
-      contractorName: 'مقاول', viewerPhone: _customerPhone, viewerSide: 'customer', store: store,
-    );
-
-String? _shownStage(ProjectPlanStates s) => s is ProjectPlanReady ? s.plan?.stages.first.title : null;
 
 // ---------------------------------------------------------------------------------------------- the ratings
 
@@ -395,84 +350,6 @@ void main() {
       expect(works.asked.last, 'first');
       expect(find.text('عمل القراءة 2'), findsOneWidget, reason: 'a failed read again keeps the works drawn');
       expect(find.text(kWorksUnreadable), findsNothing, reason: 'and says nothing');
-    });
-  });
-
-  group('a project\'s schedule', () {
-    testWidgets('the page reads its schedule again on a pop, and draws the answer', (WidgetTester tester) async {
-      final _PlanStore store = _PlanStore(_plan('الأساسات'));
-      final UsersCubit users = UsersCubit();
-      addTearDown(users.close);
-      await _app(
-        tester,
-        BlocProvider<UsersCubit>.value(
-          value: users,
-          child: ProjectPlanPage(
-            customerPhone: _customerPhone, serviceDate: '2026-09-24T10:00:00.000Z', contractorPhone: '',
-            contractorName: 'مقاول', viewerPhone: _customerPhone, requestId: _project, viewerSide: 'customer', store: store,
-          ),
-        ),
-      );
-      expect(store.fetches, 1);
-      expect(find.text('الأساسات'), findsOneWidget);
-      store.plan = _plan('العظم');
-      await _cover(tester);
-      expect(store.fetches, 1, reason: 'covered: nothing read');
-      await _uncover(tester);
-      expect(store.fetches, 2);
-      expect(find.text('العظم'), findsOneWidget);
-    });
-
-    test('a read again is not asked while the opening read is out, and is dropped if the page moved meanwhile', () async {
-      final _PlanStore store = _PlanStore(_plan('الأساسات'));
-      final ProjectPlanCubit cubit = _planCubit(store);
-      addTearDown(cubit.close);
-      final List<String?> drawn = <String?>[];
-      final StreamSubscription<ProjectPlanStates> sub = cubit.stream.listen((ProjectPlanStates s) => drawn.add(_shownStage(s)));
-      addTearDown(sub.cancel);
-
-      final Completer<ProjectPlan?> opening = Completer<ProjectPlan?>();
-      store.holds.add(opening);
-      final Future<void> loading = cubit.load();
-      await cubit.readAgain();
-      expect(store.fetches, 1, reason: 'the opening read is out: no second read');
-      opening.complete(_plan('الأساسات'));
-      await loading;
-
-      final Completer<ProjectPlan?> again = Completer<ProjectPlan?>();
-      final Completer<ProjectPlan?> reopened = Completer<ProjectPlan?>();
-      store.holds.addAll(<Completer<ProjectPlan?>>[again, reopened]);
-      final Future<void> reading = cubit.readAgain();
-      expect(store.fetches, 2, reason: 'settled: the read again is asked');
-      final Future<void> reloading = cubit.load();
-      again.complete(_plan('قديمة'));
-      await reading;
-      expect(cubit.state, isA<ProjectPlanLoading>(),
-          reason: 'the page moved (read from the top) while the read again was out: its answer is dropped');
-      reopened.complete(_plan('العظم'));
-      await reloading;
-      // The stream hands states on asynchronously: let it catch up before reading what it drew.
-      await Future<void>.delayed(Duration.zero);
-      expect(drawn, <String?>[null, 'الأساسات', null, 'العظم']);
-      expect(_shownStage(cubit.state), 'العظم');
-    });
-
-    test('a failed read again keeps the schedule drawn; a page that failed to open is read again', () async {
-      final _PlanStore store = _PlanStore(_plan('الأساسات'));
-      final ProjectPlanCubit cubit = _planCubit(store);
-      addTearDown(cubit.close);
-      await cubit.load();
-      store.fail = const ApiException(0, 'network');
-      await cubit.readAgain();
-      expect(store.fetches, 2);
-      expect(_shownStage(cubit.state), 'الأساسات');
-
-      await cubit.load();
-      expect(cubit.state, isA<ProjectPlanFailure>());
-      store.fail = null;
-      store.plan = _plan('العظم');
-      await cubit.readAgain();
-      expect(_shownStage(cubit.state), 'العظم');
     });
   });
 

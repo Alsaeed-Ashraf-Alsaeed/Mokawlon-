@@ -381,16 +381,15 @@ class ApiClient {
   }
 
   /// The signed reads this API offers, by the shape of their path — the only
-  /// paths [location] sends the bearer to. Four: a milestone's photograph,
-  /// exactly as E1 writes its address (plan-routes:
-  /// `/api/v1/requests/<id>/plan/stages/<id>/photos/<1–6>`), a contractor's
+  /// paths [location] sends the bearer to. Three: a contractor's
   /// verification document as a moderator opens it (P6:
-  /// `/api/v1/admin/verification/<account>/document/<1–50>`, V3), and a
+  /// `/api/v1/admin/verification/<account>/document/<1–50>`, V3), a
   /// complaint's file as a moderator opens it (Q8's file door:
   /// `/api/v1/admin/complaints/<case number>/evidence/<1–5>`, the case number
   /// in the route's own pattern), and a chat message's photograph as either party of an open
   /// conversation opens it (J-3, 0363: `/api/v1/chats/<id>/messages/<id>/photo`, which J3, J4 and
-  /// J7 serve relative). A new private kind adds its own shape here.
+  /// J7 serve relative). A new private kind adds its own shape here, and a retired one takes its
+  /// shape away (the payment plan's milestone photograph, with the plan: owner, 27 Nov 2026).
   ///
   /// A shape, not a prefix: a prefix test on the raw string passed
   /// `/api/v1/../../admin`, and the bearer went to `/admin` on the API's origin —
@@ -400,7 +399,6 @@ class ApiClient {
   /// dot, a percent sign or a backslash, so no question of how the address is
   /// decoded on the way arises.
   static final List<RegExp> signedReadShapes = <RegExp>[
-    RegExp('^/api/v1/requests/$_uuid/plan/stages/$_uuid/photos/[1-6]\$'),
     RegExp('^/api/v1/admin/verification/$_uuid/document/([1-9]|[1-4][0-9]|50)\$'),
     RegExp('^/api/v1/chats/$_uuid/messages/$_uuid/photo\$'),
     RegExp('^/api/v1/admin/complaints/[A-Za-z]{2}-[0-9]{4}-[0-9]{6}(-[A-Za-z0-9]{4})?/evidence/[1-5]\$'),

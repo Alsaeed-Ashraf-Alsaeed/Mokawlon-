@@ -1096,36 +1096,14 @@ describe('the totals and the finish line are derived', () => {
 });
 
 describe('the plan document is fully covered', () => {
-  const PLAN_LANDS = {
-    contractorPhone:     ['project_plans', 'contractor_id'],
-    stages:              ['plan_stages', 'stage_key'],
-    acceptedByContractor:['project_plans', 'accepted_by_contractor_at'],
-    acceptedAt:          ['project_plans', 'accepted_by_contractor_at'],
-    createdAt:           ['project_plans', 'created_at'],
-    updatedAt:           ['project_plans', 'updated_at'],
-  };
-  const PLAN_DROPPED = {
-    contractorName:   'a snapshot of accounts.name — JOIN',
-    ratedByCustomer:  'derived: a review exists with this engagement and this rater',
-    ratedByContractor:'derived: the same, from the other side',
-    jobRecorded:      'derived: a contractor_jobs_done row names this engagement',
-  };
+  // The app's side of this ledger (ProjectPlan.toJson in the app's project_plan_model.dart) left with the payment plan's app
+  // code (pathwalk D3; owner, 27 Nov 2026: «the payemnt plan remove it»): the Dart file is gone, so its field ledger and its
+  // note cap went with it. The site's model and the server's caps are still held here until D5.
   // `apiId`: the site's read of the new backend's schedule keeps each milestone's own id beside its key, which E4
   // addresses a move to (W-2p, as the app's planFromApi does).
   // `afterHandover`: G6 (0381), work agreed after the handover is its own phase on the same schedule.
   const STAGE = { id: 'stage_key', apiId: 'id', title: 'title', amount: 'amount', status: 'status',
                   updatedAt: 'updated_at', note: 'note', dueAt: 'due_at', photos: null, afterHandover: 'after_handover' };
-
-  test('every plan field lands or is dropped with a reason', () => {
-    const dart = read('mobile-app/lib/data/models/project_plan_model.dart');
-    const blocks = [...dart.matchAll(/Map<String, dynamic> toJson\(\) => <String, dynamic>\{([\s\S]*?)\n      \};/g)];
-    const planBlock = blocks.find((b) => b[1].includes('contractorPhone'));
-    assert.ok(planBlock, 'ProjectPlan.toJson not found');
-    const fields = [...new Set([...planBlock[1].matchAll(/'(\w+)':/g)].map((m) => m[1]))];
-    const unaccounted = fields.filter((f) => !(f in PLAN_LANDS) && !(f in PLAN_DROPPED));
-    assert.deepEqual(unaccounted, []);
-    for (const [f, [t, c]] of Object.entries(PLAN_LANDS)) assert.ok(has(t, c), `${f} -> ${t}.${c}`);
-  });
 
   test('every stage key has a column', () => {
     const ts = read('webapp/src/lib/models/projectPlan.ts');
@@ -1140,8 +1118,6 @@ describe('the plan document is fully covered', () => {
   });
 
   test('the caps are the ones the callables enforce', () => {
-    assert.match(read('mobile-app/lib/data/models/project_plan_model.dart'),
-      /static const int maxNoteLength = 280/);
     assert.match(read('backend/functions/index.js'), /incoming\.length > 30/);
     assert.match(read('backend/functions/index.js'), /\.slice\(0, 6\)/);
     const sql = read('backend/db/migrations/0060_plans.sql');

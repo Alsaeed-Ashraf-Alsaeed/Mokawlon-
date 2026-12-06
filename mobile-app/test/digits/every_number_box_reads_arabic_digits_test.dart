@@ -566,11 +566,9 @@ void main() {
         'ui/pages/delete_account_code_page.dart',
         'ui/pages/constructor_login_page.dart',
         'ui/pages/complaints_page.dart',
-        'ui/pages/project_plan_editor_page.dart',
         'ui/widgets/nafath/nafath_verify_sheet.dart',
         'ui/widgets/moderator_elevation.dart',
         'ui/widgets/profile/profile_sheets.dart',
-        'ui/widgets/project_plan/add_work_dialog.dart',
         'ui/widgets/auth/auth_widgets.dart',
         'ui/widgets/rega/fal_check_card.dart',
         // offrw MONEY B3: the schedule sheet's days box, off the PENDING list now that it names a converter; the scan must keep seeing its box.

@@ -8,14 +8,14 @@ import 'package:http/http.dart' as http;
 import 'api_client.dart';
 import 'secure_token_store.dart';
 
-/// A photograph's address → one an image can be fetched from (E-3). A milestone's evidence
-/// attached through E5 is a private object: E1 gives the API's own address for it
-/// (`/api/v1/requests/…/plan/stages/…/photos/N`), which answers a party with a 302 to a
+/// A photograph's address → one an image can be fetched from (E-3). A private object (a chat
+/// message's photograph, J-3) has the API's own address
+/// (`/api/v1/chats/…/messages/…/photo`), which answers a party with a 302 to a
 /// short-lived signed address on the store — asked through [ApiClient.location], with the
 /// caller's token, never followed. A picture the loader kept from Firebase is an ordinary https
 /// address and is used as it is: nothing here ever sends a token to an address a response named.
 ///
-/// The server signs for five minutes (plan-routes' `signGet(…, 300)`); an address is kept for
+/// The server signs for five minutes (chat-routes' `signGet(…, 300)`); an address is kept for
 /// [keep] — four — so a picture loaded inside that window asks nothing again, and a signed
 /// address is never handed out after it has lapsed. Whoever else holds one inherits that clock,
 /// so nothing else does: a private photograph is drawn through `PrivateImage`, which asks for an

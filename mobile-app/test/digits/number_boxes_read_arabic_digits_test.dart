@@ -25,7 +25,6 @@ import 'package:real_state/data.dart' show ModeratorSession;
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/countries.dart';
 import 'package:real_state/data/models/company_model.dart' show UserModel;
-import 'package:real_state/data/models/project_plan_model.dart';
 import 'package:real_state/data/nafath/nafath_mfa.dart';
 import 'package:real_state/data/rega/rega_checks.dart';
 import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
@@ -36,7 +35,6 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/pages/complaints_page.dart';
 import 'package:real_state/ui/pages/constructor_login_page.dart';
 import 'package:real_state/ui/pages/delete_account_code_page.dart';
-import 'package:real_state/ui/pages/project_plan_editor_page.dart';
 import 'package:real_state/ui/pages/sponsored_ad_form_page.dart';
 import 'package:real_state/ui/pages/verification_page.dart';
 import 'package:real_state/ui/pages/welcome_screen.dart';
@@ -44,7 +42,6 @@ import 'package:real_state/ui/widgets/auth/auth_widgets.dart';
 import 'package:real_state/ui/widgets/moderator_elevation.dart';
 import 'package:real_state/ui/widgets/nafath/nafath_verify_sheet.dart';
 import 'package:real_state/ui/widgets/profile/profile_sheets.dart';
-import 'package:real_state/ui/widgets/project_plan/add_work_dialog.dart';
 import 'package:real_state/ui/widgets/rega/fal_check_card.dart';
 
 import '../complaints_page_support.dart';
@@ -96,13 +93,6 @@ Widget _host(Widget child, {Size design = const Size(400, 800)}) => ScreenUtilIn
       designSize: design,
       builder: (BuildContext context, Widget? _) => MaterialApp(home: Directionality(textDirection: TextDirection.rtl, child: child)),
     );
-
-/// The editor's route animations and its debounces, run out.
-Future<void> _frames(WidgetTester tester) async {
-  for (int i = 0; i < 10; i++) {
-    await tester.pump(const Duration(milliseconds: 100));
-  }
-}
 
 void _tall(WidgetTester tester) {
   tester.view.physicalSize = const Size(1200, 4800);
@@ -353,37 +343,6 @@ void main() {
     });
   });
 
-  group('project_plan_editor_page.dart: a milestone\'s amount', () {
-    for (final (String script, String Function(String) write) in _scripts) {
-      testWidgets('$script digits arrive as 0-9 and «حفظ الخطة» hands back the milestone with that amount', (WidgetTester tester) async {
-        List<ProjectStage>? handedBack;
-        await tester.pumpWidget(ScreenUtilInit(
-          designSize: const Size(400, 800),
-          builder: (BuildContext context, Widget? _) => MaterialApp(
-            home: Builder(
-              builder: (BuildContext context) => TextButton(
-                onPressed: () async => handedBack = await Navigator.of(context).push<List<ProjectStage>>(MaterialPageRoute<List<ProjectStage>>(
-                    builder: (_) => ProjectPlanEditorPage(
-                        initialStages: <ProjectStage>[ProjectStage(id: 's1', title: 'مرحلة 1', amount: 1000)]))),
-                child: const Text('open'),
-              ),
-            ),
-          ),
-        ));
-        await tester.pump();
-        await tester.tap(find.text('open'));
-        await _frames(tester);
-        final Finder amount = find.byWidgetPredicate((Widget w) => w is TextField && w.keyboardType == TextInputType.number);
-        await tester.enterText(amount, write('2500'));
-        await tester.pump();
-        expect(_textOf(tester, amount), '2500');
-        await tester.tap(find.text('حفظ الخطة'));
-        await _frames(tester);
-        expect(handedBack?.map((ProjectStage s) => s.amount).toList(), <num>[2500]);
-      });
-    }
-  });
-
   group('nafath_verify_sheet.dart: the national id', () {
     for (final (String script, String Function(String) write) in _scripts) {
       testWidgets('$script digits arrive as 0-9 and the request carries the id as 0-9', (WidgetTester tester) async {
@@ -473,30 +432,6 @@ void main() {
       await tester.enterText(find.byType(TextField), 'x${arabicIndic('12')}y');
       expect(_textOf(tester, find.byType(TextField)), '12');
     });
-  });
-
-  group('add_work_dialog.dart: an addition\'s amount', () {
-    for (final (String script, String Function(String) write) in _scripts) {
-      testWidgets('$script digits arrive as 0-9 and «حفظ» sends the milestone with that amount', (WidgetTester tester) async {
-        final List<ProjectStage> saved = <ProjectStage>[];
-        await tester.pumpWidget(_host(Scaffold(
-          body: AddWorkDialog(onSave: (ProjectStage s) async {
-            saved.add(s);
-            return false;
-          }),
-        )));
-        await tester.pump();
-        await tester.enterText(find.widgetWithText(TextField, 'اسم المرحلة'), 'ملحق السطح');
-        final Finder amount = find.widgetWithText(TextField, '0');
-        await tester.enterText(amount, write('12000'));
-        await tester.pump();
-        expect(_textOf(tester, amount), '12000');
-        await tester.tap(find.text('حفظ'));
-        await tester.pump();
-        expect(saved.map((ProjectStage s) => s.amount), <num>[12000]);
-        expect(find.text('اكتب مبلغًا صحيحًا لكل مرحلة'), findsNothing);
-      });
-    }
   });
 
   group('fal_check_card.dart: the FAL licence number (a licence number is typed in a box with no number keyboard)', () {

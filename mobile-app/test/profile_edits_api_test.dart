@@ -97,9 +97,6 @@ class _Server {
 class _Uploads implements PhotoUploads {
   @override
   Future<PickedPhoto> uploadPublicImage(File file) async => const PickedPhoto(url: 'https://files.test/public/images/u-9.webp', uploadId: 'u-9');
-
-  @override
-  Future<PickedPhoto> uploadEvidence(File file) => throw UnimplementedError('not a profile photo');
 }
 
 /// A cubit holding the account as `/me` first answered it ([held]).

@@ -28,11 +28,6 @@ class _Uploads implements PhotoUploads {
     return const PickedPhoto(url: 'https://store.example/u/9.jpg', uploadId: 'u-9');
   }
 
-  @override
-  Future<PickedPhoto> uploadEvidence(File file) async {
-    doors.add('evidence');
-    return const PickedPhoto(url: '', uploadId: 'private');
-  }
 }
 
 void main() {

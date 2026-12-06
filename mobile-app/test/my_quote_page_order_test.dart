@@ -32,7 +32,6 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/pages/my_quote_page.dart';
 import 'package:real_state/ui/widgets/applications_section.dart';
-import 'package:real_state/ui/widgets/project_plan/plan_entry_card.dart';
 import 'package:real_state/ui/widgets/project_strip.dart';
 import 'package:real_state/ui/widgets/quotes/quote_journey.dart';
 import 'package:real_state/ui/widgets/request/project_site_map_card.dart';
@@ -202,7 +201,6 @@ void main() {
     expect(door.top - strip.bottom, closeTo(12, 0.01), reason: 'nothing between the project\'s card and the door');
     expect(offer.top - door.bottom, closeTo(12, 0.01), reason: 'the door is a card of its own, above the offer');
     expect(door.bottom, lessThanOrEqualTo(_faceHeight), reason: 'the door is on the first screen');
-    expect(find.byType(PlanEntryCard), findsNothing, reason: 'the old plan\'s door, retired');
 
     final ListView list = tester.widget<ListView>(find.byType(ListView).first);
     expect((list.childrenDelegate as SliverChildListDelegate).children.map((Widget w) => w.runtimeType).toList(),

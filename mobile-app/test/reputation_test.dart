@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/models/company_model.dart';
-import 'package:real_state/data/models/project_plan_model.dart';
 import 'package:real_state/ui/widgets/notifications/arabic_relative_time.dart';
 import 'package:real_state/ui/widgets/request/reputation_badge.dart';
 
@@ -25,59 +24,7 @@ UserModel _user({num? cumulative, String stars = '', List<dynamic>? assessments}
   );
 }
 
-ProjectPlan _plan({
-  bool ratedByCustomer = false,
-  bool ratedByContractor = false,
-  StageStatus status = StageStatus.paid,
-}) {
-  return ProjectPlan(
-    contractorPhone: '+966500000001',
-    contractorName: 'مقاول',
-    ratedByCustomer: ratedByCustomer,
-    ratedByContractor: ratedByContractor,
-    stages: <ProjectStage>[
-      ProjectStage(id: 's1', title: 'مرحلة', amount: 100, status: status),
-    ],
-  );
-}
-
 void main() {
-  group('two-sided rating flags', () {
-    test('both sides are asked independently', () {
-      final ProjectPlan plan = _plan();
-      expect(plan.shouldRequestRatingFrom(asCustomer: true), isTrue);
-      expect(plan.shouldRequestRatingFrom(asCustomer: false), isTrue);
-    });
-
-    test('one side rating does not silence the other', () {
-      // Otherwise whoever gets there first decides whether the other is heard.
-      final ProjectPlan plan = _plan(ratedByCustomer: true);
-      expect(plan.shouldRequestRatingFrom(asCustomer: true), isFalse);
-      expect(plan.shouldRequestRatingFrom(asCustomer: false), isTrue);
-    });
-
-    test('nobody is asked before the work is finished', () {
-      final ProjectPlan plan = _plan(status: StageStatus.approved);
-      expect(plan.shouldRequestRatingFrom(asCustomer: true), isFalse);
-      expect(plan.shouldRequestRatingFrom(asCustomer: false), isFalse);
-    });
-
-    test('both flags round-trip, and old plans read as unrated', () {
-      final ProjectPlan saved =
-          _plan(ratedByCustomer: true, ratedByContractor: true);
-      final ProjectPlan back = ProjectPlan.fromJson(saved.toJson());
-      expect(back.ratedByCustomer, isTrue);
-      expect(back.ratedByContractor, isTrue);
-
-      final ProjectPlan legacy = ProjectPlan.fromJson(<String, dynamic>{
-        'contractorPhone': '+966500000001',
-        'stages': <dynamic>[],
-      });
-      expect(legacy.ratedByCustomer, isFalse);
-      expect(legacy.ratedByContractor, isFalse);
-    });
-  });
-
   group('ratingOf', () {
     test('prefers the computed average', () {
       expect(ratingOf(_user(cumulative: 4.25)), 4.25);

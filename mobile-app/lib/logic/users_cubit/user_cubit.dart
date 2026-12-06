@@ -2301,8 +2301,7 @@ class UsersCubit extends Cubit<UserStates> {
   /// One of my projects read again by its address, its state taken into the copy the page holds
   /// and into every list. Answers whether the state moved. For the two moments the page's copy
   /// is known to lag: a completion the server refused (it may have completed the project
-  /// itself, at the last stage's payment), and the return from the plan page, where that
-  /// payment is made (rev22, API-ONLY O-5). One read, on an explicit action.
+  /// itself), and the hire's own reads (rev22, API-ONLY O-5). One read, on an explicit action.
   Future<bool> refreshMyProjectState(AskedService askedService) async {
     if (askedService.apiId.isEmpty) return false;
     final AskedService? now = await mineDetailById(askedService.apiId);
@@ -2488,12 +2487,6 @@ class UsersCubit extends Cubit<UserStates> {
 
   /// Where [copyPublicPhoto] fetches from; null is the platform's own. A test sets it.
   http.Client? photoFetch;
-
-  /// A milestone's photograph goes where the plan goes (E-3b): a PRIVATE upload
-  /// (`stage_evidence`), served only to the schedule's two parties through a
-  /// signed read — an upload id and no address, the picker drawing the local
-  /// file.
-  Future<PickedPhoto> uploadStagePhoto(File file) => _uploads.uploadEvidence(file);
 
   Future updateHourRateFormCubit(
       {required String rate, required BuildContext context}) async {

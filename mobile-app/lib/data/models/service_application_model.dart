@@ -318,7 +318,7 @@ enum RoundKind { counter, accepted, declined }
 /// One move in a negotiation.
 ///
 /// Stored as a list inside the offer document rather than as a subcollection,
-/// for the same reason `ProjectPlan.stages` is: a subcollection would cost one
+/// for the same reason the retired payment plan's stages were: a subcollection would cost one
 /// billed read per round, on every offer, on the customer's busiest screen.
 /// Eight short maps was nowhere near Firestore's 1 MB ceiling.
 ///
@@ -349,7 +349,7 @@ class QuoteRound {
   final int durationDays;
 
   /// What was said when the number moved. Truncated on read AND write, exactly
-  /// as `ProjectStage.note` is, because the rules cannot do it.
+  /// as the retired payment plan's stage note was, because the rules cannot do it.
   final String note;
 
   /// ISO-ish timestamp string, as every other date in this app.

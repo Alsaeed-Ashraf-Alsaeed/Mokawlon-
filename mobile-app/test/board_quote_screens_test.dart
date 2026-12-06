@@ -23,7 +23,6 @@ import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/widgets/applications_section.dart';
-import 'package:real_state/ui/widgets/project_plan/plan_entry_card.dart';
 import 'package:real_state/ui/widgets/quotes/quote_form.dart';
 import 'package:real_state/ui/widgets/quotes/quote_terms.dart';
 import 'package:real_state/ui/widgets/quotes/site_visit_card.dart';
@@ -155,7 +154,6 @@ void main() {
     isGuestUser = false;
     await _pump(tester, _apiRow(status: 'inProgress'), _Contractor(_Quotes(mine: _approved())));
     expect(find.text('تم قبول عرضك'), findsOneWidget, reason: 'CONTROL: the accepted quote itself is still shown');
-    expect(find.byType(PlanEntryCard), findsNothing, reason: 'the old plan\'s door, retired');
   });
 
   testWidgets('A GUEST on an API row is drawn nothing by the section, and nothing is asked', (WidgetTester tester) async {

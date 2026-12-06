@@ -66,18 +66,13 @@ class UploadsApi {
     return UploadedPhoto(id: id, url: url);
   }
 
-  /// A milestone's evidence photograph (E-3b): the private `stage_evidence` kind,
-  /// one size — a private object is served only where it was signed, and fetched
-  /// whole. U2 answers no address for it; the upload id is what E5 attaches.
-  Future<String> uploadEvidence({required String contentType, required Uint8List bytes}) =>
-      _private('stage_evidence', contentType, bytes);
-
   /// A contractor's verification document (V1): the private `verification_doc`
-  /// kind, as [uploadEvidence] — the upload id is what P1 names.
+  /// kind, one size — a private object is served only where it was signed, and fetched
+  /// whole. U2 answers no address for it; the upload id is what P1 names.
   Future<String> uploadVerificationDocument({required String contentType, required Uint8List bytes}) =>
       _private('verification_doc', contentType, bytes);
 
-  /// A chat photograph (J-3, 0363): the private `chat_image` kind, one size, as [uploadEvidence] —
+  /// A chat photograph (J-3, 0363): the private `chat_image` kind, one size, as [uploadVerificationDocument] —
   /// the upload id is what J5 takes, and each party reads it back through the message's own signed
   /// address.
   Future<String> uploadChatImage({required String contentType, required Uint8List bytes}) =>

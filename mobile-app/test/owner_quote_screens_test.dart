@@ -47,7 +47,6 @@ import 'package:real_state/ui/widgets/applications_section.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart' show kContractorPictureAsset, kCustomerPictureAsset;
 import 'package:real_state/ui/widgets/moderation/moderation_menu.dart';
 import 'package:real_state/ui/widgets/moderation/report_sheet.dart';
-import 'package:real_state/ui/widgets/project_plan/plan_entry_card.dart';
 import 'package:real_state/ui/widgets/quotes/quote_widgets.dart';
 import 'package:real_state/ui/widgets/reviews/review_widgets.dart';
 import 'package:real_state/data/api/page.dart';
@@ -436,8 +435,6 @@ void main() {
     expect(find.text('فتح المحادثة'), findsNothing);
     expect(find.text('تم إنجاز المشروع'), findsOneWidget, reason: 'the hire is made: its completion card is up');
     expect(find.textContaining('ويمكنك تقييمه'), findsNothing, reason: 'this cubit\'s review store keys by phone, Firestore\'s rule, and the quote carries none');
-    expect(find.byType(PlanEntryCard), findsNothing,
-        reason: 'no payment plan\'s card: the project\'s milestones replace it, agreed in its chat (the owner, 18 Nov 2026)');
   });
 
   testWidgets('ON THE API BUILD «مراسلة» on a quote named by account opens the room through the chat\'s store — by that account, '
@@ -657,7 +654,6 @@ void main() {
     await _pump(tester, _countedRow(5)..status = AskedServiceStatus.inProgress, _Owner(quotes));
     expect(quotes.from, <String>['']);
     expect(find.text('تم إنجاز المشروع'), findsOneWidget, reason: 'the hire was looked for among the three drawn');
-    expect(find.byType(PlanEntryCard), findsNothing, reason: 'the old plan\'s door, retired (owner, 18 Nov 2026)');
     expect(find.text('قبول'), findsNothing, reason: 'a second hire offered on a project with one');
   });
 
