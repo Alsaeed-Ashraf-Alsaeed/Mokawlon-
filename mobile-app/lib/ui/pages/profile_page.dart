@@ -87,12 +87,15 @@ const String kProfileTabTitle = 'حسابي';
 
 /// Where the list of blocked accounts is, as a person walks to it: the tab, the settings row, then the tile inside the settings
 /// (`_buildPreferencesGroup`). The block dialog (report_sheet.dart) says it in these words, built from the three labels, so a
-/// rename of any of them reaches the sentence. It is NOT on «حسابي» itself (pwR5-A2, item 44).
-const String kBlockedListPath = '$kProfileTabTitle ← $kSettingsTitle ← $kBlockedAccountsTitle';
+/// rename of any of them reaches the sentence. It is NOT on «حسابي» itself (pwR5-A2, item 44). Each arrow has U+00A0 on both sides, so a line never
+/// breaks beside one (a line would end, or begin, with the arrow alone, which reads as a path cut in two); a label of two words may still break inside
+/// itself (pwR5-L8).
+const String kBlockedListPath = '$kProfileTabTitle\u00A0←\u00A0$kSettingsTitle\u00A0←\u00A0$kBlockedAccountsTitle';
 
 /// Where a contractor adds past work: the tab, «ملفي الشخصي», then the tile inside it (`_buildWorkGroup`). Only a contractor has the
-/// tile (`_isContractor`), so only a contractor is sent there (idea_gallery_page.dart's empty state, pwR5-A2 L5).
-const String kMyWorkPath = '$kProfileTabTitle ← $kMyProfileTitle ← $kMyWorkTitle';
+/// tile (`_isContractor`), so only a contractor is sent there (idea_gallery_page.dart's empty state, pwR5-A2 L5). Each arrow has U+00A0 on both sides,
+/// so a line never breaks beside one, as in [kBlockedListPath] (pwR5-L8).
+const String kMyWorkPath = '$kProfileTabTitle\u00A0←\u00A0$kMyProfileTitle\u00A0←\u00A0$kMyWorkTitle';
 
 /// The hint under a contractor's «عروضي», the first row of «حسابي» (the owner, 16 Nov 2026: «here you moniter all the
 /// porjects offers and can messgae the user if they accept your offer»).
