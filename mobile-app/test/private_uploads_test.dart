@@ -2,10 +2,11 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// A milestone's evidence photograph (E-3b-1): a PRIVATE upload — U1's `stage_evidence`, one size,
-// U2 naming no address — so it comes back as an upload id, and the picker draws the phone's own
-// file. The original never goes, as for a public image; the cubit's evidence seam routes to the
-// store's evidence upload.
+// A PRIVATE upload (E-3b-1): U1's private kind, one size, U2 naming no address, so it comes back as an
+// upload id. The original never goes, as for a public image. Held here on a chat photograph (J-3, 0363:
+// `chat_image`), the private kind the app sends most; these guards were written on the payment plan's
+// evidence photograph (`stage_evidence`), retired with the plan (owner, 27 Nov 2026). A photo with no
+// address is drawn by the picker from the phone's own file.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -20,7 +21,6 @@ import 'package:real_state/data/api/photo_uploads.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/api/uploads_api.dart';
 import 'package:real_state/data/images/photo_ladder.dart';
-import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart';
 import 'package:real_state/ui/widgets/request/site_photos.dart';
 
@@ -45,7 +45,7 @@ class _Full implements PhotoCompressor {
   }
 
   @override
-  Future<LadderedPhoto> ladder(File source, {required String workTag}) => throw UnimplementedError('evidence is one size');
+  Future<LadderedPhoto> ladder(File source, {required String workTag}) => throw UnimplementedError('a private kind is one size');
 }
 
 class _Rig {
@@ -72,7 +72,7 @@ class _Rig {
           final Map<String, dynamic> body = jsonDecode(req.body) as Map<String, dynamic>;
           return http.Response(jsonEncode(<String, dynamic>{
             'id': _id,
-            'upload': <String, dynamic>{'url': 'https://store.test/private/evidence/$_id?sig=x', 'headers': <String, dynamic>{'content-type': body['contentType']}},
+            'upload': <String, dynamic>{'url': 'https://store.test/private/chat/$_id?sig=x', 'headers': <String, dynamic>{'content-type': body['contentType']}},
           }), 200, headers: _json);
         }
         return http.Response(jsonEncode(_done), 200, headers: _json);
@@ -88,63 +88,39 @@ class _Rig {
 
 Matcher _code(String c) => throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', c));
 
-class _Uploads implements PhotoUploads {
-  final List<String> calls = <String>[];
-  @override
-  Future<PickedPhoto> uploadPublicImage(File file) async {
-    calls.add('public');
-    return const PickedPhoto(url: 'https://x/p.webp');
-  }
-
-  @override
-  Future<PickedPhoto> uploadEvidence(File file) async {
-    calls.add('evidence');
-    return PickedPhoto(url: '', uploadId: _id, preview: file.path);
-  }
-}
-
 void main() {
   late Directory dir;
-  setUp(() => dir = Directory.systemTemp.createTempSync('evidence_uploads_test'));
+  setUp(() => dir = Directory.systemTemp.createTempSync('private_uploads_test'));
   tearDown(() => dir.deleteSync(recursive: true));
   File picked() => File('${dir.path}/picked.jpg')..writeAsBytesSync(Uint8List(100));
 
-  test('THE PRIVATE KIND, one size: U1 asked for stage_evidence with the bytes and no sizes, one PUT with exactly those bytes and no bearer, U2 completed — an upload id and no address', () async {
+  test('THE PRIVATE KIND, one size: U1 asked for chat_image with the bytes and no sizes, one PUT with exactly those bytes and no bearer, U2 completed — an upload id and no address', () async {
     final _Rig r = _Rig(dir);
-    final File pick = picked();
-    final PickedPhoto p = await r.uploads.uploadEvidence(pick);
-    expect(<Object?>[p.uploadId, p.url, p.preview], <Object?>[_id, '', pick.path]);
-    expect(jsonDecode(r.api.first.body), <String, dynamic>{'kind': 'stage_evidence', 'contentType': 'image/webp', 'bytes': 40});
+    expect(await r.uploads.uploadChatImage(picked()), _id);
+    expect(jsonDecode(r.api.first.body), <String, dynamic>{'kind': 'chat_image', 'contentType': 'image/webp', 'bytes': 40});
     expect(r.api.first.headers['authorization'], 'Bearer acc');
     expect(r.api.last.url.path, '/api/v1/uploads/$_id/complete');
     final http.Request put = r.puts.single;
     expect(<Object?>[put.url.path, put.bodyBytes, put.headers['authorization']],
-        <Object?>['/private/evidence/$_id', Uint8List(40)..fillRange(0, 40, 0x5a), null]);
+        <Object?>['/private/chat/$_id', Uint8List(40)..fillRange(0, 40, 0x5a), null]);
     expect(r.full.calls, 1);
   });
 
   test('THE ORIGINAL NEVER GOES — a pick the platform could not re-encode, whatever its type claims — nor a type U1 does not sign, nor a photo past the ceiling; nothing is sent', () async {
     for (final _Rig r in <_Rig>[_Rig(dir, type: 'image/jpeg', asIs: true), _Rig(dir, type: 'image/heic')]) {
-      await expectLater(r.uploads.uploadEvidence(picked()), _code('unsupported_type'));
+      await expectLater(r.uploads.uploadChatImage(picked()), _code('unsupported_type'));
       expect(<Object>[r.api, r.puts], <Object>[<http.Request>[], <http.Request>[]]);
     }
     final _Rig big = _Rig(dir, bytes: kApiPhotoMaxBytes + 1);
-    await expectLater(big.uploads.uploadEvidence(picked()), _code('upload_too_large'));
+    await expectLater(big.uploads.uploadChatImage(picked()), _code('upload_too_large'));
     expect(big.api, isEmpty);
     final _Rig edge = _Rig(dir, bytes: kApiPhotoMaxBytes);
-    expect((await edge.uploads.uploadEvidence(picked())).uploadId, _id, reason: 'the ceiling itself is allowed');
+    expect(await edge.uploads.uploadChatImage(picked()), _id, reason: 'the ceiling itself is allowed');
   });
 
   test('AN UPLOAD NOT COMPLETED is a failure; U1\'s day cap is the upload\'s own sentence, not the sign-in code\'s', () async {
-    await expectLater(_Rig(dir, done: <String, dynamic>{'done': false}).uploads.uploadEvidence(picked()), _code('upload_failed'));
-    await expectLater(_Rig(dir, signRefusal: 'daily_limit').uploads.uploadEvidence(picked()), _code('upload_daily_limit'));
-  });
-
-  test('THE CUBIT\'S EVIDENCE SEAM goes to the build\'s store as evidence — never the public uploader', () async {
-    final _Uploads uploads = _Uploads();
-    final UsersCubit cubit = UsersCubit()..photoUploads = uploads;
-    final PickedPhoto p = await cubit.uploadStagePhoto(picked());
-    expect(<Object?>[uploads.calls, p.uploadId], <Object?>[<String>['evidence'], _id]);
+    await expectLater(_Rig(dir, done: <String, dynamic>{'done': false}).uploads.uploadChatImage(picked()), _code('upload_failed'));
+    await expectLater(_Rig(dir, signRefusal: 'daily_limit').uploads.uploadChatImage(picked()), _code('upload_daily_limit'));
   });
 
   group('the picker, drawing a photo nobody else can fetch', () {

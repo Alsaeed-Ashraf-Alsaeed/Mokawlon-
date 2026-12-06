@@ -2,8 +2,10 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// A milestone's evidence photograph on the API (E-3a). E1 gives the API's own address for it; a
-// party's signed read answers 302 to a short-lived signed address on the store. The redirect is
+// A private photograph on the API (E-3a): here a chat message's photograph (J-3, 0363), the private kind
+// the app draws; the payment plan's evidence photograph these guards were written on is retired with the
+// plan (owner, 27 Nov 2026). The API gives its own address for it; a party's signed read answers 302 to a
+// short-lived signed address on the store. The redirect is
 // READ, never followed — the store's address carries its own authority and is fetched without the
 // bearer — and the bearer only ever goes to this API: an address a response named is never sent
 // it. The read shares the client's one exchange, so a lapsed token refreshes as every read does.
@@ -26,15 +28,13 @@ import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/signed_reads.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/images/private_image.dart';
-import 'package:real_state/data/models/project_plan_model.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart';
-import 'package:real_state/ui/widgets/project_plan/plan_widgets.dart';
 import 'package:real_state/ui/widgets/request/site_photos.dart';
 
-const String _photo = '/api/v1/requests/01a0c1d2-0000-7000-8000-00000000ee95/plan/stages/01a0c1d2-0000-7000-8000-00000000aa95/photos/1';
+const String _photo = '/api/v1/chats/01a0c1d2-0000-7000-8000-00000000ee95/messages/01a0c1d2-0000-7000-8000-00000000aa91/photo';
 
-/// The same milestone's photograph number [n], as E1 writes it.
-String _photoN(int n) => _photo.replaceFirst(RegExp(r'/photos/1$'), '/photos/$n');
+/// The same conversation's photograph in message number [n] (one digit), as the chat writes its address.
+String _photoN(int n) => _photo.replaceFirst('00000000aa91/photo', '00000000aa9$n/photo');
 const String _signed = 'https://files.mokawlon.test/evidence/x.webp?X-Amz-Signature=abc';
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
 
@@ -70,7 +70,7 @@ class _Server {
       : SignedReads(client, clock: clock, stall: stall, store: storeClient);
 
   /// The signed reads asked of the API — its photo route, not a refresh.
-  int get signings => requests.where((http.Request r) => r.url.path.contains('/photos/')).length;
+  int get signings => requests.where((http.Request r) => r.url.path.endsWith('/photo')).length;
   late final ApiClient client = ApiClient(
     baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android', tokens: store,
     client: MockClient((http.Request req) async {
@@ -86,7 +86,7 @@ http.Response _refusal(int status, String code) =>
 
 void main() {
   group('ApiClient.location — a signed read, the redirect read and not followed', () {
-    test('SIGNED, on the API\'s own origin at the path E1 gave, NOT following the redirect: the answer is where it points', () async {
+    test('SIGNED, on the API\'s own origin at the path the chat gives, NOT following the redirect: the answer is where it points', () async {
       final _Server s = _Server((_) => _redirect());
       expect(await s.client.location(_photo), _signed);
       final http.Request req = s.requests.single;
@@ -102,17 +102,17 @@ void main() {
       expect(s.requests, isEmpty);
     });
 
-    test('ONLY A SIGNED READ\'S SHAPE GETS THE BEARER: dot segments plain, percent-encoded or double-encoded, a backslash, a `./`, another route of this API, a seventh photograph — each refused before anything is sent (finder, E-3a LOW 1 and the fix\'s NOTE B)', () async {
+    test('ONLY A SIGNED READ\'S SHAPE GETS THE BEARER: dot segments plain, percent-encoded or double-encoded, a backslash, a `./`, another route of this API, an ordinal or a plural the photo route does not have — each refused before anything is sent (finder, E-3a LOW 1 and the fix\'s NOTE B)', () async {
       final _Server s = _Server((_) => _redirect());
       for (final String crafted in <String>[
         '/api/v1/../../admin', '/api/v1/%2e%2e/%2e%2e/admin', '/api/v1/%2E%2E/x', '/api/v1/\\..\\..\\admin', '/api/v1/./x', '/api/v1/a/../b',
-        '/api/v1/%252e%252e/admin', '$_photo/../../../../me', '/api/v1/me', _photoN(7), _photoN(0), '${_photo}0', '$_photo?x=1',
+        '/api/v1/%252e%252e/admin', '$_photo/../../../../me', '/api/v1/me', '$_photo/1', '${_photo}s', '${_photo}0', '$_photo?x=1',
       ]) {
         await expectLater(s.client.location(crafted), throwsA(isA<ArgumentError>()), reason: crafted);
         expect(SignedReads.isPrivate(crafted), isFalse, reason: '$crafted is not one of the API\'s private addresses');
       }
       expect(s.requests, isEmpty);
-      expect(await s.client.location(_photo), _signed, reason: 'CONTROL: the address E1 gives still goes');
+      expect(await s.client.location(_photo), _signed, reason: 'CONTROL: the address the chat gives still goes');
     });
 
     test('A VERIFICATION DOCUMENT (P6, V3) is a signed read for its ordinals 1–50 alone — not the request it belongs to, its verdict, another ordinal, or an account that is no id', () async {
@@ -256,7 +256,7 @@ void main() {
     });
   });
 
-  group('the stage tile — a private photograph is signed when it loads, once', () {
+  group('the photo strip — a private photograph is signed when it loads, once', () {
     setUp(() => PaintingBinding.instance.imageCache
       ..clear()
       ..clearLiveImages());
@@ -281,10 +281,7 @@ void main() {
               textDirection: TextDirection.rtl,
               child: Scaffold(
                 body: SingleChildScrollView(
-                  child: StageTile(
-                    index: 0, isCustomer: true, isContractor: false, busy: false, onAdvance: (_) {}, reads: reads,
-                    stage: ProjectStage(id: 's1', title: 'الأساسات', amount: 1000, status: StageStatus.submitted, photos: photos),
-                  ),
+                  child: SitePhotoStrip(urls: photos, reads: reads),
                 ),
               ),
             ),
@@ -305,7 +302,7 @@ void main() {
       await settle(tester);
     }
 
-    testWidgets('AN API MILESTONE\'S EVIDENCE reaches the strip as the record holds it — the API\'s own address, drawn by PrivateImage, never a signed one; a Firebase picture beside it as it is', (WidgetTester tester) async {
+    testWidgets('A PRIVATE PHOTOGRAPH reaches the strip as the record holds it — the API\'s own address, drawn by PrivateImage, never a signed one; a Firebase picture beside it as it is', (WidgetTester tester) async {
       final _Server s = _Server((_) => _redirect());
       final SignedReads reads = s.reads();
       await tester.pumpWidget(tile(<String>[_photo, legacy], reads));
@@ -364,7 +361,7 @@ void main() {
       expect(s.downloads, isEmpty);
     });
 
-    testWidgets('A MILESTONE THAT GAINS A PHOTOGRAPH: the new one is signed and fetched, the ones already drawn are not', (WidgetTester tester) async {
+    testWidgets('A STRIP THAT GAINS A PHOTOGRAPH: the new one is signed and fetched, the ones already drawn are not', (WidgetTester tester) async {
       // Two then three, so every thumbnail keeps its size: one photograph alone fills the card,
       // and a picture drawn at a new size is decoded from a new download.
       final String third = _photoN(3);
@@ -448,7 +445,7 @@ void main() {
       expect(s.downloads, hasLength(2), reason: 'a load that failed for a reason other than the stall stayed in the cache');
     });
 
-    testWidgets('THE CONTROL — a Firestore milestone\'s photographs are drawn as they are, and nothing is asked', (WidgetTester tester) async {
+    testWidgets('THE CONTROL — public photographs are drawn as they are, and nothing is asked', (WidgetTester tester) async {
       final _Server s = _Server((_) => _redirect());
       await tester.pumpWidget(tile(<String>['https://x/1.webp', 'https://x/2.webp'], s.reads()));
       expect(shown(tester), <String>['https://x/1.webp', 'https://x/2.webp']);
