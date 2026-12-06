@@ -1531,6 +1531,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
         // The column holds two places: «٫» and the digits of every script are read, and what cannot be read, or has a third decimal, is KEPT and named under the box (see the price box).
         CustomField(
           key: const ValueKey<String>('areaField'),
+          questionBorder: true,
           width: double.infinity,
           height: 52.h,
           controller: _area,
@@ -1561,6 +1562,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
         children: <Widget>[
           CustomField(
             key: const ValueKey<String>('priceField'),
+            questionBorder: true,
             width: double.infinity,
             height: 52.h,
             controller: _price,
@@ -1636,6 +1638,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
       SizedBox(height: 8.h),
       CustomField(
         key: const ValueKey<String>('propertyTitleField'),
+        questionBorder: true,
         width: double.infinity,
         height: 56.h,
         inputFormatters: const <TextInputFormatter>[CodePointLimit(_Limits.title)],
@@ -1651,6 +1654,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
       // The counter is the field's own counter slot (under the border, hugging the box as Flutter's own did) and reads CODE POINTS (the server's unit).
       CustomField(
         key: const ValueKey<String>('propertyDescriptionField'),
+        questionBorder: true,
         width: double.infinity,
         height: 130.h,
         maxLines: 6,
@@ -1688,6 +1692,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
         SizedBox(height: 8.h),
         CustomField(
           key: const ValueKey<String>('adLicenceField'),
+          questionBorder: true,
           width: double.infinity,
           height: 52.h,
           controller: _adLicense,
@@ -1721,6 +1726,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
         SizedBox(height: 8.h),
         CustomField(
           key: const ValueKey<String>('falLicenceField'),
+          questionBorder: true,
           width: double.infinity,
           height: 52.h,
           controller: _falLicense,
@@ -1738,6 +1744,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
         SizedBox(height: 8.h),
         CustomField(
           key: const ValueKey<String>('extraLicenceField'),
+          questionBorder: true,
           width: double.infinity,
           height: 52.h,
           controller: _extraLicense,
@@ -1774,6 +1781,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
         SizedBox(height: 8.h),
         CustomField(
           key: const ValueKey<String>('rightsNotesField'),
+          questionBorder: true,
           width: double.infinity,
           height: 90.h,
           maxLines: 4,
