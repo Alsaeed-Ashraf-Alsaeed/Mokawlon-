@@ -23,6 +23,7 @@ import '../../../styles/app_theme.dart';
 import '../../../styles/my_style.dart';
 import '../../pages/notifications_page.dart' show notificationGoneMessage, resolveNotificationTarget;
 import 'block_refusal_dialog.dart';
+import 'project_page_routes.dart';
 import 'report_sheet.dart';
 
 /// The "⋮" overflow that carries the two Guideline 1.2 user actions — report
@@ -473,8 +474,17 @@ class ModerationMenu extends StatelessWidget {
     }
   }
 
-  /// «فتح المشروع»: the project's page, read as a notice's tap reads it; a project that is gone says so.
+  /// «فتح المشروع»: the project's page. Where that page is already open underneath this one (the offers pages are opened from it), it goes
+  /// BACK to it ([ProjectPageRoutes.beneath]), so Back does not show the same project twice, and the page reads again as it is shown
+  /// (`ReadsAgainWhenShown`). With none underneath (a notice or the hire's chat opened this page) it is read as a notice's tap reads it and
+  /// pushed; a project that is gone says so.
   Future<void> _openProject(BuildContext context, String projectId) async {
+    final NavigatorState navigator = Navigator.of(context);
+    final Route<dynamic>? underneath = ProjectPageRoutes.beneath(navigator, projectId);
+    if (underneath != null) {
+      navigator.popUntil((Route<dynamic> route) => identical(route, underneath));
+      return;
+    }
     final Widget? page = await (projectPageForTesting ?? projectPage)(context, projectId);
     if (!context.mounted) return;
     if (page == null) {

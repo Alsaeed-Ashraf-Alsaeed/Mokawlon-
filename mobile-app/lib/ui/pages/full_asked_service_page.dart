@@ -36,6 +36,7 @@ import '../widgets/asked_service_status.dart';
 import '../../data/models/content_report_model.dart';
 import '../../data/api/content_ref.dart';
 import '../widgets/moderation/moderation_menu.dart';
+import '../widgets/moderation/project_page_routes.dart';
 import 'package:real_state/ui/widgets/moderator_takedown.dart';
 import 'package:real_state/ui/widgets/project_cancelled_banner.dart';
 import 'package:real_state/data/api/request_queue_api.dart';
@@ -97,6 +98,16 @@ class FullAskedServcePoge extends StatefulWidget {
 }
 
 class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAgainWhenShown<FullAskedServcePoge>, OwnHold<FullAskedServcePoge> {
+  /// The route this page sits on, recorded under the project's id so the block refusal's «فتح المشروع» goes back to it from the offers pages
+  /// above it ([ProjectPageRoutes]); taken out in [dispose].
+  final ProjectRouteHold _routeHold = ProjectRouteHold();
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _routeHold.take(context, widget.askedService.apiId);
+  }
+
   /// Shown again (a page above it popped), or a push heard while it is on screen: the opening read, again. A board's row
   /// is read whole again ([_loadWhole]), so a project closed or hired since shows its state. The owner's own row has no
   /// opening read, but its state is read again all the same ([UsersCubit.refreshProjectState]) — a close the contractor
@@ -220,6 +231,7 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
     editServiveController.dispose();
     _quoteBar.dispose();
     _sectionReads.dispose();
+    _routeHold.release();
     super.dispose();
   }
 
