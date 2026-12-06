@@ -9,6 +9,7 @@
 //       ETL mode: the receiver's own `notifications` row is read), on every device row, for each kind of round that tells the other side.
 //   A2  push_job answers NULL for a notice that names no offer (a project notice, a notice about no row); and nothing else moved: a read
 //       notice and an account with no device answer nothing, the other columns are what they were, the columns are in this order.
+//   A2b a notice the SYSTEM writes about an offer (a block's, no actor) is answered exactly like an actor-written one (fix round 1, NIT-2).
 //   A3  the facts: the result columns, in order; a security definer of the owner, callable by the worker alone; refused to the app.
 //   A4  0416's statement with the THREE counted changes (0301's method, file against file), and the installed text is the last word.
 //   A5  the column's own comment says what is true now (fix round 1, LOW-1): the push carries the id, and «Not a payload» is gone.
@@ -97,6 +98,7 @@ async function cleanup() {
     `DELETE FROM outbox WHERE aggregate = 'notification' AND aggregate_id IN (SELECT id::text FROM notifications WHERE account_id IN (${mine}))`,
     `DELETE FROM outbox WHERE payload->>'account' IN (SELECT id::text FROM (${mine}) m)`,
     `DELETE FROM notifications WHERE account_id IN (${mine})`,
+    `DELETE FROM blocks WHERE blocker_id IN (${mine}) OR blocked_id IN (${mine})`,
     `DELETE FROM rate_limits WHERE key IN (SELECT id::text FROM (${mine}) m)`,
     `DELETE FROM conversations WHERE party_low IN (${mine}) OR party_high IN (${mine})`,
     `DELETE FROM requests WHERE customer_id IN (${mine})`,
@@ -210,6 +212,40 @@ describe('A2 the job answers NULL where the notice names no offer, and nothing e
     const { rows: [full] } = await worker.query('SELECT * FROM push_job($1)', [await put(t.customer)]);
     assert.deepEqual(Object.keys(full), KEYS);
     assert.deepEqual([full.recipient, full.by_system, full.opens, full.type, full.application_id], [t.customer, true, 'myRequests', 'requestUpdate', null]);
+  });
+});
+
+// ======================================================================================================================================
+describe('A2b a notice the SYSTEM writes about an offer is answered like an actor-written one', () => {
+  /** A block as the app writes it: the blocker's own INSERT, so `trg_blocks_tell` writes the notices (never ETL mode). */
+  const block = (who, whom) => asApp(who, 'INSERT INTO blocks (blocker_id, blocked_id) VALUES (app_account_id(), $1)', [whom]);
+  const noticesOf = async (who) => (await db.query(
+    'SELECT id, title, application_id, actor_id, by_system FROM notifications WHERE account_id = $1 ORDER BY id', [who])).rows;
+
+  test('a customer blocks a contractor with a pending offer: the contractor\'s notice and the customer\'s own both name the offer, have no actor, and push_job answers it', async () => {
+    const t = await talk(1);
+    await block(t.customer, t.contractor);
+    for (const who of [t.contractor, t.customer]) {
+      const rows = await noticesOf(who);
+      assert.equal(rows.length, 1, 'one notice');
+      assert.deepEqual([rows[0].application_id, rows[0].actor_id, rows[0].by_system], [t.q, null, true], 'the block\'s notice is the system\'s, about the offer');
+      assert.deepEqual((await job(rows[0].id)).map((r) => r.application_id), [t.q], 'push_job answers the offer of a notice with no actor');
+    }
+  });
+
+  test('a contractor blocks a customer whose project he has an offer on: the offer is withdrawn and the customer\'s system notice names it; push_job answers it', async () => {
+    const t = await talk(1);
+    await block(t.contractor, t.customer);
+    const rows = await noticesOf(t.customer);
+    // Two notices reach the blocked customer: the withdrawal of the offer (about it) and the anonymous «تم حظرك» (about none).
+    assert.equal(rows.length, 2, rows.map((r) => r.title).join(' | '));
+    const withdrawn = rows.filter((r) => r.title === 'تم سحب أحد العروض'), anonymous = rows.filter((r) => r.title === 'تم حظرك');
+    assert.deepEqual([withdrawn.length, anonymous.length], [1, 1]);
+    assert.deepEqual([withdrawn[0].application_id, withdrawn[0].actor_id, withdrawn[0].by_system], [t.q, null, true]);
+    assert.deepEqual((await job(withdrawn[0].id)).map((r) => r.application_id), [t.q]);
+    // And the system notice that names no offer still answers NULL beside it.
+    assert.deepEqual([anonymous[0].application_id, anonymous[0].actor_id, anonymous[0].by_system], [null, null, true]);
+    assert.deepEqual((await job(anonymous[0].id)).map((r) => r.application_id), [null]);
   });
 });
 
