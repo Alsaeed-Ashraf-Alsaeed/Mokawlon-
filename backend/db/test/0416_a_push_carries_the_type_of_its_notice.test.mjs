@@ -35,8 +35,9 @@ const P1 = [
    + '  RETURN QUERY\n  SELECT n.account_id, n.actor_id, n.by_system, t.token, t.platform, n.title, n.body, n.target_type, n.target_id, n.opens, n.type\n'],
 ];
 // The columns the worker reads, in order: 0374's ten, then the type.
+// 0537 added `application_id uuid` after the type: the installed result is 0416's eleven, then the offer's id.
 const RESULT = 'TABLE(recipient uuid, actor uuid, by_system boolean, token text, platform device_platform, title text, body text, '
-  + 'target_type notification_target, target_id uuid, opens notification_place, type notification_type)';
+  + 'target_type notification_target, target_id uuid, opens notification_place, type notification_type, application_id uuid)';
 
 // ---- reading the migrations ---------------------------------------------------------------------------------------------------------
 /** `file`'s statement making push_job: from `CREATE [OR REPLACE] FUNCTION [public.]push_job(` to the end of its body, inclusive. */
@@ -130,14 +131,15 @@ describe('P1 the job answers the notice\'s own type', () => {
     assert.deepEqual(await job(await put(who, true)), []);
     assert.deepEqual(await job(await put(none)), []);
     const { rows: [full] } = await worker.query('SELECT * FROM push_job($1)', [await put(who)]);
-    assert.deepEqual(Object.keys(full), ['recipient', 'actor', 'by_system', 'token', 'platform', 'title', 'body', 'target_type', 'target_id', 'opens', 'type']);
+    // 0537 added the offer's id as the last column; the first eleven are 0416's and are pinned as they were.
+    assert.deepEqual(Object.keys(full), ['recipient', 'actor', 'by_system', 'token', 'platform', 'title', 'body', 'target_type', 'target_id', 'opens', 'type', 'application_id']);
     assert.deepEqual([full.recipient, full.by_system, full.opens, full.type], [who, true, 'myRequests', 'requestUpdate']);
   });
 });
 
 // ======================================================================================================================================
 describe('P2 the facts', () => {
-  test('the result columns, in order: 0374\'s ten, then the type', async () => {
+  test('the result columns, in order: 0374\'s ten, then the type, then (0537) the offer', async () => {
     const { rows: [r] } = await db.query("SELECT pg_get_function_result('push_job(uuid)'::regprocedure) AS v");
     assert.equal(r.v, RESULT);
   });
