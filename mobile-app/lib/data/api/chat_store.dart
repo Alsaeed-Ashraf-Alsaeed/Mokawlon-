@@ -191,7 +191,8 @@ class ChatApi implements ChatStore {
   static const String gone = 'حساب غير موجود';
 
   /// J2's cap on a conversation's label: what is longer is cut to it, between characters, so the
-  /// conversation is opened rather than refused.
+  /// conversation is opened rather than refused. The door counts CODE POINTS (ajv `maxLength`), so the cut counts them too
+  /// ([cutTextToCodePoints]); UTF-16 units would cut an emoji-heavy label to about half of what the door takes (offrw A1).
   static const int maxProjectSummary = 200;
 
   /// The rooms being watched, by id: what a send adds its message to.
@@ -428,7 +429,7 @@ class ChatApi implements ChatStore {
     String requestId = '',
   }) async {
     if (!canOpen(other)) throw ArgumentError.value(other.accountId, 'other', 'not an account the API names');
-    final String summary = cutText(projectSummary.trim(), maxProjectSummary);
+    final String summary = cutTextToCodePoints(projectSummary.trim(), maxProjectSummary);
     final bool byAccount = isApiId(other.accountId);
     // By hire only when nothing else names the other party: the account and the adverts keep their precedence.
     final bool byHire = !byAccount &&
