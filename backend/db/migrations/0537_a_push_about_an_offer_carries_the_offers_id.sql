@@ -19,6 +19,11 @@
 -- again, as 0374 and 0416 did, and the REVOKE and the GRANT are restated as 0416 has them (a dropped function loses both). It is
 -- 0416's statement with three counted changes (the new column, its comment, its select item), which the test applies to 0416's text
 -- and compares with this file and with the installed function.
+--
+-- THE COLUMN'S COMMENT is restated, last, because its final sentence stopped being true: 0512 wrote «Not a payload: the push opens the
+-- notifications page, and the page opens the offer.» After this migration the push DOES carry the id (its `applicationId`), so the
+-- comment says so and keeps what was and is still true. The id is always one of an offer the receiver is a party to (every writer of a
+-- notice that names an offer tells only that offer's own two parties), so the push discloses nothing the receiver cannot read in her inbox.
 
 DROP FUNCTION push_job(uuid);
 CREATE FUNCTION push_job(p_notification uuid)
@@ -54,3 +59,6 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION push_job(uuid) FROM PUBLIC, mokawlon_app, mokawlon_ro;
 GRANT EXECUTE ON FUNCTION push_job(uuid) TO mokawlon_worker;
+
+COMMENT ON COLUMN notifications.application_id IS
+  '0512: the offer (applications.id) a notice about an offer is about, NULL for every other notice; target_id stays the PROJECT, which every client opens as one. Written only by the definer that writes the notice; no foreign key and no index (target_id has none): read with the row, never searched by. 0537: also carried in the data of the push as applicationId (push_job answers it, the worker and the FCM sender pass it on), so a tap on the push opens the offers list at that offer, as a tap on the inbox row does; it is always the id of an offer the receiver is a party to, so the push says nothing the receiver cannot read here.';

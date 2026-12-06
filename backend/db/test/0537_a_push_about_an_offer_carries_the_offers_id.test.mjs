@@ -11,6 +11,7 @@
 //       notice and an account with no device answer nothing, the other columns are what they were, the columns are in this order.
 //   A3  the facts: the result columns, in order; a security definer of the owner, callable by the worker alone; refused to the app.
 //   A4  0416's statement with the THREE counted changes (0301's method, file against file), and the installed text is the last word.
+//   A5  the column's own comment says what is true now (fix round 1, LOW-1): the push carries the id, and «Not a payload» is gone.
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -237,7 +238,10 @@ describe('A4 0416\'s statement with the counted changes, and the installed text 
     const sql = readFileSync(join(MIGRATIONS, FILE), 'utf8');
     assert.deepEqual([...sql.matchAll(/^CREATE (?:OR REPLACE )?FUNCTION (?:public\.)?([a-z_0-9]+)\(/gm)].map((m) => m[1]), ['push_job']);
     assert.ok(sql.indexOf('DROP FUNCTION push_job(uuid);') >= 0 && sql.indexOf('DROP FUNCTION push_job(uuid);') < sql.indexOf('CREATE FUNCTION push_job('));
-    assert.match(sql, /\nREVOKE ALL ON FUNCTION push_job\(uuid\) FROM PUBLIC, mokawlon_app, mokawlon_ro;\nGRANT EXECUTE ON FUNCTION push_job\(uuid\) TO mokawlon_worker;\n$/);
+    // The grant is restated as 0416 has it, directly after the function; the column's comment (A5) is the migration's last statement.
+    assert.ok(sql.includes('END $$;\nREVOKE ALL ON FUNCTION push_job(uuid) FROM PUBLIC, mokawlon_app, mokawlon_ro;\nGRANT EXECUTE ON FUNCTION push_job(uuid) TO mokawlon_worker;\n\nCOMMENT ON COLUMN notifications.application_id IS\n'));
+    assert.equal(occurrences(sql, 'COMMENT ON '), 1, 'one comment, and it is the column\'s');
+    assert.match(sql, /\nCOMMENT ON COLUMN notifications\.application_id IS\n  '[^']*';\n$/);
   });
 
   test('push_job: the migration\'s statement is 0416\'s with the changes; the database holds the last migration\'s body', async () => {
@@ -251,5 +255,35 @@ describe('A4 0416\'s statement with the counted changes, and the installed text 
     const { rows } = await db.query("SELECT prosrc FROM pg_proc WHERE proname = 'push_job' AND pronamespace = 'public'::regnamespace");
     assert.equal(rows.length, 1, 'exactly one push_job is installed');
     assert.equal(rows[0].prosrc, last.body, `the installed text is not the last migration's (${last.file})`);
+  });
+});
+
+// ======================================================================================================================================
+describe('A5 the column\'s own comment says what is true now', () => {
+  const comment = async () => (await db.query(
+    "SELECT col_description('notifications'::regclass, a.attnum) AS c FROM pg_attribute a WHERE a.attrelid = 'notifications'::regclass AND a.attname = 'application_id'")).rows[0].c;
+
+  test('the push carries the id and says so; 0512\'s «Not a payload» is gone; what stayed true stays', async () => {
+    const c = await comment();
+    assert.ok(c, 'the column has a comment');
+    // Gone: 0512's last sentence, which 0537 made false.
+    assert.equal(c.includes('Not a payload'), false);
+    assert.equal(c.includes('the push opens the notifications page, and the page opens the offer'), false);
+    // Said now: the push carries it as `applicationId`, for the receiver's tap, and it is the id of an offer the receiver is a party to.
+    assert.ok(c.includes('also carried in the data of the push as applicationId'), c);
+    assert.ok(c.includes('a tap on the push opens the offers list at that offer'), c);
+    assert.ok(c.includes('the id of an offer the receiver is a party to'), c);
+    // Kept: the true parts of 0512's text.
+    for (const kept of ['0512: the offer (applications.id) a notice about an offer is about', 'NULL for every other notice', 'target_id stays the PROJECT',
+      'Written only by the definer that writes the notice', 'no foreign key and no index', 'read with the row, never searched by']) {
+      assert.ok(c.includes(kept), `the comment lost «${kept}»`);
+    }
+  });
+
+  test('the database holds the migration\'s own sentence', async () => {
+    const sql = readFileSync(join(MIGRATIONS, FILE), 'utf8');
+    const m = /\nCOMMENT ON COLUMN notifications\.application_id IS\n  '([^']*)';\n$/.exec(sql);
+    assert.ok(m, 'the migration ends with the column\'s comment');
+    assert.equal(await comment(), m[1]);
   });
 });

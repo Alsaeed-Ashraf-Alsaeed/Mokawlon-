@@ -1506,7 +1506,7 @@ export interface Notifications {
   accountId: string;
   actorId: string | null;
   /**
-   * 0512: the offer (applications.id) a notice about an offer is about, NULL for every other notice; target_id stays the PROJECT, which every client opens as one. Written only by the definer that writes the notice; no foreign key and no index (target_id has none): read with the row, never searched by. Not a payload: the push opens the notifications page, and the page opens the offer.
+   * 0512: the offer (applications.id) a notice about an offer is about, NULL for every other notice; target_id stays the PROJECT, which every client opens as one. Written only by the definer that writes the notice; no foreign key and no index (target_id has none): read with the row, never searched by. 0537: also carried in the data of the push as applicationId (push_job answers it, the worker and the FCM sender pass it on), so a tap on the push opens the offers list at that offer, as a tap on the inbox row does; it is always the id of an offer the receiver is a party to, so the push says nothing the receiver cannot read here.
    */
   applicationId: string | null;
   body: Generated<string>;
