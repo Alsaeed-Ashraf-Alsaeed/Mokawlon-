@@ -101,8 +101,6 @@ void main() {
     final List<ProposedStage> sorted = stagesByEnd(<ProposedStage>[
       _st('a', 'بلا تاريخ', 1, ''), _st('b', 'الأخيرة', 1, '2026-12-30'), _st('c', 'الأولى', 1, '2026-12-05')]);
     expect(sorted.map((ProposedStage s) => s.id).toList(), <String>['c', 'b', 'a']);
-    expect(quoteAmountOf('١٥٠,٠٠٠'), 150000, reason: 'Arabic digits, and the grouping dropped');
-    expect(quoteAmountOf(''), 0);
     expect(quoteAmountText(150000), '150,000');
   });
 

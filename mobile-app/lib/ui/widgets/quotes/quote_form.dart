@@ -26,7 +26,7 @@ import '../../../data/form_number_text.dart' show NumberBoxKind;
 import '../../../data/models/asked_service_model.dart';
 import '../../../data/models/my_offer.dart';
 import '../../../data/models/service_application_model.dart';
-import '../../../data/properties/board_filters.dart' show asciiDigits, groupDigits;
+import '../../../data/properties/board_filters.dart' show groupDigits;
 import '../home/home_dialogs.dart' show showConfirmDialog;
 import '../project_card.dart' show projectPriceSentence, projectStartWindow;
 import '../project_plan/plan_widgets.dart';
@@ -368,12 +368,6 @@ List<ProposedStage> stagesByEnd(List<ProposedStage> stages) {
     return byEnd != 0 ? byEnd : a.$1.compareTo(b.$1);
   });
   return <ProposedStage>[for (final (int, ProposedStage) e in indexed) e.$2];
-}
-
-/// A number field's text as riyals: whatever digits were typed (١٢٣ too), the grouping dropped; 0 when blank.
-num quoteAmountOf(String text) {
-  final String digits = asciiDigits(text);
-  return digits.isEmpty ? 0 : int.parse(digits);
 }
 
 /// A whole number of riyals the APP COMPUTED, as the fields show it, grouped («150,000»); '' for 0. For a value the app itself worked out in whole riyals
