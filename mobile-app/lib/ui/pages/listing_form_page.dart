@@ -1754,6 +1754,8 @@ class _ListingFormPageState extends State<ListingFormPage> {
         key: fieldKey,
         width: double.infinity,
         height: 52.h,
+        // The question boxes' light round border, as every question box of this form draws (goods B19).
+        questionBorder: true,
         controller: controller,
         focusNode: focusNode,
         enabled: !_busy && enabled,
@@ -2100,6 +2102,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
           _label(listingTitleLabel(mode), kListingTitleHint),
           CustomField(
             key: const ValueKey<String>('goods-title'),
+            questionBorder: true,
             width: double.infinity,
             height: 56.h,
             inputFormatters: const <TextInputFormatter>[CodePointLimit(_Limits.title)],
@@ -2121,6 +2124,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
           // letters as a reader sees them and is gone.
           CustomField(
             key: const ValueKey<String>('goods-description'),
+            questionBorder: true,
             width: double.infinity,
             height: 130.h,
             maxLines: 6,
@@ -2147,6 +2151,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
           _label(brand.label, brand.hint),
           CustomField(
             key: const ValueKey<String>('goods-brand'),
+            questionBorder: true,
             width: double.infinity,
             height: 52.h,
             inputFormatters: const <TextInputFormatter>[CodePointLimit(_Limits.brand)],
@@ -2169,6 +2174,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
             _label(model.label, model.hint),
             CustomField(
               key: const ValueKey<String>('goods-model'),
+              questionBorder: true,
               width: double.infinity,
               height: 52.h,
               inputFormatters: const <TextInputFormatter>[CodePointLimit(kListingModelMaxLength)],

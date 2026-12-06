@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../styles/app_theme.dart';
 import 'number_box_fit.dart';
 
 class CustomField extends StatelessWidget {
@@ -30,6 +31,7 @@ class CustomField extends StatelessWidget {
         this.pill,
         this.counter,
         this.wholeText,
+        this.questionBorder = false,
       })
       : assert(wholeText == null || (icon == null && perText == null), 'a box sized for its whole text has no icon and no prefix text: its room does not count them'),
         super(key: key);
@@ -83,6 +85,15 @@ class CustomField extends StatelessWidget {
   /// smaller, never below the design size itself, where the phone's large text would cut it. Null (every other form) draws exactly what the
   /// field always drew.
   final String? wholeText;
+
+  /// The question boxes' border (`SpecFieldInput`'s): round 14.r corners in the light [AppTheme.border], the [AppTheme.accent] while focused, and the
+  /// light one while disabled too. For a form whose own boxes stand among its question boxes (goods B19: the goods and project forms drew theirs black
+  /// and square beside light round ones, and a disabled one as a bare line). False (every other form) draws exactly what the field always drew.
+  final bool questionBorder;
+
+  /// One of [questionBorder]'s borders, in [color].
+  static OutlineInputBorder _questionBorderIn(Color color) =>
+      OutlineInputBorder(borderRadius: BorderRadius.circular(14.r), borderSide: BorderSide(color: color));
 
   @override
   Widget build(BuildContext context) {
@@ -143,12 +154,18 @@ class CustomField extends StatelessWidget {
             hintStyle: TextStyle(fontSize: 12.r),
             fillColor: Colors.white,
             filled: true,
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(3.r),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(3.r),
-            )),
+            border: questionBorder ? _questionBorderIn(AppTheme.border) : null,
+            disabledBorder: questionBorder ? _questionBorderIn(AppTheme.border) : null,
+            enabledBorder: questionBorder
+                ? _questionBorderIn(AppTheme.border)
+                : OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(3.r),
+                  ),
+            focusedBorder: questionBorder
+                ? _questionBorderIn(AppTheme.accent)
+                : OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(3.r),
+                  )),
     );
   }
 }

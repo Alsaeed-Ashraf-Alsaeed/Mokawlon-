@@ -1653,6 +1653,8 @@ class _RequestFormPageState extends State<RequestFormPage> {
           Expanded(
             child: CustomField(
               height: 52.h,
+              // The question boxes' light round border, as every question box of this form draws (goods B19).
+              questionBorder: true,
               controller: _budgetMin,
               focusNode: _budgetMinFocus,
               onChanged: (_) => setState(() {}),
@@ -1672,6 +1674,8 @@ class _RequestFormPageState extends State<RequestFormPage> {
           Expanded(
             child: CustomField(
               height: 52.h,
+              // The question boxes' light round border, as every question box of this form draws (goods B19).
+              questionBorder: true,
               controller: _budgetMax,
               focusNode: _budgetMaxFocus,
               onChanged: (_) => setState(() {}),
@@ -1724,6 +1728,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
       SizedBox(height: 8.h),
       _framed('details', CustomField(
         width: double.infinity,
+        questionBorder: true,
         height: 150.h,
         maxLines: 7,
         maxLength: kRequestDetailsMaxChars,
