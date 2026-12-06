@@ -28,6 +28,8 @@ import '../../../data/models/my_offer.dart';
 import '../../../data/models/service_application_model.dart';
 import '../../../data/properties/board_filters.dart' show groupDigits;
 import '../home/home_dialogs.dart' show showConfirmDialog;
+import '../number_box_fit.dart'
+    show NumberBoxFit, kNumberBoxCaret, numberBoxFloor, numberBoxInputStyle, numberBoxTextWidth, widestLegalNumberText, widestOfItsShape;
 import '../project_card.dart' show projectPriceSentence, projectStartWindow;
 import '../project_plan/plan_widgets.dart';
 import '../request/budget_chip.dart' show BudgetVerdictPill, BudgetVerdictWords, budgetVerdictOf;
@@ -1223,37 +1225,43 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Row(
-            children: <Widget>[
-              Expanded(
-                flex: 5,
-                child: _plainField(
-                  key: ValueKey<String>('quote-line-label-$i'),
-                  controller: row.label,
-                  hint: 'اسم البند',
-                  maxLength: QuotePriceLine.maxLabelLength,
-                  enabled: !_busy,
-                ),
-              ),
-              SizedBox(width: 6.w),
-              Expanded(
-                flex: 4,
-                child: _amountField(
-                  key: ValueKey<String>('quote-line-amount-$i'),
-                  box: _lineBox(row),
-                  controller: row.amount,
-                  hint: 'المبلغ',
-                  enabled: !locked,
-                ),
-              ),
-              IconButton(
-                tooltip: 'حذف البند',
-                visualDensity: VisualDensity.compact,
-                onPressed: locked ? null : () => _removeLine(row),
-                icon: Icon(Icons.close_rounded, size: 18.r, color: Colors.black45),
-              ),
-            ],
-          ),
+          LayoutBuilder(builder: (BuildContext context, BoxConstraints constraints) {
+            final Widget name = _plainField(
+              key: ValueKey<String>('quote-line-label-$i'),
+              controller: row.label,
+              hint: 'اسم البند',
+              maxLength: QuotePriceLine.maxLabelLength,
+              enabled: !_busy,
+            );
+            final Widget amount = _amountField(
+              key: ValueKey<String>('quote-line-amount-$i'),
+              box: _lineBox(row),
+              controller: row.amount,
+              hint: 'المبلغ',
+              enabled: !locked,
+            );
+            final Widget remove = IconButton(
+              key: ValueKey<String>('quote-line-remove-$i'),
+              tooltip: 'حذف البند',
+              visualDensity: VisualDensity.compact,
+              onPressed: locked ? null : () => _removeLine(row),
+              icon: Icon(Icons.close_rounded, size: 18.r, color: Colors.black45),
+            );
+            // The amount takes 4/9 of the row beside its name. Where even the smallest size its digits may take (the size text x1.0 draws) cannot
+            // hold «100,000,000» there, the amount goes on its own line under the name, the whole row's width (offrw NUMBER-BOX-FIT): at text x2.0 the
+            // suffix «ريال» alone grows by 14 px and the ceiling was cut by up to 7 px. At text x1.0 no phone stacks it.
+            if (!_lineAmountNeedsItsOwnLine(context, constraints.maxWidth)) {
+              return Row(children: <Widget>[Expanded(flex: 5, child: name), SizedBox(width: 6.w), Expanded(flex: 4, child: amount), remove]);
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Row(children: <Widget>[Expanded(child: name), remove]),
+                SizedBox(height: 6.h),
+                amount,
+              ],
+            );
+          }),
           // Under the whole row, not under the narrow box: the sentence is a line of words.
           _amountSentence(_lineBox(row)),
         ],
@@ -1987,29 +1995,76 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
         // The box the refused send named (the footer says its sentence, so its own copy is hidden): a red outline says WHICH box it is.
         border: _gated(box) ? Border.all(color: Colors.red.shade700, width: 1.4) : null,
       ),
-      child: TextField(
-        key: key,
-        controller: controller,
-        enabled: enabled,
-        onChanged: (_) => _changed(),
-        keyboardType: TextInputType.number,
-        inputFormatters: const <TextInputFormatter>[RiyalAmountFormatter()],
-        // Digits stay left-to-right inside the RTL sheet.
-        textDirection: TextDirection.ltr,
-        textAlign: TextAlign.right,
-        style: TextStyle(
-          fontSize: prominent ? 18.r : 14.r,
-          color: Colors.black87,
-          fontWeight: prominent ? FontWeight.bold : FontWeight.normal,
-        ),
-        decoration: InputDecoration(
-          isDense: true,
-          border: InputBorder.none,
-          hintText: hint,
-          hintStyle: TextStyle(fontSize: 11.r, color: Colors.black38),
-          suffixText: 'ريال',
-          suffixStyle: TextStyle(fontSize: 11.r, color: Colors.black54),
-        ),
+      // A LINE or a STAGE amount shares its row (a line's name and its delete button; a stage's end date), and at the phone's large text its digits
+      // outgrew it: at text x1.3 a line's «100,000,000» was cut, and at x2.0 on a 360 dp phone even «25,000» was. A box never overflows, it scrolls, and
+      // it keeps the caret's end in sight, so the FRONT digits went and the number read as another (offrw NUMBER-BOX-FIT, 6 Dec 2026, measured through
+      // this sheet). Its digits are sized now so the widest whole amount it may hold, «100,000,000» (kMaxQuotePrice), fits: 14.r wherever it fits, so a
+      // phone at text x1.0 draws exactly what it drew, and never smaller than the size x1.0 draws (goods' NumberBoxFit, E13). The room for the digits is
+      // the field's width less the «ريال» suffix and the caret: with no border and a dense decorator there is no other gap (measured: 0.0 px at every
+      // scale). The total keeps its 18.r: it has the sheet's width and room to spare at x2.0.
+      child: prominent
+          ? _amountInput(key: key, controller: controller, hint: hint, enabled: enabled, prominent: true, fontSize: 18.r)
+          : NumberBoxFit(
+              wholeText: widestLegalNumberText(places: 0, max: kMaxQuotePrice),
+              base: 14.r,
+              reserved: _amountReserved,
+              builder: (BuildContext context, double fontSize) =>
+                  _amountInput(key: key, controller: controller, hint: hint, enabled: enabled, prominent: false, fontSize: fontSize),
+            ),
+    );
+  }
+
+  /// The suffix «ريال» of an amount box, as the box draws it (and as [NumberBoxFit] takes it from the box's room).
+  TextStyle get _amountSuffixStyle => TextStyle(fontSize: 11.r, color: Colors.black54);
+
+  /// What an amount box's width spends on anything but its digits, inside its padding: the suffix «ريال» at the user's text size, and the caret.
+  double _amountReserved(BuildContext context) =>
+      numberBoxTextWidth(context, 'ريال', Theme.of(context).textTheme.bodyLarge!.merge(_amountSuffixStyle)) + kNumberBoxCaret;
+
+  /// The width of a line's remove button: an IconButton at VisualDensity.compact (48 less 8).
+  static const double _lineRemoveWidth = 40;
+
+  /// Whether a line's amount, in its 4/9 of a row [rowWidth] wide, cannot hold the widest whole amount even at the smallest size its digits may
+  /// take (the floor: the size text x1.0 draws). Then it goes on its own line.
+  bool _lineAmountNeedsItsOwnLine(BuildContext context, double rowWidth) {
+    if (!rowWidth.isFinite) return false;
+    final double share = (rowWidth - 6.w - _lineRemoveWidth) * 4 / 9;
+    final double room = share - 2 * 10.w - _amountReserved(context);
+    final double base = 14.r;
+    final String widest = widestOfItsShape(context, widestLegalNumberText(places: 0, max: kMaxQuotePrice), numberBoxInputStyle(context, base));
+    return numberBoxTextWidth(context, widest, numberBoxInputStyle(context, numberBoxFloor(context, base))) > room;
+  }
+
+  Widget _amountInput({
+    required Key key,
+    required TextEditingController controller,
+    required String hint,
+    required bool enabled,
+    required bool prominent,
+    required double fontSize,
+  }) {
+    return TextField(
+      key: key,
+      controller: controller,
+      enabled: enabled,
+      onChanged: (_) => _changed(),
+      keyboardType: TextInputType.number,
+      inputFormatters: const <TextInputFormatter>[RiyalAmountFormatter()],
+      // Digits stay left-to-right inside the RTL sheet.
+      textDirection: TextDirection.ltr,
+      textAlign: TextAlign.right,
+      style: TextStyle(
+        fontSize: fontSize,
+        color: Colors.black87,
+        fontWeight: prominent ? FontWeight.bold : FontWeight.normal,
+      ),
+      decoration: InputDecoration(
+        isDense: true,
+        border: InputBorder.none,
+        hintText: hint,
+        hintStyle: TextStyle(fontSize: 11.r, color: Colors.black38),
+        suffixText: 'ريال',
+        suffixStyle: _amountSuffixStyle,
       ),
     );
   }

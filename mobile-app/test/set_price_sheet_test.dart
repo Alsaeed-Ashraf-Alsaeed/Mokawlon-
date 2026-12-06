@@ -7,7 +7,11 @@
 // what is only drawn, what is sent), APP-LOCK (the project closed, taken down, a block), APP-NAFATH, APP-DT-RIYADH-TODAY,
 // APP-LEGACY-DURATION, and the door's refusals and its silence (APP-RE, APP-RE-STUCK, APP-FAIL-TIMEOUT).
 
+import 'dart:io' show File;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderEditable;
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -154,8 +158,9 @@ Future<void> _frames(WidgetTester tester, [int n = 6]) async {
   }
 }
 
+/// [textScale] null: the phone's own text size (`platformDispatcher.textScaleFactorTestValue`), which a test may change with the sheet open.
 Future<_Contractor> _pump(WidgetTester tester, _Quotes quotes, _Edits edits,
-    {AskedService? row, bool verified = true, Size size = const Size(1080, 2400), double dpr = 2.625, double textScale = 1}) async {
+    {AskedService? row, bool verified = true, Size size = const Size(1080, 2400), double dpr = 2.625, double? textScale = 1}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = dpr;
   addTearDown(tester.view.reset);
@@ -164,8 +169,10 @@ Future<_Contractor> _pump(WidgetTester tester, _Quotes quotes, _Edits edits,
   await tester.pumpWidget(ScreenUtilInit(
     designSize: const Size(400, 800),
     builder: (BuildContext context, Widget? _) => MaterialApp(
-      builder: (BuildContext c, Widget? child) =>
-          MediaQuery(data: MediaQuery.of(c).copyWith(textScaler: TextScaler.linear(textScale)), child: child!),
+      builder: textScale == null
+          ? null
+          : (BuildContext c, Widget? child) =>
+              MediaQuery(data: MediaQuery.of(c).copyWith(textScaler: TextScaler.linear(textScale)), child: child!),
       home: Directionality(
         textDirection: TextDirection.rtl,
         child: BlocProvider<UsersCubit>.value(
@@ -239,6 +246,95 @@ bool _pressable(WidgetTester tester) {
 }
 
 ApiException _conflict(String reason) => ApiException(409, 'conflict', extra: <String, dynamic>{'reason': reason});
+
+// ---------------------------------------------------------------- the amount boxes at the phone's large text (NUMBER-BOX-FIT)
+
+/// A phone: its name, its size in dp, its pixel ratio, what `.r` is on it against the app's 400x800 design, and the text sizes at which a line's
+/// amount goes under its name (measured through this sheet, offrw-plan/followups/boxfit/probes/run4-stack.out).
+typedef _Phone = ({String name, Size size, double dpr, double r, List<double> stacks});
+
+const List<_Phone> _phones = <_Phone>[
+  (name: '411 dp (Pixel)', size: Size(1080 / 2.625, 2400 / 2.625), dpr: 2.625, r: (1080 / 2.625) / 400, stacks: <double>[1.5, 2.0]),
+  (name: '360x800', size: Size(360, 800), dpr: 2.0, r: 0.9, stacks: <double>[1.3, 1.5, 2.0]),
+];
+
+/// The user's text sizes, in the order a user changes them with the sheet open: up, and back to ×1.0.
+const List<double> _scales = <double>[1.0, 1.3, 1.5, 2.0, 1.0];
+
+/// The repo's face, so widths are the app's and not the test font's (which draws every glyph 1 em wide).
+Future<void> _fonts() async {
+  final ByteData font = ByteData.sublistView(File('assets/fonts/font.ttf').readAsBytesSync());
+  for (final String family in <String>['font', 'Roboto']) {
+    await (FontLoader(family)..addFont(Future<ByteData>.value(font))).load();
+  }
+}
+
+Future<void> _scale(WidgetTester tester, double scale) async {
+  tester.platformDispatcher.textScaleFactorTestValue = scale;
+  await tester.pumpAndSettle();
+}
+
+RenderEditable _editable(WidgetTester tester, Finder field) =>
+    tester.state<EditableTextState>(find.descendant(of: field, matching: find.byType(EditableText))).renderEditable;
+
+/// How wide [text] is in the field at [fontSize], everything else as the field draws it now.
+double _widthAt(WidgetTester tester, Finder field, String text, double fontSize) {
+  final RenderEditable re = _editable(tester, field);
+  final TextPainter tp = TextPainter(
+    text: TextSpan(text: text, style: (re.text! as TextSpan).style!.copyWith(fontSize: fontSize)),
+    textDirection: TextDirection.ltr,
+    textScaler: re.textScaler,
+  )..layout();
+  final double w = tp.width;
+  tp.dispose();
+  return w;
+}
+
+/// The field's text with every digit written as the face's widest digit: the widest text of its shape, measured here digit by digit.
+String _widestShape(WidgetTester tester, Finder field) {
+  final String text = (_editable(tester, field).text! as TextSpan).toPlainText();
+  String widest = '0';
+  double most = -1;
+  for (final String d in '0123456789'.split('')) {
+    final double w = _widthAt(tester, field, d, 17);
+    if (w > most) {
+      most = w;
+      widest = d;
+    }
+  }
+  return text.replaceAll(RegExp('[0-9]'), widest);
+}
+
+/// What the LIVE field draws is whole: nothing scrolled out of sight, the text inside the width the field gives it (its width less the caret); [base] at
+/// ×1.0, never above it, never below [base] / scale; the widest text of its shape fits too. Where the digits are smaller than [base], the CONTROL (at [base]
+/// the widest text of the shape would be cut) and less than 1 px left over (the fit judged the box's room as the box has it). Returns whether it shrank.
+bool _expectWhole(WidgetTester tester, Finder field, {required double base, required double scale, required String where}) {
+  final RenderEditable re = _editable(tester, field);
+  final EditableTextState state = tester.state<EditableTextState>(find.descendant(of: field, matching: find.byType(EditableText)));
+  final double fontSize = state.widget.style.fontSize!;
+  final double room = re.size.width - 1 - re.cursorWidth;
+  final String text = (re.text! as TextSpan).toPlainText();
+  final String at = '$where at text ×$scale';
+  expect(re.maxScrollExtent, 0, reason: '$at: the field can scroll ${re.maxScrollExtent} px: part of «$text» is out of sight');
+  expect(re.offset.pixels, 0, reason: '$at: the field is scrolled');
+  expect(_widthAt(tester, field, text, fontSize), lessThanOrEqualTo(room), reason: '$at: «$text» is wider than its room ($room)');
+  if (scale == 1.0) expect(fontSize, base, reason: '$at: a phone at ×1.0 draws the design size, exactly as before');
+  expect(fontSize, lessThanOrEqualTo(base), reason: '$at: never above the design size');
+  expect(fontSize, greaterThanOrEqualTo(base / scale - 1e-9), reason: '$at: never below the design size the user\'s scale draws');
+  final String widest = _widestShape(tester, field);
+  expect(_widthAt(tester, field, widest, fontSize), lessThanOrEqualTo(room), reason: '$at: the widest text of this shape «$widest» does not fit');
+  final bool shrank = fontSize < base;
+  if (shrank) {
+    expect(_widthAt(tester, field, widest, base), greaterThan(room), reason: '$at: CONTROL: at the design size «$widest» would be cut, or the box shrank for nothing');
+    final double left = room - _widthAt(tester, field, widest, fontSize);
+    expect(left, lessThan(1.0), reason: '$at: the digits shrank more than the box needs ($left px left): the room is misjudged');
+  }
+  return shrank;
+}
+
+/// A line's amount is under its name (its own line) rather than beside it.
+bool _stacked(WidgetTester tester, int i) =>
+    tester.getRect(_keyed('quote-line-amount-$i')).top >= tester.getRect(_keyed('quote-line-label-$i')).bottom - 1;
 
 void main() {
   late bool wasGuest;
@@ -903,5 +999,82 @@ void main() {
         }
       });
     }
+  });
+
+  // --------------------------------------------------------------------------------------------------------- the amount boxes at the phone's large text
+
+  // offrw NUMBER-BOX-FIT (6 Dec 2026): a line's and a stage's amount box share their row (a line's name and its delete button; a stage's end date), and
+  // at the phone's large text a box kept the caret's end in sight and scrolled the FRONT digits away, so «100,000,000» read as another number (from ×1.3
+  // on both phones; at 360 dp ×2.0 even «25,000» was cut). Driven through the real «حدد السعر» sheet, both price modes, two phones, the user's text
+  // changed with the sheet open, in the repo's face. What is asserted is what the LIVE field draws (offrw-plan/followups/boxfit/PLAN.md).
+  group('every amount box draws its whole amount at the phone\'s large text (NUMBER-BOX-FIT)', () {
+    for (final _Phone phone in _phones) {
+      for (final String mode in <String>['parts', 'total']) {
+        testWidgets('${phone.name}, «$mode»: each line and stage box holds «100,000,000» whole at ×1.0, ×1.3, ×1.5, ×2.0 and back; the total keeps '
+            'its size; a line\'s amount goes under its name only at large text', (WidgetTester tester) async {
+          await _fonts();
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          final _Quotes quotes = _Quotes()
+            ..mine = _offer(starts: '2026-12-01', ends: '2026-12-31', mode: mode, stages: _stages(ends: <String>['2026-12-10', '2026-12-31']));
+          await _pump(tester, quotes, _Edits(), size: phone.size * phone.dpr, dpr: phone.dpr, textScale: null);
+          await _open(tester);
+          expect(_keyed('quote-total'), mode == 'total' ? findsOneWidget : findsNothing, reason: 'a total is typed in «$mode» only where it is the price');
+          const List<String> boxes = <String>['quote-line-amount-0', 'quote-line-amount-1', 'stage-amount-0', 'stage-amount-1'];
+          for (final String id in <String>[...boxes, if (mode == 'total') 'quote-total']) {
+            await _typeIn(tester, _keyed(id), '100000000');
+          }
+          FocusManager.instance.primaryFocus?.unfocus();
+          final Set<double> shrankAt = <double>{};
+          final Set<double> stackedAt = <double>{};
+          for (final double scale in _scales) {
+            await _scale(tester, scale);
+            for (final String id in boxes) {
+              await tester.ensureVisible(_keyed(id));
+              await tester.pumpAndSettle();
+              expect(tester.widget<TextField>(_keyed(id)).controller!.text, '100,000,000', reason: '$id holds the ceiling at ×$scale');
+              if (_expectWhole(tester, _keyed(id), base: 14 * phone.r, scale: scale, where: '«$mode» $id')) shrankAt.add(scale);
+            }
+            if (mode == 'total') {
+              final Finder total = _keyed('quote-total');
+              await tester.ensureVisible(total);
+              await tester.pumpAndSettle();
+              final EditableTextState state = tester.state<EditableTextState>(find.descendant(of: total, matching: find.byType(EditableText)));
+              expect(state.widget.style.fontSize, 18 * phone.r, reason: 'the total keeps its 18.r at ×$scale: it has the sheet\'s width');
+              expect(_editable(tester, total).maxScrollExtent, 0, reason: 'the total is whole at ×$scale');
+            }
+            expect(_stacked(tester, 1), _stacked(tester, 0), reason: 'both lines are laid out alike at ×$scale');
+            if (_stacked(tester, 0)) {
+              stackedAt.add(scale);
+              for (final int i in <int>[0, 1]) {
+                final Rect amount = tester.getRect(_keyed('quote-line-amount-$i'));
+                final Rect name = tester.getRect(_keyed('quote-line-label-$i'));
+                expect(amount.top, greaterThanOrEqualTo(name.bottom), reason: 'line $i\'s amount is under its name at ×$scale');
+                expect(amount.width, greaterThan(name.width), reason: 'line $i\'s amount has the row\'s whole width at ×$scale, more than its name beside '
+                    'the delete button (beside the name it had 4/9 of the row)');
+              }
+            }
+          }
+          expect(stackedAt.toList()..sort(), phone.stacks, reason: 'a line\'s amount goes under its name exactly where its 4/9 of the row cannot hold the ceiling even at '
+              'the size ×1.0 draws, and never at ×1.0');
+          expect(shrankAt, isNotEmpty, reason: 'somewhere a box sized its digits down to fit (the fit ran)');
+        });
+      }
+    }
+
+    testWidgets('a line stacked under its name (360x800, text ×1.3) is still removed by its own «حذف البند», and the other line stays', (WidgetTester tester) async {
+      await _fonts();
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      final _Phone phone = _phones.last;
+      final _Quotes quotes = _Quotes()..mine = _offer(starts: '2026-12-01', ends: '2026-12-31', mode: 'parts');
+      await _pump(tester, quotes, _Edits(), size: phone.size * phone.dpr, dpr: phone.dpr, textScale: null);
+      await _open(tester);
+      expect(<String>[for (final int i in <int>[0, 1]) tester.widget<TextField>(_keyed('quote-line-label-$i')).controller!.text], <String>['المصنعية', 'المواد']);
+      expect(<bool>[_stacked(tester, 0), _stacked(tester, 1)], <bool>[true, true], reason: 'both lines stacked');
+      await _tap(tester, _keyed('quote-line-remove-0'));
+      expect(_keyed('quote-line-label-1'), findsNothing, reason: 'one line left');
+      expect(tester.widget<TextField>(_keyed('quote-line-label-0')).controller!.text, 'المواد', reason: 'the line removed is the one whose button was tapped');
+      expect(_stacked(tester, 0), isTrue, reason: 'the line left is still stacked');
+    });
   });
 }
