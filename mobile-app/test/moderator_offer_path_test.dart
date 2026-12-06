@@ -165,8 +165,8 @@ void main() {
       final _Server s = _Server();
       await _pump(tester, ModeratorOfferPage(offerId: _offer, queue: s.api));
       expect(find.text('مسار العرض'), findsOneWidget);
-      expect(_words(tester, 'moderatorOfferHeader'), contains('المقاول: مقاول التجربة'));
-      expect(_words(tester, 'moderatorOfferHeader'), contains('العميل: خالد القحطاني'));
+      expect(_words(tester, 'moderatorOfferHeader'), contains('المقاول: \u2068مقاول التجربة\u2069'));
+      expect(_words(tester, 'moderatorOfferHeader'), contains('العميل: \u2068خالد القحطاني\u2069'));
       expect(_words(tester, 'moderatorOfferHeader'), contains('السعر الحالي 38,000 ريال'));
       expect(_words(tester, 'moderatorOfferHeader'), contains('بانتظار الرد'), reason: 'a pending offer waits for the customer');
       expect(_words(tester, 'moderatorOfferHeader'), isNot(contains('قيد المراجعة')),

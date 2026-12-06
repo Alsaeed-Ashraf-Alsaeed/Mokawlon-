@@ -17,29 +17,39 @@
 // INSIDE their own builder (`isolatedPersonName`, which lives in `step_comment.dart` beside `isolated()` since offrw N2), so a caller hands the raw name: a caller that
 // isolated it first would draw two nested pairs, and every row below counts exactly one U+2068 and one U+2069 per name. Rows N4 are driven through the real card or sheet where a widget draws the sentence;
 // N5 holds the stop of the completion card's «أُلغي المشروع مع …» where it is DRAWN.
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/contractor_quotes.dart';
 import 'package:real_state/data/api/customer_quotes.dart';
 import 'package:real_state/data/api/milestones_api.dart' show MilestoneStore;
 import 'package:real_state/data/api/page.dart';
 import 'package:real_state/data/api/project_reviews.dart';
+import 'package:real_state/data/api/report_queue_api.dart';
 import 'package:real_state/data/api/requests_owner.dart';
 import 'package:real_state/data/api/requests_writes.dart';
+import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/project_milestones.dart';
 import 'package:real_state/data/models/rate__model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
+import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
+import 'package:real_state/ui/pages/moderator_offer_page.dart';
 import 'package:real_state/ui/pages/project_milestones_page.dart';
 import 'package:real_state/ui/widgets/applications_section.dart';
 import 'package:real_state/ui/widgets/milestones/milestone_chat_cards.dart';
 import 'package:real_state/ui/widgets/milestones/milestone_sheets.dart';
+import 'package:real_state/ui/widgets/request/invite_to_bid_sheet.dart';
 import 'package:real_state/ui/widgets/reviews/review_widgets.dart' show CustomerReviewSheet, ReviewComposerSheet, ReviewReplySheet;
 
 const String _fsi = '\u2068';
@@ -367,6 +377,94 @@ Future<String> _pageDialog(WidgetTester tester, String name, String button, Stri
 
 Finder _chipText(String id) => find.descendant(of: _k('milestoneChip-$id'), matching: find.byType(Text));
 
+// ---- offrw N2: the invite sheet and the moderator's offer page, through the real sheet and page
+
+/// The customer's cubit for the invite sheet: one project that is not open, so the sheet's own load asks nothing of any store.
+class _InviteCubit extends UsersCubit {
+  _InviteCubit() : super() {
+    myAskedServices = <AskedService>[_project('inProgress')];
+    currentUserModel = UserModel(
+      name: 'عميل', location: 'الرياض', date: '2026-08-20 10:00:00.000', serial: '', services: <dynamic>[], comments: <dynamic>[],
+      phone: _customer, stars: '0', wasCustomer: true, jobsDone: <dynamic>[], assessments: <dynamic>[], imageUrl: '', hourlyRate: '',
+      goods: <dynamic>[], projects: <dynamic>[],
+    );
+  }
+  @override
+  String get phone => _customer;
+}
+
+Future<String> _inviteTitle(WidgetTester tester, String name) async {
+  final _InviteCubit cubit = _InviteCubit();
+  addTearDown(cubit.close);
+  tester.view
+    ..physicalSize = const Size(400, 2400)
+    ..devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pumpWidget(ScreenUtilInit(
+    designSize: const Size(400, 800),
+    builder: (BuildContext context, Widget? _) => MaterialApp(
+      home: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
+          body: InviteToBidSheet(
+              cubit: cubit, contractor: UserModel.fromJson(<String, dynamic>{'apiId': 'c-1', 'name': name, 'phone': '', 'wasCustomer': false})),
+        ),
+      ),
+    ),
+  ));
+  for (int i = 0; i < 5; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  return _textAt(tester, find.byWidgetPredicate((Widget w) => w is Text && (w.data ?? '').startsWith('دعوة ') && (w.data ?? '').endsWith(' للتقديم')));
+}
+
+/// What the moderator's read answers (a trimmed copy of moderator_offer_path_test.dart's), with the two names as parameters.
+Map<String, dynamic> _moderatorAnswer(String contractor, String customer) => <String, dynamic>{
+      'quote': <String, dynamic>{
+        'id': _p1, 'status': 'pending', 'price': 38000, 'filedAt': '2026-11-10T08:00:00.000Z',
+        'contractor': <String, dynamic>{'id': 'c1', 'name': contractor},
+      },
+      'rounds': <Map<String, dynamic>>[],
+      'changes': <Map<String, dynamic>>[],
+      'schedule': <dynamic>[],
+      'messages': <Map<String, dynamic>>[],
+      'request': <String, dynamic>{'id': 'r1', 'slug': 'kitchen', 'status': 'open', 'deleted': false, 'customerId': 'u1', 'customerName': customer},
+    };
+
+class _ModUsers extends UsersCubit {
+  _ModUsers() : super();
+}
+
+/// The moderator's offer page, the header line that starts [lead], for an offer between [contractor] and [customer].
+Future<String> _moderatorLine(WidgetTester tester, {required String contractor, required String customer, required String lead}) async {
+  final _ModUsers users = _ModUsers();
+  addTearDown(users.close);
+  final ReportQueueApi api = ReportQueueApi(ApiClient(
+    baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android',
+    tokens: MemoryTokenStore(Tokens(
+        accountId: 'mod', accessToken: 'acc', accessExpiresAt: DateTime.utc(2030, 12, 31), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027))),
+    client: MockClient((http.Request req) async => http.Response(jsonEncode(_moderatorAnswer(contractor, customer)), 200,
+        headers: <String, String>{'content-type': 'application/json; charset=utf-8'})),
+  ));
+  tester.view
+    ..physicalSize = const Size(400, 2600) * 3
+    ..devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pumpWidget(BlocProvider<NotificationsCubit>(
+    create: (_) => NotificationsCubit(),
+    child: ScreenUtilInit(
+      designSize: const Size(400, 800),
+      builder: (BuildContext context, Widget? _) => MaterialApp(
+        home: Directionality(textDirection: TextDirection.rtl, child: BlocProvider<UsersCubit>.value(value: users, child: ModeratorOfferPage(offerId: _p1, queue: api))),
+      ),
+    ),
+  ));
+  await _pageFrames(tester);
+  return _textAt(tester, find.descendant(of: _k('moderatorOfferHeader'), matching: find.textContaining(lead)));
+}
+
 /// Every sentence of A1, by name. Each expectation is the sentence as the owner's words have it, with [w] where the name goes.
 final List<_Line> _lines = <_Line>[
   // ---- the completion card (applications_section.dart): R4's seven, through the real section
@@ -504,6 +602,12 @@ final List<_Line> _lines = <_Line>[
     await _pumpAlone(t, ReviewReplySheet(review: RateModel(rateAdderPhone: _customer, date: '2026-12-01', rate: 4, raterName: n)));
     return _textAt(t, find.textContaining('ردك على تقييم'));
   }),
+  // ---- offrw N2: the invite sheet's title and the moderator's offer page
+  _Line('invite sheet: «دعوة … للتقديم»', (String w) => 'دعوة $w للتقديم', (WidgetTester t, String n) => _inviteTitle(t, n)),
+  _Line('moderator offer page: «المقاول: …»', (String w) => 'المقاول: $w',
+      (WidgetTester t, String n) => _moderatorLine(t, contractor: n, customer: 'خالد القحطاني', lead: 'المقاول: ')),
+  _Line('moderator offer page: «العميل: …»', (String w) => 'العميل: $w',
+      (WidgetTester t, String n) => _moderatorLine(t, contractor: 'مقاول التجربة', customer: n, lead: 'العميل: ')),
 ];
 
 

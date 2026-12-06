@@ -12,6 +12,7 @@ import '../../../logic/users_cubit/user_cubit.dart';
 import '../../../shared.dart';
 import '../../../styles/app_theme.dart';
 import '../../pages/profile_page.dart' show kBlockedListPath;
+import '../quotes/step_comment.dart' show isolatedPersonName;
 import 'budget_chip.dart';
 import 'trade_picker.dart';
 
@@ -39,9 +40,10 @@ class InviteToBidSheet extends StatefulWidget {
   /// ([UsersCubit.inviteContractorToBid]).
   final UserModel contractor;
 
-  /// The name the title says. The website's sheet reads its title's words
-  /// from this file, as `'دعوة ${widget.contractorName} للتقديم'`.
-  String get contractorName => contractor.name;
+  /// The name the title says, as ONE isolate (offrw N2): trimmed, and nothing for an empty one, so a Latin name that ends in a full stop reads
+  /// in its own order. It is isolated HERE, at the binding, so the title's own line stays as the website's sheet reads it from this file:
+  /// `'دعوة ${widget.contractorName} للتقديم'`. Nothing else says it, so nothing can isolate it twice.
+  String get contractorName => isolatedPersonName(contractor.name);
 
   @override
   State<InviteToBidSheet> createState() => _InviteToBidSheetState();

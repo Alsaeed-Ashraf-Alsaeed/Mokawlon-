@@ -16,6 +16,7 @@ import '../../styles/app_theme.dart';
 import '../widgets/quotes/price_talk_sheets.dart' show priceLabelOf;
 import '../widgets/quotes/quote_terms.dart' show quotePeriodLabel, riyadhToday;
 import '../widgets/quotes/schedule_talk.dart' show scheduleShiftLabel;
+import '../widgets/quotes/step_comment.dart' show isolatedPersonName;
 import '../widgets/reads_again_when_shown.dart';
 
 /// «مسار العرض», for a moderator (offrw B2, push 4a; plan §13.1 B4 item 10 and B2+B5 item 15, case 4.1): everything one offer's
@@ -145,9 +146,9 @@ class _ModeratorOfferPageState extends State<ModeratorOfferPage> with ReadsAgain
         padding: EdgeInsets.all(12.r),
         decoration: AppTheme.cardDecoration,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: <Widget>[
-          Text('المقاول: ${o.contractorName}', textAlign: TextAlign.right, style: AppTheme.title),
+          Text('المقاول: ${isolatedPersonName(o.contractorName)}', textAlign: TextAlign.right, style: AppTheme.title),
           SizedBox(height: 4.h),
-          Text('العميل: ${o.customerName}', textAlign: TextAlign.right, style: AppTheme.body),
+          Text('العميل: ${isolatedPersonName(o.customerName)}', textAlign: TextAlign.right, style: AppTheme.body),
           SizedBox(height: 4.h),
           Text(
             <String>[
