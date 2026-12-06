@@ -16,6 +16,7 @@ import '../../../data/properties/type_filters.dart';
 import '../../../styles/app_theme.dart';
 import '../filters_count_badge.dart';
 import '../marketplace/form_number_formatter.dart' show FormNumberFormatter;
+import '../number_box_fit.dart';
 import '../place_picker.dart';
 import '../quotes/riyal_amount_box.dart' show RiyalAmountFormatter;
 
@@ -724,8 +725,8 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
       hintText: hint,
       hintTextDirection: TextDirection.rtl,
       suffixText: unit,
-      suffixStyle: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
-      contentPadding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 11.h),
+      suffixStyle: _unitStyle(),
+      contentPadding: EdgeInsets.symmetric(horizontal: _boxPadding(), vertical: 11.h),
       border: border,
       enabledBorder: border,
       focusedBorder: border.copyWith(
@@ -734,37 +735,95 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
     );
   }
 
+  /// The style of a box's unit («ريال», «م²») and the box's padding at each side: the decoration draws them, and a number box counts them out of its room.
+  TextStyle _unitStyle() => TextStyle(fontSize: 11.r, color: AppTheme.textFaint);
+  double _boxPadding() => 10.w;
+
+  /// A number box of the sheet whose digits are sized so that [wholeText] is drawn whole at the phone's large text (pathwalk BOARD-NUM-FIT, goods E13's
+  /// [NumberBoxFit], as the goods drawer's price boxes): the design size 13.r wherever it fits, so every phone at text ×1.0 draws what it always drew, and
+  /// never below the size ×1.0 draws. The text's room, as the decorator leaves it: the padding and gap on each side, the [unit] (laid out even while it is
+  /// hidden), and the cursor.
+  Widget _fitBox({required String wholeText, required String unit, required Widget Function(double fontSize) field}) {
+    return NumberBoxFit(
+      wholeText: wholeText,
+      base: 13.r,
+      reserved: (BuildContext context) =>
+          2 * (_boxPadding() + numberBoxInputGap(context)) +
+          numberBoxTextWidth(context, unit, DefaultTextStyle.of(context).style.merge(_unitStyle())) +
+          kNumberBoxCaret,
+      builder: (BuildContext context, double fontSize) => field(fontSize),
+    );
+  }
+
   /// A box of whole riyals (K1, as the goods drawer's price boxes): never refuses a key and has no length limit, groups a text it can read cleanly as it is
   /// typed («4500» is «4,500»), and KEEPS a text it cannot read as typed so [_priceLine] can name it. The digits of every script and «٫» are folded to 0-9
   /// and «.» one for one.
+  ///
+  /// Its digits are sized so that the board's ceiling, «100,000,000,000», is drawn whole ([_fitBox]): it was cut from text ×1.3 on both phones (goods
+  /// E13's probes). K1 writes every text it can read with «,», so the ceiling grouped by «,» is the widest legal text.
   Widget _priceField(TextEditingController controller, String hint, Key key, {required bool invalid}) {
-    return TextField(
-      key: key,
-      controller: controller,
-      keyboardType: TextInputType.number,
-      textInputAction: TextInputAction.done,
-      textDirection: TextDirection.ltr,
-      textAlign: TextAlign.left,
-      inputFormatters: const <TextInputFormatter>[RiyalAmountFormatter()],
-      style: TextStyle(fontSize: 13.r),
-      decoration: _boxDecoration(hint, 'ريال', invalid),
+    return _fitBox(
+      wholeText: widestLegalNumberText(places: 0, max: BoardRanges.maxPrice),
+      unit: 'ريال',
+      field: (double fontSize) => TextField(
+        key: key,
+        controller: controller,
+        keyboardType: TextInputType.number,
+        textInputAction: TextInputAction.done,
+        textDirection: TextDirection.ltr,
+        textAlign: TextAlign.left,
+        inputFormatters: const <TextInputFormatter>[RiyalAmountFormatter()],
+        style: TextStyle(fontSize: fontSize),
+        decoration: _boxDecoration(hint, 'ريال', invalid),
+      ),
     );
+  }
+
+  /// The marks the shared reader (`readFormNumber`) takes as a clean grouping of a whole number, as a keyboard or a copied number writes them: the comma,
+  /// the Arabic thousands mark, the Arabic comma, a space, a no-break space and a narrow no-break space (every whitespace is one kind of mark there).
+  static const List<String> _areaGroupMarks = <String>[',', '\u066C', '\u060C', ' ', '\u00A0', '\u202F'];
+
+  /// The widest text an area box may legally hold: the ceiling, [BoardRanges.maxArea], grouped by whichever of [_areaGroupMarks] draws widest here. The
+  /// box writes no grouping of its own, so it keeps the mark the person typed, and the reader takes any one of them: in the repo's face «10٬000٬000» is
+  /// 12% wider than «10,000,000». Nothing is measured where the box cannot shrink (text ×1.0 and below), as [numberBoxFontSize] measures nothing there.
+  String _areaWholeText(BuildContext context) {
+    final String ceiling = widestLegalNumberText(places: 0, max: BoardRanges.maxArea);
+    if (numberBoxFloor(context, 13.r) >= 13.r) return ceiling;
+    final TextStyle style = numberBoxInputStyle(context, 13.r);
+    String widest = ceiling;
+    double most = numberBoxTextWidth(context, ceiling, style);
+    for (final String mark in _areaGroupMarks) {
+      final String text = ceiling.replaceAll(',', mark);
+      final double width = numberBoxTextWidth(context, text, style);
+      if (width > most) {
+        most = width;
+        widest = text;
+      }
+    }
+    return widest;
   }
 
   /// A box of whole square metres, the way the forms' number boxes read a whole number (`FormNumberFormatter` with `keepsMarks`, `readFormNumber`): the digits
   /// of every script and «٫» are read, a text it cannot read (a mark, a second point, a fraction) is KEPT as typed so [_areaLine] can name it, and a text
   /// with no reading at all (a letter) is refused whole, as every form's number box does. It writes no grouping.
+  ///
+  /// Its digits are sized so that the board's ceiling, «10,000,000», is drawn whole under whichever grouping mark it is typed with ([_fitBox],
+  /// [_areaWholeText]): it was cut at text ×2.0 on both phones (goods E13's probes).
   Widget _areaField(TextEditingController controller, String hint, Key key, {required bool invalid}) {
-    return TextField(
-      key: key,
-      controller: controller,
-      keyboardType: TextInputType.number,
-      textInputAction: TextInputAction.done,
-      textDirection: TextDirection.ltr,
-      textAlign: TextAlign.left,
-      inputFormatters: <TextInputFormatter>[FormNumberFormatter(places: 3, maxLength: 12, keepsMarks: true)],
-      style: TextStyle(fontSize: 13.r),
-      decoration: _boxDecoration(hint, 'م²', invalid),
+    return _fitBox(
+      wholeText: _areaWholeText(context),
+      unit: 'م²',
+      field: (double fontSize) => TextField(
+        key: key,
+        controller: controller,
+        keyboardType: TextInputType.number,
+        textInputAction: TextInputAction.done,
+        textDirection: TextDirection.ltr,
+        textAlign: TextAlign.left,
+        inputFormatters: <TextInputFormatter>[FormNumberFormatter(places: 3, maxLength: 12, keepsMarks: true)],
+        style: TextStyle(fontSize: fontSize),
+        decoration: _boxDecoration(hint, 'م²', invalid),
+      ),
     );
   }
 
