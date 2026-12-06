@@ -142,7 +142,7 @@ void main() {
     final Widget? page = await resolveNotificationTarget(ctx, NotificationTarget.ratingGiven, _rating);
     expect(page, isA<RatingsPage>());
     final RatingsPage p = page! as RatingsPage;
-    expect(<Object?>[p.focusId, p.readOnly, p.title, p.replyLabel], <Object?>[_rating, true, 'تقييمات سلطان', 'رد سلطان']);
+    expect(<Object?>[p.focusId, p.readOnly, p.title, p.replyLabel], <Object?>[_rating, true, 'تقييمات \u2068سلطان\u2069', 'رد \u2068سلطان\u2069']);
     expect(p.seed, isNotNull);
     expect(store.calls, <String>['load by-rated $_rating'], reason: 'the person is read once, through the rating\'s own door');
   });
@@ -159,7 +159,7 @@ void main() {
     final Widget page = (await resolveNotificationTarget(ctx, NotificationTarget.ratingGiven, _rating))!;
     Navigator.of(ctx).push(MaterialPageRoute<void>(builder: (_) => page));
     await tester.pumpAndSettle();
-    expect(find.text('تقييمات سلطان'), findsOneWidget);
+    expect(find.text('تقييمات \u2068سلطان\u2069'), findsOneWidget);
     final Finder focused = find.byKey(const ValueKey<String>('rating-focused'));
     expect(focused, findsOneWidget, reason: 'the rating the reader gave is not marked');
     expect(find.descendant(of: focused, matching: find.text('نص $_rating')), findsOneWidget, reason: 'the mark is on another rating');
