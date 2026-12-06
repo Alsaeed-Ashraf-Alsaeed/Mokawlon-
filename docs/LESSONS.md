@@ -4812,3 +4812,38 @@ A budget with halalas is drawn with them on the budget chip, the chat card's pri
 5. **A row that says a name twice must count twice.** The milestones page's two confirm dialogs say the name twice in one sentence. `_holds` counted one pair per name; it takes `times:` now, and a row says how many occurrences it holds (`_Line(..., times: 2)`). A row that counted one pair against a sentence with two would fail for the wrong reason, and a loosened count (`>= 1`) would pass a nested pair.
 6. **`find.textContaining` with a lead is how you reach a sentence that holds a name, and a name's marks break an `_inAny(key, 'مقترحة من $name')` written with the bare name.** `_inAny` matches by `contains`; with the marks in the sentence the bare spelling is not a substring. Spell the expectation with the escapes (`const _nameIso = '\u2068…\u2069'`, escapes, never `isolated()`), the way `chat_milestone_cards_test.dart` already did.
 7. **To draw the moderator's offer page in a test you need a real `ReportQueueApi` over a `MockClient`, a `UsersCubit` and a `NotificationsCubit` provider; there is no seam under the header.** `_header` is private to the state. The rows in `name_isolation_test.dart` copy the trimmed answer of `moderator_offer_path_test.dart` and only vary the two names; keep the copy that small, or the next change to the answer's shape has two files to follow.
+
+## 2026-12-06 — a text box scrolls, it never overflows: size a number box's digits from its widest LEGAL text, measure the room the decorator really leaves, write every digit as the face's widest, and know which geometry a harness draws (goods E13: seven number boxes drew a cut number at the phone's large text)
+
+1. **A box that is too narrow for its number does not overflow; it scrolls, so the cut is silent, and a cut number reads as another number.** At text
+   ×2.0 the goods price «100000000000» drew «100000000» (a hundred million for a hundred billion); the market box, typed and left at ×1.5, drew
+   «0,000,000,000». No overflow stripe, no error, nothing in a widget test unless it reads the live `RenderEditable` (`maxScrollExtent`, `offset`). A fit
+   claim for a box is `maxScrollExtent == 0` with its widest legal text in it, at the largest text scale, not «it renders».
+2. **Size the digits from the widest LEGAL text the box may hold, never from the typed text** (`NumberBoxFit`, `lib/ui/widgets/number_box_fit.dart`).
+   Decided from the ceiling, nothing moves per key and nothing jitters while the user types, and if the widest fits every shorter value does. The
+   field multiplies the size by the user's scale itself, so the size goes in as `TextStyle.fontSize`; a `FittedBox` cannot do this inside a `TextField`
+   (it scales the cursor and border with the digits and hands the field an unbounded width it refuses). Bounds: the design size while it fits, so
+   every phone at ×1.0 draws what it drew (it is not even measured there), and never below the size the user's scale draws at the design size.
+3. **A width is not proportional to a size, nor a straight line of it.** The theme's 0.5 letter spacing does not grow with the size, and Android 14's
+   text scale grows a large size by less than a small one. `fitNumberBoxSize` halves between the floor and the design size, which needs only that a
+   larger size is never narrower; one ratio (the home bar's `homeBarLabelSize`) or a line through two sizes picks a size that does not fit.
+4. **The room is what the decorator leaves, and Material 3 adds to it.** Measured to 0.00 px against the live `RenderEditable`: the content padding
+   PLUS a 4 px gap on each side (`OutlineInputBorder.gapPadding`, or the filled field's extra padding), a `suffixIcon` REPLACES the end padding
+   (its own 4 px gap after it), a `suffixText` is laid out and counted even while it is hidden, and the caret keeps 3 px (gap 1 + cursor 2).
+   Nothing in the app said so; a render row now holds the estimate within 1 px of the live room both ways (it shrinks more than needed: red; it
+   overflows: red).
+5. **A face's digits need not be one width, so a ceiling is not always its own widest value.** The repo's test face draws «0» at 11.1 px, «9» at
+   9.7 and «1» at 6.1 at size 17: the legal quantity «90,000,000,000.000» is wider there than the ceiling «99,999,999,999.000». `widestOfItsShape`
+   writes every digit as the face's widest before measuring. Its cost: a power-of-ten ceiling («100,000,000,000») is measured as if its «1» were a
+   «0» (5 px at 17 in that face). Roboto's digits are one width, so on Android none of this moves a pixel; iOS's system face may draw proportional
+   digits (not checked on a device).
+6. **The goods form harness draws the design at the view's own size** (`designSize: screen`), so a 360-wide view there is NOT a 360 dp phone: a
+   phone scales the whole 400-dp design to its width (`.r` is `.w` on both the Pixel and a 360x800). A row at a «360» view there was a geometry no
+   phone has (the widest shape missed the floor by 1 px). A width-limited phone is the 400-dp design; the sheets and the project form, pumped
+   with `designSize: 400x800` at the phone's own size, are their real geometry.
+7. **The mutants found the one rule no row could reach: the floor.** 12 mutants on the lines E13 adds (the pill or the unit or the caret or the gap
+   left out of the room, one halving step over the edge, the typed shape instead of the widest, the theme's spacing or the user's scale left out
+   of the measure, a box without `wholeText`, every box sized): 11 killed. A floor halved survived, because in every real box the widest text
+   fits above the floor, so the floor never decides. A row where not even ×1.0's size fits (a 340-wide box with the widest pill at ×2.0) now
+   kills it, and a row on a flattening text scale kills the straight line through the base and the floor (M13). 13 of 13, controls green before
+   and after (`goods/catalogue/e13-build/mutants*.out`). A bound that the real boxes never reach needs a box built to reach it.
