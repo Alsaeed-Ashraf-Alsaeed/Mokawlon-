@@ -474,14 +474,19 @@ class ModerationMenu extends StatelessWidget {
     }
   }
 
-  /// «فتح المشروع»: the project's page. From an OFFER card's menu (the offers pages, opened from the project page) it goes BACK to the project
-  /// page already open underneath ([ProjectPageRoutes.beneath]), so Back does not show the same project twice, and the page reads again as it
-  /// is shown (`ReadsAgainWhenShown`). Every other menu (the hire's chat, a contractor's page) and an offer card with no project page underneath
-  /// (a notice opened it) read the page as a notice's tap reads it and push it; a project that is gone says so. A chat is never gone back
-  /// across: it would be closed with the message the customer has typed and not sent, and Back from the project would no longer return to it.
+  /// «فتح المشروع»: the project's page. From an OFFER card's menu on a page the project page ITSELF opened for that same project (the offers
+  /// page or the accepted offer, which carry its mark, [OpenedFromProjectPage]) it goes BACK to the project page already open underneath
+  /// ([ProjectPageRoutes.beneath]), so Back does not show the same project twice, and the page reads again as it is shown
+  /// (`ReadsAgainWhenShown`). Every other menu (the hire's chat, a contractor's page) and every offer card on a page the project page did not
+  /// open (one a notice or a chat's offer row opened) or whose mark names another project than the refused one read the page as a notice's tap
+  /// reads it and push it; a project that is gone says so. Nothing between is ever closed: a chat would go with the message the customer has
+  /// typed and not sent, and the notices and another project's pages with it, and Back would no longer return to them.
   Future<void> _openProject(BuildContext context, String projectId) async {
     final NavigatorState navigator = Navigator.of(context);
-    final Route<dynamic>? underneath = kind == ReportedContentKind.offer ? ProjectPageRoutes.beneath(navigator, projectId) : null;
+    // The mark is read from the MENU's context: a dialog route is not under the page's widgets and does not inherit it.
+    final Route<dynamic>? underneath = kind == ReportedContentKind.offer && OpenedFromProjectPage.of(context) == projectId
+        ? ProjectPageRoutes.beneath(navigator, projectId)
+        : null;
     if (underneath != null) {
       navigator.popUntil((Route<dynamic> route) => identical(route, underneath));
       return;

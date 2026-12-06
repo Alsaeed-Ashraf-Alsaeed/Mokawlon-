@@ -10,6 +10,7 @@ import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
 import 'package:real_state/ui/pages/project_offers_page.dart';
 import 'package:real_state/ui/widgets/applications_section.dart';
+import 'package:real_state/ui/widgets/moderation/project_page_routes.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 
 /// The project page's door once somebody is hired, where [kAllOffersButton] was, and this page's title (the owner, 17 Nov
@@ -69,7 +70,7 @@ class _AcceptedOfferPageState extends State<AcceptedOfferPage> with ReadsAgainWh
       MaterialPageRoute<void>(
         builder: (_) => BlocProvider<UsersCubit>.value(
           value: users,
-          child: ProjectOffersPage(askedService: widget.askedService),
+          child: OpenedFromProjectPage(projectId: OpenedFromProjectPage.of(context), child: ProjectOffersPage(askedService: widget.askedService)),
         ),
       ),
     );

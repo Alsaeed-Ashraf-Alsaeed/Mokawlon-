@@ -109,3 +109,20 @@ class _ProjectRouteHolderState extends State<ProjectRouteHolder> {
   @override
   Widget build(BuildContext context) => widget.child;
 }
+
+/// Marks a page the project page itself opened over it, by the project's id: its offers ([ProjectOffersPage]) and its accepted offer
+/// ([AcceptedOfferPage]), which passes the mark on to the offers it opens. Only an offer card's menu on a page so marked, for that same
+/// project, goes back to the project page ([ModerationMenu]); a page opened from anywhere else (a chat's offer row, a notice) carries no
+/// mark, and its menu pushes the project page as before, so nothing between (a chat and its unsent message, the notices, another
+/// project's pages) is closed. The registry says a project page of the id is somewhere below; only this mark says the page was opened by it.
+class OpenedFromProjectPage extends InheritedWidget {
+  const OpenedFromProjectPage({super.key, required this.projectId, required super.child});
+
+  final String projectId;
+
+  /// The project whose page opened the page [context] is on, '' for none. Read without depending on it: a mark never changes.
+  static String of(BuildContext context) => context.getInheritedWidgetOfExactType<OpenedFromProjectPage>()?.projectId ?? '';
+
+  @override
+  bool updateShouldNotify(OpenedFromProjectPage oldWidget) => false;
+}

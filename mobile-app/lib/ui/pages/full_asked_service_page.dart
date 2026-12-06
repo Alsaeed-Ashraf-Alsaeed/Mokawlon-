@@ -782,7 +782,7 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
       MaterialPageRoute<void>(
         builder: (_) => BlocProvider<UsersCubit>.value(
           value: usersCubit,
-          child: ProjectOffersPage(askedService: widget.askedService),
+          child: OpenedFromProjectPage(projectId: widget.askedService.apiId, child: ProjectOffersPage(askedService: widget.askedService)),
         ),
       ),
     );
@@ -795,7 +795,7 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
       MaterialPageRoute<void>(
         builder: (_) => BlocProvider<UsersCubit>.value(
           value: usersCubit,
-          child: AcceptedOfferPage(askedService: widget.askedService),
+          child: OpenedFromProjectPage(projectId: widget.askedService.apiId, child: AcceptedOfferPage(askedService: widget.askedService)),
         ),
       ),
     );
