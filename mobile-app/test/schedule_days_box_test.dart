@@ -47,7 +47,7 @@ String _box(WidgetTester tester) => _ctl(tester).text;
 String _dayOf(WidgetTester tester, String key) => tester
     .widgetList<Text>(find.descendant(of: _k(key), matching: find.byType(Text)))
     .map((Text t) => t.data ?? '')
-    .firstWhere((String t) => t != kScheduleEndField && t != kScheduleStartField);
+    .firstWhere((String t) => t != kScheduleEndField && t != kScheduleStartField, orElse: () => '' /* a day not set yet shows only its label */);
 
 String _endDay(WidgetTester tester) => _dayOf(tester, 'scheduleEndsOn');
 
@@ -97,8 +97,8 @@ class _Open {
   final bool contractor;
 }
 
-Future<_Open> _open(WidgetTester tester, {required bool contractor, Size size = const Size(360, 740), double scale = 1.0}) async {
-  final SheetStore store = SheetStore(schedOffer());
+Future<_Open> _open(WidgetTester tester, {required bool contractor, Size size = const Size(360, 740), double scale = 1.0, Map<String, dynamic>? offerJson}) async {
+  final SheetStore store = SheetStore(offerJson ?? schedOffer());
   final SchedCubit cubit = SchedCubit(store, contractor ? schedContractor : schedCustomer);
   final ServiceApplication offer = contractor ? asContractorOffer(store.offer) : asCustomerOffer(store.offer);
   await mountSheetHost(
@@ -226,7 +226,7 @@ void main() {
     }
 
     final List<String> ignored = <String>[
-      '0', '00', '٠', '3651', '10,000', '99999', '9' * 19, '9' * 20, '9' * 25, '١' * 25, '1,${'000,' * 7}000', // 1,000,...: 27 digits in clean groups
+      '0', '00', '٠', '3651', '10,000', '99999', '9' * 19, '9' * 20, '9' * 25, '١' * 25, '1,${'000,' * 7}000', // 1,000,000,...: 25 digits in clean groups
       '9' * 400, '9' * 100000, // past a 64-bit number and past a double: no throw, not named
     ];
     for (final String text in ignored) {
@@ -524,6 +524,23 @@ void main() {
       expect(_box(tester), 'خمسة');
       expect(_ctl(tester).selection, const TextSelection.collapsed(offset: 2));
       expect(_ctl(tester).value.composing, const TextRange(start: 0, end: 4));
+    });
+  });
+
+  group('THE MILESTONES are not fitted from a named text (a legacy offer\'s undated milestone is the one the fit would visibly fill)', () {
+    testWidgets('the contractor\'s sheet over an offer whose second milestone has no day: «5.5» leaves it undated, and a readable length dates it', (WidgetTester tester) async {
+      final Map<String, dynamic> json = schedOffer();
+      ((json['proposedStages'] as List<Map<String, dynamic>>)[1])['endsOn'] = '';
+      final _Open sheet = await _open(tester, contractor: true, offerJson: json);
+      expect(_stageDays(tester), <String>['15 ديسمبر', ''], reason: 'CONTROL: the first milestone is dated, the second is not');
+      await typeInto(tester, 'scheduleLength', '5.5');
+      expect(_sayings(tester), 1);
+      expect(_stageDays(tester), <String>['15 ديسمبر', ''], reason: 'a named text fits nothing: the milestones are exactly as the offer left them');
+      expect(_endDay(tester), '31 ديسمبر');
+      await typeInto(tester, 'scheduleLength', '20');
+      expect(_sayings(tester), 0);
+      expect(_stageDays(tester), <String>['10 ديسمبر', '20 ديسمبر'], reason: 'CONTROL: a readable length fits them: the first scaled to the 20 days, the last on the end');
+      expect(sheet.store.sent.length, 0);
     });
   });
 
