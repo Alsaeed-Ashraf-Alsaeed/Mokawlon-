@@ -181,7 +181,7 @@ async function verdict(tx: Queryer, id: string, sql: string, params: unknown[], 
   await tx.query('SAVEPOINT report_verdict');
   try {
     // pwR5-Q3a: asked first, inside the savepoint, so `moderator_elevated` maps as the door's own does. `same`: his own press landed, so the door is not run again.
-    // pwR5-Q3aN1: a press that asks a takedown says so (`action: 'takedown'`), so `same` needs the report to have taken one down (0536); a press that asks none sends no action and keeps 0535's answer.
+    // pwR5-Q3aN1: a press that asks a takedown says so (`action: 'takedown'`), so `same` needs THAT decision to have hidden the content (`took_down AND took_down_at = resolved_at`, 0536); a press that asks none sends no action and keeps 0535's answer.
     const held = seen === undefined ? 'holds' : await moderationState(tx, 'report', id, seen.value, { status: seen.status, action: seen.action });
     if (held === 'changed') { await tx.query('RELEASE SAVEPOINT report_verdict'); return { outcome: 'state_changed' }; }
     if (held !== 'same') await tx.query(sql, params);

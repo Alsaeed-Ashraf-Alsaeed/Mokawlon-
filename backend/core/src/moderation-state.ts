@@ -22,12 +22,12 @@ export type ModerationKind = 'listing' | 'property' | 'ad' | 'request' | 'report
  *              answer the door's normal success WITHOUT calling the door (no write, no notice). A colleague's equal decision is `changed`.
  *              For a project the refusal of which CANCELLED it (0533, status `closed`), «holds what he asks for» is read from the cancel's own marks
  *              (migration 0535): the mark is set, `reviewed_by` is he and `reviewed_at` is the mark; a report door's takedown never meets that;
- *              A report press that ASKS a takedown is `same` only when the report took one down (migration 0536); otherwise it is `changed`;
+ *              A report press that ASKS a takedown is `same` only when THAT decision hid the content (`took_down AND took_down_at = resolved_at`, migration 0536); otherwise it is `changed`;
  *  - `none`    no such row (a withdrawn item): go on to the door, which answers its own `unknown` / 404.
  */
 export type ModerationState = 'holds' | 'changed' | 'same' | 'none';
 
-/** What a press asks for, so the helper can tell «he already did this» from «a colleague moved it». `action` and `note` are the complaint's; a REPORT press that asks a takedown also sends `action: 'takedown'` (migration 0536), so its `same` needs the report to have taken one down. */
+/** What a press asks for, so the helper can tell «he already did this» from «a colleague moved it». `action` and `note` are the complaint's; a REPORT press that asks a takedown also sends `action: 'takedown'` (migration 0536), so its `same` needs THAT decision to have hidden the content (`took_down AND took_down_at = resolved_at`). */
 export interface Wanted { status: string; action?: string | null; note?: string | null }
 
 export async function moderationState(
