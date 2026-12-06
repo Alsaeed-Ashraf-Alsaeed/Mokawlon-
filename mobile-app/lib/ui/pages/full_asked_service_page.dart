@@ -98,16 +98,6 @@ class FullAskedServcePoge extends StatefulWidget {
 }
 
 class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAgainWhenShown<FullAskedServcePoge>, OwnHold<FullAskedServcePoge> {
-  /// The route this page sits on, recorded under the project's id so the block refusal's «فتح المشروع» goes back to it from the offers pages
-  /// above it ([ProjectPageRoutes]); taken out in [dispose].
-  final ProjectRouteHold _routeHold = ProjectRouteHold();
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _routeHold.take(context, widget.askedService.apiId);
-  }
-
   /// Shown again (a page above it popped), or a push heard while it is on screen: the opening read, again. A board's row
   /// is read whole again ([_loadWhole]), so a project closed or hired since shows its state. The owner's own row has no
   /// opening read, but its state is read again all the same ([UsersCubit.refreshProjectState]) — a close the contractor
@@ -231,7 +221,6 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
     editServiveController.dispose();
     _quoteBar.dispose();
     _sectionReads.dispose();
-    _routeHold.release();
     super.dispose();
   }
 
@@ -282,7 +271,12 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
         if (mounted) setState(() {});
       },
     );
-    return Scaffold(
+    // The route this page sits on is recorded under the project's id so the block refusal's «فتح المشروع», pressed on an offer card of the
+    // offers pages above it, goes back to it ([ProjectPageRoutes]). Not for a board-row copy: it draws no «إلغاء المشروع», the button
+    // the dialog names. The holder is a widget around the Scaffold so that a page or a dialog over this one does not rebuild the page.
+    return ProjectRouteHolder(
+      projectId: _isPublicApiRow ? '' : s.apiId,
+      child: Scaffold(
       backgroundColor: kProjectPageGround,
       // The quote button stays on the screen (design F): the budget and «تقديم عرض سعر», wherever the reader has
       // scrolled to. Drawn only when the section would have drawn the button.
@@ -363,6 +357,7 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
           ],
         ),
       ),
+    ),
     );
   }
 

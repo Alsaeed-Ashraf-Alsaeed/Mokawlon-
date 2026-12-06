@@ -474,13 +474,14 @@ class ModerationMenu extends StatelessWidget {
     }
   }
 
-  /// «فتح المشروع»: the project's page. Where that page is already open underneath this one (the offers pages are opened from it), it goes
-  /// BACK to it ([ProjectPageRoutes.beneath]), so Back does not show the same project twice, and the page reads again as it is shown
-  /// (`ReadsAgainWhenShown`). With none underneath (a notice or the hire's chat opened this page) it is read as a notice's tap reads it and
-  /// pushed; a project that is gone says so.
+  /// «فتح المشروع»: the project's page. From an OFFER card's menu (the offers pages, opened from the project page) it goes BACK to the project
+  /// page already open underneath ([ProjectPageRoutes.beneath]), so Back does not show the same project twice, and the page reads again as it
+  /// is shown (`ReadsAgainWhenShown`). Every other menu (the hire's chat, a contractor's page) and an offer card with no project page underneath
+  /// (a notice opened it) read the page as a notice's tap reads it and push it; a project that is gone says so. A chat is never gone back
+  /// across: it would be closed with the message the customer has typed and not sent, and Back from the project would no longer return to it.
   Future<void> _openProject(BuildContext context, String projectId) async {
     final NavigatorState navigator = Navigator.of(context);
-    final Route<dynamic>? underneath = ProjectPageRoutes.beneath(navigator, projectId);
+    final Route<dynamic>? underneath = kind == ReportedContentKind.offer ? ProjectPageRoutes.beneath(navigator, projectId) : null;
     if (underneath != null) {
       navigator.popUntil((Route<dynamic> route) => identical(route, underneath));
       return;

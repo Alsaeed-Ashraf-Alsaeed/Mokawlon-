@@ -7,7 +7,7 @@ import 'package:flutter/widgets.dart';
 /// that is already underneath instead of pushing a second copy of it (offrw's follow-up B-NAV, N-2: the customer opens the project, then
 /// its offers, presses ⋮ on the hired contractor and asks to block, and Back used to show the same project twice).
 ///
-/// A project page records its own route here when it is first built ([ProjectRouteHold]) and takes exactly that entry out when it
+/// A project page records its own route here when it is first built ([ProjectRouteHolder]) and takes exactly that entry out when it
 /// is disposed. A LIST per id, because one project can be open twice in one stack (project, offers, chat, project, offers). The registry
 /// knows no page and no menu, and nothing but the menu's «فتح المشروع» reads it.
 class ProjectPageRoutes {
@@ -51,34 +51,61 @@ class ProjectPageRoutes {
   @visibleForTesting
   static int count(String projectId) => _held[projectId]?.length ?? 0;
 
+  /// How many project ids hold at least one route: an id whose last page closed must not stay as an empty list.
+  @visibleForTesting
+  static int get projectsHeld => _held.length;
+
   /// Forgets every route, for a test that starts clean.
   @visibleForTesting
   static void clearForTesting() => _held.clear();
 }
 
-/// What a project page's State holds to record its route in [ProjectPageRoutes] and to take it out again: [take] where the page is first built
-/// with a route (`didChangeDependencies`), [release] where it is disposed. One with no id (a row the API has no id for) records nothing.
+/// Records the route of the project page it wraps in [ProjectPageRoutes] under [projectId], once, when it is first built with a route, and takes
+/// exactly that entry out when it is disposed. A [projectId] of '' records nothing (a row the API has no id for, and a board-row copy of the
+/// customer's own project, which draws no «إلغاء المشروع» and is never the page to go back to).
 ///
-/// A holder the State owns, not a mixin on it: the site's `projectPagesReadAgain` test reads the page's State class declaration word for word
-/// (`class _FullAskedServcePogeState extends State<…> with ReadsAgainWhenShown<…>, OwnHold<…> {`), so the declaration stays as it was.
-class ProjectRouteHold {
+/// A widget around the page's Scaffold, not a mixin on its State and not a read of the route from the page's own context:
+///  * `ModalRoute.of` subscribes the context it is asked from to the route's scope, which changes every time a page, a dialog or a sheet opens
+///    over the route or closes. Asked from the page's own State it rebuilt the whole project page (about 240 elements) on each of those, in the
+///    first frame of the push transition. Asked from here, only this tiny element is rebuilt and it returns the SAME [child], which is not.
+///  * The site's `projectPagesReadAgain` test reads the page's State class declaration word for word
+///    (`class _FullAskedServcePogeState extends State<…> with ReadsAgainWhenShown<…>, OwnHold<…> {`), so the declaration stays as it was.
+class ProjectRouteHolder extends StatefulWidget {
+  const ProjectRouteHolder({super.key, required this.projectId, required this.child});
+
+  /// The id the page's project goes by in the API; '' records nothing.
+  final String projectId;
+  final Widget child;
+
+  @override
+  State<ProjectRouteHolder> createState() => _ProjectRouteHolderState();
+}
+
+class _ProjectRouteHolderState extends State<ProjectRouteHolder> {
   Route<dynamic>? _route;
   String _id = '';
 
-  /// Records the route [context] is on under [projectId], once: asked again (a dependency changed) it keeps the first.
-  void take(BuildContext context, String projectId) {
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Once: the scope changes on every cover and uncover, and a second entry for the same page would be a leak.
     if (_route != null) return;
     final Route<dynamic>? route = ModalRoute.of(context);
-    if (route == null || projectId.isEmpty) return;
+    final String id = widget.projectId;
+    if (route == null || id.isEmpty) return;
     _route = route;
-    _id = projectId;
-    ProjectPageRoutes.add(projectId, route);
+    _id = id;
+    ProjectPageRoutes.add(id, route);
   }
 
-  /// Takes out exactly the entry [take] made, and no other.
-  void release() {
+  @override
+  void dispose() {
     final Route<dynamic>? route = _route;
     if (route != null) ProjectPageRoutes.remove(_id, route);
     _route = null;
+    super.dispose();
   }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
