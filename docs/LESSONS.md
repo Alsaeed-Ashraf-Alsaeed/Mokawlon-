@@ -4785,3 +4785,20 @@ A budget with halalas is drawn with them on the budget chip, the chat card's pri
    rounding labels; the budget was the one stored amount still drawn through them after B4 (its chip, its card, its verdict). The cheap way to find
    the next one is the pin: a file that draws a stored amount joins a scan with an allowlist, instead of a survey that is true on the day it is written.
 5. **A scanner that skips a statement «to the next `;`» is the 4 Oct lesson again (a check that exempts a line stops looking at it).** The pins skipped an `import` until a line ended with `;`, so `import 'x.dart'; // why` swallowed every line after it up to the next `;`, and a rounding call there went unread. Both scanners now drop a trailing `//` comment before the test (`_endsStatement`), with a row that plants the shape. The re-check found the next shape at once: a `/* … */` comment before or after the `;` still hides the line after it (planted in the real `talk_header.dart`, both pins stayed green; nothing in `lib` has that shape today; a follow-up adds the skip). Generate the shapes, as the 4 Oct entry did, instead of planting one at a time.
+
+## 2026-12-06 — a no-break space joins a path into ONE piece, so a box narrower than the piece splits a word; an escape typed into a tool call can arrive as the raw character; and a guard that reads comments flags a comment that quotes a path (pathwalk, pwR5-L8: «حسابي ← الإعدادات ← …» never breaks beside an arrow)
+
+1. **U+00A0 on both sides of each arrow turns «حسابي ← الإعدادات ← الحسابات» into one piece with no break opportunity, and the engine breaks a piece wider
+   than its box at a CHARACTER, wherever the line is full.** In the phone's face the piece is 175 wide at text x1.0 (every box holds it) and 349 at x2.0:
+   the block confirmation's box is 315 on a 411 dp phone and 264 on a 360 dp one, so there the path is cut mid-word («الحسابا» / «ت المحظورة») and, in the
+   sweep, one width in five or six below the piece's width puts a cut beside an arrow too. The sweep (`path_arrow_no_break_test.dart`) therefore asserts
+   «no line begins or ends with the arrow in any box that holds the widest piece» and names the narrower widths apart; a bare «at every width from 120 to 411»
+   is red at head for the engine's own break, which no text can stop. Anything that needs the whole range needs a different shape (the path in its own
+   widget, scaled down), not a different space.
+2. **The tools decode `\u00A0` into the raw character here too (the 5 Dec lesson on the Write tool holds for a python heredoc and for an Edit).** A raw NBSP
+   in Dart source looks like a plain space to a reader and to a diff. Build the escape in the script (`chr(92) + 'u00A0'`), or fix it after, and check with
+   `LC_ALL=C /usr/bin/grep -c -a $'\xc2\xa0' file` that the count is 0. `dart format` leaves an escape as it is.
+3. **`blocked_path_sentences_test.dart` reads comments too**: a doc comment that quoted «← الحسابات المحظورة» in `profile_page.dart` was reported as a path
+   with a skipped hop. Say «a line would end, or begin, with the arrow» instead of quoting the labels beside an arrow.
+4. **A fit claim for a path needs the box AND the piece**: the render test writes `lines.txt` (box, widest piece, lines per frame) and refuses a drawn line at an
+   arrow only where the box holds the piece, since on a box that does not, whether the cut falls at an arrow depends on the face a machine has.
