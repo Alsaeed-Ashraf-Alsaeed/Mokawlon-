@@ -65,8 +65,9 @@ const String kScheduleResultLabel = 'سيصبح الموعد';
 /// way the text went wrong.
 const String kScheduleLengthNamedSentence = '$kScheduleLengthField: أدخل رقمًا صحيحًا بلا كسور';
 
-/// The most days a typed length moves the period by (and the fewest is 1): a readable number outside 1..3650 is ignored, not named.
-const int kScheduleLengthMaxDays = 3650;
+/// The most days a typed length moves the period by (the fewest is 1): a readable number outside 1..[kMaxQuoteDurationDays] is ignored, not named. One ceiling
+/// with the end picker's.
+const int kScheduleLengthMaxDays = kMaxQuoteDurationDays;
 
 /// What the days box holds.
 enum ScheduleLengthText {
@@ -441,6 +442,14 @@ class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<Sc
     _length.text = _startsOn.isNotEmpty && _endsOn.isNotEmpty && _endsOn.compareTo(_startsOn) >= 0 ? '${quotePeriodDays(_startsOn, _endsOn)}' : '';
   }
 
+  /// An input was edited (the days box, a date, a milestone's date or the message): every line the footer says is about the values the last send checked (the
+  /// problem it named, what the door answered), and the values have changed, so the line goes in the same `setState` as the edit and the box's own sentence, if
+  /// any, is the one sentence in view (offrw MONEY B3, fix round 1, the review's F1; the rule of B1b 5/6). The one line that stays is the wait after a 429 while it
+  /// runs: it says the door is waiting, not what is in a box, and the send stays off for it. Call it INSIDE the edit's `setState`.
+  void _forgetFoot() {
+    if (!metered) _error = null;
+  }
+
   List<StageDate> get _stageDates => <StageDate>[for (final MilestoneDay s in _stages) StageDate(s.key, s.endsOn)];
 
   /// The milestones' suggestion for the period now typed, from the offer's own (the contractor's own edits are kept).
@@ -454,6 +463,7 @@ class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<Sc
         initial: _startsOn.isEmpty ? _today : _startsOn, first: _today, last: quoteDayOneYearAfter(_today), help: kScheduleStartField);
     if (day == null || !mounted) return;
     setState(() {
+      _forgetFoot();
       // Moving the start keeps the length: the end goes with it.
       final int len = _startsOn.isNotEmpty && _endsOn.isNotEmpty && _endsOn.compareTo(_startsOn) >= 0 ? quotePeriodDays(_startsOn, _endsOn) : 0;
       _startsOn = day;
@@ -469,6 +479,7 @@ class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<Sc
         initial: _endsOn.isEmpty ? from : _endsOn, first: from, last: quoteDayPlus(_startsOn.isEmpty ? from : _startsOn, kMaxQuoteDurationDays - 1), help: kScheduleEndField);
     if (day == null || !mounted) return;
     setState(() {
+      _forgetFoot();
       _endsOn = day;
       _syncLength(force: true);
       _refit();
@@ -480,6 +491,7 @@ class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<Sc
   void _onLength(String text) {
     final ({ScheduleLengthText state, int days}) read = readScheduleLength(text);
     setState(() {
+      _forgetFoot();
       if (_startsOn.isNotEmpty && read.state == ScheduleLengthText.days) {
         _endsOn = quoteDayPlus(_startsOn, read.days - 1);
         _refit();
@@ -492,12 +504,14 @@ class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<Sc
     final String? day = await pickScheduleDay(context, initial: _stages[i].endsOn.isEmpty ? _startsOn : _stages[i].endsOn, first: _startsOn, last: _endsOn, help: 'تاريخ انتهاء المرحلة');
     if (day == null || !mounted) return;
     setState(() {
+      _forgetFoot();
       _stagesEdited = true;
       _stages = <MilestoneDay>[for (int k = 0; k < _stages.length; k++) k == i ? (key: _stages[k].key, endsOn: day) : _stages[k]];
     });
   }
 
   void _autoStages() => setState(() {
+        _forgetFoot();
         _stagesEdited = false;
         _refit();
       });
@@ -511,7 +525,10 @@ class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<Sc
 
   static const String _door = 'schedule';
 
-  bool get _stuck => widget.usersCubit.offerRefusals.isStuck(_door, _offer.quoteKey, body: _body(), state: scheduleStateFingerprint(_offer));
+  /// The same send was refused before, and nothing in it changed. A text in the days box that cannot be read is a change the body does not show (it moves
+  /// nothing), and the box says its own sentence: the line is not said beside it (fix round 1, F1).
+  bool get _stuck =>
+      !_lengthNamed && widget.usersCubit.offerRefusals.isStuck(_door, _offer.quoteKey, body: _body(), state: scheduleStateFingerprint(_offer));
 
   bool get _canSend =>
       !_sending && !metered && !_stuck && !_lengthNamed && _startsOn.isNotEmpty && _endsOn.isNotEmpty && _note.text.trim().isNotEmpty && _differs;
@@ -643,6 +660,8 @@ class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<Sc
           inputFormatters: const <TextInputFormatter>[MilestoneAmountFormatter()],
           textDirection: TextDirection.ltr,
           textAlign: TextAlign.right,
+          // `readOnly`, not `enabled`: the box keeps its look and its text while the send is in flight.
+          readOnly: _sending,
           onChanged: _onLength,
           decoration: InputDecoration(
             labelText: kScheduleLengthField,
@@ -657,7 +676,12 @@ class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<Sc
         // The length is said once, by the field above (the number and «يوم»): the «المدة: N يومًا» line that stood here said it twice. Its
         // gap was also the room the message field's floating label (the same half-height rise) needed once a message is typed.
         SizedBox(height: 10.h + 8 * MediaQuery.textScalerOf(context).scale(1)),
-        OfferMessageField(key: const ValueKey<String>('scheduleMessageField'), controller: _note, hint: kScheduleMessageField, onChanged: () => setState(() {})),
+        OfferMessageField(
+            key: const ValueKey<String>('scheduleMessageField'),
+            controller: _note,
+            hint: kScheduleMessageField,
+            readOnly: _sending,
+            onChanged: () => setState(_forgetFoot)),
         if (widget.asContractor && _stages.isNotEmpty) ...<Widget>[
           SizedBox(height: 10.h),
           Row(children: <Widget>[
