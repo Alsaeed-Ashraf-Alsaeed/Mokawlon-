@@ -54,7 +54,9 @@ class QuoteLine extends StatelessWidget {
   /// against one clock, and so this is testable.
   final DateTime? now;
 
-  DateTime get _at => now ?? DateTime.now();
+  /// [now], else the app's own clock, `quoteNow` (the real clock in production, one a test may pin): the «offerPeriod» chip's year, `_today` and
+  /// `isActionableAt` all follow it (offrw MONEY B4, CLOCK-OFFERCARD).
+  DateTime get _at => now ?? quoteNow();
 
   /// Only meaningful once at least two offers carry a price. Judged as the summary judges: on the
   /// offer's own price (no tax is weighed: the owner, 18 Nov 2026) and only on an offer still

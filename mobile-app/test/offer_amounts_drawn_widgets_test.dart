@@ -165,6 +165,33 @@ void main() {
     });
   });
 
+  group('CLOCK-OFFERCARD: the offer card reads the app\'s pinned clock (quoteNow), not the phone\'s, where no clock is handed in', () {
+    ServiceApplication period(String from, String to) => ServiceApplication.fromJson(<String, dynamic>{
+          'apiId': 'q1', 'contractorPhone': '', 'contractorName': 'مقاول', 'status': 'pending', 'price': 1000, 'durationDays': 31,
+          'message': 'رسالتي للعميل', 'date': _ago(const Duration(days: 2)), 'startsOn': from, 'endsOn': to,
+        });
+
+    testWidgets('K1 with quoteNow pinned to 10 February 2031, a period inside 2031 says its days without a year', (WidgetTester tester) async {
+      terms.quoteNow = () => DateTime.utc(2031, 2, 10, 9);
+      await _pumpIn(tester, QuoteLine(application: period('2031-03-01', '2031-03-31')));
+      expect(find.byKey(const ValueKey<String>('offerPeriod')), findsOneWidget);
+      expect(_in('offerPeriod', 'من 1 مارس إلى 31 مارس · 31 يومًا'), findsOneWidget);
+      expect(find.textContaining('2031'), findsNothing, reason: 'a day of this year says no year');
+    });
+
+    testWidgets('K2 CONTROL: with the same pinned clock, a period in 2032 says its year, on both ends', (WidgetTester tester) async {
+      terms.quoteNow = () => DateTime.utc(2031, 2, 10, 9);
+      await _pumpIn(tester, QuoteLine(application: period('2032-03-01', '2032-03-31')));
+      expect(_in('offerPeriod', 'من 1 مارس 2032 إلى 31 مارس 2032 · 31 يومًا'), findsOneWidget);
+    });
+
+    testWidgets('K3 a clock handed in still wins over the pinned one: now = 2032 makes the 2032 period say no year, while quoteNow stays in 2031', (WidgetTester tester) async {
+      terms.quoteNow = () => DateTime.utc(2031, 2, 10, 9);
+      await _pumpIn(tester, QuoteLine(application: period('2032-03-01', '2032-03-31'), now: DateTime.utc(2032, 2, 10, 9)));
+      expect(_in('offerPeriod', 'من 1 مارس إلى 31 مارس · 31 يومًا'), findsOneWidget);
+    });
+  });
+
   group('THE TALK\'S HEADER says the current price and the struck first one with their halalas', () {
     testWidgets('H1 «السعر الحالي: 1,000.50 ريال» and the first price 2,000.50 struck; CONTROL: 1,000 and 2,000', (WidgetTester tester) async {
       final ServiceApplication a = _offer(price: 1000.50, filedPrice: 2000.50, rounds: <Map<String, dynamic>>[_r('contractor', 'counter', price: 1000.50)]);
