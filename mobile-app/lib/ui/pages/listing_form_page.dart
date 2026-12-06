@@ -31,6 +31,7 @@ import '../../styles/app_theme.dart';
 import '../widgets/marked_field.dart';
 import '../widgets/place_picker.dart';
 import '../widgets/custom_textformfield.dart';
+import '../widgets/number_box_fit.dart';
 import '../widgets/marketplace/form_number_formatter.dart';
 import '../widgets/marketplace/goods_date_field.dart';
 import '../widgets/quotes/quote_terms.dart' show quoteDate, riyadhToday;
@@ -1736,6 +1737,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
     required String example,
     required String pickFirst,
     required int places,
+    required num max,
     required NumberBoxKind kind,
     required String markId,
     required FocusNode focusNode,
@@ -1756,6 +1758,8 @@ class _ListingFormPageState extends State<ListingFormPage> {
         focusNode: focusNode,
         enabled: !_busy && enabled,
         pill: pill.isEmpty ? null : pill,
+        // Its digits sized so that its widest legal value, the ceiling with every decimal written, is drawn whole at the phone's large text (goods E13).
+        wholeText: widestLegalNumberText(places: places, max: max),
         keyType: TextInputType.numberWithOptions(decimal: places > 0),
         // The formatter is the only limiter (a `maxLength` of the field would count the marks): 15 digits and a point, the marks and spaces free, three decimals kept so that a third decimal of a price is NAMED
         // («10.000» was «10.00»: ten riyals) and a measure's is read.
@@ -1914,6 +1918,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
               example: 'مثال: 200',
               pickFirst: listingPickFirst(mode),
               places: quantityPlaces,
+              max: kMaxListingQuantity,
               kind: quantityKind,
               markId: ListingFieldIds.quantity,
               focusNode: _focus[ListingFieldIds.quantity]!,
@@ -1939,6 +1944,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
                 example: 'مثال: 10',
                 pickFirst: listingPickFirst(mode),
                 places: quantityPlaces,
+                max: kMaxListingQuantity,
                 kind: quantityKind,
                 markId: ListingFieldIds.minOrder,
                 focusNode: _focus[ListingFieldIds.minOrder]!,
@@ -1974,6 +1980,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
                 example: 'مثال: 900',
                 pickFirst: listingPickFirst(mode),
                 places: 2,
+                max: kMaxListingPrice,
                 kind: NumberBoxKind.money,
                 markId: ListingFieldIds.price,
                 focusNode: _focus[ListingFieldIds.price]!,

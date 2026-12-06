@@ -16,6 +16,7 @@ import '../../../data/properties/board_filters.dart' show asciiDigits, groupDigi
 import '../../../data/properties/board_ranges.dart' show boardWholeNumber;
 import '../../../styles/app_theme.dart';
 import '../filters_count_badge.dart';
+import '../number_box_fit.dart';
 import '../place_picker.dart';
 import '../properties/board_filters_sheet.dart' show GroupedDigitsFormatter;
 import '../quotes/riyal_amount_box.dart' show RiyalAmountFormatter;
@@ -668,8 +669,8 @@ class _MarketFiltersSheetState extends State<MarketFiltersSheet> {
       hintText: hint,
       hintTextDirection: TextDirection.rtl,
       suffixText: unit.isEmpty ? null : unit,
-      suffixStyle: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
-      contentPadding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 11.h),
+      suffixStyle: _unitStyle(),
+      contentPadding: EdgeInsets.symmetric(horizontal: _boxPadding(), vertical: 11.h),
       border: border,
       enabledBorder: border,
       focusedBorder: border.copyWith(
@@ -678,20 +679,36 @@ class _MarketFiltersSheetState extends State<MarketFiltersSheet> {
     );
   }
 
+  /// The style of a box's unit («ريال») and the box's padding at each side: the decoration draws them, and the price box counts them out of its room.
+  TextStyle _unitStyle() => TextStyle(fontSize: 11.r, color: AppTheme.textFaint);
+  double _boxPadding() => 10.w;
+
   /// A box of whole riyals (K1, offrw MONEY): never refuses a key and has no length limit, groups a text it can read cleanly as it is typed
   /// («4500» is «4,500»), and KEEPS a text it cannot read as typed so [_priceLine] can name it. The digits of every script and «٫» are folded to 0-9 and
   /// «.» one for one. The quantity box is not one: it keeps [_numberField].
+  ///
+  /// Its digits are sized so that the ceiling, «100,000,000,000», is drawn whole at the phone's large text (goods E13): at text ×1.3 it was cut by 4-6 px,
+  /// and at ×1.5, typed and left, it drew «0,000,000,000».
   Widget _priceField(TextEditingController controller, String hint, Key key, {required bool invalid}) {
-    return TextField(
-      key: key,
-      controller: controller,
-      keyboardType: TextInputType.number,
-      textInputAction: TextInputAction.done,
-      textDirection: TextDirection.ltr,
-      textAlign: TextAlign.left,
-      inputFormatters: const <TextInputFormatter>[RiyalAmountFormatter()],
-      style: TextStyle(fontSize: 13.r),
-      decoration: _boxDecoration(hint, 'ريال', invalid),
+    return NumberBoxFit(
+      wholeText: widestLegalNumberText(places: 0, max: MarketRanges.maxPrice),
+      base: 13.r,
+      // The text's room, as the decorator leaves it: the padding and gap on each side, the unit «ريال» (laid out even while it is hidden), and the cursor.
+      reserved: (BuildContext context) =>
+          2 * (_boxPadding() + numberBoxInputGap(context)) +
+          numberBoxTextWidth(context, 'ريال', DefaultTextStyle.of(context).style.merge(_unitStyle())) +
+          kNumberBoxCaret,
+      builder: (BuildContext context, double fontSize) => TextField(
+        key: key,
+        controller: controller,
+        keyboardType: TextInputType.number,
+        textInputAction: TextInputAction.done,
+        textDirection: TextDirection.ltr,
+        textAlign: TextAlign.left,
+        inputFormatters: const <TextInputFormatter>[RiyalAmountFormatter()],
+        style: TextStyle(fontSize: fontSize),
+        decoration: _boxDecoration(hint, 'ريال', invalid),
+      ),
     );
   }
 

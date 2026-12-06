@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import 'number_box_fit.dart';
+
 class CustomField extends StatelessWidget {
   const CustomField(
       {Key? key,
@@ -27,8 +29,10 @@ class CustomField extends StatelessWidget {
         this.focusNode,
         this.pill,
         this.counter,
+        this.wholeText,
       })
-      : super(key: key);
+      : assert(wholeText == null || (icon == null && perText == null), 'a box sized for its whole text has no icon and no prefix text: its room does not count them'),
+        super(key: key);
   final String hint;
   final Widget? icon;
   final TextEditingController controller;
@@ -73,17 +77,39 @@ class CustomField extends StatelessWidget {
   /// what the field always drew. Given, it replaces Flutter's «N/max» (so [maxLength] should be null: the caller's counter counts in its own unit), and `counterText` is left null beside it: Flutter
   /// ignores `counterText` when a [counter] is given (it does not assert), so that null only says so. The goods description passes a code-point counter.
   final Widget? counter;
+
+  /// The widest text this box may legally hold, written as the box writes it («100,000,000,000.00»). Given, the box draws its digits at the
+  /// size at which that text fits whole ([NumberBoxFit], goods E13): the design size wherever it fits, which is every phone at text ×1.0, and
+  /// smaller, never below the design size itself, where the phone's large text would cut it. Null (every other form) draws exactly what the
+  /// field always drew.
+  final String? wholeText;
+
   @override
   Widget build(BuildContext context) {
     return SizedBox(
       height: height??60.h,
       width: width??340.w,
-      child: TextFormField(
+      child: wholeText == null
+          ? _field(17.r)
+          : NumberBoxFit(
+              wholeText: wholeText!,
+              base: 17.r,
+              // The text's room, as the field's decorator leaves it: the start padding and gap, then the end padding and gap or the pill and its gap, and the cursor.
+              reserved: (BuildContext context) =>
+                  5.w + numberBoxInputGap(context) + (pill == null ? 5.w : _FieldPill.widthOf(context, pill!)) + numberBoxInputGap(context) + kNumberBoxCaret,
+              builder: (BuildContext context, double fontSize) => _field(fontSize),
+            ),
+    );
+  }
+
+  /// The field itself, its digits at [fontSize]: `17.r` for every box that does not ask for [wholeText], as it always was.
+  Widget _field(double fontSize) {
+    return TextFormField(
         enabled: enabled,
         focusNode: focusNode,
         textAlignVertical: TextAlignVertical.center,
         textAlign: textAlign==null?TextAlign.right:textAlign!,
-        style: TextStyle(fontSize: 17.r),
+        style: TextStyle(fontSize: fontSize),
         onTap: onTap,
         onChanged: onChanged,
         controller: controller,
@@ -123,7 +149,6 @@ class CustomField extends StatelessWidget {
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(3.r),
             )),
-      ),
     );
   }
 }
@@ -134,20 +159,28 @@ class _FieldPill extends StatelessWidget {
 
   final String text;
 
+  static EdgeInsetsDirectional _outer() => EdgeInsetsDirectional.only(start: 6.w, end: 8.w);
+  static EdgeInsets _inner() => EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h);
+  static TextStyle _style() => TextStyle(fontSize: 11.5.r, fontWeight: FontWeight.w600, color: const Color(0xFF2E6FA8));
+
+  /// How wide the pill of [text] is here, by the numbers its [build] draws with: what a box sized for its whole text keeps for it.
+  static double widthOf(BuildContext context, String text) =>
+      _outer().horizontal + _inner().horizontal + numberBoxTextWidth(context, text, DefaultTextStyle.of(context).style.merge(_style()));
+
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsetsDirectional.only(start: 6.w, end: 8.w),
+      padding: _outer(),
       child: Container(
         key: const ValueKey<String>('field-pill'),
-        padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+        padding: _inner(),
         decoration: BoxDecoration(
           color: const Color(0xFFE8F0F7),
           borderRadius: BorderRadius.circular(10.r),
         ),
         child: Text(
           text,
-          style: TextStyle(fontSize: 11.5.r, fontWeight: FontWeight.w600, color: const Color(0xFF2E6FA8)),
+          style: _style(),
         ),
       ),
     );

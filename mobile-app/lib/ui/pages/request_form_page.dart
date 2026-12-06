@@ -28,6 +28,7 @@ import '../../styles/my_style.dart';
 import '../widgets/properties/location_picker.dart';
 import '../widgets/place_picker.dart';
 import '../widgets/custom_textformfield.dart';
+import '../widgets/number_box_fit.dart';
 import '../widgets/home/profile_section.dart';
 import '../widgets/marked_field.dart';
 import '../widgets/properties/spec_field_input.dart';
@@ -1662,6 +1663,8 @@ class _RequestFormPageState extends State<RequestFormPage> {
               textDirection: TextDirection.ltr,
               textAlign: TextAlign.right,
               hint: 'من',
+              // Digits sized so that the ceiling is drawn whole at the phone's large text (goods E13).
+              wholeText: widestLegalNumberText(places: 0, max: kRequestBudgetCeiling),
               onTap: () => adjustCursor(_budgetMin, setState),
             ),
           ),
@@ -1678,6 +1681,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
               textDirection: TextDirection.ltr,
               textAlign: TextAlign.right,
               hint: 'إلى',
+              wholeText: widestLegalNumberText(places: 0, max: kRequestBudgetCeiling),
               onTap: () => adjustCursor(_budgetMax, setState),
             ),
           ),
