@@ -291,8 +291,9 @@ shape and index when a screen reads it.
 when he pressed. An item that has moved since (a colleague decided it first) answers `409 conflict`, reason `state_changed`;
 nothing is written and nobody is told. The check (`moderation_state_holds`, `backend/core/src/moderation-state.ts`) locks the same
 row the door locks, so the late press waits for the colleague's commit and then reads his status. His OWN press repeated
-(an answer lost on the wire) is the door's normal 200 with no write; a report's `/resolve` that asks a `takedown` counts as that replay only when the report already took one down (0536), so a
-takedown added to the caller's own earlier resolve is `409 state_changed`, not a 200 that wrote nothing. A press that sends no `seenStatus` meets the door as before.
+(an answer lost on the wire) is the door's normal 200 with no write; a report's `/resolve` that asks a `takedown` counts as that replay only when THAT decision hid the content (0536:
+`took_down AND took_down_at = resolved_at`, the pair the door writes from one clock), so a takedown added to the caller's own earlier resolve,
+or pressed after a restore or a reopen, is `409 state_changed`, not a 200 that wrote nothing; content already hidden when the press landed answers 409 too (nothing is written, the content is down). A press that sends no `seenStatus` meets the door as before.
 `guards().elevated` is what stands in front: signed in, in `moderators`, AND holding a live
 elevation on THIS session (A7) — except while the owner has switched the code off (11 Nov 2026,
 `app_config` `moderator_second_factor` = `{"required": false}`, migration 0403, docs/SECURITY.md),
