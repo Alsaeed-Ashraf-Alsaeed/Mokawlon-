@@ -36,6 +36,7 @@ import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
+import 'package:real_state/ui/pages/project_milestones_page.dart';
 import 'package:real_state/ui/widgets/applications_section.dart';
 import 'package:real_state/ui/widgets/milestones/milestone_chat_cards.dart';
 import 'package:real_state/ui/widgets/milestones/milestone_sheets.dart';
@@ -78,9 +79,10 @@ final List<(String, String)> _cases = <(String, String)>[
   ('   ', ''),
 ];
 
-/// [drawn] is [expected] and holds exactly one pair of marks for a name, none for an empty one: nothing nested, nothing doubled.
-void _holds(String drawn, String expected, String name, String id) {
-  final int pairs = name.trim().isEmpty ? 0 : 1;
+/// [drawn] is [expected] and holds exactly one pair of marks for a name, none for an empty one: nothing nested, nothing doubled. A sentence that says the
+/// name [times] times holds [times] pairs: one per occurrence, never more.
+void _holds(String drawn, String expected, String name, String id, {int times = 1}) {
+  final int pairs = name.trim().isEmpty ? 0 : times;
   expect(drawn, expected, reason: '$id, name of ${name.length} characters');
   expect(_count(drawn, _fsi), pairs, reason: '$id: opening marks in «$drawn»');
   expect(_count(drawn, _pdi), pairs, reason: '$id: closing marks in «$drawn»');
@@ -88,10 +90,13 @@ void _holds(String drawn, String expected, String name, String id) {
 
 /// One sentence of A1: what it says for the isolated name [w] (hand-written), and how to get it drawn for a name.
 class _Line {
-  const _Line(this.id, this.expected, this.draw);
+  const _Line(this.id, this.expected, this.draw, {this.times = 1});
   final String id;
   final String Function(String w) expected;
   final Future<String> Function(WidgetTester tester, String name) draw;
+
+  /// How many times the sentence says the name (the milestones page's two dialogs say it twice).
+  final int times;
 }
 
 Finder _k(String key) => find.byKey(ValueKey<String>(key));
@@ -297,6 +302,70 @@ Future<String> _cardLine(WidgetTester tester, String name,
 Map<String, dynamic> _closeWire({required bool mine}) =>
     <String, dynamic>{'id': 'k-close', 'kind': 'close', 'mine': mine, 'askedAt': '2026-11-19T09:00:00.000Z', 'change': null, 'revision': 3};
 
+// ---- offrw N2: the milestones PAGE's sentences (project_milestones_page.dart), through the real page
+
+/// The page's own clock: 30 seconds after `createdAt` below, so a proposal reads «الآن» whatever time zone the machine is in.
+DateTime _pageClock() => DateTime.utc(2026, 12, 15, 7, 0, 30);
+
+Map<String, dynamic> _pm(String id, {String state = 'active', bool mine = false, Map<String, dynamic>? ask, String created = '2026-12-15T07:00:00.000Z'}) =>
+    <String, dynamic>{
+      'id': id, 'title': 'التبليط', 'details': '', 'startsOn': '2026-12-10', 'endsOn': '2026-12-20', 'amount': 12000, 'state': state,
+      'mine': mine, 'fromOffer': false, 'createdAt': created, 'ask': ask,
+    };
+
+Map<String, dynamic> _pAsk(String kind, {bool mine = false}) => <String, dynamic>{
+      'id': 'a-$kind', 'kind': kind, 'mine': mine, 'askedAt': '2026-12-15T07:00:00.000Z', 'revision': 3,
+      'change': kind == 'change' ? <String, dynamic>{..._vals(), 'amount': 13500} : null,
+    };
+
+ProjectMilestones _pageOf(List<Map<String, dynamic>> milestones, {Map<String, dynamic>? closing}) => ProjectMilestones.tryParse(<String, dynamic>{
+      'requestId': _p1, 'role': 'customer', 'hire': 'hired', 'otherGone': false, 'closing': closing, 'canReview': false, 'milestones': milestones,
+    })!;
+
+Future<void> _pageFrames(WidgetTester tester) async {
+  for (int i = 0; i < 8; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+/// The real page over [page], for the other side called [name], the way project_milestones_page_test.dart draws it.
+Future<void> _pumpPage(WidgetTester tester, String name, ProjectMilestones page) async {
+  tester.view
+    ..physicalSize = const Size(400, 800) * 3
+    ..devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pumpWidget(ScreenUtilInit(
+    designSize: const Size(400, 800),
+    builder: (BuildContext context, Widget? _) => MaterialApp(
+      home: Directionality(
+        textDirection: TextDirection.rtl,
+        child: ProjectMilestonesPage(chatId: _chatId, otherName: name, store: _Plans(page), clock: _pageClock),
+      ),
+    ),
+  ));
+  await _pageFrames(tester);
+}
+
+/// One Text of the page, found by what it starts with (the name is where the finder is not looking).
+Future<String> _pageText(WidgetTester tester, String name, ProjectMilestones page, Finder Function() finder) async {
+  await _pumpPage(tester, name, page);
+  return _textAt(tester, finder());
+}
+
+/// The page's confirm dialog after a tap on [button] of milestone m1: the body that begins [lead].
+Future<String> _pageDialog(WidgetTester tester, String name, String button, String lead) async {
+  await _pumpPage(tester, name, _pageOf(<Map<String, dynamic>>[_pm('m1')]));
+  final Finder tap = _k(button);
+  await tester.ensureVisible(tap);
+  await tester.pump();
+  await tester.tap(tap);
+  await _pageFrames(tester);
+  return _textAt(tester, find.textContaining(lead));
+}
+
+Finder _chipText(String id) => find.descendant(of: _k('milestoneChip-$id'), matching: find.byType(Text));
+
 /// Every sentence of A1, by name. Each expectation is the sentence as the owner's words have it, with [w] where the name goes.
 final List<_Line> _lines = <_Line>[
   // ---- the completion card (applications_section.dart): R4's seven, through the real section
@@ -381,6 +450,44 @@ final List<_Line> _lines = <_Line>[
     await _pumpAlone(t, MilestoneReasonSheet(heading: 'رفض المرحلة', otherName: n, send: (_) async => throw StateError('this test sends nothing')));
     return _textAt(t, find.textContaining('يصل السبب إلى'));
   }),
+  // ---- offrw N2: the milestones page (project_milestones_page.dart), one row per distinct sentence, through the real page
+  _Line('page: the «تم الإنجاز» question', (String w) => 'نرسل إلى $w طلب التأكيد، وتُسجّل المرحلة مكتملة بعد موافقة $w.',
+      (WidgetTester t, String n) => _pageDialog(t, n, 'milestoneDone-m1', 'نرسل إلى'),
+      times: 2),
+  _Line('page: the «حذف المرحلة» question', (String w) => 'نرسل إلى $w طلب الحذف، وتُحذف المرحلة بعد موافقة $w.',
+      (WidgetTester t, String n) => _pageDialog(t, n, 'milestoneRemove-m1', 'نرسل إلى'),
+      times: 2),
+  _Line('page: the close box, their request', (String w) => 'طلب إغلاق المشروع من $w',
+      (WidgetTester t, String n) => _pageText(t, n, _pageOf(<Map<String, dynamic>>[_pm('m1')], closing: _closeWire(mine: false)), () => _k('milestonesClosingTitle'))),
+  _Line('page: the close box, mine waits', (String w) => 'بانتظار رد $w. بعد الموافقة يُغلق المشروع نهائيًا.',
+      (WidgetTester t, String n) => _pageText(t, n, _pageOf(<Map<String, dynamic>>[_pm('m1')], closing: _closeWire(mine: true)),
+          () => find.textContaining('بانتظار رد'))),
+  _Line('page: the empty page\'s hint', (String w) => 'قسّم العمل إلى مراحل: لكل مرحلة عنوان وتفاصيل وتاريخ ومبلغ. لا تُسجّل المرحلة إلا بموافقة $w.',
+      (WidgetTester t, String n) => _pageText(t, n, _pageOf(<Map<String, dynamic>>[]), () => find.textContaining('قسّم العمل إلى مراحل'))),
+  _Line('page: chip, my proposal waits on their approval', (String w) => 'بانتظار موافقة $w',
+      (WidgetTester t, String n) => _pageText(t, n, _pageOf(<Map<String, dynamic>>[_pm('m1', state: 'proposed', mine: true, ask: _pAsk('add', mine: true))]),
+          () => _chipText('m1'))),
+  _Line('page: chip, my change waits on their approval', (String w) => 'تعديل بانتظار $w',
+      (WidgetTester t, String n) => _pageText(t, n, _pageOf(<Map<String, dynamic>>[_pm('m1', ask: _pAsk('change', mine: true))]), () => _chipText('m1'))),
+  _Line('page: chip, my «تم الإنجاز» waits on their confirmation', (String w) => 'بانتظار تأكيد $w',
+      (WidgetTester t, String n) => _pageText(t, n, _pageOf(<Map<String, dynamic>>[_pm('m1', ask: _pAsk('done', mine: true))]), () => _chipText('m1'))),
+  _Line('page: chip, my removal waits on their approval', (String w) => 'حذف بانتظار $w',
+      (WidgetTester t, String n) => _pageText(t, n, _pageOf(<Map<String, dynamic>>[_pm('m1', ask: _pAsk('remove', mine: true))]), () => _chipText('m1'))),
+  _Line('page: «proposed by» under a milestone, with when', (String w) => 'مقترحة من $w · الآن',
+      (WidgetTester t, String n) => _pageText(t, n, _pageOf(<Map<String, dynamic>>[_pm('m1', state: 'proposed', ask: _pAsk('add'))]),
+          () => _k('milestoneSub-m1'))),
+  _Line('page: «proposed by» under a milestone, when unknown', (String w) => 'مقترحة من $w',
+      (WidgetTester t, String n) => _pageText(t, n, _pageOf(<Map<String, dynamic>>[_pm('m1', state: 'proposed', ask: _pAsk('add'), created: '')]),
+          () => _k('milestoneSub-m1'))),
+  _Line('page: my change, the current one stands until they approve', (String w) => 'يبقى الحالي ساريًا حتى موافقة $w',
+      (WidgetTester t, String n) => _pageText(t, n, _pageOf(<Map<String, dynamic>>[_pm('m1', ask: _pAsk('change', mine: true))]),
+          () => find.textContaining('يبقى الحالي ساريًا حتى موافقة'))),
+  _Line('page: their «تم الإنجاز» asks me to confirm', (String w) => 'من $w: هذه المرحلة اكتملت. هل تؤكد؟',
+      (WidgetTester t, String n) => _pageText(t, n, _pageOf(<Map<String, dynamic>>[_pm('m1', ask: _pAsk('done'))]),
+          () => find.textContaining('هذه المرحلة اكتملت'))),
+  _Line('page: their removal asks me', (String w) => 'طلب حذف هذه المرحلة من $w',
+      (WidgetTester t, String n) => _pageText(t, n, _pageOf(<Map<String, dynamic>>[_pm('m1', ask: _pAsk('remove'))]),
+          () => find.textContaining('طلب حذف هذه المرحلة من'))),
 ];
 
 
@@ -497,7 +604,7 @@ void main() {
     for (final _Line line in _lines) {
       testWidgets('${line.id}: a Latin name, an Arabic name, spaces round it, an empty name and a blank one', (WidgetTester tester) async {
         for (final (String, String) c in _cases) {
-          _holds(await line.draw(tester, c.$1), line.expected(c.$2), c.$1, line.id);
+          _holds(await line.draw(tester, c.$1), line.expected(c.$2), c.$1, line.id, times: line.times);
         }
       });
     }

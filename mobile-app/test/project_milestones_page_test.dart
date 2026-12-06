@@ -23,6 +23,9 @@ import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 const String _chat = '01a0c1d2-0000-7000-8000-00000000c481';
 const String _name = 'مؤسسة البناء الحديث';
 
+/// The name as the page SAYS it inside a sentence: ONE isolate (offrw N2), spelled with the escapes and never built with `isolated()`.
+const String _nameIso = '\u2068مؤسسة البناء الحديث\u2069';
+
 /// The device's day in every test: 15 December 2026.
 DateTime _clock() => DateTime(2026, 12, 15, 10);
 
@@ -200,10 +203,10 @@ void main() {
     await _pump(tester, store);
     const Map<String, String> chips = <String, String>{
       'mProposedTheirs': 'بانتظار موافقتك',
-      'mProposedMine': 'بانتظار موافقة $_name',
+      'mProposedMine': 'بانتظار موافقة $_nameIso',
       'mUpcoming': 'قادمة',
       'mChange': 'تعديل بانتظار موافقتك',
-      'mDoneMine': 'بانتظار تأكيد $_name',
+      'mDoneMine': 'بانتظار تأكيد $_nameIso',
       'mRemove': 'حذف بانتظار موافقتك',
       'mActive': 'جارية',
       'mDone': 'مكتملة',
@@ -216,11 +219,11 @@ void main() {
     expect(_in('milestoneSub-mActive', 'تنتهي 20 ديسمبر · من العرض'), findsOneWidget);
     expect(_in('milestoneSub-mUpcoming', 'تبدأ 5 يناير'), findsOneWidget);
     expect(_in('milestoneSub-mDone', 'من العرض'), findsOneWidget);
-    expect(_inAny('milestoneSub-mProposedTheirs', 'مقترحة من $_name'), findsOneWidget);
+    expect(_inAny('milestoneSub-mProposedTheirs', 'مقترحة من $_nameIso'), findsOneWidget);
     expect(_inAny('milestoneSub-mProposedMine', 'اقترحتها'), findsOneWidget);
     expect(_in('milestoneAsk-mChange', 'المبلغ: 13,500 ريال بدلًا من 12,000 ريال'), findsOneWidget);
     expect(_in('milestoneAsk-mChange', 'يبقى الحالي ساريًا حتى توافق'), findsOneWidget);
-    expect(_in('milestoneAsk-mRemove', 'طلب حذف هذه المرحلة من $_name'), findsOneWidget);
+    expect(_in('milestoneAsk-mRemove', 'طلب حذف هذه المرحلة من $_nameIso'), findsOneWidget);
     expect(_key('milestoneAsk-mDoneMine'), findsNothing, reason: 'my own «تم الإنجاز»: the chip says it');
   });
 
@@ -433,7 +436,7 @@ void main() {
     await _pump(tester, store);
     await _tap(tester, _key('milestoneDone-mActive'));
     expect(find.text('هل اكتملت مرحلة «التبليط»؟'), findsOneWidget);
-    expect(find.text('نرسل إلى $_name طلب التأكيد، وتُسجّل المرحلة مكتملة بعد موافقة $_name.'), findsOneWidget);
+    expect(find.text('نرسل إلى $_nameIso طلب التأكيد، وتُسجّل المرحلة مكتملة بعد موافقة $_nameIso.'), findsOneWidget);
     await _tap(tester, _key('milestoneConfirmNo'));
     expect(store.calls, <String>['page']);
     await _tap(tester, _key('milestoneDone-mActive'));
@@ -525,7 +528,7 @@ void main() {
       'waits, and the answers still go', (WidgetTester tester) async {
     final _Store store = _Store(_page(_all(), closing: _ask('aClose', 'close')));
     await _pump(tester, store);
-    expect(_in('milestonesClosingTitle', 'طلب إغلاق المشروع من $_name'), findsOneWidget);
+    expect(_in('milestonesClosingTitle', 'طلب إغلاق المشروع من $_nameIso'), findsOneWidget);
     expect(tester.getTopLeft(_key('milestonesClosing')).dy, lessThan(tester.getTopLeft(_key('milestone-mProposedTheirs')).dy));
     for (final String b in <String>['Done', 'Edit', 'Remove']) {
       expect(_key('milestone$b-mActive'), findsNothing, reason: b);
@@ -608,7 +611,7 @@ void main() {
       'propose 2026-12-15 2026-12-15 12500 التبليط الخارجي',
     ]);
     expect(_key('milestoneSheetHeading'), findsNothing, reason: 'sent: the sheet closed');
-    expect(_in('milestoneChip-mNew', 'بانتظار موافقة $_name'), findsOneWidget, reason: 'the page it answered');
+    expect(_in('milestoneChip-mNew', 'بانتظار موافقة $_nameIso'), findsOneWidget, reason: 'the page it answered');
     // A refusal about no input is said at the sheet's foot.
     store.refuse = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'too_many'});
     await _tap(tester, _key('milestonesAdd'));

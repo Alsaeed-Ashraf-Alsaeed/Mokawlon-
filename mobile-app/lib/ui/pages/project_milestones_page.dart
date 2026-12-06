@@ -23,6 +23,7 @@ import '../widgets/milestones/milestone_sheets.dart';
 import '../widgets/notifications/arabic_relative_time.dart' show arabicMonth, arabicRelativeTime;
 import '../widgets/quotes/price_talk_sheets.dart' show priceLabelOf;
 import '../widgets/quotes/quote_terms.dart' show offerMovedHint;
+import '../widgets/quotes/step_comment.dart' show isolatedPersonName;
 import '../widgets/reads_again_when_shown.dart';
 
 /// The page's title, as the top card's row opens it.
@@ -77,7 +78,13 @@ class _ProjectMilestonesPageState extends State<ProjectMilestonesPage> with Read
   /// Bumped by every page drawn: a read that began before a step's answer landed is older than it, and is dropped.
   int _drawn = 0;
 
+  /// The other one's name AS THE CHAT NAMES THEM: the raw name, which the sheets and dialogs below are handed (they isolate it themselves).
   String get _name => widget.otherName;
+
+  /// The same name as ONE isolate (trimmed, nothing for an empty one), for every sentence of THIS page that says it (offrw N2): bare, a Latin name that ends
+  /// in a full stop («Al Waha Est.») draws the sentence's own stop or question mark at the wrong end of it. Never hand this to a sheet or a builder that
+  /// isolates the name itself: that would draw two nested pairs.
+  String get _who => isolatedPersonName(widget.otherName);
 
   /// Riyadh's today: «متأخرة», «جارية» and «قادمة» turn at Riyadh's midnight, as the server's day does (the offer plan,
   /// §14.10).
@@ -183,7 +190,7 @@ class _ProjectMilestonesPageState extends State<ProjectMilestonesPage> with Read
     final bool yes = await confirmMilestoneStep(
       context,
       title: 'هل اكتملت مرحلة «${m.title}»؟',
-      body: 'نرسل إلى $_name طلب التأكيد، وتُسجّل المرحلة مكتملة بعد موافقة $_name.',
+      body: 'نرسل إلى $_who طلب التأكيد، وتُسجّل المرحلة مكتملة بعد موافقة $_who.',
       yes: 'إرسال الطلب',
     );
     if (yes && mounted) await _step(m.id, () => _store.askDone(m.id));
@@ -193,7 +200,7 @@ class _ProjectMilestonesPageState extends State<ProjectMilestonesPage> with Read
     final bool yes = await confirmMilestoneStep(
       context,
       title: 'حذف مرحلة «${m.title}»؟',
-      body: 'نرسل إلى $_name طلب الحذف، وتُحذف المرحلة بعد موافقة $_name.',
+      body: 'نرسل إلى $_who طلب الحذف، وتُحذف المرحلة بعد موافقة $_who.',
       yes: 'إرسال الطلب',
       danger: true,
     );
@@ -335,13 +342,13 @@ class _ProjectMilestonesPageState extends State<ProjectMilestonesPage> with Read
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Text(ask.mine ? 'طلبت إغلاق المشروع' : 'طلب إغلاق المشروع من $_name',
+          Text(ask.mine ? 'طلبت إغلاق المشروع' : 'طلب إغلاق المشروع من $_who',
               key: const ValueKey<String>('milestonesClosingTitle'),
               style: TextStyle(fontSize: 14.r, fontWeight: FontWeight.bold, color: kMilestoneRed)),
           SizedBox(height: 4.h),
           Text(
             ask.mine
-                ? 'بانتظار رد $_name. بعد الموافقة يُغلق المشروع نهائيًا.'
+                ? 'بانتظار رد $_who. بعد الموافقة يُغلق المشروع نهائيًا.'
                 : 'بعد التأكيد يُغلق المشروع نهائيًا ولا يمكن التراجع، ويقيّم كل منكما الآخر.',
             style: TextStyle(fontSize: 12.5.r, height: 1.5, color: AppTheme.textPrimary),
           ),
@@ -380,7 +387,7 @@ class _ProjectMilestonesPageState extends State<ProjectMilestonesPage> with Read
           if (canAdd) ...<Widget>[
             SizedBox(height: 6.h),
             Text(
-              'قسّم العمل إلى مراحل: لكل مرحلة عنوان وتفاصيل وتاريخ ومبلغ. لا تُسجّل المرحلة إلا بموافقة $_name.',
+              'قسّم العمل إلى مراحل: لكل مرحلة عنوان وتفاصيل وتاريخ ومبلغ. لا تُسجّل المرحلة إلا بموافقة $_who.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12.5.r, height: 1.5, color: AppTheme.textSecondary),
             ),
@@ -455,15 +462,15 @@ class _ProjectMilestonesPageState extends State<ProjectMilestonesPage> with Read
     final OpenAsk? ask = m.ask;
     if (m.state == MilestoneState.done) return ('مكتملة', false);
     if (ended) return m.state == MilestoneState.proposed ? ('لم تُعتمد', false) : ('لم تكتمل', false);
-    if (m.state == MilestoneState.proposed) return m.mine ? ('بانتظار موافقة $_name', false) : ('بانتظار موافقتك', true);
+    if (m.state == MilestoneState.proposed) return m.mine ? ('بانتظار موافقة $_who', false) : ('بانتظار موافقتك', true);
     if (ask != null) {
       switch (ask.kind) {
         case ProjectAskKind.change:
-          return ask.mine ? ('تعديل بانتظار $_name', false) : ('تعديل بانتظار موافقتك', true);
+          return ask.mine ? ('تعديل بانتظار $_who', false) : ('تعديل بانتظار موافقتك', true);
         case ProjectAskKind.done:
-          return ask.mine ? ('بانتظار تأكيد $_name', false) : ('بانتظار تأكيدك', true);
+          return ask.mine ? ('بانتظار تأكيد $_who', false) : ('بانتظار تأكيدك', true);
         case ProjectAskKind.remove:
-          return ask.mine ? ('حذف بانتظار $_name', false) : ('حذف بانتظار موافقتك', true);
+          return ask.mine ? ('حذف بانتظار $_who', false) : ('حذف بانتظار موافقتك', true);
         case ProjectAskKind.add:
         case ProjectAskKind.close:
           break;
@@ -482,7 +489,7 @@ class _ProjectMilestonesPageState extends State<ProjectMilestonesPage> with Read
       case MilestoneState.proposed:
         final bool known = m.createdAt.millisecondsSinceEpoch > 0;
         final String when = known ? arabicRelativeTime(m.createdAt, now: (widget.clock ?? DateTime.now)()) : '';
-        parts.add(m.mine ? (known ? 'اقترحتها $when' : 'اقترحتها') : (known ? 'مقترحة من $_name · $when' : 'مقترحة من $_name'));
+        parts.add(m.mine ? (known ? 'اقترحتها $when' : 'اقترحتها') : (known ? 'مقترحة من $_who · $when' : 'مقترحة من $_who'));
       case MilestoneState.active:
         // Once the hire has ended its days are only history: the range above says them.
         if (ended) break;
@@ -563,11 +570,11 @@ class _ProjectMilestonesPageState extends State<ProjectMilestonesPage> with Read
         final MilestoneValues? to = ask.change;
         if (to == null) break;
         lines.addAll(milestoneChangeLines(to, m.values, thisYear: _today.year));
-        lines.add(ask.mine ? 'يبقى الحالي ساريًا حتى موافقة $_name' : 'يبقى الحالي ساريًا حتى توافق');
+        lines.add(ask.mine ? 'يبقى الحالي ساريًا حتى موافقة $_who' : 'يبقى الحالي ساريًا حتى توافق');
       case ProjectAskKind.done:
-        if (!ask.mine) lines.add('من $_name: هذه المرحلة اكتملت. هل تؤكد؟');
+        if (!ask.mine) lines.add('من $_who: هذه المرحلة اكتملت. هل تؤكد؟');
       case ProjectAskKind.remove:
-        if (!ask.mine) lines.add('طلب حذف هذه المرحلة من $_name');
+        if (!ask.mine) lines.add('طلب حذف هذه المرحلة من $_who');
       case ProjectAskKind.add:
       case ProjectAskKind.close:
         break;
