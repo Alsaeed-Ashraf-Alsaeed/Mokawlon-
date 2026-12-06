@@ -96,6 +96,46 @@ void _noRounding(String rounded) => expect(find.textContaining(rounded), findsNo
 
 String _verdict(AskedService s, num price) => budgetVerdictOf(s, price)!.label;
 
+/// A rounding label, called or torn off.
+final RegExp _rounding = RegExp(r'\b(formatRiyals|formatAmount)\b');
+
+/// True when [line] ends the `import` / `export` statement it is part of: its last CODE character is `;`. A trailing `// why` comment is not code
+/// (`import 'x.dart'; // why` ends the statement too), and a `//` inside the quoted path is not a comment.
+bool _endsStatement(String line) {
+  String? quote;
+  for (int i = 0; i < line.length; i++) {
+    final String c = line[i];
+    if (quote != null) {
+      if (c == quote) quote = null;
+      continue;
+    }
+    if (c == "'" || c == '"') {
+      quote = c;
+    } else if (c == '/' && i + 1 < line.length && line[i + 1] == '/') {
+      return line.substring(0, i).trimRight().endsWith(';');
+    }
+  }
+  return line.trimRight().endsWith(';');
+}
+
+/// Every `path:line: text` in [text] that names a rounding label and is neither a comment line nor part of an `import` / `export` statement (its `show` lists
+/// included, to the line whose last code character is the `;`).
+List<String> _roundingLines(String path, String text) {
+  final List<String> found = <String>[];
+  final List<String> lines = text.split('\n');
+  bool inDirective = false;
+  for (int i = 0; i < lines.length; i++) {
+    final String t = lines[i].trimLeft();
+    if (inDirective || t.startsWith('import ') || t.startsWith('export ')) {
+      inDirective = !_endsStatement(t);
+      continue;
+    }
+    if (t.startsWith('//')) continue;
+    if (_rounding.hasMatch(lines[i])) found.add('$path:${i + 1}: ${t.trimRight()}');
+  }
+  return found;
+}
+
 void main() {
   late bool wasGuest;
   setUp(() {
@@ -106,25 +146,31 @@ void main() {
 
   group('THE PIN: the two files that draw a budget hold no rounding label', () {
     test('B0 budget_chip.dart and project_card.dart name neither formatAmount nor formatRiyals outside a comment or an import (a call or a tear-off), and were read', () {
-      final RegExp rounding = RegExp(r'\b(formatRiyals|formatAmount)\b');
       for (final String path in <String>['lib/ui/widgets/request/budget_chip.dart', 'lib/ui/widgets/project_card.dart']) {
         final String text = File(path).readAsStringSync();
         expect(text.length, greaterThan(2000), reason: '$path was read');
         expect(text, contains('priceFigureOf('), reason: '$path draws its budget through the figure the offers use');
-        bool inDirective = false;
-        final List<String> found = <String>[];
-        final List<String> lines = text.split('\n');
-        for (int i = 0; i < lines.length; i++) {
-          final String t = lines[i].trimLeft();
-          if (inDirective || t.startsWith('import ') || t.startsWith('export ')) {
-            inDirective = !t.trimRight().endsWith(';');
-            continue;
-          }
-          if (t.startsWith('//')) continue;
-          if (rounding.hasMatch(lines[i])) found.add('$path:${i + 1}: ${t.trimRight()}');
-        }
-        expect(found, isEmpty, reason: 'a stored budget is drawn through priceFigureOf / priceLabelOf, never rounded');
+        expect(_roundingLines(path, text), isEmpty, reason: 'a stored budget is drawn through priceFigureOf / priceLabelOf, never rounded');
       }
+    });
+
+    test('B0b the pin fires: a rounding label planted after an import that ends in a trailing comment is named by file and line; a comment, an import and its show list are not', () {
+      const String path = 'lib/ui/widgets/request/budget_chip.dart';
+      final String planted = <String>[
+        "import '../../project_plan/plan_widgets.dart' show formatRiyals; // the label",
+        '// formatAmount(x) is what this said once',
+        'final String a = priceLabelOf(budget);',
+        'final String b = formatRiyals(budget);',
+        "import '../project_plan/plan_widgets.dart'",
+        '    show formatAmount, // a comment inside the show list does not end it',
+        '        formatRiyals; // the end',
+        'final String Function(num) c = formatAmount;',
+      ].join('\n');
+      expect(_roundingLines(path, planted), <String>[
+        '$path:4: final String b = formatRiyals(budget);',
+        '$path:8: final String Function(num) c = formatAmount;',
+      ]);
+      expect(_roundingLines(path, "import 'x.dart'; // why\nfinal String a = priceLabelOf(budget);"), isEmpty, reason: 'CONTROL: nothing planted');
     });
   });
 

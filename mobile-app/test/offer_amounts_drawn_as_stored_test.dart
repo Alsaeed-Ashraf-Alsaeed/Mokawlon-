@@ -133,8 +133,27 @@ final RegExp _rounds = RegExp(r'\b(formatRiyals|formatAmount)\s*\(');
 /// A rounding label's mention that is no call: a tear-off (`.map(formatRiyals)`, `final f = formatAmount;`), which rounds all the same.
 final RegExp _tearOff = RegExp(r'\b(formatRiyals|formatAmount)\b(?!\s*\()');
 
+/// True when [line] ends the `import` / `export` statement it is part of: its last CODE character is `;`. A trailing `// why` comment is not code
+/// (`import 'x.dart'; // why` ends the statement too), and a `//` inside the quoted path is not a comment.
+bool _endsStatement(String line) {
+  String? quote;
+  for (int i = 0; i < line.length; i++) {
+    final String c = line[i];
+    if (quote != null) {
+      if (c == quote) quote = null;
+      continue;
+    }
+    if (c == "'" || c == '"') {
+      quote = c;
+    } else if (c == '/' && i + 1 < line.length && line[i + 1] == '/') {
+      return line.substring(0, i).trimRight().endsWith(';');
+    }
+  }
+  return line.trimRight().endsWith(';');
+}
+
 /// Every `file:line` in [sources] (path -> text) that holds a rounding label (a call or a tear-off) and is neither a comment, an `import` / `export` statement
-/// (its `show formatAmount` lists included, to the line that ends the statement) nor on [allowed]; every allowed line that holds a different NUMBER of rounding
+/// (its `show formatAmount` lists included, to the line whose last code character is the `;`, a trailing comment not counted) nor on [allowed]; every allowed line that holds a different NUMBER of rounding
 /// labels than its entry says (a second call added beside an allowed one is the first thing to fail); and the allowed entries that matched no line or more than
 /// one (a stale entry is as wrong as a loose one).
 ({List<String> violations, List<String> stale}) _scan(Map<String, String> sources, List<_Allowed> allowed) {
@@ -147,7 +166,7 @@ final RegExp _tearOff = RegExp(r'\b(formatRiyals|formatAmount)\b(?!\s*\()');
       final String line = lines[i];
       final String t = line.trimLeft();
       if (inDirective || t.startsWith('import ') || t.startsWith('export ')) {
-        inDirective = !t.trimRight().endsWith(';');
+        inDirective = !_endsStatement(t);
         continue;
       }
       if (t.startsWith('//')) continue;
@@ -244,6 +263,31 @@ void main() {
       expect(planted.violations, hasLength(1));
       expect(planted.violations.single, startsWith('$file:1: holds 2 rounding labels (2 calls, 0 tear-offs), its allowed entry says 1:'));
       expect(planted.stale, isEmpty, reason: 'the fragment still matches the one line: only the count fails');
+    });
+
+    test('R2: an import that ends in a trailing comment still ends its statement, so the code after it is read (`import \'x.dart\'; // why` then a formatRiyals( call is named)', () {
+      const String file = 'lib/ui/widgets/quotes/talk_header.dart';
+      final String planted = <String>[
+        "import 'package:real_state/ui/widgets/project_plan/plan_widgets.dart' show formatRiyals; // the label",
+        'final String a = priceLabelOf(q.price);',
+        'final String b = formatRiyals(q.price);',
+        "import '../project_plan/plan_widgets.dart'",
+        '    show formatAmount, // a comment inside the show list does not end it',
+        '        formatRiyals; // the end',
+        "import 'https://example.invalid/x.dart'; // a // inside a path is not a comment",
+        'final String c = formatAmount(first.price);',
+      ].join('\n');
+      final ({List<String> violations, List<String> stale}) r = _scan(<String, String>{file: planted}, const <_Allowed>[]);
+      expect(r.violations, <String>[
+        '$file:3: final String b = formatRiyals(q.price);',
+        '$file:8: final String c = formatAmount(first.price);',
+      ], reason: 'the line after a commented import is read; the multi-line show list is skipped to its own `;`');
+      expect(_endsStatement("import 'x.dart';"), isTrue);
+      expect(_endsStatement("import 'x.dart'; // why"), isTrue);
+      expect(_endsStatement("import 'x.dart'  //  why;"), isFalse, reason: 'a `;` inside the comment is not the statement end');
+      expect(_endsStatement("import 'x.dart'"), isFalse);
+      expect(_endsStatement('    show formatAmount, // the next line continues'), isFalse);
+      expect(_endsStatement("import 'https://example.invalid/x.dart';"), isTrue, reason: 'a // inside the quoted path is no comment');
     });
 
     test('F4 hole 2: a tear-off fails (map(formatRiyals), a variable holding formatAmount) unless its line is allowed with that count; imports, their `show` lists and comments are not read',
