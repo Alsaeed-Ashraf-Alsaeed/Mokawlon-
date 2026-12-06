@@ -18,7 +18,7 @@ async function until(done: () => boolean, what: string): Promise<void> {
 }
 
 /** `events` pending notices; `recipientOf` says who each is for. Claims are disjoint and leave the queue, as SKIP LOCKED does. */
-function queue(events: number, recipientOf: (n: number) => string, opts: { failFirstClaim?: boolean } = {}) {
+function queue(events: number, recipientOf: (n: number) => string, opts: { failFirstClaim?: boolean; offerOf?: (n: number) => string | null } = {}) {
   const pending = Array.from({ length: events }, (_, n) => ({ id: `ev-${n}`, aggregate_id: `n-${n}` }));
   const c = { claims: 0, acked: [] as string[], failed: [] as string[] };
   let failedOnce = false;
@@ -33,7 +33,7 @@ function queue(events: number, recipientOf: (n: number) => string, opts: { failF
       const job = /push_job\('([^']+)'\)/.exec(sql);
       if (job) {
         const n = Number(job[1]!.slice(2));
-        return { rows: [{ recipient: recipientOf(n), actor: null, by_system: true, token: `tok-${n}`, platform: 'android', title: 't', body: 'b', target_type: 'request', target_id: `r-${n}`, opens: null }] };
+        return { rows: [{ recipient: recipientOf(n), actor: null, by_system: true, token: `tok-${n}`, platform: 'android', title: 't', body: 'b', target_type: 'request', target_id: `r-${n}`, opens: null, application_id: opts.offerOf?.(n) ?? null }] };
       }
       if (sql.includes('push_quota_take')) return { rows: [{ ok: true }] };
       const ack = /outbox_ack\('([^']+)'\)/.exec(sql);
@@ -79,6 +79,16 @@ describe('the push loop', () => {
       await until(() => c.acked.length === 10, 'every event finished');
       assert.equal(sent.length, 3, 'three buzzes in all');
       assert.equal(c.acked.length, 10, 'the other seven acknowledged unsent: the inbox keeps them');
+    });
+  });
+
+  test('the offer a notice names reaches the sender as `applicationId`, and a notice that names none sends null (0537)', async () => {
+    const { db, c } = queue(3, (n) => `acct-${n}`, { offerOf: (n) => (n === 1 ? '0197c2a0-0000-7000-8000-0000000000cc' : null) });
+    const { sender, sent } = recorder();
+    await running(db, sender, () => {}, { everyMs: 60_000, lanes: 1, batch: 50 }, async () => {
+      await until(() => c.acked.length === 3, 'every event finished');
+      const byToken = new Map(sent.map((s) => [s.targets[0]!.token, s.message.applicationId]));
+      assert.deepEqual([byToken.get('tok-0'), byToken.get('tok-1'), byToken.get('tok-2')], [null, '0197c2a0-0000-7000-8000-0000000000cc', null]);
     });
   });
 

@@ -118,6 +118,9 @@ describe('the worker delivering pushes, as the worker role', () => {
     assert.equal(s.sent[0].message.title, 'رسالة جديدة');
     assert.equal(s.sent[0].message.targetType, 'property');
     assert.equal(s.sent[0].message.type, 'system');
+    // A notice about no offer (a project, a property) names none (0537): null in the message, and no key in FCM's data.
+    assert.equal(s.sent[0].message.applicationId, null);
+    assert.equal('applicationId' in (fcmMessage('reader-phone-000000000001', 'android', s.sent[0].message, 0) as { data: Record<string, string> }).data, false);
     assert.equal(await outboxLeft(), 0, 'the event was not finished');
   });
 
@@ -381,6 +384,8 @@ describe('the worker delivering pushes, as the worker role', () => {
       ['فاعل', 'وين وصلنا؟', 'chat', conv, 'newMessage']);
     // A chat message writes no notice (push_message_job, 0273): its push names none, and FCM's data has no such key.
     assert.equal(s.sent[0].message.notificationId, null);
+    // ...and no offer (0537): `push_message_job` has no such column.
+    assert.equal(s.sent[0].message.applicationId, null);
     assert.deepEqual(fcmMessage('reader-phone-000000000001', 'android', s.sent[0].message, 0).data, { targetType: 'chat', targetId: conv, type: 'newMessage' });
     const done = (await owner!.query("SELECT status::text AS s FROM outbox WHERE aggregate = 'message' AND aggregate_id = $1", [msg])).rows[0];
     assert.equal(done.s, 'done', 'the message event was not finished');
@@ -402,6 +407,45 @@ describe('the worker delivering pushes, as the worker role', () => {
       await owner!.query('BEGIN');
       try { await owner!.query("SELECT set_config('app.role', 'etl', true)"); await owner!.query('DELETE FROM conversations WHERE id = $1', [conv]); await owner!.query('COMMIT'); }
       catch (e) { await owner!.query('ROLLBACK'); throw e; }
+    }
+  });
+
+  test('a price round, through its door, pushes the OFFER\'s id (0537), and FCM\'s data carries it beside the project\'s as a string', async (t) => {
+    if (needDb(t)) return;
+    await emptyQueue();
+    // A customer (the reader, who has the device), an open project, and the contractor's (the actor's) pending offer. The door is the
+    // one the app calls (application_round, as the account, signed in, NOT in ETL mode), so the notice is the one production writes.
+    await owner!.query('INSERT INTO contractor_profiles (account_id) VALUES ($1) ON CONFLICT DO NOTHING', [actor]);
+    const { rows: [req] } = await owner!.query(`INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at)
+      VALUES ($1, $2, 'بناء فيلا دورين مع ملحق', 'open', now(), now()) RETURNING id`, [reader, `p537-delivery-${process.pid}`]);
+    try {
+      const { rows: [offer] } = await owner!.query(
+        `INSERT INTO applications (request_id, contractor_id, message, price) VALUES ($1, $2, 'عرض', 200000) RETURNING id`, [req.id, actor]);
+      await emptyQueue();
+      const door = await asAccount(actor, () => owner!.query(
+        "SELECT application_round($1, 'counter'::round_kind, 190000, 0, 'خصم', NULL, NULL, NULL) AS n", [offer.id]));
+      assert.equal(door.rows[0].n, 'countered');
+      const { rows: [notice] } = await owner!.query(
+        'SELECT id, application_id, target_id FROM notifications WHERE account_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1', [reader]);
+      assert.equal(notice.application_id, offer.id, 'the door wrote a notice that names no offer: this test would prove nothing');
+      const s = sender();
+      const out = await deliverPushes(worker!, s, () => {});
+      assert.equal(out.sent, 1);
+      assert.equal(s.sent[0].message.applicationId, notice.application_id);
+      assert.equal(s.sent[0].message.applicationId, offer.id);
+      assert.equal(s.sent[0].message.targetId, req.id, 'the target stays the project');
+      const fcm = fcmMessage('reader-phone-000000000001', 'android', s.sent[0].message, 0) as { data: Record<string, string> };
+      assert.deepEqual(fcm.data, { targetType: 'request', targetId: req.id, type: 'applicationUpdate', notificationId: notice.id, applicationId: offer.id },
+        'the push carries more, or less, than the app reads');
+    } finally {
+      await emptyQueue();
+      await owner!.query('BEGIN');
+      try {
+        await owner!.query("SELECT set_config('app.role', 'etl', true)");
+        await owner!.query('DELETE FROM requests WHERE id = $1', [req.id]);
+        await owner!.query('DELETE FROM push_quota WHERE account_id = $1', [actor]);
+        await owner!.query('COMMIT');
+      } catch (e) { await owner!.query('ROLLBACK'); throw e; }
     }
   });
 

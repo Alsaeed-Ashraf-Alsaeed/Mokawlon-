@@ -232,6 +232,9 @@ export function fcmMessage(token: string, platform: string, m: PushMessage, nowM
   if (m.type) data.type = m.type;
   // The notice's id: a tap marks that notice read (14 Nov 2026). None for a chat message, which has no notice.
   if (m.notificationId) data.notificationId = m.notificationId;
+  // The offer a notice about an offer is about (0537): a tap opens the offers list at it. Absent, never '' or null, for a notice
+  // that names none and for a chat message.
+  if (m.applicationId) data.applicationId = m.applicationId;
   const message: Record<string, unknown> = {
     token,
     notification: { title: m.title, body: m.body },

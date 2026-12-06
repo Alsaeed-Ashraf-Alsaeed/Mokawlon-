@@ -40,6 +40,12 @@ export interface PushMessage {
    * notice, so its push names none: null.
    */
   notificationId: string | null;
+  /**
+   * The offer a notice about an offer is about (0537, offrw C): the customer's tap on the push opens the offers list at that
+   * offer, as a tap on the inbox row does. The notice's own `application_id`, an id its receiver can already read: no name, no
+   * text. Null for a notice that names no offer and for a chat message, whose push names none.
+   */
+  applicationId: string | null;
 }
 
 /** Per token, because one device's dead token says nothing about the others. */

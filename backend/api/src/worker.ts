@@ -261,6 +261,10 @@ export async function deliverPushes(
       // push: the cap above acknowledges an extra notice's event unsent, it never folds two notices into one push, so the id
       // is never shared. A chat message writes no notice, so its push names none.
       notificationId: String(e.event_type) === 'message.created' ? null : String(e.aggregate_id),
+      // The offer a notice about an offer is about (0537), so a tap on the push opens the offers list at that offer as the inbox
+      // row does. `push_job` answers it for a notice (null when the notice names none); a chat message's job comes from
+      // `push_message_job`, which has no such column, so it reads as undefined here and as null in the message.
+      applicationId: job[0].application_id === null || job[0].application_id === undefined ? null : String(job[0].application_id),
     };
     let results;
     try {

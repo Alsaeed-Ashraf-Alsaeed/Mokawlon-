@@ -58,7 +58,7 @@ function make(extra: Partial<Parameters<typeof fcmSender>[0]> = {}) {
   return fcmSender({ account: readServiceAccount(file), url: URL_, tokenUrl: `${URL_}/token`, report: (l) => lines.push(l), ...extra });
 }
 const MSG = { title: 'عرض جديد على طلبك', body: 'قدّم لك مقاول عرضًا', targetType: 'request', targetId: '0197c2a0-0000-7000-8000-000000000001', type: 'applicationUpdate',
-  notificationId: '0197c2a0-0000-7000-8000-0000000000aa' };
+  notificationId: '0197c2a0-0000-7000-8000-0000000000aa', applicationId: '0197c2a0-0000-7000-8000-0000000000bb' };
 const ANDROID = { token: 'android-token-AAAA', platform: 'android' };
 const IOS = { token: 'ios-token-BBBB', platform: 'ios' };
 const err = (status: string, message: string, errorCode?: string) => JSON.stringify({ error: { code: 0, status, message, ...(errorCode ? { details: [{ '@type': 'type.googleapis.com/google.firebase.fcm.v1.FcmError', errorCode }] } : {}) } });
@@ -90,8 +90,9 @@ describe('the two requests it makes', () => {
     assert.equal(m.token, ANDROID.token);
     assert.deepEqual(m.notification, { title: MSG.title, body: MSG.body });
     // The type is the word the app's NotificationType reads (push_service.dart _handleForeground: the mute, the deal strip); the
-    // id is the notice's own, which the app marks read when the push is tapped (14 Nov 2026).
-    assert.deepEqual(m.data, { targetType: 'request', targetId: MSG.targetId, type: 'applicationUpdate', notificationId: MSG.notificationId });
+    // id is the notice's own, which the app marks read when the push is tapped (14 Nov 2026); the offer's id (0537) is the one the
+    // app opens the offers list at, written here by hand and not read back from MSG.
+    assert.deepEqual(m.data, { targetType: 'request', targetId: MSG.targetId, type: 'applicationUpdate', notificationId: MSG.notificationId, applicationId: '0197c2a0-0000-7000-8000-0000000000bb' });
     assert.equal(m.android.priority, 'HIGH');
     assert.equal(m.android.ttl, `${PUSH_TTL_SECONDS}s`);
     assert.deepEqual(m.android.notification, { channel_id: ANDROID_CHANNEL_ID, sound: 'default' });
@@ -105,21 +106,33 @@ describe('the two requests it makes', () => {
     const m = JSON.parse(sendCalls[0]!.body).message;
     assert.deepEqual(m.apns.headers, { 'apns-priority': '10', 'apns-push-type': 'alert', 'apns-expiration': String(1_800_000_000 + PUSH_TTL_SECONDS) });
     assert.deepEqual(m.apns.payload, { aps: { sound: 'default' } });
-    assert.deepEqual(m.data, { targetType: 'request', targetId: MSG.targetId, type: 'applicationUpdate', notificationId: MSG.notificationId });
+    assert.deepEqual(m.data, { targetType: 'request', targetId: MSG.targetId, type: 'applicationUpdate', notificationId: MSG.notificationId, applicationId: '0197c2a0-0000-7000-8000-0000000000bb' });
     assert.equal(m.android, undefined);
     assert.ok(!JSON.stringify(m).includes('badge'));
   });
 
-  test('a notice about no target sends no target at all, one with no type no type, and a push with no notice no id — never the strings "null" or ""', () => {
-    const m = fcmMessage('t', 'android', { title: 'a', body: 'b', targetType: null, targetId: null, type: null, notificationId: null }, 0) as { data: Record<string, string> };
+  test('a notice about no target sends no target at all, one with no type no type, a push with no notice no id and one about no offer no offer — never the strings "null" or ""', () => {
+    const m = fcmMessage('t', 'android', { title: 'a', body: 'b', targetType: null, targetId: null, type: null, notificationId: null, applicationId: null }, 0) as { data: Record<string, string> };
     assert.deepEqual(m.data, {});
-    const blank = fcmMessage('t', 'android', { title: 'a', body: 'b', targetType: '', targetId: '', type: '', notificationId: '' }, 0) as { data: Record<string, string> };
+    const blank = fcmMessage('t', 'android', { title: 'a', body: 'b', targetType: '', targetId: '', type: '', notificationId: '', applicationId: '' }, 0) as { data: Record<string, string> };
     assert.deepEqual(blank.data, {});
-    const place = fcmMessage('t', 'android', { title: 'a', body: 'b', targetType: 'reportQueue', targetId: null, type: 'system', notificationId: 'n-place' }, 0) as { data: Record<string, string> };
+    const place = fcmMessage('t', 'android', { title: 'a', body: 'b', targetType: 'reportQueue', targetId: null, type: 'system', notificationId: 'n-place', applicationId: null }, 0) as { data: Record<string, string> };
     assert.deepEqual(place.data, { targetType: 'reportQueue', type: 'system', notificationId: 'n-place' });
-    // A chat message's push: it writes no notice, so it names none.
-    const chat = fcmMessage('t', 'android', { title: 'a', body: 'b', targetType: 'chat', targetId: 'c1', type: 'newMessage', notificationId: null }, 0) as { data: Record<string, string> };
+    // A notice about a project, not an offer: the key is ABSENT (the app reads absent as «no offer»), never '' and never null.
+    const project = fcmMessage('t', 'android', { title: 'a', body: 'b', targetType: 'request', targetId: 'r1', type: 'requestUpdate', notificationId: 'n-project', applicationId: null }, 0) as { data: Record<string, string> };
+    assert.deepEqual(project.data, { targetType: 'request', targetId: 'r1', type: 'requestUpdate', notificationId: 'n-project' });
+    assert.equal('applicationId' in project.data, false);
+    // A chat message's push: it writes no notice, so it names none, and no offer either.
+    const chat = fcmMessage('t', 'android', { title: 'a', body: 'b', targetType: 'chat', targetId: 'c1', type: 'newMessage', notificationId: null, applicationId: null }, 0) as { data: Record<string, string> };
     assert.deepEqual(chat.data, { targetType: 'chat', targetId: 'c1', type: 'newMessage' });
+  });
+
+  test('a notice about an offer carries the offer\'s id as a string beside the project\'s, on Android and on iOS: the data is the same on both', () => {
+    const offer = { title: 'a', body: 'b', targetType: 'request', targetId: 'r1', type: 'applicationUpdate', notificationId: 'n1', applicationId: 'q-9' };
+    for (const platform of ['android', 'ios']) {
+      const m = fcmMessage('t', platform, offer, 0) as { data: Record<string, string> };
+      assert.deepEqual(m.data, { targetType: 'request', targetId: 'r1', type: 'applicationUpdate', notificationId: 'n1', applicationId: 'q-9' }, platform);
+    }
   });
 
   test('twenty devices of one push mint ONE access token, and the next push reuses it until it nears its end', async () => {

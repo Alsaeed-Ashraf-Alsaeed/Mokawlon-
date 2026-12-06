@@ -123,7 +123,7 @@ describe('one delivery round', () => {
   test('the development sender reports every token delivered, and says what it would have sent', async () => {
     const heard: string[] = [];
     const sender = logPushSender((l) => heard.push(l));
-    const out = await sender.send([{ token: 'abcdef12345', platform: 'ios' }], { title: 'ع', body: 'ن', targetType: null, targetId: null, type: null, notificationId: null });
+    const out = await sender.send([{ token: 'abcdef12345', platform: 'ios' }], { title: 'ع', body: 'ن', targetType: null, targetId: null, type: null, notificationId: null, applicationId: null });
     assert.deepEqual(out, [{ token: 'abcdef12345', ok: true }]);
     assert.match(heard[0], /push to ios abcdef12…: ع/);
   });
@@ -139,6 +139,26 @@ describe('one delivery round', () => {
     const out = await deliverPushes(db, s, () => {});
     assert.equal(out.sent, 2);
     assert.deepEqual(messages.map((m) => [m.type, m.notificationId]), [[null, '0197c2a0-0000-7000-8000-0000000000b1'], ['newMessage', null]]);
+  });
+
+  test('a notice about an offer names the offer in its push (0537); one about none, and a chat message, name none', async () => {
+    const now = new Date();
+    const OFFER = '0197c2a0-0000-7000-8000-0000000000c1';
+    const db = fakeDb([
+      { id: 'e1', aggregate_id: 'n-offer', created_at: now },
+      { id: 'e2', aggregate_id: 'n-project', created_at: now },
+      { id: 'e3', aggregate_id: 'm-chat', created_at: now, event_type: 'message.created' },
+    ], {
+      'n-offer': job('A', ['tok-offer']).map((r) => ({ ...r, application_id: OFFER })),
+      'n-project': job('B', ['tok-project']).map((r) => ({ ...r, application_id: null })),
+      // A chat message's job comes from `push_message_job`, which has no such column at all.
+      'm-chat': job('C', ['tok-chat']),
+    });
+    const offerOf = new Map<string, string | null>();
+    const s: PushSender = { name: 'capture', async send(targets, message) { offerOf.set(targets[0]!.token, message.applicationId); return targets.map((t) => ({ token: t.token, ok: true as const })); } };
+    const out = await deliverPushes(db, s, () => {});
+    assert.equal(out.sent, 3);
+    assert.deepEqual([offerOf.get('tok-offer'), offerOf.get('tok-project'), offerOf.get('tok-chat')], [OFFER, null, null]);
   });
 
   test('a retry does not charge the ceiling again: only an event\'s first attempt takes it', async () => {
