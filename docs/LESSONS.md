@@ -4543,3 +4543,33 @@ read, and it was then deleted with its two test lines.
    a walk that read no files would pass just as green. The pin also asserts it read more than 300 files.
 3. **The site keeps its own twins** (`quoteAmountOf` in `webapp/src/components/offers/priceTalkRules.ts` and `webapp/src/components/quote/quoteSheetModel.ts`). The site is paused; the entry in CATCH-UP.md
    says so, so phase 2 deletes them with their callers rather than finding them again.
+
+## 2026-12-06 — a money door that rounds refuses only what rounds to zero, one refusal code can name a different field on two routes, a CREATE OR REPLACE mutant loses its GRANT, and a mutation script that applies nothing is green (offrw MONEY B5: LINE-AMOUNTS-PIN)
+
+API rows on the offer round (`application_round`) and the one re-split (`quote_amounts_resplit`): a part that rounds to no halala is 422 `line_amount` with nothing written; 0.01, 0.07 and 19.99 are stored exactly.
+
+1. **«Below one halala» is not where the door refuses: it ROUNDS, then refuses what rounds to zero.** `application_round` (0521:1124) and `quote_amounts_resplit`
+   (0521:1887) test `round(amount, 2) <= 0`, so a part under 0.005 is `line_amount` and a part from 0.005 to 0.0099 rounds UP to 0.01 and is stored (200). A brief or a
+   test that says «0.0099 is refused» is wrong and, written as a row, goes red against the real door for the right reason. The pin is two rows: 0.004, 0.0049 and 1e-7
+   are 422; 0.0099 and 0.005 are stored as `0.01`. A mutant that swaps `round` for `trunc` kills the second row on both doors (shown, 6 Dec). If the owner ever wants
+   0.0099 refused, that is a migration (check the RAW amount against 0.01), not a test.
+
+2. **The same refusal code names a different field on two routes.** `line_amount` on the rounds route is `{ field: 'lineAmounts' }` (request-routes.ts, its own switch), on
+   the re-split it is `{ field: 'priceLines' }` (`quoteRefusal`'s shared case, which hands every `line_amount` the field D13's price lines use). A brief that says
+   «field lineAmounts» for both is a mis-read of two files; the rows pin each as it is. The app keys its sentence on the code only (`api_messages.dart`, `line_amount`),
+   so nothing a person sees depends on the field today. Changing the re-split's field is a route change and the rows then say so by failing.
+
+3. **A mutant made with `CREATE OR REPLACE FUNCTION` loses its GRANT here, so carry the migration's own `REVOKE ALL` / `GRANT EXECUTE` lines in the same file.** An event
+   trigger (`mokawlon_functions_not_public`) resets a function's ACL on every DDL; the first identity re-apply of `application_round` (unmodified text, no grant lines)
+   left `proacl` without `mokawlon_app`, and every row would have died `permission denied`, a kill that names the grant and not the check. Extract the door from the
+   migration THROUGH its two grant lines, apply it, and print `md5(prosrc)` and `proacl` from `pg_proc` in the log: the mutant's md5 must differ from the original's,
+   the restore's must equal it, and the ACL must be the same before and after.
+
+4. **A mutation script that applies nothing is green, and it looks exactly like a mutant nobody can kill.** Under zsh `set -- $m` with `m="round M1-removed"` does not split,
+   so `apply.sh` was handed one file name that did not exist, printed an error to stderr, and the loop went on to run the rows against the untouched database: seven of
+   seven green, four times. What showed it was the apply's own error line and the unchanged md5 in the identity check; the fix is that the script exits non-zero when the
+   apply fails and prints the live md5 each time (`one-mutant.sh` does). Pass the two words as two arguments.
+
+5. **Read a numeric(12,2) back as text and the expected text from a literal.** `amount::text` is `0.07`, `19.99`, `100.00`; read through `::float` or a JS number the same
+   column would show `0.07` for a stored `0.0700000001` if the column were ever widened. The rows write each expected text out by hand (`'0.07'`), never `a.toFixed(2)`,
+   so a mistake in the loop's own expectation cannot agree with the mistake it checks.
