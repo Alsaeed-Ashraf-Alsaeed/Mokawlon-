@@ -8,9 +8,12 @@
 // screen WITH `takedown: true` and `seenStatus: 'pending'`: the helper said `same`, core skipped the door, the route answered 200 `tookDown: false`, nothing was written and the listing stayed live. The same press
 // without `seenStatus` took it down. THE RULE (the lead's, 6 Dec 2026): when a report press asks a takedown (`p_action = 'takedown'`), `same` also needs the report's own `took_down` to be true; otherwise it is
 // `changed`. A press that asks NO takedown keeps 0535's answer, whatever `took_down` is.
-//   R  the rule, one test per case the brief lists (R1..R6, R9) with the wrong pick beside each, so a test that stays green on the old function is not a test of this
+//   R  the rule, one test per case the brief lists (R1..R8) with the wrong pick beside each, so a test that stays green on the old function is not a test of this
+//   Q  the restore paths (FIX ROUND 1, the Opus review SF-1): `took_down` is the report's HISTORY (report_restore never clears it), so the leg reads whether THIS decision hid the content:
+//      `took_down AND took_down_at = resolved_at` (the door writes both from one now()). Takedown -> restore -> (reopen -> resolve) is `changed`; a takedown that hid it AGAIN is `same`
 //   K  the action is read for the report only: the other kinds (and the complaint) answer what they answer with NULL
-//   E  the accepted edge: content hidden BEFORE the first press means the door hid nothing, so `took_down` stayed false and the replay is `changed` (the helper does not read the target table)
+//   E  the accepted edge: content ALREADY hidden when the press landed (by someone else, by another report, or by this report's own earlier decision before a reopen) means the door hid nothing
+//      in THAT decision, so the pair does not meet and the replay is `changed` (the helper does not read the target table)
 //   G  the grants: EXECUTE for the app and nobody else, one overload, the moderator guard
 //   W  it writes nothing, with the action asked
 //   M  file against file: the 0536 body differs from 0535's in exactly the report branch, the declared flag and the one `same` test; the grants are restated as 0535 has them
@@ -274,7 +277,91 @@ describe('K  the action is read for the report and the complaint only: another k
 });
 
 // ======================================================================================================================================
-describe('E  the accepted edge: content hidden BEFORE the first press leaves took_down false, so the lost-answer replay is `changed`', () => {
+describe('Q  took_down is the report\'s HISTORY: the leg reads whether THIS decision hid the content (took_down AND took_down_at = resolved_at)', () => {
+  // `report_restore` (0533) un-hides the content and dismisses the report, but never clears `took_down` / `took_down_at` (the CHECK at 0120 ties them together, and a second restore needs `took_down`). So `took_down` alone says «this
+  // report took something down at some point», not «the decision being replayed did». The door writes `took_down_at` and `resolved_at` from ONE now(), so the pair meets exactly when THIS decision hid something.
+  const restore = (mod, r) => asMod(mod, (c) => c.query('SELECT report_restore($1, $2)', [r.id, 'أعيد المحتوى بعد المراجعة']));
+  const reopen = (mod, r) => resolve(mod, r, false, 'pending');
+  const oneClock = async (r) => (await db.query('SELECT took_down, took_down_at = resolved_at AS one_clock FROM reports WHERE id = $1', [r.id])).rows[0];
+
+  test('Q1: takedown, then his own RESTORE (the report is dismissed, the content is back), then the press that asks a takedown on that dismissal: `changed`, never `same` with the content live', async () => {
+    await world();
+    const A = await moderator();
+    const r = await filedReport();
+    await resolve(A, r, true);
+    assert.equal(await listingLive(r), false, 'CONTROL: the takedown hid it');
+    await restore(A, r);
+    assert.deepEqual(await reportRow(r), { status: 'dismissed', took_down: true, resolved_by: A }, 'CONTROL: the restore dismissed it and left took_down (the history) set');
+    assert.equal(await listingLive(r), true, 'CONTROL: the content is back');
+    assert.deepEqual(await oneClock(r), { took_down: true, one_clock: false }, 'CONTROL: the restore wrote resolved_at, so the takedown\'s time and the decision\'s time no longer meet');
+    assert.equal(await ask(A, 'report', r.id, 'pending', 'dismissed', 'takedown'), 'changed', 'WRONG PICK: `same` is a 200 that wrote nothing, with the content live and `tookDown: true` in the answer');
+    assert.equal(await ask(A, 'report', r.id, 'resolved', 'dismissed', 'takedown'), 'changed', 'seen resolved, the press that follows the takedown on screen');
+    assert.equal(await ask(A, 'report', r.id, 'pending', 'dismissed', null), 'same', 'CONTROL: a press that asks no takedown keeps 0535\'s answer (his own dismissal landed)');
+    assert.equal(await ask(A, 'report', r.id, 'dismissed', 'dismissed', 'takedown'), 'holds', 'CONTROL: the row he saw is the row it holds');
+  });
+
+  test('Q2: takedown, restore, REOPEN, resolve WITHOUT a takedown, then the stale press that asks a takedown: `changed`; the same press asking none is `same`', async () => {
+    await world();
+    const A = await moderator();
+    const r = await filedReport();
+    await resolve(A, r, true);
+    await restore(A, r);
+    await reopen(A, r);
+    await resolve(A, r, false);
+    assert.deepEqual(await reportRow(r), { status: 'resolved', took_down: true, resolved_by: A }, 'CONTROL: resolved by A, with the old takedown still on the row as history');
+    assert.equal(await listingLive(r), true, 'CONTROL: the content is live');
+    assert.deepEqual(await oneClock(r), { took_down: true, one_clock: false });
+    assert.equal(await ask(A, 'report', r.id, 'pending', 'resolved', 'takedown'), 'changed', 'WRONG PICK: `took_down` alone answers `same` here, with the listing live');
+    assert.equal(await ask(A, 'report', r.id, 'pending', 'resolved', null), 'same', 'CONTROL: no takedown asked, 0535\'s answer');
+  });
+
+  test('Q3: a takedown that hid the content AGAIN after a restore is the decision that took it down: the pair meets, `same`; and a straight own takedown is `same` (the controls)', async () => {
+    await world();
+    const A = await moderator();
+    const straight = await filedReport();
+    await resolve(A, straight, true);
+    assert.deepEqual(await oneClock(straight), { took_down: true, one_clock: true }, 'CONTROL: the door wrote both from one now()');
+    assert.equal(await ask(A, 'report', straight.id, 'pending', 'resolved', 'takedown'), 'same', 'a straight own resolve-with-takedown is still same');
+    const again = await filedReport();
+    await resolve(A, again, true);
+    await restore(A, again);
+    await reopen(A, again);
+    await resolve(A, again, true);                                                   // the content is live again, so THIS decision hides it
+    assert.equal(await listingLive(again), false, 'CONTROL: hidden again by this decision');
+    assert.deepEqual(await oneClock(again), { took_down: true, one_clock: true }, 'CONTROL: the pair meets at the new decision');
+    assert.equal(await ask(A, 'report', again.id, 'pending', 'resolved', 'takedown'), 'same', 'his takedown press landed, its answer was lost');
+  });
+
+  test('Q4: the reopened OWN takedown (the widened accepted edge): the content was ALREADY hidden by this report\'s earlier decision when the new press landed, so it hid nothing and the replay is `changed`', async () => {
+    await world();
+    const A = await moderator(), B = await moderator();
+    for (const reopener of [A, B]) {
+      const r = await filedReport();
+      await resolve(A, r, true);
+      await reopen(reopener, r);
+      await resolve(A, r, true);                                                     // hidden = 0: the listing is already down
+      assert.equal(await listingLive(r), false, 'CONTROL: the content is down');
+      assert.deepEqual(await reportRow(r), { status: 'resolved', took_down: true, resolved_by: A });
+      assert.deepEqual(await oneClock(r), { took_down: true, one_clock: false }, `CONTROL: the second decision hid nothing (reopened by ${reopener === A ? 'A' : 'B'})`);
+      assert.equal(await ask(A, 'report', r.id, 'pending', 'resolved', 'takedown'), 'changed', 'THE ACCEPTED EDGE, widened (the lead, 6 Dec, fix round 1): nothing is written either way and the content is down; only the sentence is less exact');
+      assert.equal(await ask(A, 'report', r.id, 'pending', 'resolved', null), 'same', 'CONTROL: a press that asks no takedown is still the same');
+    }
+  });
+
+  test('Q5: a NULL in either column of the pair reads as «not taken» (no pending report is `same` for a takedown press)', async () => {
+    await world();
+    const A = await moderator();
+    const r = await filedReport();
+    await resolve(A, r, true);
+    await reopen(A, r);                                                              // pending: resolved_at NULL, took_down_at set
+    assert.deepEqual((await db.query('SELECT status::text AS s, resolved_at IS NULL AS no_resolved_at, took_down_at IS NOT NULL AS has_took_down_at FROM reports WHERE id = $1', [r.id])).rows[0], { s: 'pending', no_resolved_at: true, has_took_down_at: true });
+    assert.equal(await ask(A, 'report', r.id, 'resolved', 'pending', 'takedown'), 'changed', 'resolved_at NULL: the pair is NULL, never taken');
+    assert.equal(await ask(A, 'report', r.id, 'pending', 'pending', 'takedown'), 'holds', 'CONTROL: seen pending, holds');
+  });
+});
+
+// ======================================================================================================================================
+describe('E  the accepted edge: content ALREADY hidden when the press landed leaves this decision without a takedown of its own, so the lost-answer replay is `changed` (Q4 is the report\'s own earlier decision)', () => {
   test('the door hid nothing (hidden = 0), took_down stayed false; nothing is written either way and the content is down; only the sentence is less exact', async () => {
     await world();
     const A = await moderator();
@@ -285,6 +372,19 @@ describe('E  the accepted edge: content hidden BEFORE the first press leaves too
     assert.equal(await listingLive(r), false, 'CONTROL: the content is down');
     assert.equal(await ask(A, 'report', r.id, 'pending', 'resolved', 'takedown'), 'changed', 'THE ACCEPTED EDGE (the lead, 6 Dec): changed, not same; the helper never reads the target table');
     assert.equal(await ask(A, 'report', r.id, 'pending', 'resolved', null), 'same', 'CONTROL: a replay that asks no takedown is still the same');
+  });
+
+  test('the content was hidden by ANOTHER report first: this report\'s takedown press hid nothing, so its replay is `changed` too, while the other report\'s own replay is `same`', async () => {
+    await world();
+    const A = await moderator(), B = await moderator();
+    const first = await filedReport();
+    await resolve(B, first, true);                                                   // B's report hides the listing
+    const owner = first.owner, reporter = await account('مبلّغ آخر');
+    const second = { listing: first.listing, owner, id: (await db.query(`INSERT INTO reports (reporter_id, reported_id, kind, content_id, reason, content_summary) VALUES ($1, $2, 'good', $3, 'spam', 'بلاغ ثان') RETURNING id`, [reporter, owner, first.listing])).rows[0].id };
+    await resolve(A, second, true);                                                  // hidden = 0
+    assert.deepEqual(await reportRow(second), { status: 'resolved', took_down: false, resolved_by: A }, 'CONTROL: the second report took nothing down');
+    assert.equal(await ask(A, 'report', second.id, 'pending', 'resolved', 'takedown'), 'changed', 'THE ACCEPTED EDGE: changed; the content is down and nothing is written');
+    assert.equal(await ask(B, 'report', first.id, 'pending', 'resolved', 'takedown'), 'same', 'CONTROL: the report whose decision hid it replays as same');
   });
 });
 
@@ -383,7 +483,7 @@ describe('M  file against file: 0536 is 0535 with the report branch, the flag it
     ], 'the lines 0535 had that 0536 does not');
     assert.equal(added.length, 4, `the lines 0536 has that 0535 did not: ${JSON.stringify(added)}`);
     assert.ok(added[0].startsWith('me uuid; s text; by_ uuid; cid uuid; cs complaint_status; act text; note_ text; open_ boolean; rev_at timestamptz; mark_ timestamptz;') && /took_ boolean/.test(added[0]), 'the declaration only grows a flag');
-    assert.ok(/SELECT status::text, resolved_by, took_down INTO s, by_, took_ FROM reports WHERE id = p_key::uuid FOR UPDATE;/.test(added[1]), 'the report\'s SELECT still locks by primary key, and reads took_down');
+    assert.ok(/SELECT status::text, resolved_by, took_down AND took_down_at = resolved_at INTO s, by_, took_ FROM reports WHERE id = p_key::uuid FOR UPDATE;/.test(added[1]), 'the report\'s SELECT still locks by primary key, and reads whether THIS decision hid the content (took_down AND took_down_at = resolved_at)');
     const same = `${added[2]} ${added[3]}`;
     assert.ok(/^IF p_want IS NOT NULL AND s = p_want AND by_ = me /.test(same) && /THEN RETURN 'same'; END IF;$/.test(same), 'the same test keeps its three legs and its answer');
     assert.ok(/p_kind <> 'report'/.test(same) && /p_action IS DISTINCT FROM 'takedown'/.test(same) && /took_ IS TRUE/.test(same), 'and gains the takedown leg: not a report, or no takedown asked, or the report took one down');

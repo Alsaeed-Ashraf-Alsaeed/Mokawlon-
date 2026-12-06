@@ -421,6 +421,59 @@ describe('report', () => {
     } finally { await app.close(); }
   });
 
+  // pwR5-Q3aN1, fix round 1 (the Opus review, SF-1): `report_restore` never clears `took_down`, so after takedown -> restore the report still says «took one down». The helper reads whether THIS decision hid the content
+  // (`took_down AND took_down_at = resolved_at`), so the stale takedown press after a restore is refused too, and the listing is not left live behind a 200 `tookDown: true`.
+  test('takedown, then RESTORE: a stale takedown press on the dismissal, and after a REOPEN and a resolve WITHOUT a takedown a stale takedown press on the resolution, are both 409 state_changed: nothing is written and the listing stays live', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const live = async (listing: string) => (await owner!.query('SELECT deleted_at IS NULL AS live FROM listings WHERE id = $1', [listing])).rows[0].live as boolean;
+      const everything = async (id: string, target: { id: string; ownerId: string }) => ({ s: await state(id), told: await reporterInbox(id), owner: await inbox(target.ownerId), item: await rowOf('listing', target.id), out: await outboxCount(), live: await live(target.id) });
+      const restore = (id: string) => app.inject({ method: 'POST', url: `/api/v1/admin/reports/${id}/restore`, headers: m1.headers, payload: { note: 'أعيد المحتوى' } });
+      // (1) takedown -> restore -> the stale takedown press on the DISMISSAL.
+      const t1 = await MAKE.listing!();
+      const r1 = await file('good', t1.id, t1.ownerId);
+      const down = await press(app, 'report', m1, r1, { status: 'resolved', note: 'مخالف', takedown: true, seenStatus: 'pending' });
+      assert.equal(down.statusCode, 200, down.body);
+      assert.equal(await live(t1.id), false, 'CONTROL: the takedown hid the listing');
+      const back = await restore(r1);
+      assert.equal(back.statusCode, 200, back.body);
+      const dismissed = await state(r1);
+      assert.deepEqual([dismissed.s, dismissed.took_down, dismissed.by], ['dismissed', true, m1.id], 'CONTROL: the restore dismissed it and left took_down (the report\'s history) set');
+      assert.equal(await live(t1.id), true, 'CONTROL: the restore put the listing back');
+      const before1 = await everything(r1, t1);
+      // WRONG PICK: took_down alone answered 200 `tookDown: true` here, wrote nothing, and left the listing live.
+      const late1 = await press(app, 'report', m1, r1, { status: 'dismissed', note: 'أعيد', takedown: true, seenStatus: 'pending' });
+      assert.deepEqual(refusal(late1), STALE, late1.body);
+      assert.deepEqual(await everything(r1, t1), before1, 'nothing written, nobody told, the listing still live');
+      // (2) takedown -> restore -> reopen -> resolve WITHOUT a takedown -> the stale takedown press on the RESOLUTION.
+      const t2 = await MAKE.listing!();
+      const r2 = await file('good', t2.id, t2.ownerId);
+      assert.equal((await press(app, 'report', m1, r2, { status: 'resolved', note: 'مخالف', takedown: true, seenStatus: 'pending' })).statusCode, 200);
+      assert.equal((await restore(r2)).statusCode, 200);
+      assert.equal((await press(app, 'report', m1, r2, { status: 'pending' })).statusCode, 200, 'the reopen');
+      const again = await press(app, 'report', m1, r2, { status: 'resolved', note: 'تم' });
+      assert.equal(again.statusCode, 200, again.body);
+      assert.equal(again.json().report.tookDown, true, 'CONTROL: the answer still carries the report\'s history');
+      assert.equal(await live(t2.id), true, 'CONTROL: the listing is live');
+      const before2 = await everything(r2, t2);
+      const late2 = await press(app, 'report', m1, r2, { status: 'resolved', note: 'تم', takedown: true, seenStatus: 'pending' });
+      assert.deepEqual(refusal(late2), STALE, late2.body);
+      assert.deepEqual(await everything(r2, t2), before2, 'nothing written, nobody told, the listing still live');
+      assert.deepEqual(refusal(await press(app, 'report', m2, r2, { status: 'resolved', note: 'تم', takedown: true, seenStatus: 'pending' })), STALE, 'a colleague\'s same press');
+      // CONTROL: the same body WITHOUT seenStatus is today's door: it takes the listing down again and tells its owner.
+      const ownerTold = (await inbox(t2.ownerId)).length;
+      const take = await press(app, 'report', m1, r2, { status: 'resolved', note: 'تم', takedown: true });
+      assert.equal(take.statusCode, 200, take.body);
+      assert.equal(await live(t2.id), false, 'the listing is hidden again');
+      assert.equal((await inbox(t2.ownerId)).length, ownerTold + 1, 'its owner is told, read in the receiver\'s own notifications');
+      // CONTROL (the pair meets at a decision that hid it): that takedown, whose answer is lost and sent again with what he saw, is the quiet 200.
+      const doneAgain = { s: await state(r2), told: await reporterInbox(r2), owner: await inbox(t2.ownerId), out: await outboxCount() };
+      const replay = await press(app, 'report', m1, r2, { status: 'resolved', note: 'تم', takedown: true, seenStatus: 'pending' });
+      assert.equal(replay.statusCode, 200, replay.body);
+      assert.deepEqual({ s: await state(r2), told: await reporterInbox(r2), owner: await inbox(t2.ownerId), out: await outboxCount() }, doneAgain, 'the replay wrote nothing and told nobody');
+    } finally { await app.close(); }
+  });
+
   test('A\'s own verdict replayed is the quiet success (no new notice); B\'s identical one is refused; a key with no row is the door\'s 404', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
