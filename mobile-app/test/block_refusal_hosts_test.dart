@@ -170,10 +170,10 @@ class _RefusesBlocks implements BlockedRemote {
   Future<void> unblock({required String ownerPhone, required String blockedId}) async {}
 }
 
-/// The customer's project, hired out: a contractor works on it ([_p1], or another of the customer's, [_p2]).
-AskedService _project([String id = _p1]) => AskedService.fromJson(<String, dynamic>{
+/// The customer's project, hired out: a contractor works on it ([_p1], or another of the customer's, [_p2]); with [status] 'open', not yet hired.
+AskedService _project([String id = _p1, String status = 'inProgress']) => AskedService.fromJson(<String, dynamic>{
       'apiId': id, 'customerPhone': _customer, 'date': '2026-11-10T10:00:00.000Z', 'serviceDetails': 'ترميم مطبخ',
-      'status': 'inProgress', 'isOpen': false, 'services': <String>['سباكة'], 'applicationsCount': 2,
+      'status': status, 'isOpen': status == 'open', 'services': <String>['سباكة'], 'applicationsCount': 2,
     });
 
 /// The same project as the board answers it: an address and no customer (what a public profile, the board or the carousel opens).
@@ -645,6 +645,21 @@ void main() {
       expect(_anyAcceptedPage, findsNothing);
       expect(onTop(tester, find.byType(FullAskedServcePoge)), isTrue);
       expect(ProjectPageRoutes.count(_p1), 1);
+    });
+
+    testWidgets('an open project\'s own «عرض كل العروض» button marks its offers page too: the press goes back', (WidgetTester tester) async {
+      // Not hired yet, so the project page draws the all-offers button where a hired one draws «العرض المقبول» (`_openAllOffers`, not `_openAcceptedOffer`).
+      await open(tester, const Scaffold(body: Center(child: Text('البداية'))));
+      await push(tester, FullAskedServcePoge(askedService: _project(_p1, 'open')));
+      await tapKey(tester, 'projectAllOffers');
+      expect(_anyOffersPage, findsOneWidget);
+      expect(_anyAcceptedPage, findsNothing);
+      await askToBlock(tester, account: _account('1'));
+      await openProject(tester);
+      expect(opened, isEmpty, reason: 'the page underneath, no second copy');
+      expect(_anyProjectPage, findsOneWidget);
+      expect(_anyOffersPage, findsNothing);
+      expect(onTop(tester, find.byType(FullAskedServcePoge)), isTrue);
     });
 
     testWidgets('R2a: a chat between: the offers its «عرض المقاول» row opened pushes a project page; the chat and its unsent message stay',
