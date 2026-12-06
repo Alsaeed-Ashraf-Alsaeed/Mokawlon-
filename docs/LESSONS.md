@@ -4431,3 +4431,62 @@ The project form's `solarMonthlyBill` («ريال»), measure questions and whol
 6. **A mutant on a shared function or box is killed by the other forms' suites, and a mutant of a move is aimed at the line the SEND reads.** M4 (the gate skips a kept text) was killed by 44 tests, 8 of them pathwalk's (`property_form_numbers_test.dart` 7, `property_number_boxes_test.dart` 1); M6 (`_keptAnswer` returns the number) by 92, 64 of them in other lanes' files (`spec_number_marks_test.dart` 56, `property_form_numbers_test.dart` 7, `goods_number_boxes_test.dart` 1). That proves the box is shared; it does not prove the new rows catch it, which the selective control (T1 and T2c rows that stay green: 33 under M1) and the count in the new files say. Name the killers by file, as here. For E8 the price is drawn twice from the box, the step-3 preview and `listingSentShape` (`listing_form_plan.dart:910`), which the request is made from: E8-M4 truncates in the SENT shape (the box says 4500.46, the wire 4500), and a mutant on the preview survives every wire row. E8-M3 (`toStringAsFixed(2)` in `_plain`) was killed by 11 tests because `_plain` also opens the quantity and the minimum order elsewhere in the file.
 7. **A render shows the box's own sentence only when nothing has marked its frame yet.** The first render typed «2.5» into a required question after an earlier «التالي» on the same step: the frame already marked the question, the box was silent, and the print read `sentence rect=-` with one copy by text, which looked like a missing sentence and was the frame's. Draw a required question BEFORE the first «التالي», and print both rects (the box's sentence and the frame) in the «before» row. And a review's output file must come from the same probe version as the probe you diff it with: the review's base print had `frame=«»` on 20 held rows (an older probe), and all 80 rows matched once that one field was masked.
 8. **A whole-number question's fraction re-prints as the double it is held as, and that is pinned, not fixed.** «4.000» typed is held as the double 4.0; after a trip to another step the box re-prints «4.0» (the sentence and the refusal are the same). Left on purpose as E11 and pinned by T2e, so the next agent who changes it changes the row on purpose; a test that expects «4.000» back would be red today for the right reason.
+
+## 2026-12-06 — a tap on a button drawn off proves nothing about the send behind it, a named box has no number (null, never 0), and a foot line is a fact about the values the last send checked (offrw MONEY B1b: the counter, accept-with-amounts and re-split boxes of riyals on K1)
+
+1. **A tap on a button that is drawn OFF proves nothing about the send behind it.** Every row that types a named text and then taps a disabled `ElevatedButton`
+   passes whatever the send does, because the tap is swallowed. The guard that matters is the one INSIDE `_send` and `_sendResplit`, and the only row that reaches
+   it types and taps in the SAME frame (`enterText`, then `tap`, no `pump` between): the button the tap hits is the one drawn a frame before. Goods met this in
+   IN-5; here the row (`A KEY AND A TAP IN THE SAME FRAME`) is the one that kills the removal of the in-method gate, and the O4 arm (a named price reaching
+   `priceConfirm`) is reachable by NO other row. `_send` asks the named set first (it also says the sentence in the footer), then `if (!_canSend) return;`.
+
+2. **Layers of defence overlap, so a mutant on one layer is killed only on a surface where that layer stands alone.** The named price on the plain counter is
+   stopped by `_canSend`'s `_firstHeld == null` and by nothing else (no list, so `_stagesOk` and `_partsOk` are true); a named ROW is stopped as well by
+   `_stagesOk` / `_partsOk` (a sum of nulls is null). So «`_canSend` ignores the named set» dies on the price rows and «`_canSend` ignores a named row» is equivalent
+   (868 states brute-forced: 14 boxes of 6 surfaces x 22 shapes x typed, pasted and same-frame; the same probe sees a 54-state difference in the real mutant).
+   Name the surface where each layer is the only one before writing its row.
+
+3. **A named box has no number: say so with `null`, and let every consumer ask.** `_numberOf` is null for a named box and 0 for a blank one; a getter that
+   reads a named box as 0 does not break the send (the gate stops it) but it DOES draw lines: the amber `_partsGap` line («25,000 of 0») and the sum line show
+   from a 0 that was never typed. The lines `kStageAmountLine`, `kPartsAmountLine` and the amber line are the ones that would have shown; each has its own arm.
+
+4. **`enterText` over a written value is read as a keystroke, not as a paste.** `enterText('19,00')` over `19,000` is a one-digit backspace to the formatter
+   (a bare-caret edit that looks like a deletion regroups): it gives `1,900`, a readable box that completes a sum. To type a text that LOOKS like a deletion of the
+   box's own text, paste `''` first, then the text. Same for any row that asserts «named» after retyping a prefix of what the box held.
+
+5. **`errorText` is drawn by an `InputDecorator` that fades for ~167 ms.** The sentence it replaces is still in the tree for the first frames after a key, so
+   a `find.text` count of the four sentences made right after the key sees two. Count only after `pump(const Duration(milliseconds: 400))` (`_frames` /
+   `_settle` in `price_talk_amounts_test.dart`).
+
+6. **A named text is NOT refused at the key any more, so the old pin of a nine-digit cap is a wrong pin, not a regression.** `price_talks_test.dart` «a tenth
+   digit is refused, not clamped» held `38,000` after ten digits; K1 keeps them (`1,234,567,890`) and names them with row 4. Flipped, with a retype to go on.
+
+7. **The footer and the box never both say the sentence.** The footer says it once the send is attempted (`_gate` names the box); that box's own copy steps aside
+   (`errorText: footId == id ? null : sentence`); the next edit of ANY box takes the footer's sentence away and gives the box its copy back (`_edited`).
+   Two arms: the box keeps its copy (two sentences in view), and the edit leaves the footer.
+
+8. **Not checked, not changed:** `_AmountList` opens a row with `quoteAmountText` (`groupDigits(v.round())`), which rounds a stored amount with halalas to
+   whole riyals; the halala mismatch line (`_halalaMismatch`) is the only thing that speaks of them. Out of B1b's scope; the B1b review (F1) found it re-files a stored split rounded with no key typed, and offrw MONEY B1c opens such an amount WITH its halalas so the box names it.
+
+9. **A fit claim made under the test font stops where the font does.** `didExceedMaxLines` is false for the longest sentence at 400 and 360 dp x1.3 (so the real
+   font, about half as wide, shows it whole in at most three lines) and TRUE at 320 under the test font (a fourth line is needed): 320 is claimed for «nothing
+   overflows» and «inside the screen» only. `errorMaxLines: 3` is what keeps the sentence whole; `errorMaxLines: 1` survived the first version of the fit row
+   (it asserted only the rectangle), and died once `RenderParagraph.didExceedMaxLines` was asserted.
+
+10. **A mutant that does not compile is not a kill.** An arm that gave the weights a nullable type made the whole file fail to load: the log said «failed 1», and
+    the killer was `loading test/...dart`. Read the killer's name, not the count; rewrite the arm and run it again (M21 here).
+
+Fix round 1 (the review's F2 and F3):
+
+11. **A foot line is a fact about the values the last send checked, so any edit of those values clears it, in the same `setState`.** `_edited` cleared only the gate's own sentence, so «price 0», «the price already on the
+    table», «write a message» and a door's refusal outlived the price they were about, beside the box's own live sentence (two sentences about one box). The one line it keeps is a 429's wait while it runs: it says the
+    door waits, not what is in a box, and the send stays off for it (clear it and the send is off with no reason in view). Count over the WHOLE sheet (`find.text(line)` is nothing, `_sentencesInView()` is the box's one).
+
+12. **`ApiException(422, 'same_price')` does not say «same price»: it says the generic line.** `same_price` is a 409 conflict REASON (`kApiConflictMessages`), and a 409 closes the sheet anyway. A refusal row that must STAY and
+    be read needs a CODE of `kApiMessages` with a 400/403/422 status: `ApiException(400, 'invalid')` is «أحد الحقول غير صحيح». Find the sentence by running the door once, then write it by hand into the row.
+
+13. **A held box is `readOnly` and the row asserts the TEXT STAYED** (B2b lesson 4 again, on the counter): `enterText` into it is a silent no-op, so the assertion is `_box == before`, and the mutant that drops `readOnly` dies by that
+    assertion. Hold the door with a `Completer` awaited BEFORE the refusal is thrown (`fileRound`: `await hold; throw refusal`), so a refusal can be chosen while the send is in flight. One mutant per list of rows
+    (milestones, parts) as well as the price and the message: a `held:` passed to one list and forgotten on the other is a real slip.
+
+14. **A new parameter on a shared widget defaults to today's behaviour.** `OfferMessageField(readOnly:)` defaults to false: the accept and decline sheets (which share it) keep their look and their keys; only `_AmountsSheet` passes `_sending`.
