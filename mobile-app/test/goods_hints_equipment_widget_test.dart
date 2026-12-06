@@ -105,7 +105,7 @@ void main() {
     });
   });
 
-  group('a wish to rent a bulldozer: the same questions with the same words under them, and «سنة الصنع (من)» with its own words for the year', () {
+  group('a wish to rent a bulldozer: the same questions, the same words under them but the ones a wish words for itself: «سنة الصنع (من)» for the year, and «وزن التشغيل» says what it needs, not a catalogue (goods D2)', () {
     testWidgets('the wish asks the year alone of the machine block, says «سنة الصنع (من)» and the wish\'s own words under it; the questions of the machine only a machine is asked are not drawn', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('bulldozer', ListingOfferType.wantedRent));
       expect(stepTwoTitle, findsOneWidget);
@@ -117,7 +117,7 @@ void main() {
         expect(hintDrawn(key), isNull, reason: key);
       }
       expect(hintDrawn('enginePowerHp'), 'بالحصان، والكيلوواط الواحد يساوي 1.34 حصان تقريبًا');
-      expect(hintDrawn('operatingWeightTon'), 'وزن المعدة جاهزة للعمل بالطن، كما في كتالوجها، مثل 20');
+      expect(hintDrawn('operatingWeightTon'), 'وزن المعدة الذي تحتاجه جاهزة للعمل بالطن، مثل 20');
       // A bulldozer has no bucket (C1): the question is declared and not asked, so no hint is drawn for it. CONTROL: its neighbours in the same list, a few lines above and below, are drawn.
       expect(hintDrawn('bucketCapacityM3'), isNull);
       expect(find.byKey(const ValueKey<String>('bulldozer|wantedRent|bucketCapacityM3'), skipOffstage: false), findsNothing);

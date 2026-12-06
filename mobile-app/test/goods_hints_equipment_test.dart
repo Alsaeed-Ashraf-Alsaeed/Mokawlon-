@@ -141,11 +141,12 @@ void main() {
         expect(kListingTypes[t]!.group.family, ListingFamily.materials, reason: t);
       }
       expect(_hintOf('waterPump', 'powerSource'), _machineWords['powerSource']);
-      // A generator set is HIRED: its own «مصدر الطاقة» is drawn under a hire and a wish to hire with its own words, and under a sale and a wish to buy.
+      // A generator set is HIRED: its own «مصدر الطاقة» is drawn under a sale and a hire with its own words; a wish to buy or to hire one says the fuel it wants, not the plate it reads (goods D2).
       const String generator = 'الوقود الذي يشغّل محرك المولد، كما في لوحة بياناته';
+      const String wishedGenerator = 'الوقود الذي تريد أن يعمل به محرك المولد';
       expect(_hintOf('generatorSet', 'powerSource'), generator);
       for (final ListingOfferType offer in <ListingOfferType>[_sale, _rent, _buy, _wantRent]) {
-        expect(_asked('generatorSet', offer, 'powerSource').hint, generator, reason: offer.name);
+        expect(_asked('generatorSet', offer, 'powerSource').hint, (offer == _buy || offer == _wantRent) ? wishedGenerator : generator, reason: offer.name);
         expect(_asked('generatorSet', offer, 'powerSource').hint, isNot(_machineWords['powerSource']), reason: '${offer.name}: not the machine block\'s words');
       }
       // The machine block is declared once: the hint of its «مصدر الطاقة» is the one the equipment types and the water pump declare (one const).

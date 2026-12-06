@@ -38,6 +38,10 @@ const String _machineHint = 'الوقود أو الكهرباء التي يعم�
 const String _dieselHint = 'الوقود الذي يشغّل المحرك، كما في بيانات الصانع';
 const String _lowbedHint = 'وقود محرك الرأس القاطر، واتركه فارغًا للمقطورة وحدها';
 const String _generatorHint = 'الوقود الذي يشغّل محرك المولد، كما في لوحة بياناته';
+/// What a WISH reads under the machine block's words and the generator set's (goods D2): the power it wants, not the maker's data or a plate it does not have. The diesel-class and
+/// lowbed sentences are a machine's, never asked of a wish (a wish asks the year alone of the machine block).
+const String _machineWishHint = 'الوقود أو الكهرباء التي تريد أن يعمل بها';
+const String _generatorWishHint = 'الوقود الذي تريد أن يعمل به محرك المولد';
 
 typedef _Row = ({List<String> chips, String? hint});
 
@@ -103,7 +107,11 @@ List<String> _expectedOffered(String type) {
 }
 
 /// The words the question says under a type: the literal's own where it has one, else the declaration's (the generator set's own, or the machine block's).
-String _expectedHint(String type) => type == 'generatorSet' ? _generatorHint : (_table[type]?['powerSource']?.hint ?? _machineHint);
+String _expectedHint(String type, ListingOfferType offer) {
+  final bool wish = offer == _buy || offer == _wantRent;
+  if (type == 'generatorSet') return wish ? _generatorWishHint : _generatorHint;
+  return _table[type]?['powerSource']?.hint ?? (wish ? _machineWishHint : _machineHint);
+}
 
 /// The «مصدر الطاقة» rows of the table the form reads. The table holds «نوع الجر» rows too (goods B17, pinned in goods_drive_type_test.dart), which this file does not speak of:
 /// every check here reads this slice, so a «نوع الجر» row is neither a row of «مصدر الطاقة» nor a type that asks it.
@@ -283,13 +291,13 @@ void main() {
       expect(generator, 4);
     });
 
-    test('the words said under it: the diesel-class hint in the 12 type-modes of the six, the lowbed trailer\'s own in 2, the generator set\'s own in 4, and the machine block\'s everywhere else (72)', () {
+    test('the words said under it: the diesel-class hint in the 12 type-modes of the six, the lowbed trailer\'s own in 2, the generator set\'s own in its sale and hire (2) and the wish\'s twin in its 2 wishes, the machine block\'s everywhere else (69) and its wish twin in the 3 wishes that ask it (goods D2)', () {
       final Map<String, int> bySentence = <String, int>{};
       for (final _Ask a in _asks()) {
-        expect(a.field.hint, _expectedHint(a.spec.key), reason: _where(a));
+        expect(a.field.hint, _expectedHint(a.spec.key, a.offer), reason: _where(a));
         bySentence[a.field.hint!] = (bySentence[a.field.hint!] ?? 0) + 1;
       }
-      expect(bySentence, <String, int>{_machineHint: 72, _dieselHint: 12, _lowbedHint: 2, _generatorHint: 4});
+      expect(bySentence, <String, int>{_machineHint: 69, _machineWishHint: 3, _dieselHint: 12, _lowbedHint: 2, _generatorHint: 2, _generatorWishHint: 2});
     });
 
     test('a hint never names a chip the question no longer offers (the declaration\'s «الكهرباء» is not said under a type that has lost «كهرباء»), and «أخرى» is never retired', () {
@@ -464,7 +472,7 @@ void main() {
       (type: 'bulldozer', offer: _sale, chips: <String>['ديزل', 'بنزين', 'هجين', 'أخرى'], hint: _dieselHint),
       (type: 'waterTanker', offer: _rent, chips: <String>['ديزل', 'بنزين', 'هجين', 'أخرى'], hint: _dieselHint),
       (type: 'lowbedTrailer', offer: _sale, chips: <String>['ديزل', 'بنزين', 'هجين', 'أخرى'], hint: _lowbedHint),
-      (type: 'powerTool', offer: _wantRent, chips: <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'أخرى'], hint: _machineHint),
+      (type: 'powerTool', offer: _wantRent, chips: <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'أخرى'], hint: _machineWishHint),
       (type: 'forklift', offer: _sale, chips: _six, hint: _machineHint),
       (type: 'waterPump', offer: _sale, chips: _six, hint: _machineHint),
       (type: 'generatorSet', offer: _rent, chips: _generatorFour, hint: _generatorHint),
@@ -477,7 +485,7 @@ void main() {
         expect(scope, findsOneWidget);
         expect(chipsOf(tester, scope), c.chips);
         expect(inside(scope, find.text(c.hint)), findsOneWidget);
-        for (final String other in <String>{_machineHint, _dieselHint, _lowbedHint, _generatorHint}.difference(<String>{c.hint})) {
+        for (final String other in <String>{_machineHint, _dieselHint, _lowbedHint, _generatorHint, _machineWishHint, _generatorWishHint}.difference(<String>{c.hint})) {
           expect(inside(scope, find.text(other)), findsNothing, reason: 'one sentence under the question, not two: «$other»');
         }
       });

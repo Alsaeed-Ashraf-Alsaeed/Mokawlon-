@@ -91,13 +91,13 @@ void main() {
   });
 
   group('a wish to buy rebar asks the same questions with the same words under them', () {
-    testWidgets('«درجة الحديد» (a choice), «القطر» (a choice), «خدمة القص والثني متاحة» (a yes or a no), «شهادة مصنع» and «المعالجة السطحية»; the rebar\'s own questions are optional and the hints are the sale\'s; «الدرجة أو الرتبة», the number «القطر» and «السماكة» are not asked of a rebar (C1)', (WidgetTester tester) async {
+    testWidgets('«درجة الحديد» (a choice), «القطر» (a choice), «خدمة القص والثني متاحة» (a yes or a no), «شهادة مصنع» and «المعالجة السطحية»; the rebar\'s own questions are optional, and the four that sent a seller to the bar, the mill\'s certificate or «سابر» say what a wish needs (goods D2); «الدرجة أو الرتبة», the number «القطر» and «السماكة» are not asked of a rebar (C1)', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('rebar', ListingOfferType.wantedBuy));
       expect(starCount(), 1, reason: 'a wish to buy requires «نطاق الطلب» and nothing else: the rebar\'s own «درجة الحديد», «القطر» and «الشكل» are optional');
       expect(inside(scopeOf('rebar', ListingOfferType.wantedBuy, 'requestScope'), find.text(' *')), findsOneWidget);
       expect(find.text('الحالة المقبولة'), findsOneWidget, reason: 'the label of a wish is reworded: «الحالة» is of a shared block, whose hint is B8d\'s (`goods_hints_shared_widget_test.dart`)');
-      expect(hintDrawn('rebarGrade'), 'مختومة على السيخ نفسه وفي شهادة المصنع');
-      expect(hintDrawn('rebarDiameter'), 'مقاس السيخ الاسمي كما في شهادة المصنع');
+      expect(hintDrawn('rebarGrade'), 'الدرجة التي يحددها مخطط المشروع أو مهندسه');
+      expect(hintDrawn('rebarDiameter'), 'مقاس السيخ الاسمي الذي تحتاجه');
       expect(hintDrawn('rebarForm'), 'كيف يُسلَّم الحديد — بطول السيخ أو لفة أو مقصوصًا جاهزًا');
       expect(hintDrawn('cutAndBendService'), 'نعم إذا كان الحديد يُقصّ ويُثنى حسب مخطط المشتري');
       // A rebar's grade and diameter are the chips above; the text «الدرجة أو الرتبة», the number «القطر» in mm and «السماكة» are declared and not asked of it: no hint, no frame. CONTROL: the chips' hints above are drawn, and a wire mesh (below) is still asked all three.
@@ -106,17 +106,17 @@ void main() {
         expect(scopeOf('rebar', ListingOfferType.wantedBuy, key), findsNothing, reason: key);
       }
       expect(hintDrawn('coating'), 'ما يغطي سطح المعدن لحمايته من الصدأ أو للتزيين');
-      expect(hintDrawn('millCertificate'), 'نعم إذا توفرت شهادة المصنع بتحليل المعدن وخواصه');
-      expect(hintDrawn('saberCert'), 'الرقم المكتوب على شهادة المنتج الصادرة عبر منصة سابر');
+      expect(hintDrawn('millCertificate'), 'نعم إن كنت تطلب معه شهادة المصنع بتحليل المعدن وخواصه');
+      expect(hintDrawn('saberCert'), 'اتركه فارغًا إلا إن كنت تطلب منتجًا برقم شهادة سابر بعينه');
     });
   });
 
   group('a wish to buy wire mesh: the grade and the diameter are asked as text and as a number, and the thickness is not', () {
-    testWidgets('«الدرجة أو الرتبة» and «القطر» keep the shared words (CONTROL of the rebar above, which is asked neither), and «السماكة» is not asked of a mesh', (WidgetTester tester) async {
+    testWidgets('«الدرجة أو الرتبة» and «القطر» say the wish\'s words for what it needs (goods D2; CONTROL of the rebar above, which is asked neither), and «السماكة» is not asked of a mesh', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('wireMesh', ListingOfferType.wantedBuy));
       expect(stepTwoTitle, findsOneWidget);
-      expect(hintDrawn('gradeText'), 'الدرجة كما هي مكتوبة في شهادة المصنع أو الفاتورة');
-      expect(hintDrawn('diameterMm'), 'القياس الاسمي المكتوب على المنتج، مثل 25');
+      expect(hintDrawn('gradeText'), 'الدرجة التي تحتاجها كما تسمّيها مواصفة المشروع');
+      expect(hintDrawn('diameterMm'), 'القياس الاسمي الذي تحتاجه بالمليمتر، مثل 25');
       expect(hintDrawn('thicknessMm'), isNull);
       expect(scopeOf('wireMesh', ListingOfferType.wantedBuy, 'diameterMm'), findsOneWidget);
       expect(scopeOf('wireMesh', ListingOfferType.wantedBuy, 'thicknessMm'), findsNothing);
@@ -124,11 +124,11 @@ void main() {
   });
 
   group('a wish to buy cement: the hints are written for a buyer too', () {
-    testWidgets('«مطابق للمواصفة السعودية (SASO)» is told by one short line (47 characters, one line beside its switch), and «ظروف التخزين» says where the bags are kept before delivery, not now', (WidgetTester tester) async {
+    testWidgets('«مطابق للمواصفة السعودية (SASO)» is told by one short line (46 characters in a wish, asking FOR the certificate: goods D2), «رتبة المقاومة» says the class it needs, and «ظروف التخزين» says where the bags are kept before delivery, not now', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('cement', ListingOfferType.wantedBuy));
-      expect(hintDrawn('sasoCertified'), 'نعم إن كانت له شهادة من هيئة المواصفات السعودية');
+      expect(hintDrawn('sasoCertified'), 'نعم إن طلبته بشهادة من هيئة المواصفات السعودية');
       expect(hintDrawn('storageCondition'), 'مكان حفظ الأكياس قبل التسليم، فالرطوبة تُفسد ما فيها');
-      expect(hintDrawn('strengthClass'), 'مكتوبة على الكيس، مثل 42.5N');
+      expect(hintDrawn('strengthClass'), 'الرتبة التي تحتاجها، مثل 42.5N');
     });
   });
 

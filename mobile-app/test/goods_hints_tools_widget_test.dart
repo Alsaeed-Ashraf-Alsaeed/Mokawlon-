@@ -22,6 +22,10 @@ String? hintDrawn(String key) {
 const String _powerSource = 'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الصانع';
 /// «طريقة التشغيل» of a demolition hammer (goods catalogue C4): what the hammer works by, which replaces «مصدر الطاقة» (a pneumatic or a hydraulic hammer is neither a fuel nor electricity).
 const String _hammerDrive = 'ما تعمل به الأداة، كما في لوحتها أو كتالوجها';
+/// What a WISH reads under it (goods D2): the power it wants, not a plate it does not have.
+const String _hammerDriveWish = 'ما تريد أن تعمل به الأداة';
+/// What a WISH reads under «تناسب موديل» (goods D2): the plate of the person's OWN machine.
+const String _fitsModelWish = 'موديل معدتك كما تجده على لوحتها، مثل PC200';
 /// «النوع» of a hammer after C4: size and strength alone (a pneumatic and a hydraulic hammer are retired from it).
 const String _hammerKind = 'بحسب حجم الأداة وقوة ضربتها';
 const String _saso = 'نعم إن كانت له شهادة من هيئة المواصفات السعودية';
@@ -75,11 +79,11 @@ void main() {
       expect(find.byKey(const ValueKey<String>('powerTool|rent|powerToolKind'), skipOffstage: false), findsOneWidget);
     });
 
-    testWidgets('a WISH TO RENT a hammer: «النوع» says size and strength, «طريقة التشغيل» says what it works by, and «مصدر الطاقة» is not asked (C4; CONTROL: the two other hints are drawn)', (WidgetTester tester) async {
+    testWidgets('a WISH TO RENT a hammer: «النوع» says size and strength, «طريقة التشغيل» says what the wish wants it to work by (goods D2), and «مصدر الطاقة» is not asked (C4; CONTROL: the two other hints are drawn)', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('demolitionHammer', ListingOfferType.wantedRent));
       expect(stepTwoTitle, findsOneWidget);
       expect(hintDrawn('hammerKind'), _hammerKind);
-      expect(hintDrawn('hammerDrive'), _hammerDrive);
+      expect(hintDrawn('hammerDrive'), _hammerDriveWish);
       expect(hintDrawn('powerSource'), isNull, reason: 'not asked of a hammer');
       expect(find.text('مصدر الطاقة', skipOffstage: false), findsNothing);
     });
@@ -153,12 +157,12 @@ void main() {
     });
   });
 
-  group('a wish to buy a spare part draws the four questions of the block with the words a seller reads', () {
+  group('a wish to buy a spare part draws the four questions of the block with the words a seller reads, but «تناسب موديل», which reads the plate of the person\'s own machine (goods D2)', () {
     testWidgets('engine parts, a WISH TO BUY: «تناسب ماركة», «تناسب موديل», «نوع القطعة» (a choice) and «مفحوصة وتعمل» (a yes or a no), NO «رقم القطعة» (the model box of step 5 takes it), and no machine block', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('engineParts', ListingOfferType.wantedBuy));
       expect(stepTwoTitle, findsOneWidget);
       for (final MapEntry<String, String> e in _part.entries) {
-        expect(hintDrawn(e.key), e.value, reason: e.key);
+        expect(hintDrawn(e.key), e.key == 'fitsModel' ? _fitsModelWish : e.value, reason: e.key);
         expect(find.byKey(ValueKey<String>('engineParts|wantedBuy|${e.key}'), skipOffstage: false), findsOneWidget, reason: '${e.key}: the question is drawn in its own frame (CONTROL)');
       }
       expect(hintDrawn('partNumber'), isNull, reason: 'the number is not asked in step 2 (C3), though $_partNumberHint is still the catalogue\'s hint for it');
@@ -207,10 +211,10 @@ void main() {
       expect(inside(scope, find.byKey(const ValueKey<String>('spec-hint-tyreSize'))), findsOneWidget);
     });
 
-    testWidgets('a WISH TO BUY tyres draws the same six', (WidgetTester tester) async {
+    testWidgets('a WISH TO BUY tyres draws the same six; «مقاس الإطار» reads the person\'s own tyre (goods D2)', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('tyresWheels', ListingOfferType.wantedBuy));
       expect(stepTwoTitle, findsOneWidget);
-      expect(hintDrawn('tyreSize'), 'المكتوب على الإطار أو الجنط، مثل 17.5R25 أو 315/80R22.5');
+      expect(hintDrawn('tyreSize'), 'المكتوب على إطارك الحالي، مثل 17.5R25 أو 315/80R22.5');
       expect(hintDrawn('tyreKind'), 'إطار يُنفخ أو مصمت لا يُنفخ، أو الجنط وحده، أو جنزير');
       expect(hintDrawn('treadRemaining'), 'عمق النقش الباقي منسوبًا إلى عمقه في الجديد، مثل 60');
       expect(hintDrawn('partNumber'), isNull, reason: 'CONTROL above: the six are drawn, so this absence is a finder that can see');

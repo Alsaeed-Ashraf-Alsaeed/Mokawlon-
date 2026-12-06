@@ -2095,7 +2095,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
     final ListingTypeSpec? spec = _typeSpec;
     final ListingFieldWords model = listingModelWords(mode, spec);
     final ListingFieldWords photos = listingPhotosWords(mode);
-    final String? modelExample = spec == null ? null : listingModelExample(spec);
+    final String? modelExample = spec == null ? null : listingModelExample(spec, mode: mode);
     return _stepBody(<Widget>[
       _framed(
         ListingFieldIds.title,

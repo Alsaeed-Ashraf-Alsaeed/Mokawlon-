@@ -104,15 +104,19 @@ void main() {
     test('a hire of an attachment, and a wish to buy or to rent one, are asked the four and say them: the words read right for a hirer and for a buyer as for a seller; «رقم القطعة» is declared and asked in none (C3: step 5\'s model box takes it)', () {
       final Map<String, String> asked = <String, String>{for (final MapEntry<String, String> e in _partWords.entries) if (e.key != 'partNumber') e.key: e.value};
       expect(asked.length, 4);
+      // «تناسب موديل» of a WISH reads the plate of the person's own machine, not a machine on sale (goods D2): the one of the four a wish words for itself.
+      const String wishedFitsModel = 'موديل معدتك كما تجده على لوحتها، مثل PC200';
       for (final ListingOfferType offer in <ListingOfferType>[_sale, _rent, _buy, _wantRent]) {
         for (final MapEntry<String, String> e in asked.entries) {
-          expect(_asked('equipmentAttachment', offer, e.key).hint, e.value, reason: '${offer.name} / ${e.key}');
+          final bool wished = (offer == _buy || offer == _wantRent) && e.key == 'fitsModel';
+          expect(_asked('equipmentAttachment', offer, e.key).hint, wished ? wishedFitsModel : e.value, reason: '${offer.name} / ${e.key}');
         }
         expect(askedFor(kListingTypes['equipmentAttachment']!, offer).any((SpecField f) => f.key == 'partNumber'), isFalse, reason: '${offer.name}: not asked');
       }
       for (final ListingOfferType offer in <ListingOfferType>[_sale, _buy]) {
         for (final MapEntry<String, String> e in asked.entries) {
-          expect(_asked('engineParts', offer, e.key).hint, e.value, reason: '${offer.name} / ${e.key}');
+          final bool wished = (offer == _buy || offer == _wantRent) && e.key == 'fitsModel';
+          expect(_asked('engineParts', offer, e.key).hint, wished ? wishedFitsModel : e.value, reason: '${offer.name} / ${e.key}');
         }
         expect(askedFor(kListingTypes['engineParts']!, offer).any((SpecField f) => f.key == 'partNumber'), isFalse, reason: '${offer.name}: not asked');
       }
@@ -279,7 +283,9 @@ void main() {
       };
       expect(users, <String>{'powerTool', 'demolitionHammer'});
       for (final ListingOfferType offer in <ListingOfferType>[_sale, _rent, _buy, _wantRent]) {
-        expect(_asked('powerTool', offer, 'powerSource').hint, 'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الصانع', reason: 'powerTool / ${offer.name}');
+        // A wish says the power it wants, not the maker's data it reads (goods D2).
+        expect(_asked('powerTool', offer, 'powerSource').hint,
+            (offer == _buy || offer == _wantRent) ? 'الوقود أو الكهرباء التي تريد أن يعمل بها' : 'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الصانع', reason: 'powerTool / ${offer.name}');
         expect(askedFor(kListingTypes['demolitionHammer']!, offer).any((SpecField f) => f.key == 'powerSource'), isFalse, reason: 'demolitionHammer / ${offer.name}: not asked');
       }
     });

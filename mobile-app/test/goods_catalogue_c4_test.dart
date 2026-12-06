@@ -55,6 +55,8 @@ const String _machineHoursHint = 'من عداد الساعات في المعدة
 const List<String> _hammerKindOptions = <String>['دريل دقاق', 'مطرقة هدم (شيبينج)', 'مطرقة كبيرة (بريكر)', 'هوائية', 'هيدروليكية', 'مطرقة كبيرة (Breaker)', 'أخرى'];
 const List<String> _hammerDriveOptions = <String>['كهرباء (سلك)', 'بطارية (شحن)', 'بنزين', 'هوائي (كمبروسر)', 'هيدروليك', 'أخرى'];
 const String _hammerDriveHint = 'ما تعمل به الأداة، كما في لوحتها أو كتالوجها';
+/// What a WISH reads under it instead (goods D2): the power it wants, not a plate it does not have.
+const String _hammerDriveWishHint = 'ما تريد أن تعمل به الأداة';
 const String _hammerKindHint = 'بحسب حجم الأداة وقوة ضربتها';
 
 const List<String> _crusherKindOptions = <String>['كسارة فكية (جو)', 'كسارة مخروطية (كون)', 'كسارة صدمية (إمباكت)', 'غربال اهتزازي (سكرين)', 'محطة كسارة كاملة', 'أخرى'];
@@ -242,7 +244,7 @@ void main() {
         final SpecField kind = _asked('demolitionHammer', offer, 'hammerKind')!, drive = _asked('demolitionHammer', offer, 'hammerDrive')!;
         expect(kind.required, !wish, reason: offer.name);
         expect(_offered(kind), <String>['دريل دقاق', 'مطرقة هدم (شيبينج)', 'مطرقة كبيرة (بريكر)', 'أخرى'], reason: offer.name);
-        expect(<Object?>[drive.required, _offered(drive), drive.hint, drive.label], <Object?>[false, _hammerDriveOptions, _hammerDriveHint, 'طريقة التشغيل'], reason: offer.name);
+        expect(<Object?>[drive.required, _offered(drive), drive.hint, drive.label], <Object?>[false, _hammerDriveOptions, wish ? _hammerDriveWishHint : _hammerDriveHint, 'طريقة التشغيل'], reason: offer.name);
         final Map<String, dynamic> sent = specsToSend(_t('demolitionHammer'), offer, _unitOf(_t('demolitionHammer'), offer), <String, dynamic>{'hammerKind': 'دريل دقاق', 'hammerDrive': 'بطارية (شحن)', 'powerSource': 'كهرباء'});
         expect(<Object?>[sent['hammerKind'], sent['hammerDrive'], sent.containsKey('powerSource')], <Object?>['دريل دقاق', 'بطارية (شحن)', false], reason: offer.name);
       }

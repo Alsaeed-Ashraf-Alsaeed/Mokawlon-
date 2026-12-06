@@ -362,6 +362,76 @@ const String kWantedBringLabel = 'مطلوب نقلها للموقع';
 const String kWantedOperatorHint = 'هل تريدها مع مشغّل من المؤجّر، أم تشغّلها بنفسك';
 const String kWantedBringHint = 'نعم إذا كنت لا تريد نقل المعدة بنفسك إلى موقعك';
 
+/// What a WISH reads under a question whose sale sentence tells the person where to READ the answer (goods D2): a plate, a bag, a box, a catalogue, a certificate or a lab report of a thing a
+/// person who wants it does not have yet. Sale sentence -> the wish's, read once, in [askedFor], in the two wish modes only; a sale and a hire keep the catalogue's. Keyed by the SENTENCE, so every
+/// type that shares a declaration reads one wording, and a key with two sentences (a pipe's wall and a piece's «السماكة») maps each. Each says what to want or accept, with the unit and the example the
+/// sale's had: a number with a good direction is a bound («أقل مقاومة تقبلها», «أعلى نسبة تقبلها»), a size or a kind is the one needed. Three still name a certificate (the wish asks FOR it: «سابر» is
+/// the owner's wording, 6 Dec 2026), and two still name a plate, of the person's OWN machine or tyre. A sale sentence that changes leaves its row unread and the wish reading the plate again:
+/// `goods_wish_hints_test.dart` fails then.
+const Map<String, String> kWishHintOf = <String, String>{
+  'كما هو مكتوب على الكيس أو في بيانات المصنع': 'الذي يناسب عملك أو تحدده مواصفة المشروع', // cementType
+  'مكتوبة على الكيس، مثل 42.5N': 'الرتبة التي تحتاجها، مثل 42.5N', // strengthClass
+  'نعم إن كانت له شهادة من هيئة المواصفات السعودية': 'نعم إن طلبته بشهادة من هيئة المواصفات السعودية', // sasoCertified
+  'الرقم المكتوب على شهادة المنتج الصادرة عبر منصة سابر': 'اتركه فارغًا إلا إن كنت تطلب منتجًا برقم شهادة سابر بعينه', // saberCert
+  'الغالب على المنتج، مع رقمه إن كان له رقم في كتالوج المصنّع': 'الذي تريده للمنتج، مع رقمه إن طلبت لونًا من مصنع بعينه', // colour
+  'كما في تقرير فحص القطعة بالمختبر، مثل 70': 'أقل مقاومة تقبلها في فحص المختبر، مثل 70', // compressiveStrength
+  'نسبة وزن الماء الذي تمتصه القطعة إلى وزنها، من تقرير الفحص': 'أعلى نسبة تقبلها لوزن ما تمتصه القطعة من الماء إلى وزنها', // waterAbsorption
+  'مختومة على السيخ نفسه وفي شهادة المصنع': 'الدرجة التي يحددها مخطط المشروع أو مهندسه', // rebarGrade
+  'مقاس السيخ الاسمي كما في شهادة المصنع': 'مقاس السيخ الاسمي الذي تحتاجه', // rebarDiameter
+  'نعم إذا توفرت شهادة المصنع بتحليل المعدن وخواصه': 'نعم إن كنت تطلب معه شهادة المصنع بتحليل المعدن وخواصه', // millCertificate
+  'الدرجة كما هي مكتوبة في شهادة المصنع أو الفاتورة': 'الدرجة التي تحتاجها كما تسمّيها مواصفة المشروع', // gradeText
+  'القياس الاسمي المكتوب على المنتج، مثل 25': 'القياس الاسمي الذي تحتاجه بالمليمتر، مثل 25', // diameterMm
+  'سُمك القطعة بالمليمتر كما في بيانات المصنع، مثل 12': 'سُمك القطعة الذي تحتاجه بالمليمتر، مثل 12', // thicknessMm
+  'المادة التي يقوم عليها المنتج، مكتوبة على العبوة': 'المادة التي يقوم عليها المنتج الذي تطلبه', // baseType
+  'مكتوب على العبوة باللتر، مثل 18': 'العبوة التي تريدها باللتر، مثل 18', // packageVolumeL
+  'المساحة التي يغطيها بطبقة واحدة، من بيانات العبوة': 'أقل مساحة تقبل أن يغطيها بطبقة واحدة', // coveragePerUnit
+  'مكتوبة على الكرتون أو الصندوق، مثل 1.44': 'المساحة التي تريدها في العبوة الواحدة، مثل 1.44', // areaPerBox
+  'المدة التي يصمد فيها أمام الحريق، كما في شهادة الاختبار': 'أقل مدة تقبل أن يصمد فيها أمام الحريق', // fireRating
+  'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الصانع': 'الوقود أو الكهرباء التي تريد أن يعمل بها', // powerSource
+  'سُمك جدار الماسورة بالمليمتر، من بيانات المصنع، مثل 3.2': 'سُمك جدار الماسورة الذي تحتاجه بالمليمتر، مثل 3.2', // thicknessMm
+  'الأنظمة التي تناسبها المواسير بحسب بيانات المصنع': 'الأنظمة التي ستُمدّ لها المواسير', // application
+  'الأماكن التي تصلح لها القطعة بحسب بيانات المنتج': 'الأماكن التي ستستعمل فيها القطعة', // application
+  'الأماكن التي يصلح لها العزل بحسب بيانات المنتج': 'الأماكن التي ستستعمل فيها العزل', // application
+  'مكتوبة بالواط على القطعة أو العبوة': 'ما تحتاجه بالواط للقطعة الواحدة', // powerWatt
+  'الرقم المكتوب على الجهاز بوحدة BTU، مثل 18000': 'ما تحتاجه بوحدة BTU بحسب مساحة المكان، مثل 18000', // capacityBtu
+  'مكتوبة على لوحة المولد بالكيلوفولت أمبير، مثل 100': 'ما تحتاجه من المولد بالكيلوفولت أمبير، مثل 100', // powerKva
+  'الوقود الذي يشغّل محرك المولد، كما في لوحة بياناته': 'الوقود الذي تريد أن يعمل به محرك المولد', // powerSource
+  'وزن المعدة جاهزة للعمل بالطن، كما في كتالوجها، مثل 20': 'وزن المعدة الذي تحتاجه جاهزة للعمل بالطن، مثل 20', // operatingWeightTon
+  'حجم البكت بالمتر المكعب كما في الكتالوج، مثل 1.2': 'حجم البكت الذي تحتاجه بالمتر المكعب، مثل 1.2', // bucketCapacityM3
+  'أقصى عمق يصل إليه الحفار، من كتالوجه، مثل 6.5': 'العمق الذي تحتاج أن يصل إليه الحفار، مثل 6.5', // digDepthM
+  'أقصى وزن يحمله أو يرفعه بالطن، كما في لوحة بياناته': 'أثقل وزن تحتاج أن يحمله أو يرفعه بالطن', // capacityTons
+  'ارتفاع الرفع أو مدى الذراع بالمتر، كما في كتالوج المعدة': 'ارتفاع الرفع أو مدى الذراع الذي تحتاجه بالمتر', // reachMeters
+  'من محور البرج إلى طرف الذراع، كما في الكتالوج، مثل 50': 'ما تحتاجه من محور البرج إلى طرف الذراع، مثل 50', // jibLengthM
+  'بالمتر والذراع ممتد بالكامل، كما في كتالوج المضخة، مثل 36': 'ما تحتاجه بالمتر والذراع ممتد بالكامل، مثل 36', // boomLengthM
+  'أعلى ارتفاع للسقالة بحسب بيانات المصنع بالمتر، مثل 12': 'الارتفاع الذي تحتاج أن تبلغه السقالة بالمتر، مثل 12', // maxHeightM
+  'ما تعمل به الأداة، كما في لوحتها أو كتالوجها': 'ما تريد أن تعمل به الأداة', // hammerDrive
+  'موديل المعدة كما في لوحتها أو كتالوجها، مثل PC200': 'موديل معدتك كما تجده على لوحتها، مثل PC200', // fitsModel
+  'المكتوب على الإطار أو الجنط، مثل 17.5R25 أو 315/80R22.5': 'المكتوب على إطارك الحالي، مثل 17.5R25 أو 315/80R22.5', // tyreSize
+  'الدرجة المكتوبة في مواصفة الخلطة أو شهادة المصنع': 'الدرجة التي تحددها مواصفة الخلطة في مشروعك', // bitumenGrade
+  'حجم الخزان من الداخل كما في بيانات المصنع': 'حجم الخزان الذي تحتاجه من الداخل باللتر', // tankCapacityL
+  'الشركة المكتوب اسمها على موتور الفتح والإغلاق': 'الشركة التي تريد موتور الفتح والإغلاق من صنعها', // motorBrand
+  'مكتوب على اللفة بالسنتيمتر، مثل 53': 'العرض الذي تريده بالسنتيمتر، مثل 53', // rollWidthCm
+  'مكتوبة على اللفة، مثل 5.3': 'ما تريده في اللفة الواحدة بالمتر المربع، مثل 5.3', // areaPerRoll
+  'أقصى عدد ركاب مكتوب في لوحة المصعد، مثل 8': 'عدد الركاب الذي تحتاج أن يتسع له المصعد، مثل 8', // personCapacity
+  'سرعة المصعد في بيانات المصنع، مثل 1': 'سرعة المصعد التي تحتاجها بالمتر في الثانية، مثل 1', // speedMps
+  'الجهة التي اعتمدت المنتج، وتجدها على الشهادة أو العلبة': 'الجهة التي تطلب أن يكون المنتج معتمدًا منها', // approvalBody
+  'أعمق وتد تنفّذه المعدة بالمتر كما في كتالوجها، مثل 40': 'أعمق وتد تحتاج أن تنفّذه المعدة بالمتر، مثل 40', // maxPileDepthM
+  'أقصى عرض تفرشه المعدة بالمتر كما في كتالوجها، مثل 9': 'العرض الذي تحتاج أن تفرشه المعدة بالمتر، مثل 9', // pavingWidthM
+  'المكتوب على علبة الإلكترود أو لفة السلك، مثل 3.2 أو 1.2': 'قطر الإلكترود أو السلك الذي تحتاجه، مثل 3.2 أو 1.2', // diameterMm
+  'مكتوبة على العلبة أو الأسطوانة، مثل E7018': 'الرتبة التي تحتاجها، مثل E7018', // gradeText
+  'المكتوب على القرص أو اللقمة أو الريشة بالمليمتر، مثل 115': 'المقاس الذي تأخذه أداتك بالمليمتر، مثل 115', // diameterMm
+  'المطبوعة على القرص أو الريشة بالمليمتر، مثل 1.6': 'سُمك القرص أو الريشة الذي تحتاجه بالمليمتر، مثل 1.6', // thicknessMm
+  'المطبوعة على بطاقة القطعة أو في دليل المنتج': 'التي تطلب أن تكون القطعة مصنوعة بحسبها', // safetyStandard
+  'دقة صورة الكاميرا بالميجابكسل، تظهر على علبتها': 'دقة الصورة التي تحتاجها بالميجابكسل', // cameraResolution
+  'وزن المتر المكعب من المادة في بيانات المنتج، مثل 30': 'وزن المتر المكعب من المادة الذي تحتاجه، مثل 30', // density
+  'أعمق حفرية يغطيها النظام بالمتر بحسب المصنع، مثل 6': 'أعمق حفرية تحتاج أن يغطيها النظام بالمتر، مثل 6', // maxDepthM
+  'رقم بين 0 و1 من بيانات المنتج، والأعلى يمتص صوتًا أكثر': 'أقل رقم تقبله بين 0 و1، والأعلى يمتص صوتًا أكثر', // nrcRating
+  'من بيانات المنتج، وكلما قلّ الرقم زاد العزل، مثل 0.035': 'أعلى رقم تقبله، وكلما قلّ الرقم زاد العزل، مثل 0.035', // thermalConductivity
+  'سُمك الطبقة المنفَّذة بالمليمتر، من بيانات المنتج، مثل 4': 'سُمك الطبقة الذي تحتاجه بالمليمتر، مثل 4', // thicknessMm
+  'الرقم بعد PN على الماسورة، وهو ضغطها الاسمي بالبار': 'الضغط الاسمي الذي تحتاجه بالبار، وهو الرقم بعد PN', // pressureRating
+  'رمز IP على القطعة، يبيّن حمايتها من الغبار والماء': 'رمز IP الذي تحتاجه، ويبيّن الحماية من الغبار والماء', // ipRating
+};
+
 /// EVERYTHING the form asks of a type under an offer, in the order the catalogue declares it (§5.2). The catalogue's declarations are the SUPERSET (the server keeps its
 /// per-group composition, and a reader that labels a stored answer reads it too); this is the narrower thing a person is asked, worded for the mode: a hire is not asked its
 /// warranty, a wish is not asked its serial number, only a machine is asked its operator. Every question of it is one of [fieldsFor]'s, by key, and in its order. What the
@@ -378,7 +448,10 @@ List<SpecField> askedFor(ListingTypeSpec spec, ListingOfferType offer, {DateTime
     if (field == null) return;
     if (!held.contains(field.key) && _neverAskedOfType(spec.key, field.key, mode)) return;
     // The chips the type is never offered under this question, and the words it then says ([kRetiredChipsOfType], goods catalogue C5a): read here, once, so every source of the question (the machine block, a power tool's and a water pump's own) goes through it.
-    final SpecField f = _retiredOfType(spec.key, field);
+    final SpecField typed = _retiredOfType(spec.key, field);
+    // A wish is not told where to read what it does not have yet ([kWishHintOf], goods D2).
+    final String? wishWords = mode.isWanted ? kWishHintOf[typed.hint] : null;
+    final SpecField f = wishWords == null ? typed : _worded(typed, hint: wishWords);
     // «سنة الصنع» goes up to next year in every mode; a wish says «(من)» and asks it of nobody.
     asked.add(f.key == 'manufactureYear' ? _worded(f, max: maxYear, label: mode.isWanted ? kWantedYearLabel : null, hint: mode.isWanted ? kWantedYearHint : null, required: mode.isWanted ? false : null) : f);
   }
@@ -766,8 +839,9 @@ ListingFieldWords listingPhotosWords(ListingMode? mode) => mode != null && mode.
 
 /// The example a «الموديل» box shows (§3.5), without the «مثال: » the form puts before it: what a model looks like on this kind of thing. A machine's is a name and a letter, a power tool's
 /// a code, a spare part's a number as it is written on one (it holds the part number too, [listingModelTakesPartNumber]), and what is wired, plumbed or installed in a building has its number on the plate of the device. Null for a type that is not asked a model
-/// ([listingAsksModel]): the box a good already holds a model under is then drawn with no example.
-String? listingModelExample(ListingTypeSpec spec) {
+/// ([listingAsksModel]): the box a good already holds a model under is then drawn with no example. A WISH [mode] for what is installed has no example either (goods D2): the plate of the device is
+/// on a device the person does not have yet, and its label already says «الموديل المطلوب (اختياري)».
+String? listingModelExample(ListingTypeSpec spec, {ListingMode? mode}) {
   switch (spec.group.family) {
     case ListingFamily.equipment:
       return '320D';
@@ -776,7 +850,7 @@ String? listingModelExample(ListingTypeSpec spec) {
     case ListingFamily.spareParts:
       return 'P550777';
     case ListingFamily.materials:
-      return kModelAskedMaterialGroups.contains(spec.group) ? 'الرقم المكتوب على لوحة الجهاز' : null;
+      return kModelAskedMaterialGroups.contains(spec.group) && !(mode?.isWanted ?? false) ? 'الرقم المكتوب على لوحة الجهاز' : null;
     case ListingFamily.other:
       return null;
   }

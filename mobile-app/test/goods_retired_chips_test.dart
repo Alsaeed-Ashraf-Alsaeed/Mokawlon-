@@ -379,8 +379,12 @@ void main() {
     });
 
     test('a generator set\'s «مصدر الطاقة» says the fuel of its engine in every mode, and it is the only type that says so', () {
-      for (final ListingOfferType offer in <ListingOfferType>[_sale, _rent, _buy, _wantRent]) {
+      for (final ListingOfferType offer in <ListingOfferType>[_sale, _rent]) {
         expect(_asked('generatorSet', offer, 'powerSource')!.hint, _generatorPowerHint, reason: offer.name);
+      }
+      // A wish says the fuel it wants, not the plate it reads (goods D2).
+      for (final ListingOfferType offer in <ListingOfferType>[_buy, _wantRent]) {
+        expect(_asked('generatorSet', offer, 'powerSource')!.hint, 'الوقود الذي تريد أن يعمل به محرك المولد', reason: offer.name);
       }
       expect(_generatorPowerHint.length, 50);
       expect(<String>{for (final _Ask a in _asks('powerSource')) if (a.spec.key != 'generatorSet') '${a.field.hint}'}.contains(_generatorPowerHint), isFalse);
@@ -391,7 +395,8 @@ void main() {
         expect(_asked('interlockPavers', offer, 'dimensions')!.hint, _paverSizeHint, reason: offer.name);
         expect(_asked('interlockPavers', offer, 'thicknessMm')!.hint, _paverThicknessHint, reason: offer.name);
         expect(_asked('redBrick', offer, 'dimensions')!.hint, 'الأبعاد الثلاثة مع وحدتها، مثل 40×20×20 سم', reason: 'CONTROL: ${offer.name}');
-        expect(_asked('ceramicPorcelain', offer, 'thicknessMm')!.hint, 'سُمك القطعة بالمليمتر كما في بيانات المصنع، مثل 12', reason: 'CONTROL: ${offer.name}');
+        expect(_asked('ceramicPorcelain', offer, 'thicknessMm')!.hint, offer == _buy ? 'سُمك القطعة الذي تحتاجه بالمليمتر، مثل 12' : 'سُمك القطعة بالمليمتر كما في بيانات المصنع، مثل 12',
+            reason: 'CONTROL: ${offer.name} (a wish says what it needs: goods D2)');
       }
       expect(_paverSizeHint.length, 31);
       expect(_paverThicknessHint.length, 36);

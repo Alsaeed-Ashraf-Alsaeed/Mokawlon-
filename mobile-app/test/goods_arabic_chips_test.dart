@@ -207,6 +207,17 @@ const List<String> _keptHints = <String>[
   'موديل المعدة كما في لوحتها أو كتالوجها، مثل PC200',
 ];
 
+/// KEPT wish hints (7, goods D2): the same codes, under the questions a WISH words for itself (it says what it needs, not where to read it), each the wish's twin of a kept hint above.
+const List<String> _keptWishHints = <String>[
+  'الرتبة التي تحتاجها، مثل 42.5N',
+  'ما تحتاجه بوحدة BTU بحسب مساحة المكان، مثل 18000',
+  'الضغط الاسمي الذي تحتاجه بالبار، وهو الرقم بعد PN',
+  'المكتوب على إطارك الحالي، مثل 17.5R25 أو 315/80R22.5',
+  'رمز IP الذي تحتاجه، ويبيّن الحماية من الغبار والماء',
+  'الرتبة التي تحتاجها، مثل E7018',
+  'موديل معدتك كما تجده على لوحتها، مثل PC200',
+];
+
 /// KEPT step words (5): the examples of step 5, model codes and a make and model («320D», «TE 70», «P550777»).
 const List<String> _keptStepWords = <String>['320D', 'TE 70', 'P550777', 'بوكلين كاتربيلر 320D موديل 2018', 'مطرقة هيلتي TE 70 بحالة ممتازة'];
 
@@ -462,15 +473,15 @@ void main() {
 
   // ------------------------------------------------------------------------------------------------------------------------------ 3. the Latin guard
   group('3. THE LATIN GUARD: every Latin letter the walk meets in an OFFERED chip, a label, a hint or a step word is on a written list, each with its reason; the retired Latin chips are the 11 old ones', () {
-    test('the literal lists are what they say: 35 + 29 + 4 offered chips (68), 11 retired (79 in all), 4 labels, 9 hints, 5 step words, no chip on two lists and none repeated', () {
+    test('the literal lists are what they say: 35 + 29 + 4 offered chips (68), 11 retired (79 in all), 4 labels, 9 hints, 7 wish hints, 5 step words, no chip on two lists and none repeated', () {
       expect(<int>[_keptStandards.length, _keptAcronyms.length, _deferredGrade.length], <int>[35, 29, 4]);
       final List<String> offered = <String>[..._keptStandards, ..._keptAcronyms, ..._deferredGrade];
       expect(offered.length, 68);
       expect(offered.toSet().length, 68, reason: 'no chip on two lists');
       expect(_retiredLatin.length, 11);
       expect(<String>{...offered, ..._retiredLatin}.length, 79, reason: '79 distinct Latin chips: 68 offered and 11 retired');
-      expect(<int>[_keptLabels.length, _keptHints.length, _keptStepWords.length], <int>[4, 9, 5]);
-      for (final String s in <String>[...offered, ..._retiredLatin, ..._keptLabels, ..._keptHints, ..._keptStepWords]) {
+      expect(<int>[_keptLabels.length, _keptHints.length, _keptWishHints.length, _keptStepWords.length], <int>[4, 9, 7, 5]);
+      for (final String s in <String>[...offered, ..._retiredLatin, ..._keptLabels, ..._keptHints, ..._keptWishHints, ..._keptStepWords]) {
         expect(_latin.hasMatch(s), isTrue, reason: '«$s» is on a list of Latin strings and holds none');
       }
     });
@@ -479,7 +490,7 @@ void main() {
       final _Met met = _walk(kListingTypes);
       expect(met.offered.toList()..sort(), <String>[..._keptStandards, ..._keptAcronyms, ..._deferredGrade]..sort(), reason: 'A NEW ENGLISH WORD IN AN OFFERED CHIP fails here until someone decides it');
       expect(met.labels.toList()..sort(), <String>[..._keptLabels]..sort());
-      expect(met.hints.toList()..sort(), <String>[..._keptHints]..sort());
+      expect(met.hints.toList()..sort(), <String>[..._keptHints, ..._keptWishHints]..sort());
       expect(met.stepWords.toList()..sort(), <String>[..._keptStepWords]..sort());
       expect(met.units, isEmpty);
       expect(met.typeLabels, isEmpty);
