@@ -786,6 +786,7 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
   /// The widest text an area box may legally hold: the ceiling, [BoardRanges.maxArea], grouped by whichever of [_areaGroupMarks] draws widest here. The
   /// box writes no grouping of its own, so it keeps the mark the person typed, and the reader takes any one of them: in the repo's face «10٬000٬000» is
   /// 12% wider than «10,000,000». Nothing is measured where the box cannot shrink (text ×1.0 and below), as [numberBoxFontSize] measures nothing there.
+  /// Left out on purpose, though the reader takes them: leading zeros and padding spaces, which no keyboard writes for a number.
   String _areaWholeText(BuildContext context) {
     final String ceiling = widestLegalNumberText(places: 0, max: BoardRanges.maxArea);
     if (numberBoxFloor(context, 13.r) >= 13.r) return ceiling;
