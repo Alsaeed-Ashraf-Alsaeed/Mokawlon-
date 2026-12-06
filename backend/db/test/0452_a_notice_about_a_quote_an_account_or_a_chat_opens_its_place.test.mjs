@@ -660,12 +660,12 @@ describe('M the file: each writer is its last migration\'s statement with counte
     }
   });
 
-  test('the comments: as the last migration before this left them (none named a target), and this file writes none', async () => {
-    /** The literal of the last `COMMENT ON FUNCTION <name>(…) IS '…';` before this file, its quotes undone and its adjacent literals joined (0450's). */
+  test('the comments: as the last migration left them (none named a target; a later file may rewrite one, 0538), and this file writes none', async () => {
+    /** The literal of the last `COMMENT ON FUNCTION <name>(…) IS '…';` in any migration, its quotes undone and its adjacent literals joined (0450's). It read only the files BEFORE this one until 0538 rewrote `report_tells_owner`'s comment (the database holds the last comment written, so a pin on an earlier file's reading is red the day a later file writes one); that this file writes none is the next test's (`the file defines the eleven … and writes nothing else`). */
     const lastComment = (sig) => {
       let found = null;
       const name = sig.slice(0, sig.indexOf('('));
-      for (const f of FILES.filter((x) => x < FILE)) {
+      for (const f of FILES) {
         const sql = readFileSync(join(MIGRATIONS, f), 'utf8');
         for (const m of sql.matchAll(new RegExp(`^COMMENT ON FUNCTION (?:public\\.)?${name}\\([^)]*\\) IS`, 'gm'))) {
           let i = sql.indexOf("'", m.index), text = '';

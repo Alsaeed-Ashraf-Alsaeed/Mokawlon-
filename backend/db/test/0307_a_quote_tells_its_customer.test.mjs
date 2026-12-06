@@ -100,12 +100,12 @@ const inbox = async (who, p) => (await db.query(
 const titled = async (who, p, title) => (await inbox(who, p)).filter((n) => n.title === title);
 
 describe('a new quote tells the customer (quote_filed_tells_customer)', () => {
-  test('with the price, rounded and grouped as the phone printed it — to the customer alone, once per contractor per project, for ever', async () => {
+  test('with the price as stored, halalas kept and grouped (0538) — to the customer alone, once per contractor per project, for ever', async () => {
     const p = await project();
     const { a, told } = await file('first', p, 420000.4);
     assert.equal(told, 1, 'the door says it told nobody');
     assert.deepEqual(await inbox('customer', p), [{
-      type: 'serviceRequested', title: FILED, body: 'مقاول أول قدّم عرضًا بـ 420,000 ريال على طلبك',
+      type: 'serviceRequested', title: FILED, body: 'مقاول أول قدّم عرضًا بـ 420,000.40 ريال على طلبك',
       target_type: 'request', target_id: p, actor_id: id.first, by_system: false,
     }]);
     // For ever: the same quote announced again — a retry, a re-file reaching the door — tells nobody.
@@ -134,10 +134,10 @@ describe('a new quote tells the customer (quote_filed_tells_customer)', () => {
     ]);
   });
 
-  test('a contractor with no name is «أحد المستخدمين», and half a riyal rounds up', async () => {
+  test('a contractor with no name is «أحد المستخدمين», and half a riyal is kept, not rounded up (0538)', async () => {
     const p = await project();
     await file('nameless', p, 1500.5);
-    assert.deepEqual((await titled('customer', p, FILED)).map((n) => n.body), ['أحد المستخدمين قدّم عرضًا بـ 1,501 ريال على طلبك']);
+    assert.deepEqual((await titled('customer', p, FILED)).map((n) => n.body), ['أحد المستخدمين قدّم عرضًا بـ 1,500.50 ريال على طلبك']);
   });
 
   test('refused by name — no quote, somebody else\'s, none at all, one taken back — and none of them tells anybody', async () => {

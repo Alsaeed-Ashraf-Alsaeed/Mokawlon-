@@ -1067,11 +1067,13 @@ describe('M: only the planned lines changed, and the facts', () => {
       assert.ok(previous, `the previous migration of ${fn} is not here`);
       const now = await installed(fn);
       assert.equal(now.length, 1, 'one overload');
-      const d = lineDiff(lastBody(previous, fn), now[0]);
+      // THIS file's body against the previous one (not the installed one: a later migration may restate the function, as 0538 does request_review).
+      const d = lineDiff(lastBody(previous, fn), lastBody(FILE, fn));
       assert.deepEqual(d.removed, LOSES[fn], `${fn}: a line other than the planned ones changed`);
       assert.equal(d.added.length, GAINS[fn], `${fn}: ${d.added.length} lines gained`);
-      // and the file says what the database says (no drift between the migration's text and what ran)
-      assert.equal(now[0], lastBody(FILE, fn), `${fn}: the installed body is not the migration's`);
+      // and the file says what the database says (no drift between the migration's text and what ran): the LAST migration that defines the function is the installed one.
+      const latest = [...FILES].reverse().find((f) => new RegExp(`^CREATE (?:OR REPLACE )?FUNCTION (?:public\\.)?${fn}\\(`, 'm').test(readFileSync(join(MIGRATIONS, f), 'utf8')));
+      assert.equal(now[0], lastBody(latest, fn), `${fn}: the installed body is not the last migration's (${latest})`);
     });
   }
 
