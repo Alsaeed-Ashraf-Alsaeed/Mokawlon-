@@ -12,7 +12,7 @@ import '../../styles/app_theme.dart';
 import 'asked_service_status.dart';
 import 'notifications/arabic_relative_time.dart';
 import '../../data/projects/project_schema.dart';
-import 'project_plan/plan_widgets.dart' show formatAmount;
+import 'quotes/price_talk_sheets.dart' show priceFigureOf;
 import 'request/save_request_button.dart';
 import 'request/site_photos.dart';
 import 'request/trade_picker.dart';
@@ -100,16 +100,17 @@ typedef ProjectPriceLine = ({String word, String figure});
 /// The price box, in words a customer and a contractor both read the same way (the owner, 15 Nov 2026, first-hand: «the
 /// price card in the projects cards looks bad add from to because i can't understand it»): «من 20,000» over «إلى 40,000»
 /// for a range; «حتى 15,000» where only the most was stated; «من 80,000» where only the least; the one amount, with no
-/// word, where both bounds are the same. «ريال» closes the last line. Null where no budget was stated.
+/// word, where both bounds are the same. «ريال» closes the last line. Null where no budget was stated. A budget is drawn as stored (offrw A2):
+/// a whole one as always, one with halalas WITH them («1,000.50», «0.40»), never rounded to the next riyal.
 List<ProjectPriceLine>? projectCardPrice(AskedService s) {
   final bool hasMin = s.budgetMin > 0;
   final bool hasMax = s.budgetMax > 0;
   if (hasMin && hasMax) {
-    if (s.budgetMin == s.budgetMax) return <ProjectPriceLine>[(word: '', figure: formatAmount(s.budgetMax))];
-    return <ProjectPriceLine>[(word: 'من', figure: formatAmount(s.budgetMin)), (word: 'إلى', figure: formatAmount(s.budgetMax))];
+    if (s.budgetMin == s.budgetMax) return <ProjectPriceLine>[(word: '', figure: priceFigureOf(s.budgetMax))];
+    return <ProjectPriceLine>[(word: 'من', figure: priceFigureOf(s.budgetMin)), (word: 'إلى', figure: priceFigureOf(s.budgetMax))];
   }
-  if (hasMax) return <ProjectPriceLine>[(word: 'حتى', figure: formatAmount(s.budgetMax))];
-  if (hasMin) return <ProjectPriceLine>[(word: 'من', figure: formatAmount(s.budgetMin))];
+  if (hasMax) return <ProjectPriceLine>[(word: 'حتى', figure: priceFigureOf(s.budgetMax))];
+  if (hasMin) return <ProjectPriceLine>[(word: 'من', figure: priceFigureOf(s.budgetMin))];
   return null;
 }
 

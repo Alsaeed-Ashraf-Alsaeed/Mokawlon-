@@ -7,7 +7,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../data/models/asked_service_model.dart';
 import '../../../data/models/service_application_model.dart';
 import '../../../styles/app_theme.dart';
-import '../project_plan/plan_widgets.dart';
+import '../quotes/price_talk_sheets.dart' show priceFigureOf, priceLabelOf;
 
 /// The budget a customer stated on their request.
 ///
@@ -29,12 +29,14 @@ class BudgetChip extends StatelessWidget {
   static String describe(AskedService service) {
     final bool hasMin = service.budgetMin > 0;
     final bool hasMax = service.budgetMax > 0;
+    // A stored budget is drawn as stored (offrw A2): «1,000.50» keeps its halalas and a whole one reads as it always did.
+    // `formatAmount` rounds, so a stored 1000.50 said «1,001» and a stored 0.40 said «0».
     if (hasMin && hasMax) {
-      return 'من ${formatAmount(service.budgetMin)} '
-          'إلى ${formatRiyals(service.budgetMax)}';
+      return 'من ${priceFigureOf(service.budgetMin)} '
+          'إلى ${priceLabelOf(service.budgetMax)}';
     }
-    if (hasMax) return 'حتى ${formatRiyals(service.budgetMax)}';
-    if (hasMin) return 'من ${formatRiyals(service.budgetMin)}';
+    if (hasMax) return 'حتى ${priceLabelOf(service.budgetMax)}';
+    if (hasMin) return 'من ${priceLabelOf(service.budgetMin)}';
     return '';
   }
 
@@ -91,8 +93,10 @@ BudgetVerdictWords? budgetVerdictOf(AskedService s, num price) {
   // enough to be worth flagging rather than celebrating, because on a
   // construction job it usually means the two sides priced different scopes.
   if (s.budgetMax > 0 && price > s.budgetMax) {
+    // The excess is taken in whole halalas and drawn with them: 1000.50 over a ceiling of 1000 is «0.50 ريال», never «1 ريال».
+    final int over = (price * 100).round() - (s.budgetMax * 100).round();
     return (
-      label: 'أعلى من الميزانية بـ ${formatRiyals(price - s.budgetMax)}',
+      label: 'أعلى من الميزانية بـ ${priceLabelOf(over / 100)}',
       icon: Icons.trending_up,
       color: const Color(0xFFB07A05),
     );
