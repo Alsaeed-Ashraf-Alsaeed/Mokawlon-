@@ -42,6 +42,23 @@ const Map<String, String> _wordedByType = <String, String>{
   'lowbedTrailer|powerSource': 'وقود محرك الرأس القاطر، واتركه فارغًا للمقطورة وحدها',
   'flatbedTruck|powerSource': 'الوقود الذي يشغّل المحرك، كما في بيانات الصانع',
   'fuelTanker|powerSource': 'الوقود الذي يشغّل المحرك، كما في بيانات الصانع',
+  // «نوع الجر» (goods B17): 16 machines hide chips they are not sold with, and their words name none of them (a crusher keeps the catalogue's).
+  'excavator|driveType': 'ما تسير عليه المعدة بنفسها',
+  'wheelLoader|driveType': 'ما تسير عليه المعدة بنفسها',
+  'backhoeLoader|driveType': 'ما تسير عليه المعدة بنفسها',
+  'skidSteer|driveType': 'ما تسير عليه المعدة بنفسها',
+  'bulldozer|driveType': 'ما تسير عليه المعدة بنفسها',
+  'grader|driveType': 'ما تسير عليه المعدة بنفسها',
+  'roller|driveType': 'ما تسير عليه المعدة بنفسها، أو مقطورة إن كانت تُجر',
+  'mobileCrane|driveType': 'ما تسير عليه المعدة بنفسها',
+  'towerCrane|driveType': 'ثابت إن كانت تُركّب في مكانها، أو مقطورة إن كانت تُجر',
+  'forklift|driveType': 'ما تسير عليه المعدة بنفسها',
+  'manLift|driveType': 'ما تسير عليه المعدة بنفسها، أو مقطورة إن كانت تُجر',
+  'scissorLift|driveType': 'ما تسير عليه المعدة بنفسها',
+  'telehandler|driveType': 'ما تسير عليه المعدة بنفسها',
+  'hoistWinch|driveType': 'ثابت إن كانت تُركّب في مكانها',
+  'pilingRig|driveType': 'ما تسير عليه المعدة بنفسها',
+  'asphaltPaver|driveType': 'ما تسير عليه المعدة بنفسها',
 };
 
 /// Every question every goods type is asked in every mode it is offered in: no key is exempt, no type is skipped.

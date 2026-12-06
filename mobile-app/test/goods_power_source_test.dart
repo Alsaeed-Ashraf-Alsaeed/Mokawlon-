@@ -105,6 +105,13 @@ List<String> _expectedOffered(String type) {
 /// The words the question says under a type: the literal's own where it has one, else the declaration's (the generator set's own, or the machine block's).
 String _expectedHint(String type) => type == 'generatorSet' ? _generatorHint : (_table[type]?['powerSource']?.hint ?? _machineHint);
 
+/// The «مصدر الطاقة» rows of the table the form reads. The table holds «نوع الجر» rows too (goods B17, pinned in goods_drive_type_test.dart), which this file does not speak of:
+/// every check here reads this slice, so a «نوع الجر» row is neither a row of «مصدر الطاقة» nor a type that asks it.
+final Map<String, Map<String, _Row>> _powerRows = <String, Map<String, _Row>>{
+  for (final MapEntry<String, Map<String, _Row>> t in kRetiredChipsOfType.entries)
+    if (t.value.containsKey('powerSource')) t.key: <String, _Row>{'powerSource': t.value['powerSource']!},
+};
+
 typedef _Ask = ({ListingTypeSpec spec, ListingOfferType offer, SpecField field});
 
 /// Every (type, mode) that is asked «مصدر الطاقة», with the question as the form asks it.
@@ -162,8 +169,8 @@ void main() {
 
   // ------------------------------------------------------------------------------------------------------------------------------ 1. the table
   group('1. THE TABLE: the 31 rows the form reads are the 31 written out here, and each is sound', () {
-    test('`kRetiredChipsOfType` equals the literal: 31 types, 24 retire «يدوي» alone, 7 retire «يدوي» and «كهرباء», 38 chips', () {
-      expect(_flat(kRetiredChipsOfType), _flat(_table));
+    test('the «مصدر الطاقة» rows of `kRetiredChipsOfType` equal the literal: 31 types, 24 retire «يدوي» alone, 7 retire «يدوي» and «كهرباء», 38 chips', () {
+      expect(_flat(_powerRows), _flat(_table));
       expect(_table.length, 31);
       final List<_Row> rows = <_Row>[for (final Map<String, _Row> r in _table.values) r['powerSource']!];
       expect(<String>{for (final Map<String, _Row> r in _table.values) ...r.keys}, <String>{'powerSource'}, reason: 'the one question the table speaks of');
@@ -175,7 +182,7 @@ void main() {
     });
 
     test('every row names a type of the catalogue and a question that type is asked in at least one mode, and every chip it retires is one of that question\'s options (so the stored answer stays valid)', () {
-      for (final MapEntry<String, Map<String, _Row>> t in kRetiredChipsOfType.entries) {
+      for (final MapEntry<String, Map<String, _Row>> t in _powerRows.entries) {
         expect(kListingTypes, contains(t.key), reason: 'a row for a type that does not exist: ${t.key}');
         for (final MapEntry<String, _Row> q in t.value.entries) {
           final List<SpecField> asked = <SpecField>[
@@ -192,7 +199,7 @@ void main() {
     });
 
     test('no row retires «أخرى» (the reserved chip) or the FIRST option of its question (a form that fills the first answer would fill a retired one)', () {
-      for (final MapEntry<String, Map<String, _Row>> t in kRetiredChipsOfType.entries) {
+      for (final MapEntry<String, Map<String, _Row>> t in _powerRows.entries) {
         for (final MapEntry<String, _Row> q in t.value.entries) {
           expect(q.value.chips, isNot(contains(kOtherOption)), reason: t.key);
           final SpecField declared = _t(t.key).fields.followedBy(kMachineFields).firstWhere((SpecField f) => f.key == q.key);
@@ -202,19 +209,19 @@ void main() {
     });
 
     test('no row for a type whose own declaration already retires the question (the generator set\'s: a row would retire the same two chips twice), and the machine block\'s declaration retires nothing', () {
-      for (final MapEntry<String, Map<String, _Row>> t in kRetiredChipsOfType.entries) {
+      for (final MapEntry<String, Map<String, _Row>> t in _powerRows.entries) {
         for (final String key in t.value.keys) {
           for (final SpecField own in _t(t.key).fields.where((SpecField f) => f.key == key)) {
             expect(own.retired, isEmpty, reason: '${t.key} / $key declares its own retirement, so a row doubles it');
           }
         }
       }
-      expect(kRetiredChipsOfType, isNot(contains('generatorSet')));
+      expect(_powerRows, isNot(contains('generatorSet')));
       expect(_t('generatorSet').fields.firstWhere((SpecField f) => f.key == 'powerSource').retired, <String>['كهرباء', 'يدوي'], reason: 'CONTROL: the generator set does retire the two chips itself (C2)');
     });
 
     test('every row that retires «كهرباء» says words of its own (the declaration\'s names the electricity), and the seven are the diesel-class ones, the lowbed trailer\'s hint apart; the one-chip rows say the declaration\'s', () {
-      for (final MapEntry<String, Map<String, _Row>> t in kRetiredChipsOfType.entries) {
+      for (final MapEntry<String, Map<String, _Row>> t in _powerRows.entries) {
         final _Row row = t.value['powerSource']!;
         if (row.chips.contains('كهرباء')) {
           expect(row.hint, isNotNull, reason: '${t.key}: a null hint falls back to the declaration\'s, which names «الكهرباء»');
@@ -236,7 +243,7 @@ void main() {
       expect(asking.length, 43);
       expect(asking, <String>{..._table.keys, ..._keepsAll}, reason: 'a type that asks the question and is in neither list: decide what it is sold with, then add it to one');
       // The same, against the table the form reads (the types asking come from `askedFor`, the keeps-all list is the literal above): a type the form asks that has no row, and a row the form reads for a type that does not ask, both fail here.
-      expect(asking, <String>{...kRetiredChipsOfType.keys, ..._keepsAll}, reason: 'a type that asks the question has no row in the table the form reads and is not in the keeps-all list');
+      expect(asking, <String>{..._powerRows.keys, ..._keepsAll}, reason: 'a type that asks the question has no row in the table the form reads and is not in the keeps-all list');
       expect(_keepsAll.length, 12);
       expect(_table.keys.toSet().intersection(_keepsAll.toSet()), isEmpty);
       expect(_keepsHand.length, 5);

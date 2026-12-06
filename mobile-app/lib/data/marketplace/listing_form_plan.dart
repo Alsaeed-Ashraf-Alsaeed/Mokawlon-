@@ -247,26 +247,44 @@ const RetiredChipsRow _noHand = (chips: <String>['يدوي'], hint: null);
 const RetiredChipsRow _noHandNoElectricity = (chips: <String>['يدوي', 'كهرباء'], hint: kPowerSourceFuelHint);
 const RetiredChipsRow _noHandNoElectricityTowed = (chips: <String>['يدوي', 'كهرباء'], hint: kPowerSourceTowedHint);
 
+// «نوع الجر» (goods B17): the declaration offers «عجل»، «جنزير»، «ثابت»، «مقطورة» to 17 machines, so a forklift was offered a trailer and a grader tracks. Each row hides
+// what NO machine of the type is sold with, and says words that name no hidden chip (the declaration's names «ثابت أو مقطورة»). The question is optional, so nothing
+// fills its first chip, and a tower crane or a hoist may hide «عجل».
+/// A machine that moves under its own power on wheels or tracks: never fixed in place, never towed.
+const RetiredChipsRow _driveSelfMoving = (chips: <String>['ثابت', 'مقطورة'], hint: kDriveTypeSelfHint);
+/// The same on wheels alone: a backhoe loader, a grader, a forklift, a telehandler.
+const RetiredChipsRow _driveWheelsOnly = (chips: <String>['جنزير', 'ثابت', 'مقطورة'], hint: kDriveTypeSelfHint);
+/// A roller: on its own wheels or drums, or a towed roller; never on tracks, never fixed.
+const RetiredChipsRow _driveRollsOrIsTowed = (chips: <String>['جنزير', 'ثابت'], hint: kDriveTypeTowedHint);
+/// A boom lift: on wheels, on tracks, or on a towed trailer; never fixed.
+const RetiredChipsRow _driveNeverFixed = (chips: <String>['ثابت'], hint: kDriveTypeTowedHint);
+/// A tower crane: erected where it works, or a self-erecting one towed on its own axles; it never drives on wheels or tracks (a rail-mounted one is «أخرى»).
+const RetiredChipsRow _driveStandsOrIsTowed = (chips: <String>['عجل', 'جنزير'], hint: kDriveTypeStandsHint);
+/// A hoist or a building lift: fixed where it works.
+const RetiredChipsRow _driveStands = (chips: <String>['عجل', 'جنزير', 'مقطورة'], hint: kDriveTypeFixedHint);
+
 /// The chips of a question a TYPE is never offered, because no machine of the type is sold with them (goods catalogue C5a): type -> question -> [RetiredChipsRow]. «مصدر الطاقة» of the machine block offered every engine type the same six chips, so an excavator was
 /// offered «يدوي» and a bulldozer «كهرباء». A row is read once, in [askedFor], which hides the chips (`retired`) and says the row's hint when it has one. The catalogue keeps every chip (the seed, the server and an old app are untouched; the generator set's own
 /// declaration retires its two the same way, C2, and so has no row), a stored answer stays valid, is drawn selected on an edit and a draft, and is sent back. 24 types retire «يدوي»; 7 diesel-only classes (no battery or electric model of them is known to be sold) retire
-/// «يدوي» and «كهرباء». A type with no row offers all six: a forklift, a hoist winch, a gantry crane, a rebar machine and a water pump are also worked by hand, and an «أخرى» type is an unknown machine. A type new to the question is in neither the table nor that list until
+/// «يدوي» and «كهرباء». A type with no «مصدر الطاقة» row offers all six: a forklift, a hoist winch, a gantry crane, a rebar machine and a water pump are also worked by hand, and an «أخرى» type is an unknown machine. A type new to the question is in neither the table nor that list until
 /// somebody decides what it is sold with: `goods_power_source_test.dart` fails until then. The trade facts are the plan's (PLAN-C5 v2; the goods lead's R37/R38), not verified on the market. Reversible by deleting a row.
+/// «نوع الجر» (goods B17): 16 of the 17 machines that ask it hide the chips they are not sold with (a crusher, sold tracked, wheeled, towed and fixed, has no row); a type new to the
+/// question fails `goods_drive_type_test.dart` the same way. The trade facts are the goods lead's (goods/catalogue/b17/PLAN.md), not verified on the market.
 const Map<String, Map<String, RetiredChipsRow>> kRetiredChipsOfType = <String, Map<String, RetiredChipsRow>>{
-  'excavator': <String, RetiredChipsRow>{'powerSource': _noHand},
-  'wheelLoader': <String, RetiredChipsRow>{'powerSource': _noHand},
-  'backhoeLoader': <String, RetiredChipsRow>{'powerSource': _noHand},
-  'skidSteer': <String, RetiredChipsRow>{'powerSource': _noHand},
-  'roller': <String, RetiredChipsRow>{'powerSource': _noHand},
-  'pilingRig': <String, RetiredChipsRow>{'powerSource': _noHand},
+  'excavator': <String, RetiredChipsRow>{'powerSource': _noHand, 'driveType': _driveSelfMoving},
+  'wheelLoader': <String, RetiredChipsRow>{'powerSource': _noHand, 'driveType': _driveSelfMoving},
+  'backhoeLoader': <String, RetiredChipsRow>{'powerSource': _noHand, 'driveType': _driveWheelsOnly},
+  'skidSteer': <String, RetiredChipsRow>{'powerSource': _noHand, 'driveType': _driveSelfMoving},
+  'roller': <String, RetiredChipsRow>{'powerSource': _noHand, 'driveType': _driveRollsOrIsTowed},
+  'pilingRig': <String, RetiredChipsRow>{'powerSource': _noHand, 'driveType': _driveSelfMoving},
   'crusherScreen': <String, RetiredChipsRow>{'powerSource': _noHand},
   'batchPlant': <String, RetiredChipsRow>{'powerSource': _noHand},
   'asphaltPlant': <String, RetiredChipsRow>{'powerSource': _noHand},
-  'mobileCrane': <String, RetiredChipsRow>{'powerSource': _noHand},
-  'towerCrane': <String, RetiredChipsRow>{'powerSource': _noHand},
-  'manLift': <String, RetiredChipsRow>{'powerSource': _noHand},
-  'scissorLift': <String, RetiredChipsRow>{'powerSource': _noHand},
-  'telehandler': <String, RetiredChipsRow>{'powerSource': _noHand},
+  'mobileCrane': <String, RetiredChipsRow>{'powerSource': _noHand, 'driveType': _driveSelfMoving},
+  'towerCrane': <String, RetiredChipsRow>{'powerSource': _noHand, 'driveType': _driveStandsOrIsTowed},
+  'manLift': <String, RetiredChipsRow>{'powerSource': _noHand, 'driveType': _driveNeverFixed},
+  'scissorLift': <String, RetiredChipsRow>{'powerSource': _noHand, 'driveType': _driveSelfMoving},
+  'telehandler': <String, RetiredChipsRow>{'powerSource': _noHand, 'driveType': _driveWheelsOnly},
   'airCompressor': <String, RetiredChipsRow>{'powerSource': _noHand},
   'concreteMixer': <String, RetiredChipsRow>{'powerSource': _noHand},
   'weldingMachine': <String, RetiredChipsRow>{'powerSource': _noHand},
@@ -277,13 +295,16 @@ const Map<String, Map<String, RetiredChipsRow>> kRetiredChipsOfType = <String, M
   'concretePumpTruck': <String, RetiredChipsRow>{'powerSource': _noHand},
   'vacuumTruck': <String, RetiredChipsRow>{'powerSource': _noHand},
   'powerTool': <String, RetiredChipsRow>{'powerSource': _noHand},
-  'bulldozer': <String, RetiredChipsRow>{'powerSource': _noHandNoElectricity},
-  'grader': <String, RetiredChipsRow>{'powerSource': _noHandNoElectricity},
-  'asphaltPaver': <String, RetiredChipsRow>{'powerSource': _noHandNoElectricity},
+  'bulldozer': <String, RetiredChipsRow>{'powerSource': _noHandNoElectricity, 'driveType': _driveSelfMoving},
+  'grader': <String, RetiredChipsRow>{'powerSource': _noHandNoElectricity, 'driveType': _driveWheelsOnly},
+  'asphaltPaver': <String, RetiredChipsRow>{'powerSource': _noHandNoElectricity, 'driveType': _driveSelfMoving},
   'waterTanker': <String, RetiredChipsRow>{'powerSource': _noHandNoElectricity},
   'lowbedTrailer': <String, RetiredChipsRow>{'powerSource': _noHandNoElectricityTowed},
   'flatbedTruck': <String, RetiredChipsRow>{'powerSource': _noHandNoElectricity},
   'fuelTanker': <String, RetiredChipsRow>{'powerSource': _noHandNoElectricity},
+  // Offered every power source (a forklift is also battery or gas, a hoist electric or by hand), so a «نوع الجر» row alone.
+  'forklift': <String, RetiredChipsRow>{'driveType': _driveWheelsOnly},
+  'hoistWinch': <String, RetiredChipsRow>{'driveType': _driveStands},
 };
 
 /// [f] as [type] is asked it: the chips [kRetiredChipsOfType] hides added to the ones the declaration already retires, and the row's hint said in place of the declaration's when it has one.
@@ -307,6 +328,13 @@ const String kPowerSourceFuelHint = 'الوقود الذي يشغّل المحر
 
 /// The same under a lowbed trailer's: a trailer sold on its own has no engine, so the sentence is the tractor's fuel and says the question may be left empty (nothing of the machine block is required).
 const String kPowerSourceTowedHint = 'وقود محرك الرأس القاطر، واتركه فارغًا للمقطورة وحدها';
+
+/// The sentences under «نوع الجر» of the machines that hide some of its chips (goods B17, [kRetiredChipsOfType]): each names only chips it still offers. The catalogue's own
+/// («ما تسير عليه المعدة بنفسها، وثابت أو مقطورة إن كانت لا تسير») stays for a crusher, which is offered all four.
+const String kDriveTypeSelfHint = 'ما تسير عليه المعدة بنفسها';
+const String kDriveTypeTowedHint = 'ما تسير عليه المعدة بنفسها، أو مقطورة إن كانت تُجر';
+const String kDriveTypeStandsHint = 'ثابت إن كانت تُركّب في مكانها، أو مقطورة إن كانت تُجر';
+const String kDriveTypeFixedHint = 'ثابت إن كانت تُركّب في مكانها';
 
 /// «الحالة» of a wish (§5.2): what the person would take.
 const String kWantedConditionLabel = 'الحالة المقبولة';
