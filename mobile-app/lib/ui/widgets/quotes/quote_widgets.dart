@@ -8,7 +8,6 @@ import '../../../data/models/quote_comparison.dart';
 import '../../../data/models/service_application_model.dart';
 import '../../../styles/app_theme.dart';
 import '../notifications/arabic_relative_time.dart' show arabicCounted;
-import '../project_plan/plan_widgets.dart';
 import 'price_talk_sheets.dart' show priceLabelOf;
 import 'quote_terms.dart';
 
@@ -520,7 +519,7 @@ class CommissionNote extends StatelessWidget {
           Expanded(
             child: Text(
               'عمولة مقاولون ١٪ على هذا الاتفاق: '
-              '${formatRiyals(application.commission)}',
+              '${priceLabelOf(application.commission)}',
               textAlign: TextAlign.right,
               style: TextStyle(fontSize: 11.r, color: AppTheme.textPrimary),
             ),

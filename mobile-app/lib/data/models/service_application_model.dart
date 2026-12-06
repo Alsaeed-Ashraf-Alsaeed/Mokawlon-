@@ -1029,12 +1029,20 @@ class ServiceApplication {
   bool get breakdownMatchesPrice =>
       !hasBreakdown || linesPrice <= 0 || amountsWithinOneRiyal(breakdownTotal, linesPrice);
 
-  /// The platform's 1% on this offer, or `0` when it carries no price.
+  /// The platform's 1% on this offer, to the halala, or `0` when it carries no price.
   ///
   /// Shown to both sides once an offer is accepted, so the commission stops
   /// being a number the contractor has to remember to compute for themselves in
   /// a calculator on another screen.
-  num get commission => hasPrice ? price * kMokawlonCommissionRate : 0;
+  ///
+  /// It is drawn exact (the owner, 6 Dec 2026: «1-a»): 1,050 riyals is «10.50 ريال», not «11». The price is read in whole halalas first
+  /// (`(price * 100).round()`, the way [sumOfAmounts] and [amountsWithinOneRiyal] read a stored amount), and 1% of THAT is rounded to the
+  /// nearest halala, half up, HERE: a halala is the smallest unit of money, so this is the one place a figure with more digits than money
+  /// has is cut (1,234.56 is 12.3456, so 12.35), and every reader draws what it is given through `priceLabelOf`. The product is exact at
+  /// a half (`0.01` as a double sits a hair above 0.01, so a product that is half a halala is never rounded below it: checked against
+  /// integer half-up over every price up to 3,000,000 riyals and every half-halala up to the 100,000,000 ceiling), so 14.50 is 0.145,
+  /// 15 halalas, «0.15 ريال» (a product left on doubles reads 0.14).
+  num get commission => hasPrice ? ((price * 100).round() * kMokawlonCommissionRate).round() / 100 : 0;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'contractorPhone': contractorPhone,

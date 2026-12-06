@@ -195,6 +195,39 @@ void main() {
       await _pump(tester, CommissionNote(application: _offer()));
       expect(find.byType(Text), findsNothing);
     });
+
+    // The owner, 6 Dec 2026, first-hand («1-a»): the commission is drawn EXACT. The price is read in whole halalas, 1% of it is rounded to the nearest
+    // halala (half up), and the line says it with its halalas where it has them. Every sentence below is written by hand from that rule.
+    const String lead = 'عمولة مقاولون ١٪ على هذا الاتفاق: ';
+    Future<void> drawn(WidgetTester tester, num price, String says) async {
+      await _pump(tester, CommissionNote(application: _offer(price: price)));
+      expect(find.text('$lead$says'), findsOneWidget, reason: 'a price of $price: the 1% is «$says»');
+      expect(find.byType(Text), findsOneWidget, reason: 'one line, and nothing else drawn');
+    }
+
+    testWidgets('C1 the 1% is drawn exact: 1,050 says «10.50 ريال», not «11»; 1,234.56 (12.3456) says «12.35 ريال»; 1,234.40 (12.344) says «12.34 ريال»',
+        (WidgetTester tester) async {
+      await drawn(tester, 1050, '10.50 ريال');
+      await drawn(tester, 1234.56, '12.35 ريال');
+      await drawn(tester, 1234.40, '12.34 ريال');
+      await drawn(tester, 1050.10, '10.50 ريال');
+    });
+
+    testWidgets('C1b half a halala goes UP: 14.50 (1% is 14.5 halalas) says «0.15 ريال», 102.50 «1.03 ريال», 219.50 «2.20 ريال», 1,234.50 «12.35 ريال»',
+        (WidgetTester tester) async {
+      await drawn(tester, 14.50, '0.15 ريال');
+      await drawn(tester, 102.50, '1.03 ريال');
+      await drawn(tester, 219.50, '2.20 ريال');
+      await drawn(tester, 1234.50, '12.35 ريال');
+    });
+
+    testWidgets('C1c CONTROL, whole amounts read as they always did: 1,100 says «11 ريال», 36,000 «360 ريال», 400,000 «4,000 ريال», 100 «1 ريال»',
+        (WidgetTester tester) async {
+      await drawn(tester, 1100, '11 ريال');
+      await drawn(tester, 36000, '360 ريال');
+      await drawn(tester, 400000, '4,000 ريال');
+      await drawn(tester, 100, '1 ريال');
+    });
   });
 
   testWidgets('NO VALIDITY on an offer card: however old, whatever window it was sent with, no «السعر ساري», no «انتهى سريان '

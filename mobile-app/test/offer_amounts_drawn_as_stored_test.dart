@@ -119,12 +119,6 @@ const List<_Allowed> _allowed = <_Allowed>[
     calls: 3,
     why: 'the typed milestones against the typed price, over boxes (whole by construction)',
   ),
-  (
-    file: 'lib/ui/widgets/quotes/quote_widgets.dart',
-    fragment: "'\${formatRiyals(application.commission)}',",
-    calls: 1,
-    why: 'the commission is COMPUTED (1% of the price, `ServiceApplication.commission`), never stored: its drawing is the lead\'s decision, not a stored-amount sweep',
-  ),
 ];
 
 /// A rounding label's call.
