@@ -1,5 +1,5 @@
 -- Up Migration
--- منصة مقاولون — 0536 (pathwalk, pwR5-Q3aN1): a REPORT press that asks a takedown is the same press again only when the report took one down. `moderation_state_holds` is replaced; its signature, its lock and every other branch stay as 0535 has them.
+-- منصة مقاولون — 0536 (pathwalk, pwR5-Q3aN1): a REPORT press that asks a takedown is the same press again only when THAT decision hid the content (`took_down AND took_down_at = resolved_at`). `moderation_state_holds` is replaced; its signature, its lock and every other branch stay as 0535 has them.
 -- © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 -- المؤلف: السيد بدير
 --
@@ -7,19 +7,26 @@
 -- again on the stale screen, now WITH `takedown: true` and `seenStatus: 'pending'`. The helper answered `same`, core skipped the door, the route answered 200 `tookDown: false`, nothing was written and the listing stayed live. The same press without
 -- `seenStatus` takes it down. Latent: no client sends `takedown` on `/resolve` today (the app's report page says «No takedown is asked»; the paused site does not either).
 --
--- THE RULE (the lead's, 6 Dec 2026). For a report, `same` also needs the takedown: when the press asks one (`p_action = 'takedown'`), `same` holds only if the report's own `took_down` is true. Otherwise the generic path answers `changed`
+-- THE RULE (the lead's, 6 Dec 2026). For a report, `same` also needs the takedown: when the press asks one (`p_action = 'takedown'`), `same` holds only if THIS decision hid the content: `took_down AND took_down_at = resolved_at` (FIX ROUND 1, below; the first cut read `took_down` alone). Otherwise the generic path answers `changed`
 -- (409 `conflict`, reason `state_changed`). Not `holds`: a press on a state that moved is refused unless it already landed, which is Q3's rule for every queue, and the same moderator pressing a DIFFERENT decision on his own earlier one already answers `changed`.
 -- The report's sentence is passive («بُتّ في هذا البلاغ قبل قرارك — لم يُحفظ قرارك وأُعيد تحميل القائمة»), so it is true when the earlier decision was his own. A press that asks NO takedown keeps 0535's answer, whatever `took_down` is
 -- (a replay of a resolve-with-takedown that was sent without the flag is `same`, as before).
 --
--- THE ACCEPTED EDGE, written here so the next reader finds a decision and not a drift: a lost-answer replay of a resolve-with-takedown whose content was ALREADY HIDDEN before the first press (the door hid nothing, `hidden = 0`, so `took_down` stayed
--- false: `took_down = took_down OR hidden > 0`) now answers `changed` instead of `same`. Nothing is written either way and the content is down; only the sentence is less exact. The target table is NOT read to close it: the helper stays a read of the
--- queue row it locks.
+-- FIX ROUND 1 (the Opus review of this batch, SF-1; the lead, 6 Dec 2026): `took_down` is the report's HISTORY, not the decision's. `report_restore` (0533) un-hides the content and dismisses the report but never clears `took_down` or `took_down_at`
+-- (the CHECK at 0120 ties the two together, and a second restore needs `took_down`). So `took_down` alone answered `same` to a stale takedown press after takedown -> RESTORE (the report dismissed, the listing LIVE) and after takedown -> restore ->
+-- reopen -> resolve WITHOUT a takedown: a 200 `tookDown: true` that wrote nothing, with the listing live, the very symptom this migration exists to remove. The leg now reads whether THIS decision is the one that hid the content:
+-- `took_down AND took_down_at = resolved_at`. The door writes both from ONE now() in one transaction (0519: `v_now := now()`, `took_down_at = v_now`, `resolved_at = now()`), so the pair meets exactly when the decision being replayed hid something;
+-- a restore, a reopen or a later resolve writes `resolved_at` alone and the pair stops meeting. It is the repo's own way of saying «only the hiding this report did» (0384, 0447, 0532). A NULL in either column (a pending report has no `resolved_at`)
+-- makes the pair NULL, and the leg stays `IS TRUE`, so NULL reads as «not taken». It reads only the queue row the helper already locks: the target table is NOT read.
+--
+-- THE ACCEPTED EDGE, written here so the next reader finds a decision and not a drift, and WIDER than the first cut (the lead, 6 Dec 2026): a lost-answer replay of a takedown press whose content was ALREADY HIDDEN when that press landed answers `changed`
+-- instead of `same`. The content may have been hidden by someone else, by another report, or by this report's OWN earlier decision before a reopen; in each case the door hid nothing in THIS decision (`hidden = 0`), so the pair does not meet.
+-- Nothing is written either way and the content is down; only the sentence is less exact. The target table is NOT read to close it: the helper stays a read of the queue row it locks.
 --
 -- HOW IT REACHES THE HELPER. `p_action` carries `'takedown'` for a report press that asks one and NULL otherwise (`resolveReport` in core passes it; `restoreReport` takes no `seenStatus` and is unchanged). The helper reads `p_action` for a report
 -- only as the exact word `takedown`; any other value reads as no takedown. For the other kinds it reads nothing new: `p_kind <> 'report'` keeps the leg off them (the complaint's `p_action` is its own and is read in its own branch).
 --
--- WHAT CHANGES, AND WHAT DOES NOT. The whole 0535 body is copied. Three lines differ: the declared flag `took_`, the report's SELECT (it also reads `took_down`, still the primary key and still `FOR UPDATE`, so the lock order is untouched), and the
+-- WHAT CHANGES, AND WHAT DOES NOT. The whole 0535 body is copied. Three lines differ: the declared flag `took_`, the report's SELECT (it also reads `took_down AND took_down_at = resolved_at`, still the primary key and still `FOR UPDATE`, so the lock order is untouched), and the
 -- generic `same` test. The other six branches, the NULL and kind checks, the lock and the complaint and moderator-cancel paths are byte for byte; the test file holds that with a diff of the two bodies. 0535 itself is applied and checksummed and is
 -- not edited. No table, no index, no door is restated, so no door loses a grant.
 --
@@ -57,7 +64,7 @@ BEGIN
     WHEN 'request' THEN
       SELECT status::text, reviewed_by, reviewed_at, cancelled_by_moderator_at INTO s, by_, rev_at, mark_ FROM requests WHERE id = p_key::uuid AND (deleted_at IS NULL OR cancelled_by_moderator_at IS NOT NULL) FOR UPDATE;
     WHEN 'report' THEN
-      SELECT status::text, resolved_by, took_down INTO s, by_, took_ FROM reports WHERE id = p_key::uuid FOR UPDATE;
+      SELECT status::text, resolved_by, took_down AND took_down_at = resolved_at INTO s, by_, took_ FROM reports WHERE id = p_key::uuid FOR UPDATE;
     WHEN 'verification' THEN
       SELECT status::text, decided_by INTO s, by_ FROM verification_requests WHERE account_id = p_key::uuid FOR UPDATE;
     WHEN 'complaint' THEN
@@ -101,7 +108,7 @@ BEGIN
   END IF;
 
   -- It moved. If it now holds exactly the decision asked for, and the caller made it, the press already landed.
-  -- A REPORT press that asks a TAKEDOWN (`p_action = 'takedown'`) is landed only if the report took one down (0536): `took_ IS TRUE`. A press that adds a takedown to the caller's own earlier resolve WITHOUT one is a press that
+  -- A REPORT press that asks a TAKEDOWN (`p_action = 'takedown'`) is landed only if THIS decision hid the content (0536: `took_` is `took_down AND took_down_at = resolved_at`, read with the row; NULL reads as not taken): `took_ IS TRUE`. A press that adds a takedown to the caller's own earlier resolve WITHOUT one is a press that
   -- never landed, so it is `changed` (409 `state_changed`) and the listing is not left live behind a 200. A press that asks NO takedown, and every other kind, keeps 0535's answer: `p_kind <> 'report'` and `IS DISTINCT FROM`
   -- say what a NULL kind (refused above) and a NULL action (no takedown asked) mean, and `took_` is NULL for every kind but the report.
   IF p_want IS NOT NULL AND s = p_want AND by_ = me
@@ -109,6 +116,6 @@ BEGIN
   RETURN 'changed';
 END $$;
 COMMENT ON FUNCTION moderation_state_holds(text, text, text, text, text, text) IS
-  'pwR5-Q3a: does a queue item (listing, property, ad, request, report, verification by account, complaint by case number) still hold the state the moderator saw? Answers holds, changed, same (it holds what he asks for and HE decided it: a lost answer) or NULL (no row). Moderator-only. Reads the item FOR UPDATE, the row its door locks first, so the check and the door''s write are one step. Writes nothing. p_action and p_note are the complaint''s, and read only for it; p_action is also, for a report press that asks a takedown, the word ''takedown'' (0536): then `same` also needs the report''s own took_down to be true. An unknown or NULL kind, or a NULL key, raises 22023 (moderation_kind).';
+  'pwR5-Q3a: does a queue item (listing, property, ad, request, report, verification by account, complaint by case number) still hold the state the moderator saw? Answers holds, changed, same (it holds what he asks for and HE decided it: a lost answer) or NULL (no row). Moderator-only. Reads the item FOR UPDATE, the row its door locks first, so the check and the door''s write are one step. Writes nothing. p_action and p_note are the complaint''s, and read only for it; p_action is also, for a report press that asks a takedown, the word ''takedown'' (0536): then `same` also needs THIS decision to have hidden the content (took_down AND took_down_at = resolved_at: a restore or a reopen breaks the pair). An unknown or NULL kind, or a NULL key, raises 22023 (moderation_kind).';
 REVOKE ALL ON FUNCTION moderation_state_holds(text, text, text, text, text, text) FROM PUBLIC, mokawlon_worker, mokawlon_ro;
 GRANT EXECUTE ON FUNCTION moderation_state_holds(text, text, text, text, text, text) TO mokawlon_app;
