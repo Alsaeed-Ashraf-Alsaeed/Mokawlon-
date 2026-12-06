@@ -73,7 +73,9 @@ class _Converter {
 
 final Map<String, _Converter> _converterTable = <String, _Converter>{
   'LatinDigitsFormatter': _Converter(() => const LatinDigitsFormatter(), '0123456789', buildFraction: () => const LatinDigitsFormatter(decimal: true)),
-  'FormNumberFormatter': _Converter(() => FormNumberFormatter(places: 0, maxLength: 15), '0123456789', buildFraction: () => FormNumberFormatter(places: 2, maxLength: 15)),
+  // Built the way every box in lib builds it (goods E15, 6 Dec 2026): places 3, `keepsMarks: true`. No box builds the default mode (keepsMarks false), and the group
+  // «every FormNumberFormatter a box builds keeps what it cannot read» below holds every construction in lib to that.
+  'FormNumberFormatter': _Converter(() => FormNumberFormatter(places: 3, maxLength: 15, keepsMarks: true), '0123456789'),
   'GroupedDigitsFormatter': _Converter(() => GroupedDigitsFormatter(15), '123456789'),
   // offrw MONEY B2 (5 Dec 2026): the 9-digit cap is gone (a box never refuses a key); ten digits starting with 0 are kept as typed, the digits come back whole.
   'MilestoneAmountFormatter': _Converter(() => const MilestoneAmountFormatter(), '0123456789', take: 10),
@@ -103,6 +105,77 @@ Map<String, String> _lib() {
     calls.addAll(inputCallsIn(f.key, f.value, lib: lib));
   }
   return (calls: calls, lib: lib);
+}
+
+/// The file under `lib/` that declares [FormNumberFormatter].
+const String _formatterFile = 'ui/widgets/marketplace/form_number_formatter.dart';
+
+/// The static members of [FormNumberFormatter] a line may name: they build no formatter.
+const Set<String> _formatterStatics = <String>{'normalise'};
+
+/// Every FormNumberFormatter a box in lib builds, by file, written out (goods E15, 6 Dec 2026: 5). A new box that builds one adds itself here, with
+/// `keepsMarks: true`; a box taken out takes itself out.
+const Map<String, int> _formatterBuildsToday = <String, int>{
+  'ui/pages/listing_form_page.dart': 1,
+  'ui/pages/property_form_page.dart': 2,
+  'ui/widgets/properties/spec_field_input.dart': 1,
+  'ui/widgets/properties/board_filters_sheet.dart': 1,
+};
+
+/// One place that builds a [FormNumberFormatter], or could: `where` is `file:line`, and `gap` says what is wrong with it (null: it builds the box with
+/// `keepsMarks: true`, the mode every box builds).
+typedef _Build = ({String where, String? gap});
+
+/// Every place in [src] (the file [file] under `lib/`) that builds a [FormNumberFormatter] or could, read as code: a comment or a string is not code. A
+/// construction is a build, and so is anything the guard cannot read the mode of: a tear-off or a named constructor (`FormNumberFormatter.new`), a subclass, a
+/// typedef. The constructor's own declaration (a parameter list that opens a parameter with `required`, `this.` or `super.`) is not a build; [declarations] counts it. A type
+/// (`final FormNumberFormatter f`), an import's `show` and a static member ([_formatterStatics]) build nothing.
+({List<_Build> builds, int declarations}) _formatterBuilds(String file, String src) {
+  final Lexed l = lex(src);
+  final List<_Build> builds = <_Build>[];
+  int declarations = 0;
+  for (final RegExpMatch m in RegExp(r'(?<![\w$])FormNumberFormatter(?![\w$])').allMatches(l.text)) {
+    if (l.inString[m.start]) continue;
+    final String where = '$file:${l.lineAt(m.start)}';
+    final String before = l.text.substring(m.start < 200 ? 0 : m.start - 200, m.start);
+    if (RegExp(r'\b(?:extends|implements|with)\s+(?:[\w$.<>?]+\s*,\s*)*$').hasMatch(before)) {
+      builds.add((where: where, gap: '$where: a class built on FormNumberFormatter; the guard cannot read what mode it builds. Build FormNumberFormatter(..., keepsMarks: true) instead.'));
+      continue;
+    }
+    if (RegExp(r'\btypedef\s+[\w$]+\s*=\s*$').hasMatch(before)) {
+      builds.add((where: where, gap: '$where: a typedef names FormNumberFormatter; its constructions are not read. Build FormNumberFormatter(..., keepsMarks: true) by its own name.'));
+      continue;
+    }
+    int i = m.end;
+    while (i < l.text.length && l.text[i].trim().isEmpty) {
+      i++;
+    }
+    if (i < l.text.length && l.text[i] == '.') {
+      final String member = RegExp(r'\s*([\w$]+)').matchAsPrefix(l.text, i + 1)?.group(1) ?? '';
+      if (_formatterStatics.contains(member)) continue;
+      builds.add((
+        where: where,
+        gap: '$where: FormNumberFormatter.$member is a tear-off or a named constructor; the guard cannot read what mode it builds. Build FormNumberFormatter(..., keepsMarks: true).'
+      ));
+      continue;
+    }
+    if (i >= l.text.length || l.text[i] != '(') continue;
+    final int close = closeOf(l, i);
+    final List<String> parts = close < 0 ? <String>[] : topLevelParts(l, i, close);
+    // A parameter list: `required`, `this.` or `super.` opens a parameter, at the start of the list, after a comma, or inside its `{` or `[` (strings are blanked first).
+    final String code = close < 0 ? '' : String.fromCharCodes(<int>[for (int k = i + 1; k < close; k++) l.inString[k] ? 0x20 : l.text.codeUnitAt(k)]);
+    if (RegExp(r'(?:^|[,{\[])\s*(?:required\b|(?:this|super)\s*\.)').hasMatch(code)) {
+      declarations++;
+      continue;
+    }
+    final bool keeps = parts.any((String p) => RegExp(r'^\s*keepsMarks\s*:\s*true\s*$').hasMatch(p));
+    final String call = close < 0 ? l.text.substring(m.start) : l.text.substring(m.start, close + 1);
+    builds.add((
+      where: where,
+      gap: keeps ? null : '$where: ${call.replaceAll(RegExp(r'\s+'), ' ')} builds the box without `keepsMarks: true`, the mode every number box builds (goods E15). Add `keepsMarks: true`.',
+    ));
+  }
+  return (builds: builds, declarations: declarations);
 }
 
 void main() {
@@ -711,6 +784,106 @@ void main() {
       TextEditingValue v = _typed(const LatinDigitsFormatter(), arabicIndic('501234567'));
       v = ascii.formatEditUpdate(TextEditingValue.empty, v);
       expect(v.text, '501234567');
+    });
+  });
+
+  // goods E15 (6 Dec 2026): every number box builds FormNumberFormatter with `keepsMarks: true` (goods E12), so the box keeps a mark it cannot read and the reader
+  // names it. The default mode (keepsMarks false) drops the thousands marks and refuses the rest at the key, silently: a box built that way would read typed «4,5»
+  // as 45. Taking the default mode out of the formatter is LATER (the owner's R95); until then these rows hold every construction in lib to the mode the boxes build.
+  group('every FormNumberFormatter a box builds keeps what it cannot read (goods E15)', () {
+    test('the reader holds each build to `keepsMarks: true` and reads only code (planted lines, each with what it must give)', () {
+      final List<({String name, String src, int builds, int gaps, int declarations})> cells = <({String name, String src, int builds, int gaps, int declarations})>[
+        (name: 'one line, with it', src: 'f = FormNumberFormatter(places: 3, maxLength: 15, keepsMarks: true);', builds: 1, gaps: 0, declarations: 0),
+        (name: 'across lines, a trailing comma', src: 'f = FormNumberFormatter(\n  places: 3,\n  keepsMarks: true,\n);', builds: 1, gaps: 0, declarations: 0),
+        (name: 'with it, a comment after it', src: 'f = FormNumberFormatter(places: 3, keepsMarks: true /* kept */);', builds: 1, gaps: 0, declarations: 0),
+        (name: 'without it', src: 'f = FormNumberFormatter(places: 3, maxLength: 15);', builds: 1, gaps: 1, declarations: 0),
+        (name: 'no arguments', src: 'f = FormNumberFormatter();', builds: 1, gaps: 1, declarations: 0),
+        (name: 'false', src: 'f = FormNumberFormatter(places: 3, keepsMarks: false);', builds: 1, gaps: 1, declarations: 0),
+        (name: 'a name, not the literal true', src: 'f = FormNumberFormatter(places: 3, keepsMarks: keeps);', builds: 1, gaps: 1, declarations: 0),
+        (name: 'only inside a string argument', src: "f = FormNumberFormatter(places: 3, hint: 'keepsMarks: true');", builds: 1, gaps: 1, declarations: 0),
+        (name: 'only inside a nested call', src: 'f = FormNumberFormatter(places: _p(keepsMarks: true));', builds: 1, gaps: 1, declarations: 0),
+        (name: 'only inside a comment in the call', src: 'f = FormNumberFormatter(places: 3 /* keepsMarks: true */);', builds: 1, gaps: 1, declarations: 0),
+        (name: 'two on one line, the second without', src: '[FormNumberFormatter(places: 3, keepsMarks: true), FormNumberFormatter(places: 0)]', builds: 2, gaps: 1, declarations: 0),
+        (name: 'a line comment', src: '// FormNumberFormatter(places: 3)', builds: 0, gaps: 0, declarations: 0),
+        (name: 'a block comment across lines', src: '/*\n FormNumberFormatter(places: 3)\n*/', builds: 0, gaps: 0, declarations: 0),
+        (name: 'a string', src: "s = 'FormNumberFormatter(places: 3)';", builds: 0, gaps: 0, declarations: 0),
+        (name: 'code inside a string interpolation', src: r"s = '${FormNumberFormatter(places: 3)}';", builds: 1, gaps: 1, declarations: 0),
+        (name: 'through an import prefix', src: 'f = forms.FormNumberFormatter(places: 3);', builds: 1, gaps: 1, declarations: 0),
+        (name: 'new', src: 'f = new FormNumberFormatter(places: 3);', builds: 1, gaps: 1, declarations: 0),
+        (name: 'a tear-off', src: 'final f = FormNumberFormatter.new;', builds: 1, gaps: 1, declarations: 0),
+        (name: 'a named constructor', src: 'f = FormNumberFormatter.whole();', builds: 1, gaps: 1, declarations: 0),
+        (name: 'a subclass', src: 'class Mine extends FormNumberFormatter {}', builds: 1, gaps: 1, declarations: 0),
+        (name: 'the last of a with list', src: 'class Mine extends Base with Other, FormNumberFormatter {}', builds: 1, gaps: 1, declarations: 0),
+        (name: 'a typedef', src: 'typedef Box = FormNumberFormatter;', builds: 1, gaps: 1, declarations: 0),
+        (name: 'a static member', src: 't = FormNumberFormatter.normalise(s);', builds: 0, gaps: 0, declarations: 0),
+        (
+          name: 'an import show and a type, beside a build with it',
+          src: "import 'x.dart' show FormNumberFormatter;\nfinal FormNumberFormatter f = FormNumberFormatter(places: 0, keepsMarks: true);",
+          builds: 1,
+          gaps: 0,
+          declarations: 0,
+        ),
+        (name: 'a longer name', src: 'MyFormNumberFormatter(places: 3); FormNumberFormatterX(places: 3); _FormNumberFormatter(places: 3);', builds: 0, gaps: 0, declarations: 0),
+        (
+          name: 'the constructor declaration',
+          src: 'FormNumberFormatter({required this.places, this.maxLength = 13, this.keepsMarks = false});',
+          builds: 0,
+          gaps: 0,
+          declarations: 1,
+        ),
+        (name: 'a declaration that starts with this.', src: 'FormNumberFormatter(this.places);', builds: 0, gaps: 0, declarations: 1),
+        (name: 'a declaration with this. inside its braces', src: 'FormNumberFormatter(int a, {int b = 0, this.places = 3});', builds: 0, gaps: 0, declarations: 1),
+        (name: 'a declaration with super.', src: 'FormNumberFormatter(super.key);', builds: 0, gaps: 0, declarations: 1),
+        (name: 'this. inside a nested call is a build', src: 'f = FormNumberFormatter(places: _p(this.places));', builds: 1, gaps: 1, declarations: 0),
+        (name: "this. inside a string is a build", src: "f = FormNumberFormatter(places: 3, hint: 'a, this.x');", builds: 1, gaps: 1, declarations: 0),
+      ];
+      final List<String> wrong = <String>[];
+      for (final ({String name, String src, int builds, int gaps, int declarations}) cell in cells) {
+        final ({List<_Build> builds, int declarations}) got = _formatterBuilds('x.dart', cell.src);
+        final int gaps = got.builds.where((_Build b) => b.gap != null).length;
+        if (got.builds.length != cell.builds || gaps != cell.gaps || got.declarations != cell.declarations) {
+          wrong.add('${cell.name}: builds ${got.builds.length} (want ${cell.builds}), gaps $gaps (want ${cell.gaps}), '
+              'declarations ${got.declarations} (want ${cell.declarations})');
+        }
+      }
+      expect(wrong, isEmpty, reason: '\n${wrong.join('\n')}\n');
+      expect(cells, hasLength(31));
+      // A gap names its file and line, and the fix.
+      final _Build third = _formatterBuilds('x.dart', 'a;\nb;\nf = FormNumberFormatter(places: 3);').builds.single;
+      expect(third.where, 'x.dart:3');
+      expect(third.gap, allOf(startsWith('x.dart:3: FormNumberFormatter(places: 3) builds the box without'), contains('Add `keepsMarks: true`')));
+    });
+
+    test('every FormNumberFormatter in lib is built with `keepsMarks: true`, in the files written out here (5 today), and its own file declares it once and builds none', () {
+      final Map<String, String> lib = _lib();
+      final Map<String, int> perFile = <String, int>{};
+      final Map<String, int> declarations = <String, int>{};
+      final List<String> gaps = <String>[];
+      for (final MapEntry<String, String> f in lib.entries) {
+        if (!f.value.contains('FormNumberFormatter')) continue;
+        final ({List<_Build> builds, int declarations}) got = _formatterBuilds(f.key, f.value);
+        if (got.builds.isNotEmpty) perFile[f.key] = got.builds.length;
+        if (got.declarations > 0) declarations[f.key] = got.declarations;
+        gaps.addAll(<String>[
+          for (final _Build b in got.builds)
+            if (b.gap != null) b.gap!
+        ]);
+      }
+      expect(gaps, isEmpty, reason: '\n${gaps.join('\n')}\n');
+      expect(perFile, _formatterBuildsToday,
+          reason: 'each file whose boxes build a FormNumberFormatter, and how many: a new box adds itself to _formatterBuildsToday (with keepsMarks: true), a box '
+              'taken out takes itself out. A scan that finds none is green for the wrong reason.');
+      expect(perFile.values.fold<int>(0, (int a, int b) => a + b), 5);
+      expect(declarations, <String, int>{_formatterFile: 1}, reason: 'the constructor is declared once, in its own file, and read as a declaration, not a build');
+    });
+
+    test('the CONVERTERS row builds it the way the boxes do: it keeps a mark it cannot read, which the default mode refuses', () {
+      final _Converter row = _converterTable['FormNumberFormatter']!;
+      final String typed = '${arabicIndic('4')}،${arabicIndic('5')}';
+      for (final TextInputFormatter Function() build in <TextInputFormatter Function()>[row.build, row.buildFraction ?? row.build]) {
+        expect(_typed(build(), typed).text, '4،5', reason: 'the box keeps «،» as typed (the digits turned to 0-9), and the reader names it');
+      }
+      expect(_typed(FormNumberFormatter(places: 3, maxLength: 15), typed).text, '', reason: 'the default mode refuses it at the key: the control that shows the line above reads the mode');
     });
   });
 }
