@@ -988,7 +988,8 @@ void main() {
           await typeAt(tester, before, 150, 'ت' * 20);
           expect(held(tester), before, reason: 'a longer text pasted into a full reason took its end off');
           // A text typed OVER the whole field (select all, then paste) replaces what was there, so the shared stop gives that room back and keeps the first 300 code points of the new text
-          // (the private stop this replaced refused it and left the old text: that case is the only one where the two differ, and it is not a letter pushed out of a reason being edited).
+          // (the private stop this replaced refused it and left the old text: that case is one of the two where they differ here, and it is not a letter pushed out of a reason being edited; the other, a paste at the caret into a reason
+          // with room, which the old stop cut at the tail, is pinned by the removal box's «(paste)» test).
           await type(tester, 'ت' * 320);
           expect(held(tester), 'ت' * 300, reason: 'a text pasted over the whole reason is cut at 300 code points');
         });
