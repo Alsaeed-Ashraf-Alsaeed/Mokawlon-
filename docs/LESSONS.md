@@ -4625,3 +4625,23 @@ Goods' `listingAnswerProblem` now calls the shared `specAnswerProblem` for the n
 8. **A count of killers is a count over the files run: say which set.** In the builder's 20-file round M5 (a text question through `_keptAnswer`) and M8 (the number formatter on every kind: «نص حر» typed into a text question is refused and the box ends « » with no answer) each had ONE killer; over the review's 58 gate files each has 4, in 4 files: `spec_whole_number_test.dart` «A TEXT QUESTION IS UNTOUCHED», `goods_part_number_test.dart` «A HELD NUMBER may be changed…», `goods_b5_fix_form_test.dart` F3 and `listing_form_modes_test.dart` «SIX PERIOD CHIPS». So the text question does not ride on one test, and «one killer» written from a narrow round would have asked for a row nobody needs.
 
 9. **A wait loop that names its own process matches itself (held in memory since 3 Oct, `a-pattern-copied-is-not-a-pattern-described.md`; it bit again).** `until ! pgrep -f run_mutants` run inside a shell whose command line names the runner hung twice, and made the runner itself report «another runner is running». Save the pid of what you start and wait on `kill -0 <pid>`; the runner's own check filters to python processes only.
+
+## 2026-12-06 — a box that counted in letters and a cut that counted in UTF-16 are two different faults, a private stop swapped for the shared one is not a rename, and a counter makes a card taller than a test's face (pathwalk pwR5-CPM: the six moderator queues' notes)
+
+1. **A note has THREE places that count, and each can use a different unit.** The box (a text field's `maxLength`: what a reader sees as one letter), the client's cut
+   (`cutText`: UTF-16 units, an emoji is two) and the route (Ajv `maxLength`: code points). Fixing the box alone left the cut behind it: 300 emoji typed in a box that now accepted them
+   went out as 150 (goods IN-2 found it, this batch did the other six). Grep every `cutText(` that sits behind a box before calling a box fixed, and give each client one body test:
+   five spaces, the cap in emoji, one more, expect exactly the cap in the body (the six were red at 150, 500, 150, 150, 250, 250).
+2. **A private stop swapped for the shared one is a behaviour change, not a rename.** A5's `_ReasonLimit` cut the END of the whole new text (a paste at the caret ate the text after it)
+   and refused any text typed over a full box; the shared `CodePointLimit` judges the edit by the old selection, so it keeps the text on both sides of a paste and gives back the room of a
+   replaced selection. `tester.enterText` sends the whole new text with the caret at its end, and the stop reads it against the old selection: an append when the new text extends the old one, a whole
+   replacement when the two share nothing (A5's case), never a paste at the caret: the old test that called it «a paste over a full box is refused»
+   pinned the private class's quirk. Make the paste a keyboard edit at the caret (`updateEditingValue` with the old selection set) when the case is a paste, and say which case changed.
+3. **A literal that differs from its client's constant may be a decision, not a slip.** The verification refusal box said `maxLength: 300` where its route and its cut take 500
+   (`VerificationQueueApi.noteMax`); the site's `VERIFICATION_NOTE_MAX` comment says «the app's field stops at 300, and so does this one (the parity sweep of 9 Nov)». Before replacing a
+   literal by a constant, grep the sentence on the other stack. This batch followed the lead's «a literal becomes the client's constant» (the box is 500 now) and wrote the site's half
+   (constant 300 to 500, two site pins that read the removed Dart line) in the CATCH-UP draft.
+4. **A counter in a card that had none moves everything under it, and a test that reaches for the second card by index can lose it.** The complaint note box hid its counter
+   (`counterText: ''`); with a counter, each card is one row taller and `find.byType(TextField, skipOffstage: false).at(1)` threw `No element` (the second card fell out of the list's
+   cache), and the list's end «إعادة المحاولة» was not built. Three tests that are about drafts and a retry, not layout, ask for a taller face (`pump(..., size:)`); the layout is the
+   render's to judge, not those tests'.
