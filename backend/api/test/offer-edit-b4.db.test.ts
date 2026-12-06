@@ -135,6 +135,27 @@ async function agreedMismatch(req: string): Promise<string> {
   return q;
 }
 
+/**
+ * LINE-AMOUNTS-PIN: an AGREED offer priced in PARTS whose lines do not add up (agreed at 100; the lines are 70 + 50 = 120), no milestones: the one re-split's lines list is what mends it.
+ * Written as the loader writes an accepted counter, so the amounts are what the door reads and the only thing a re-split can be refused for is what it is sent.
+ */
+async function agreedPartsMismatch(req: string): Promise<string> {
+  const q = await quote(req, contractor, 100);
+  await owner!.query("UPDATE applications SET price_mode = 'parts' WHERE id = $1", [q]);
+  await etl("INSERT INTO quote_price_lines (application_id, ordinal, label, amount) VALUES ($1, 1, 'مصنعية', 70), ($1, 2, 'مواد', 50)", [q]);
+  await etl(`INSERT INTO negotiation_rounds (application_id, ordinal, by_id, by_role, kind, price, duration_days, note)
+             VALUES ($1, 1, $2, 'customer', 'counter', 100, 0, 'ميزانيتي'), ($1, 2, $3, 'contractor', 'accepted', 100, 0, '')`, [q, customer.id, contractor.id]);
+  await etl("UPDATE applications SET negotiation = 'agreed' WHERE id = $1", [q]);
+  return q;
+}
+/** The column's own digits as TEXT (never through a JS number that could hide a rounding), and everything a refused re-split could have moved. */
+const linesText = async (q: string) => (await owner!.query(
+  'SELECT ordinal::int AS ordinal, amount::text AS amount FROM quote_price_lines WHERE application_id = $1 ORDER BY ordinal', [q])).rows;
+const resplitStanding = async (q: string) => ({
+  lines: await linesText(q), price: String((await owner!.query('SELECT price::text AS p FROM applications WHERE id = $1', [q])).rows[0].p),
+  steps: await changesRows(q), notices: Number((await owner!.query('SELECT count(*) AS n FROM notifications WHERE application_id = $1', [q])).rows[0].n),
+  stages: await stagesOf(q) });
+
 describe('«حدد السعر» — POST /requests/:id/applications/me/price (0513)', () => {
   test('API-PS: a priceless offer with no period takes both in one call; the answer is the offer\'s id and its steps; the dates are days, never instants; once', async (t) => {
     if (needDb(t)) return; const app = serve();
@@ -349,6 +370,8 @@ describe('«تحديث التفاصيل» — PATCH /requests/:id/applications/m
 
 describe('the one re-split of an agreed offer — POST /requests/:id/applications/me/amounts (0513)', () => {
   const FIX = [{ stageKey: 's1', amount: 70000 }, { stageKey: 's2', amount: 60000 }, { stageKey: 's3', amount: 50000 }];
+  // The field is what quoteRefusal answers a `line_amount` with (`priceLines`), as D13's own refusal of a part is named; the rounds route says `lineAmounts` for the same name.
+  const LINE_AMOUNT_RESPLIT = { status: 422, code: 'line_amount', field: 'priceLines' };
   test('API-RESPLIT: an agreed offer whose milestones do not add up takes new amounts once; the answer is its steps; the sums that are still wrong are named with this door\'s own field', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
@@ -374,6 +397,61 @@ describe('the one re-split of an agreed offer — POST /requests/:id/application
       // The customer is told, with the offer's id.
       const inbox = (await app.inject({ method: 'GET', url: '/api/v1/notifications?limit=50', headers: customer.headers })).json().items as { title: string; applicationId: string | null }[];
       assert.ok(inbox.some((x) => x.title === 'تم تحديث مبالغ العرض' && x.applicationId === q));
+    } finally { await app.close(); }
+  });
+
+  // LINE-AMOUNTS-PIN (offrw MONEY B5). The re-split's lines list takes what the route's schema takes (`exclusiveMinimum: 0`), and a part under half a halala rounds to NOTHING in
+  // the column (numeric(12,2), CHECK > 0), a 500 if the door did not refuse first. quote_amounts_resplit (0521, line 1887 `round(amount, 2) <= 0`, raised at 1888 as CONSTRAINT
+  // `line_amount`) refuses it after the door has checked the offer is agreed, not re-split yet, and its sums do not add up (so none of those is what refuses these rows), and
+  // BEFORE the lists' places are compared with the offer's and before anything is written. Core maps the name to the `line_amount` outcome; the route answers 422.
+  const SUB_HALALA: ReadonlyArray<readonly [number, number]> = [[0.004, 99.996], [0.0049, 99.9951], [1e-7, 99.9999999]];
+  test('API-RESPLIT-HALALA (LINE-AMOUNTS-PIN): a part under half a halala (0.004, 0.0049, 1e-7), in either place, is 422 line_amount and writes nothing; the same body with the part at 0.01 is 200 and the one re-split is spent only then', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const req = await project(); const q = await agreedPartsMismatch(req);
+      const before_ = await resplitStanding(q);
+      assert.deepEqual([before_.lines, before_.price, before_.steps.length, before_.notices], [[{ ordinal: 1, amount: '70.00' }, { ordinal: 2, amount: '50.00' }], '100.00', 0, 0], 'the fixture: agreed at 100.00, lines 70.00 + 50.00, no step, no notice');
+      // Every body is otherwise whole: the offer's own contractor, an agreed offer not re-split, lines that do not add up to the agreed price (so a re-split is owed), both
+      // places named, and the two parts adding up to the agreed price (100). The ONLY thing wrong is the amount; the control sends the same body with that part at 0.01.
+      for (const [small, rest] of SUB_HALALA) {
+        for (const [what, parts] of [['first', [{ ordinal: 1, amount: small }, { ordinal: 2, amount: rest }]], ['second', [{ ordinal: 1, amount: rest }, { ordinal: 2, amount: small }]]] as const) {
+          const res = await amounts(app, contractor, req, { lineAmounts: parts });
+          assert.deepEqual(refusal(res), LINE_AMOUNT_RESPLIT, `${small} as the ${what} part: ${res.body}`);
+          assert.deepEqual(await resplitStanding(q), before_, `${small} as the ${what} part: the refused re-split moved a part, the price, a step or a notice`);
+        }
+      }
+      const ok = await amounts(app, contractor, req, { lineAmounts: [{ ordinal: 1, amount: 0.01 }, { ordinal: 2, amount: 99.99 }] });
+      assert.equal(ok.statusCode, 200, `the control, the same body with the part at 0.01: ${ok.body}`);
+      assert.deepEqual(ok.json().changes.map((c: { kind: string; changed: string[] }) => [c.kind, c.changed]), [['resplit', ['lines']]]);
+      const after_ = await resplitStanding(q);
+      assert.deepEqual(after_.lines, [{ ordinal: 1, amount: '0.01' }, { ordinal: 2, amount: '99.99' }]);
+      assert.deepEqual([after_.steps.length, after_.notices], [1, 1], 'the refusals spent nothing: the one re-split is the control\'s, and the customer is told once');
+    } finally { await app.close(); }
+  });
+
+  test('API-RESPLIT-HALALA (LINE-AMOUNTS-PIN): 0.01, 0.07 and 19.99 are stored EXACTLY, read back as text (0.07 and 19.99 are the two a binary float gets wrong)', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      // Each amount is sent as a JSON number (what the app sends) and its expected text is written out, never computed from the number.
+      for (const [a, b, wantA, wantB] of [[0.01, 99.99, '0.01', '99.99'], [0.07, 99.93, '0.07', '99.93'], [19.99, 80.01, '19.99', '80.01']] as const) {
+        const req = await project(); const q = await agreedPartsMismatch(req);
+        const res = await amounts(app, contractor, req, { lineAmounts: [{ ordinal: 1, amount: a }, { ordinal: 2, amount: b }] });
+        assert.equal(res.statusCode, 200, `${a} + ${b}: ${res.body}`);
+        assert.deepEqual(await linesText(q), [{ ordinal: 1, amount: wantA }, { ordinal: 2, amount: wantB }], `${a} was not stored as sent`);
+        assert.equal((await resplitStanding(q)).price, '100.00', 'the agreed price did not move');
+      }
+    } finally { await app.close(); }
+  });
+
+  test('API-RESPLIT-HALALA (LINE-AMOUNTS-PIN): a part that ROUNDS UP to one halala is not refused: 0.0099 and 0.005 are stored as 0.01 (the door rounds to the halala, it does not cut)', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      for (const [small, rest] of [[0.0099, 99.9901], [0.005, 99.99]] as const) {
+        const req = await project(); const q = await agreedPartsMismatch(req);
+        const res = await amounts(app, contractor, req, { lineAmounts: [{ ordinal: 1, amount: small }, { ordinal: 2, amount: rest }] });
+        assert.equal(res.statusCode, 200, `${small}: ${res.body}`);
+        assert.deepEqual(await linesText(q), [{ ordinal: 1, amount: '0.01' }, { ordinal: 2, amount: '99.99' }], `${small} rounds to 0.01`);
+      }
     } finally { await app.close(); }
   });
 });
