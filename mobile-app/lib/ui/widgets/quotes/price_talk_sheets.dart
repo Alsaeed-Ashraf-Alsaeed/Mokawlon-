@@ -39,7 +39,7 @@ import '../../../data/text_cut.dart' show codePointCount;
 import '../../../logic/users_cubit/user_cubit.dart';
 import '../../../styles/my_style.dart';
 import '../home/profile_section.dart';
-import '../project_plan/plan_widgets.dart' show formatAmount, formatRiyals;
+import '../../../data/money_format.dart' show formatAmount, formatRiyals;
 import 'offer_door_run.dart';
 import 'offer_standing.dart';
 import 'quote_form.dart'

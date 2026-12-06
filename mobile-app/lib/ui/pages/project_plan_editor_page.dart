@@ -10,7 +10,7 @@ import '../../styles/app_theme.dart';
 import '../../styles/motion.dart';
 import '../widgets/home/animations.dart';
 import '../widgets/latin_digits_formatter.dart';
-import '../widgets/project_plan/plan_widgets.dart';
+import '../../data/money_format.dart';
 
 /// Where the customer writes down what the stages are and what each is worth.
 ///

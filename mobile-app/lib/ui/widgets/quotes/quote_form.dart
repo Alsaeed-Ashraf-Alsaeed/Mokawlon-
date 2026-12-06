@@ -31,7 +31,7 @@ import '../home/home_dialogs.dart' show showConfirmDialog;
 import '../number_box_fit.dart'
     show NumberBoxFit, kNumberBoxCaret, numberBoxFloor, numberBoxInputStyle, numberBoxTextWidth, widestLegalNumberText, widestOfItsShape;
 import '../project_card.dart' show projectPriceSentence, projectStartWindow;
-import '../project_plan/plan_widgets.dart';
+import '../../../data/money_format.dart';
 import '../request/budget_chip.dart' show BudgetVerdictPill, BudgetVerdictWords, budgetVerdictOf;
 import 'offer_door_run.dart';
 import 'quote_message_limit.dart';

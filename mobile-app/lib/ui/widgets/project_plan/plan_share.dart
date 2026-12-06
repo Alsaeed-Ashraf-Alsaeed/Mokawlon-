@@ -8,7 +8,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../data/models/project_plan_model.dart';
 import '../../../shared.dart';
 import '../../../styles/app_theme.dart';
-import 'plan_widgets.dart';
+import '../../../data/money_format.dart';
 
 /// Renders an agreed payment plan as plain text.
 ///

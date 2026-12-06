@@ -19,6 +19,7 @@ import '../widgets/home/animations.dart';
 import '../widgets/project_plan/add_work_dialog.dart';
 import '../widgets/project_plan/plan_share.dart';
 import '../../logic/users_cubit/user_cubit.dart';
+import '../../data/money_format.dart';
 import '../widgets/project_plan/plan_widgets.dart';
 import '../widgets/reads_again_when_shown.dart';
 import '../widgets/request/site_photos.dart';

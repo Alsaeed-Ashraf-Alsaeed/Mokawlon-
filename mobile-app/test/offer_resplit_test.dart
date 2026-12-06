@@ -16,7 +16,7 @@ import 'package:real_state/data/api/quote_failure.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/data/nafath/nafath_gate.dart';
-import 'package:real_state/ui/widgets/project_plan/plan_widgets.dart' show formatRiyals;
+import 'package:real_state/data/money_format.dart' show formatRiyals;
 import 'package:real_state/ui/widgets/quotes/offer_actions_lock.dart';
 import 'package:real_state/ui/widgets/quotes/offer_door_run.dart';
 import 'package:real_state/ui/widgets/quotes/price_talk_sheets.dart';

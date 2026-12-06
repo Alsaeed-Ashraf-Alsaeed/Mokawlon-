@@ -8,31 +8,10 @@ import '../../../data/api/plan_store.dart' show RatingSend;
 import '../../../data/api/signed_reads.dart';
 import '../../../data/models/project_plan_model.dart';
 import '../../../data/models/rate__model.dart';
+import '../../../data/money_format.dart';
 import '../../../styles/app_theme.dart';
 import '../request/site_photos.dart';
 import '../reviews/review_widgets.dart';
-
-/// Groups an integer amount into thousands: `12000` -> `'12,000'`.
-///
-/// Hand-rolled rather than `NumberFormat`: `intl` is only a transitive
-/// dependency here (it is not in `pubspec.yaml`), and importing a package the
-/// project does not declare is how a build breaks the first time the dependency
-/// tree shifts underneath it.
-String formatAmount(num amount) {
-  final int rounded = amount.round();
-  final String digits = rounded.abs().toString();
-
-  final StringBuffer buffer = StringBuffer();
-  for (int i = 0; i < digits.length; i++) {
-    if (i > 0 && (digits.length - i) % 3 == 0) buffer.write(',');
-    buffer.write(digits[i]);
-  }
-
-  return rounded < 0 ? '-${buffer.toString()}' : buffer.toString();
-}
-
-/// `'12,000 ريال'`.
-String formatRiyals(num amount) => '${formatAmount(amount)} ريال';
 
 /// Foreground colour standing for one stage status.
 ///
