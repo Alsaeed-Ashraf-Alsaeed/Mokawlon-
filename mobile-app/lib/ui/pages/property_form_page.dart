@@ -14,6 +14,7 @@ import '../../data.dart';
 import '../../data/arabic_text.dart' show toLatinDigits;
 import '../../data/form_number_text.dart';
 import '../../data/places.dart' show Districts;
+import '../../data/text_cut.dart' show codePointCount;
 import '../../data/api/api_messages.dart';
 import '../../data/api/photo_uploads.dart';
 import '../../data/models/company_model.dart';
@@ -44,17 +45,24 @@ import '../widgets/nafath/nafath_verify_sheet.dart';
 import '../widgets/reads_again_when_shown.dart';
 import '../widgets/rega/fal_check_card.dart';
 import '../widgets/request/site_photos.dart';
+import '../widgets/reviews/review_words_limit.dart' show CodePointCounter, CodePointLimit;
 
 /// Field ceilings, mirroring the API's draft schema (property-routes.ts) and
 /// `PROPERTY_LIMITS` in `webapp/src/lib/models/property.ts`.
 /// ALL THREE MUST STAY IN SYNC — a form that accepts more than the API does
 /// produces a publish that fails at the last step with nothing useful to say.
+///
+/// Every number here is a count of CODE POINTS, which is what the server counts (`title` 5 to 80, `description` to 2000, the three licence numbers to 40 and
+/// `rightsNotes` to 500: Ajv `minLength`/`maxLength` in property-routes.ts, `length()` in the table's CHECKs, 0080_properties.sql). The boxes carry a [CodePointLimit], and the
+/// description and the rights notes a [CodePointCounter], never a text field's own `maxLength`: it counts what a reader sees as one letter, so 80 letters typed with their
+/// fatha (160 code points) passed the field and were refused by the server at the send. The step's two minimums count the trimmed text the same way.
 class _Limits {
   _Limits._();
 
   static const int title = 80;
   static const int titleMin = 5;
   static const int description = 2000;
+  static const int descriptionMin = 20;
   static const int licence = 40;
   static const int rightsNotes = 500;
 }
@@ -770,11 +778,12 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
         return null;
       case 4:
         final String title = _title.text.trim();
-        if (title.length < _Limits.titleMin) {
+        // In CODE POINTS of the trimmed text, which is what the server counts and what is sent: 4 emoji are 8 UTF-16 units and 4 code points.
+        if (codePointCount(title) < _Limits.titleMin) {
           return 'اكتب عنوانًا واضحًا للإعلان — ${_Limits.titleMin} أحرف على الأقل';
         }
-        if (_description.text.trim().length < 20) {
-          return 'اكتب وصفًا للعقار — 20 حرفًا على الأقل';
+        if (codePointCount(_description.text.trim()) < _Limits.descriptionMin) {
+          return 'اكتب وصفًا للعقار — ${_Limits.descriptionMin} حرفًا على الأقل';
         }
         // In the order the step draws them: the words, then «صفة المعلن», then the licences.
         if (_role == null) return PropertyFormPageRole.missing;
@@ -1623,7 +1632,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
         key: const ValueKey<String>('propertyTitleField'),
         width: double.infinity,
         height: 56.h,
-        maxLength: _Limits.title,
+        inputFormatters: const <TextInputFormatter>[CodePointLimit(_Limits.title)],
         controller: _title,
         enabled: !_busy,
         hint: 'مثال: شقة 3 غرف حي النرجس — دور أول مع مصعد',
@@ -1633,12 +1642,14 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
       SizedBox(height: 14.h),
       _label('وصف العقار', 'حالة العقار، أهم ما يميزه، وما حوله من خدمات'),
       SizedBox(height: 8.h),
+      // The counter is the field's own counter slot (under the border, hugging the box as Flutter's own did) and reads CODE POINTS (the server's unit).
       CustomField(
         key: const ValueKey<String>('propertyDescriptionField'),
         width: double.infinity,
         height: 130.h,
         maxLines: 6,
-        maxLength: _Limits.description,
+        inputFormatters: const <TextInputFormatter>[CodePointLimit(_Limits.description)],
+        counter: CodePointCounter(controller: _description, max: _Limits.description),
         controller: _description,
         enabled: !_busy,
         hint: 'اشرح حالة العقار وما يميزه وما حوله من خدمات…',
@@ -1673,11 +1684,10 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
           key: const ValueKey<String>('adLicenceField'),
           width: double.infinity,
           height: 52.h,
-          maxLength: _Limits.licence,
           controller: _adLicense,
           enabled: !_busy,
-          // The digits of every script as 0-9, as they are typed: the check at REGA and the send carry 0-9.
-          inputFormatters: const <TextInputFormatter>[LatinDigitsFormatter()],
+          // The digits of every script as 0-9, as they are typed (the check at REGA and the send carry 0-9), and then the limit in code points.
+          inputFormatters: const <TextInputFormatter>[LatinDigitsFormatter(), CodePointLimit(_Limits.licence)],
           textDirection: TextDirection.ltr,
           textAlign: TextAlign.left,
           hint: 'مثال: 7200012345',
@@ -1707,10 +1717,9 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
           key: const ValueKey<String>('falLicenceField'),
           width: double.infinity,
           height: 52.h,
-          maxLength: _Limits.licence,
           controller: _falLicense,
           enabled: !_busy,
-          inputFormatters: const <TextInputFormatter>[LatinDigitsFormatter()],
+          inputFormatters: const <TextInputFormatter>[LatinDigitsFormatter(), CodePointLimit(_Limits.licence)],
           textDirection: TextDirection.ltr,
           textAlign: TextAlign.left,
           hint: 'مثال: 1100012345',
@@ -1725,10 +1734,9 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
           key: const ValueKey<String>('extraLicenceField'),
           width: double.infinity,
           height: 52.h,
-          maxLength: _Limits.licence,
           controller: _extraLicense,
           enabled: !_busy,
-          inputFormatters: const <TextInputFormatter>[LatinDigitsFormatter()],
+          inputFormatters: const <TextInputFormatter>[LatinDigitsFormatter(), CodePointLimit(_Limits.licence)],
           textDirection: TextDirection.ltr,
           textAlign: TextAlign.left,
           hint: 'رقم الترخيص',
@@ -1763,7 +1771,8 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
           width: double.infinity,
           height: 90.h,
           maxLines: 4,
-          maxLength: _Limits.rightsNotes,
+          inputFormatters: const <TextInputFormatter>[CodePointLimit(_Limits.rightsNotes)],
+          counter: CodePointCounter(controller: _rightsNotes, max: _Limits.rightsNotes),
           controller: _rightsNotes,
           enabled: !_busy,
           hint: 'مثال: رهن لصالح بنك، دعوى قائمة، حق انتفاع…',
