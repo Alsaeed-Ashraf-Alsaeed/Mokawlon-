@@ -124,7 +124,7 @@ void main() {
     await pump(tester);
     expect(deals.loads, 1, reason: 'one read of the thread\'s deal on open');
     expect(find.byKey(const ValueKey<String>('dealBand-propose')), findsOneWidget);
-    expect(find.text('اتفقت مع سلطان؟'), findsOneWidget);
+    expect(find.text('اتفقت مع \u2068سلطان\u2069؟'), findsOneWidget);
     final double header = tester.getBottomLeft(find.byType(AppBar)).dy;
     final double strip = tester.getTopLeft(_strip).dy;
     final double composer = tester.getTopLeft(find.byType(TextField)).dy;

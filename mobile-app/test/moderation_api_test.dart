@@ -271,7 +271,7 @@ void main() {
       await tester.tap(find.text('إرسال البلاغ'));
       await tester.pumpAndSettle();
       expect(filer.filed, <String>['offer||$_a|$_quote']);
-      expect(find.text('حظر $_name'), findsOneWidget, reason: 'blocking is offered after a report, never forced');
+      expect(find.text('حظر \u2068$_name\u2069'), findsOneWidget, reason: 'blocking is offered after a report, never forced');
       await tester.tap(find.text('حظر'));
       await tester.pumpAndSettle();
       expect(server.calls, <String>['PUT $_a']);
@@ -349,7 +349,7 @@ void main() {
       await tester.tap(find.text('إرسال البلاغ'));
       await tester.pumpAndSettle();
       expect(filer.filed, <String>['offer||$_a|$_quote']);
-      expect(find.text('حظر $_name'), findsNothing, reason: 'no block offered after a guest\'s report');
+      expect(find.text('حظر \u2068$_name\u2069'), findsNothing, reason: 'no block offered after a guest\'s report');
       expect(server.calls, isEmpty);
       await _settle(tester);
     });
@@ -365,7 +365,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(kApiMessages['rate_limited']!), findsOneWidget);
       expect(find.text('إرسال البلاغ'), findsOneWidget, reason: 'a report that says «تم الإرسال» while nothing was filed');
-      expect(find.text('حظر $_name'), findsNothing);
+      expect(find.text('حظر \u2068$_name\u2069'), findsNothing);
     });
 
     testWidgets("THE CHAT's report names the other party by account, the room as its content, as the site's does — and no phone", (WidgetTester tester) async {

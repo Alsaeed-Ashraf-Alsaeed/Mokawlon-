@@ -48,6 +48,9 @@ const String _chat = '01a0c1d2-0000-7000-8000-0000000000c1';
 const String _otherChat = '01a0c1d2-0000-7000-8000-0000000000c2';
 const String _name = 'سلطان';
 
+/// [_name] as the room's sentences say it: ONE isolate (pathwalk NAME-ISO), spelled, never built with the helper.
+const String _said = '\u2068سلطان\u2069';
+
 class _Live implements ChatStore {
   final StreamController<List<ChatMessageModel>> live = StreamController<List<ChatMessageModel>>.broadcast();
 
@@ -205,7 +208,7 @@ void main() {
         server.thread = ThreadDeal(deal: _deal(thing, DealPhase.proposed, DealSide.owner));
         await pump(tester);
         expect(_band('waiting'), findsOneWidget, reason: 'CONTROL: waiting on the buyer');
-        expect(find.text(dealWaitingText(_name, title, thing: thing)), findsOneWidget);
+        expect(find.text(dealWaitingText(_said, title, thing: thing)), findsOneWidget);
         final State<StatefulWidget> before = tester.state(find.byType(ChatRoomPage));
 
         // The buyer answers «لا»: the server's deal moves, and tells the conversation on its stream.
@@ -215,7 +218,7 @@ void main() {
 
         expect(_band('waiting'), findsNothing, reason: 'the room still waits on a buyer who answered');
         expect(_band('declined'), findsOneWidget);
-        expect(find.text(dealDeclinedOwner(_name, title, thing: thing)), findsOneWidget);
+        expect(find.text(dealDeclinedOwner(_said, title, thing: thing)), findsOneWidget);
         expect(identical(tester.state(find.byType(ChatRoomPage)), before), isTrue, reason: 'the page was left and opened again');
       });
 
@@ -226,12 +229,12 @@ void main() {
         ChatNudge.moved(_chat);
         await _frames(tester);
         expect(_band('confirmed'), findsOneWidget);
-        expect(find.text(dealConfirmedOwner(_name, title)), findsOneWidget);
+        expect(find.text(dealConfirmedOwner(_said, title)), findsOneWidget);
         // The buyer rates: the rating moves the strip too (its wake is the rating's trigger, 0520).
         server.thread = ThreadDeal(deal: _deal(thing, DealPhase.confirmed, DealSide.owner, review: const DealReview(id: 'r-1', rate: 4, body: 'تعامل جيد')));
         ChatNudge.moved(_chat);
         await _frames(tester);
-        expect(find.text(dealRatedMe(_name)), findsOneWidget, reason: 'the rating did not reach the open room');
+        expect(find.text(dealRatedMe(_said)), findsOneWidget, reason: 'the rating did not reach the open room');
       });
 
       testWidgets('THE BUYER\'S OPEN ROOM: a proposal reaches it, and the publisher taking it back removes the question', (WidgetTester tester) async {
@@ -389,7 +392,7 @@ void main() {
         server.thread = ThreadDeal(deal: _deal(thing, DealPhase.declined, DealSide.owner));
         ChatNudge.moved(_chat);
         await _frames(tester);
-        expect(find.text(dealDeclinedOwner(_name, title, thing: thing)), findsOneWidget, reason: 'the answer was not drawn while the publisher typed');
+        expect(find.text(dealDeclinedOwner(_said, title, thing: thing)), findsOneWidget, reason: 'the answer was not drawn while the publisher typed');
         expect(_line('dealQuietLine-declined'), findsOneWidget);
         expect(_line('dealWaitingLine'), findsNothing, reason: 'the wait is over and still said');
         expect(_band('declined'), findsNothing, reason: 'the band is not drawn over the keyboard');
@@ -407,7 +410,7 @@ void main() {
         server.thread = ThreadDeal(deal: _deal(thing, DealPhase.confirmed, DealSide.owner));
         ChatNudge.moved(_chat);
         await _frames(tester);
-        expect(find.text(dealConfirmedOwner(_name, title)), findsOneWidget);
+        expect(find.text(dealConfirmedOwner(_said, title)), findsOneWidget);
         expect(_line('dealQuietLine-confirmed'), findsOneWidget);
         expect(_band('confirmed'), findsNothing);
         expect(find.byType(ElevatedButton), findsNothing);

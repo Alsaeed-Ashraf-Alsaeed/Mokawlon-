@@ -438,10 +438,10 @@ void main() {
     testWidgets('A PAGE THAT HAS A NAME keeps it: «حظر الاسم» and «تم حظر الاسم»', (WidgetTester tester) async {
       await menu(tester, content: const ContentRef(ContentRefKind.listing, _advert), authorName: 'مورد');
       await choose(tester, 'حظر هذا الحساب');
-      expect(find.widgetWithText(AlertDialog, 'حظر مورد'), findsOneWidget);
+      expect(find.widgetWithText(AlertDialog, 'حظر \u2068مورد\u2069'), findsOneWidget);
       await tester.tap(find.text('حظر'));
       await tester.pumpAndSettle();
-      expect(find.text('تم حظر مورد'), findsOneWidget);
+      expect(find.text('تم حظر \u2068مورد\u2069'), findsOneWidget);
       await settle(tester);
     });
 

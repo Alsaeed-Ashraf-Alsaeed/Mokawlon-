@@ -251,7 +251,7 @@ void main() {
       await pump(tester, s);
       expect(s.said, <String>[_read]);
       expect(find.text('مراجعة العقارات'), findsOneWidget);
-      expect(find.textContaining('المعلن: مالك التجربة (مالك العقار)'), findsNWidgets(2));
+      expect(find.textContaining('المعلن: \u2068مالك التجربة\u2069 (مالك العقار)'), findsNWidgets(2));
       expect(find.textContaining('رقم التواصل: \u2066$_contact\u2069'), findsOneWidget);
       expect(find.textContaining('الترخيص: 7200000001 حتى 2099-12-31'), findsOneWidget);
       expect(find.textContaining('⚠ ترخيص الإعلان منتهٍ أو غير قابل للقراءة'), findsOneWidget);

@@ -327,13 +327,13 @@ void main() {
     await tester.tap(find.byType(RatingsOverallCard));
     await tester.pumpAndSettle();
     expect(find.byType(RatingsPage), findsOneWidget);
-    expect(find.text('تقييمات سلطان'), findsOneWidget);
+    expect(find.text('تقييمات \u2068سلطان\u2069'), findsOneWidget);
     expect(find.text(kRatingsTitle), findsNothing, reason: 'a public page is not «تقييماتي»');
     expect(store.calls, contains('ratings by-review r1 all'));
     expect(find.text('عنوان p1'), findsOneWidget);
     expect(find.text('رد على التقييم'), findsNothing, reason: 'a public page offers no answer, even to an unanswered rating');
     expect(find.text('شكرًا لك'), findsOneWidget);
-    expect(find.text('رد سلطان'), findsOneWidget);
+    expect(find.text('رد \u2068سلطان\u2069'), findsOneWidget);
     expect(store.calls.where((String c) => c.startsWith('reply')), isEmpty);
   });
 

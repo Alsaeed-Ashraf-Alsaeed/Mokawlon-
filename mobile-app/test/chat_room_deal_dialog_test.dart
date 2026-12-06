@@ -178,7 +178,7 @@ void main() {
     server.thread = _asks('d-1');
     await pump(tester);
     expect(_dialog, findsOneWidget);
-    expect(_inDialog(dealAnswerTitle('سلطان', thing: DealThing.property)), findsOneWidget);
+    expect(_inDialog(dealAnswerTitle('\u2068سلطان\u2069', thing: DealThing.property)), findsOneWidget);
     expect(_inDialog('«$_ad»'), findsOneWidget);
     expect(_inDialog(dealYes(DealThing.property)), findsOneWidget);
     expect(_inDialog(kDealNo), findsOneWidget);

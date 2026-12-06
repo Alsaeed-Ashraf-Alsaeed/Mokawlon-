@@ -191,7 +191,7 @@ void main() {
       store.thread = ThreadDeal(candidates: <DealCandidate>[_ad(1, 'شقة للإيجار في حي الملقا')]);
       await pumpStrip(tester);
       expect(_band('propose'), findsOneWidget);
-      expect(find.text('اتفقت مع سلطان؟'), findsOneWidget);
+      expect(find.text('اتفقت مع \u2068سلطان\u2069؟'), findsOneWidget);
       expect(find.text('«شقة للإيجار في حي الملقا»'), findsOneWidget);
       expect(find.text('تأكيد أخذ العقار يتيح له تقييمك، وتقييمك يظهر للجميع فيزيد ثقتهم بك'), findsOneWidget);
       expect(find.text('تم الاتفاق'), findsOneWidget);
@@ -204,7 +204,7 @@ void main() {
       await tester.tap(_key('dealPropose'));
       await tester.pumpAndSettle();
       expect(find.text('تأكيد أخذ العقار'), findsOneWidget, reason: 'the dialog\'s title');
-      expect(find.text('سيُغلق الإعلان، ويُطلب من سلطان تأكيد الأمر ثم تقييمك. التقييمات تظهر للآخرين على إعلاناتك وتزيد ثقة الناس بك.'), findsOneWidget);
+      expect(find.text('سيُغلق الإعلان، ويُطلب من \u2068سلطان\u2069 تأكيد الأمر ثم تقييمك. التقييمات تظهر للآخرين على إعلاناتك وتزيد ثقة الناس بك.'), findsOneWidget);
       expect(find.text('«شقة للإيجار في حي الملقا»'), findsNWidgets(2), reason: 'the ad is named in the strip and again in the dialog');
       expect(find.text('اختر الإعلان الذي اتفقتما عليه'), findsNothing, reason: 'one ad needs no choosing');
 
@@ -222,7 +222,7 @@ void main() {
       expect(store.calls, <String>['propose a-1 $_chat']);
       expect(_band('propose'), findsNothing);
       expect(_band('waiting'), findsOneWidget);
-      expect(find.text('بانتظار تأكيد سلطان لأخذ «شقة للإيجار في حي الملقا»'), findsOneWidget);
+      expect(find.text('بانتظار تأكيد \u2068سلطان\u2069 لأخذ «شقة للإيجار في حي الملقا»'), findsOneWidget);
       expect(find.text('سحب الطلب'), findsOneWidget);
     });
 
@@ -271,7 +271,7 @@ void main() {
       store.thread = ThreadDeal(deal: _deal(mine: DealSide.taker));
       await pumpStrip(tester);
       expect(_band('answer'), findsOneWidget);
-      expect(find.text('سلطان يؤكد أنك أخذت العقار. هل هذا صحيح؟'), findsOneWidget);
+      expect(find.text('\u2068سلطان\u2069 يؤكد أنك أخذت العقار. هل هذا صحيح؟'), findsOneWidget);
       expect(find.text('«شقة للإيجار في حي الملقا»'), findsOneWidget);
       expect(find.text('نعم، أخذت العقار'), findsOneWidget);
       expect(find.text('لا'), findsOneWidget);
@@ -298,12 +298,12 @@ void main() {
     testWidgets('WHAT CAME OF IT, to the publisher: the agreement closed the ad; a no is told, and the ad can be asked again', (WidgetTester tester) async {
       store.thread = ThreadDeal(deal: _deal(phase: DealPhase.confirmed));
       await pumpStrip(tester);
-      expect(find.text('تم الاتفاق مع سلطان وأُغلق الإعلان «شقة للإيجار في حي الملقا»'), findsOneWidget);
+      expect(find.text('تم الاتفاق مع \u2068سلطان\u2069 وأُغلق الإعلان «شقة للإيجار في حي الملقا»'), findsOneWidget);
 
       store.thread = ThreadDeal(deal: _deal(phase: DealPhase.declined), candidates: <DealCandidate>[_ad(1)]);
       await cubit.load();
       await tester.pumpAndSettle();
-      expect(find.text('سلطان لم يؤكد أخذ العقار «شقة للإيجار في حي الملقا»'), findsOneWidget);
+      expect(find.text('\u2068سلطان\u2069 لم يؤكد أخذ العقار «شقة للإيجار في حي الملقا»'), findsOneWidget);
       expect(_band('propose'), findsOneWidget, reason: 'a new proposal is still the publisher\'s to make (the server holds the wait)');
     });
 
@@ -322,14 +322,14 @@ void main() {
       await tester.tap(_key('dealDialogConfirm'));
       await tester.pumpAndSettle();
       expect(store.calls, <String>['propose good g-1 $_chat']);
-      expect(find.text('بانتظار تأكيد سلطان لأخذ السلعة'), findsOneWidget, reason: 'a good with no title is named by what it is');
+      expect(find.text('بانتظار تأكيد \u2068سلطان\u2069 لأخذ السلعة'), findsOneWidget, reason: 'a good with no title is named by what it is');
     });
 
     testWidgets('A GOOD, to the person named: «أخذت السلعة», «نعم، أخذت السلعة» says yes, and the confirmation names the good',
         (WidgetTester tester) async {
       store.thread = ThreadDeal(deal: _deal(ad: 'g-1', title: 'خلاطة خرسانة', mine: DealSide.taker, thing: DealThing.good));
       await pumpStrip(tester);
-      expect(find.text('سلطان يؤكد أنك أخذت السلعة. هل هذا صحيح؟'), findsOneWidget);
+      expect(find.text('\u2068سلطان\u2069 يؤكد أنك أخذت السلعة. هل هذا صحيح؟'), findsOneWidget);
       expect(find.text('نعم، أخذت السلعة'), findsOneWidget);
       expect(find.text('نعم، أخذت العقار'), findsNothing);
       store.thread = ThreadDeal(
@@ -343,7 +343,7 @@ void main() {
     testWidgets('A GOOD the person named said no to is told to its publisher in the good\'s words', (WidgetTester tester) async {
       store.thread = ThreadDeal(deal: _deal(ad: 'g-1', title: 'خلاطة خرسانة', phase: DealPhase.declined, thing: DealThing.good));
       await pumpStrip(tester);
-      expect(find.text('سلطان لم يؤكد أخذ السلعة «خلاطة خرسانة»'), findsOneWidget);
+      expect(find.text('\u2068سلطان\u2069 لم يؤكد أخذ السلعة «خلاطة خرسانة»'), findsOneWidget);
     });
 
     testWidgets('BOTH KINDS offered: the note says «تأكيد الاتفاق», the dialog\'s title follows the ad picked, and the pick is proposed',
@@ -367,12 +367,12 @@ void main() {
     testWidgets('an ad with no title is still named by what it is, never by empty guillemets', (WidgetTester tester) async {
       store.thread = ThreadDeal(deal: _deal(title: '', phase: DealPhase.confirmed));
       await pumpStrip(tester);
-      expect(find.text('تم الاتفاق مع سلطان وأُغلق الإعلان'), findsOneWidget);
+      expect(find.text('تم الاتفاق مع \u2068سلطان\u2069 وأُغلق الإعلان'), findsOneWidget);
       store.thread = ThreadDeal(deal: _deal(title: '', mine: DealSide.taker));
       await cubit.load();
       await tester.pumpAndSettle();
       expect(find.textContaining('«»'), findsNothing);
-      expect(find.text('سلطان يؤكد أنك أخذت العقار. هل هذا صحيح؟'), findsOneWidget);
+      expect(find.text('\u2068سلطان\u2069 يؤكد أنك أخذت العقار. هل هذا صحيح؟'), findsOneWidget);
     });
 
     testWidgets('a name the room does not have reads «الطرف الآخر»', (WidgetTester tester) async {
@@ -527,13 +527,13 @@ void main() {
         expect(_band('confirmed'), findsOneWidget);
         expect(find.text('أكدت أخذ العقار وأُغلق الإعلان «شقة للإيجار في حي الملقا»'), findsOneWidget);
         expect(_key('dealRatePrompt'), findsOneWidget);
-        expect(find.text('قيّم سلطان'), findsOneWidget);
+        expect(find.text('قيّم \u2068سلطان\u2069'), findsOneWidget);
         expect(find.text('تقييمك يظهر للجميع ويساعدهم على اختيار من يتعاملون معه'), findsOneWidget);
 
         await tester.tap(_key('dealRate'));
         await tester.pumpAndSettle();
         expect(_key('dealReviewSheet'), findsOneWidget);
-        expect(find.text('قيّم سلطان'), findsNWidgets(2), reason: 'the question under the header and the sheet\'s title');
+        expect(find.text('قيّم \u2068سلطان\u2069'), findsNWidgets(2), reason: 'the question under the header and the sheet\'s title');
         expect(tester.widget<ElevatedButton>(_key('dealReviewSend')).onPressed, isNull, reason: 'no star chosen yet');
         // The sheet's own words, as literals: «يُنشر تقييمك» is what S-C shows the rating as, so the note and the profile must agree.
         expect(find.text('يُنشر تقييمك ولا يمكن تعديله بعد الإرسال.'), findsOneWidget);
@@ -553,7 +553,7 @@ void main() {
         expect(find.text('شكرًا، تم تسجيل تقييمك'), findsOneWidget);
         expect(_key('dealRatePrompt'), findsNothing, reason: 'asked once: the card is gone');
         expect(_key('dealRated'), findsOneWidget);
-        expect(find.text('قيّمت سلطان'), findsOneWidget);
+        expect(find.text('قيّمت \u2068سلطان\u2069'), findsOneWidget);
         expect(find.text('4.0'), findsOneWidget, reason: 'one decimal always, as a project\'s tile writes it');
         expect(tester.widget<ReviewStars>(find.byType(ReviewStars)).rating, 4, reason: 'the stars drawn are the stars given');
         expect(find.text('تعامل راقٍ والتزام بالموعد'), findsOneWidget);
@@ -620,8 +620,8 @@ void main() {
         store.thread = ThreadDeal(
             deal: _deal(phase: DealPhase.confirmed, review: const DealReview(id: 'r-1', rate: 4.5, body: 'تعامل راقٍ والتزام بالموعد')));
         await pumpStrip(tester);
-        expect(find.text('تم الاتفاق مع سلطان وأُغلق الإعلان «شقة للإيجار في حي الملقا»'), findsOneWidget);
-        expect(find.text('سلطان قيّمك'), findsOneWidget);
+        expect(find.text('تم الاتفاق مع \u2068سلطان\u2069 وأُغلق الإعلان «شقة للإيجار في حي الملقا»'), findsOneWidget);
+        expect(find.text('\u2068سلطان\u2069 قيّمك'), findsOneWidget);
         expect(find.text('4.5'), findsOneWidget);
         expect(tester.widget<ReviewStars>(find.byType(ReviewStars)).rating, 4.5, reason: 'the stars drawn are the stars given, a half included');
         expect(find.text('تعامل راقٍ والتزام بالموعد'), findsOneWidget);
@@ -632,7 +632,7 @@ void main() {
       testWidgets('a rating with no words draws no empty line; a confirmed deal with neither is just the line it was', (WidgetTester tester) async {
         store.thread = ThreadDeal(deal: _deal(phase: DealPhase.confirmed, review: const DealReview(id: 'r-1', rate: 5, body: '')));
         await pumpStrip(tester);
-        expect(find.text('سلطان قيّمك'), findsOneWidget);
+        expect(find.text('\u2068سلطان\u2069 قيّمك'), findsOneWidget);
         expect(find.text('5.0'), findsOneWidget);
         expect(find.text(''), findsNothing, reason: 'no words, no empty line');
         store.thread = ThreadDeal(deal: _deal(phase: DealPhase.confirmed));
@@ -749,17 +749,17 @@ void main() {
       const String villa = 'فيلا في النرجس';
       // [what the thread holds, the line drawn, the ad's name that must NOT be drawn (or '')].
       final List<(ThreadDeal, String, String)> cases = <(ThreadDeal, String, String)>[
-        (ThreadDeal(deal: _deal(mine: DealSide.taker)), 'سلطان يؤكد أنك أخذت العقار. هل هذا صحيح؟', '«شقة للإيجار في حي الملقا»'),
-        (ThreadDeal(deal: _deal()), 'بانتظار تأكيد سلطان لأخذ العقار', ''),
-        (ThreadDeal(deal: _deal(phase: DealPhase.confirmed)), 'تم الاتفاق مع سلطان وأُغلق الإعلان', ''),
+        (ThreadDeal(deal: _deal(mine: DealSide.taker)), '\u2068سلطان\u2069 يؤكد أنك أخذت العقار. هل هذا صحيح؟', '«شقة للإيجار في حي الملقا»'),
+        (ThreadDeal(deal: _deal()), 'بانتظار تأكيد \u2068سلطان\u2069 لأخذ العقار', ''),
+        (ThreadDeal(deal: _deal(phase: DealPhase.confirmed)), 'تم الاتفاق مع \u2068سلطان\u2069 وأُغلق الإعلان', ''),
         (ThreadDeal(deal: _deal(phase: DealPhase.confirmed, mine: DealSide.taker)), 'أكدت أخذ العقار وأُغلق الإعلان', ''),
-        (ThreadDeal(deal: _deal(phase: DealPhase.declined)), 'سلطان لم يؤكد أخذ العقار', ''),
-        (ThreadDeal(candidates: <DealCandidate>[_ad(1, 'شقة للإيجار في حي الملقا')]), 'اتفقت مع سلطان؟', '«شقة للإيجار في حي الملقا»'),
+        (ThreadDeal(deal: _deal(phase: DealPhase.declined)), '\u2068سلطان\u2069 لم يؤكد أخذ العقار', ''),
+        (ThreadDeal(candidates: <DealCandidate>[_ad(1, 'شقة للإيجار في حي الملقا')]), 'اتفقت مع \u2068سلطان\u2069؟', '«شقة للإيجار في حي الملقا»'),
         // Another advert than the header's: named, as without a header.
         (ThreadDeal(deal: _deal(ad: 'a-9', title: villa, mine: DealSide.taker)), '«$villa»', ''),
-        (ThreadDeal(deal: _deal(ad: 'a-9', title: villa)), 'بانتظار تأكيد سلطان لأخذ «$villa»', ''),
-        (ThreadDeal(deal: _deal(ad: 'a-9', title: villa, phase: DealPhase.confirmed)), 'تم الاتفاق مع سلطان وأُغلق الإعلان «$villa»', ''),
-        (ThreadDeal(deal: _deal(ad: 'a-9', title: villa, phase: DealPhase.declined)), 'سلطان لم يؤكد أخذ العقار «$villa»', ''),
+        (ThreadDeal(deal: _deal(ad: 'a-9', title: villa)), 'بانتظار تأكيد \u2068سلطان\u2069 لأخذ «$villa»', ''),
+        (ThreadDeal(deal: _deal(ad: 'a-9', title: villa, phase: DealPhase.confirmed)), 'تم الاتفاق مع \u2068سلطان\u2069 وأُغلق الإعلان «$villa»', ''),
+        (ThreadDeal(deal: _deal(ad: 'a-9', title: villa, phase: DealPhase.declined)), '\u2068سلطان\u2069 لم يؤكد أخذ العقار «$villa»', ''),
         (ThreadDeal(candidates: <DealCandidate>[_ad(9, villa)]), '«$villa»', ''),
       ];
       for (final (ThreadDeal thread, String drawn, String notDrawn) in cases) {

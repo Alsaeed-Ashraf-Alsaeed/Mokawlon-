@@ -76,7 +76,7 @@ final Finder _composer = find.byType(TextField);
 final Finder _waitingBand = find.byKey(const ValueKey<String>('dealBand-waiting'));
 final Finder _waitingLine = find.byKey(const ValueKey<String>('dealWaitingLine'));
 final Finder _proposeBand = find.byKey(const ValueKey<String>('dealBand-propose'));
-const String _waitingWords = 'بانتظار تأكيد سلطان لأخذ «$_title»';
+const String _waitingWords = 'بانتظار تأكيد \u2068سلطان\u2069 لأخذ «$_title»';
 
 Future<void> _frames(WidgetTester tester, [int n = 6]) async {
   for (int i = 0; i < n; i++) {

@@ -329,8 +329,8 @@ void main() {
           mine: DealSide.owner, review: const DealReview(id: 'r1', rate: 4, body: 'تعامل ممتاز')));
       await open(tester, row: _thread(closedAs: ChatThreadModel.agreed), deal: done, profile: false);
       expect(_keyed('dealBand-confirmed'), findsOneWidget);
-      expect(_in('dealBand-confirmed', 'تم الاتفاق مع سلطان وأُغلق الإعلان'), findsOneWidget);
-      expect(find.descendant(of: _keyed('dealBand-confirmed'), matching: find.text(dealRatedMe('سلطان'))), findsOneWidget);
+      expect(_in('dealBand-confirmed', 'تم الاتفاق مع \u2068سلطان\u2069 وأُغلق الإعلان'), findsOneWidget);
+      expect(find.descendant(of: _keyed('dealBand-confirmed'), matching: find.text(dealRatedMe('\u2068سلطان\u2069'))), findsOneWidget);
       expect(_keyed('chatClosedLine'), findsNothing);
       expect(_composer, findsOneWidget);
     });

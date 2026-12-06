@@ -182,7 +182,7 @@ void main() {
       expect(busy(), findsNothing, reason: 'the progress is dismissed by the answer');
       expect(dots(), findsOneWidget);
       expect(ModerationMenu.blocksOut.value, isEmpty);
-      expect(find.text('تم حظر مقاول'), findsOneWidget);
+      expect(find.text('تم حظر \u2068مقاول\u2069'), findsOneWidget);
       await settle(tester);
     });
 
@@ -228,7 +228,7 @@ void main() {
       await press(tester);
       await tester.pumpAndSettle();
       expect(server.calls, <String>['PUT $_a', 'PUT $_a'], reason: 'the second press works');
-      expect(find.text('تم حظر مقاول'), findsOneWidget);
+      expect(find.text('تم حظر \u2068مقاول\u2069'), findsOneWidget);
       await settle(tester);
     });
 
@@ -274,7 +274,7 @@ void main() {
       expect(seen, isEmpty, reason: 'the set never moved');
       expect(server.calls, isEmpty, reason: 'a guest has no server to ask');
       expect(BlockedUsers.instance.all, <String>[_a], reason: 'held here at once');
-      expect(find.text('تم حظر مقاول'), findsOneWidget);
+      expect(find.text('تم حظر \u2068مقاول\u2069'), findsOneWidget);
       expect(told[_a], 1);
       await settle(tester);
     });
@@ -289,7 +289,7 @@ void main() {
       await answer(tester, out);
       expect(server.calls, <String>['PUT $_a']);
       expect(told[_a], 1);
-      expect(find.text('تم حظر مقاول'), findsOneWidget);
+      expect(find.text('تم حظر \u2068مقاول\u2069'), findsOneWidget);
       await settle(tester);
     });
 
@@ -308,7 +308,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(server.calls, <String>['PUT $_a'], reason: 'nothing is sent twice');
       expect(told[_a], 1, reason: 'and the host is told once');
-      expect(find.text('تم حظر مقاول'), findsOneWidget, reason: 'one toast');
+      expect(find.text('تم حظر \u2068مقاول\u2069'), findsOneWidget, reason: 'one toast');
       expect(busy(), findsNothing);
       expect(dots(), findsOneWidget, reason: 'the answer brings the dots back');
       expect(ModerationMenu.blocksOut.value, isEmpty);
@@ -327,7 +327,7 @@ void main() {
       expect(server.calls, <String>['PUT $_a', 'PUT $_b']);
       expect(told[_a], 1);
       expect(told[_b], 1);
-      expect(find.text('تم حظر مقاول ب'), findsOneWidget, reason: 'the toast shows one at a time: the latest');
+      expect(find.text('تم حظر \u2068مقاول ب\u2069'), findsOneWidget, reason: 'the toast shows one at a time: the latest');
       await settle(tester);
     });
 

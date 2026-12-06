@@ -284,7 +284,7 @@ void main() {
           final Finder lines = find.byType(QueuePersonLine);
           expect(lines, findsNWidgets(2));
           final String name = <String, String>{
-            'owner': 'المعلن: مالك التجربة (مالك العقار)',
+            'owner': 'المعلن: \u2068مالك التجربة\u2069 (مالك العقار)',
             'seller': 'المعلن: مؤسسة البائع',
             'customer': 'عميل التجربة',
             'publisher': 'مؤسسة التجربة',

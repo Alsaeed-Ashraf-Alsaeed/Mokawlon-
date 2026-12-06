@@ -231,7 +231,7 @@ void main() {
       expect(dots(), findsOneWidget);
       expect(ModerationMenu.blocksOut.value, isEmpty);
       expect(told['photo-1'], 1);
-      expect(find.text('تم حظر مقاول'), findsOneWidget);
+      expect(find.text('تم حظر \u2068مقاول\u2069'), findsOneWidget);
       await settle(tester);
     });
 

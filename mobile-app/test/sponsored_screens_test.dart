@@ -265,8 +265,8 @@ void main() {
     // The menu hands the dialog and the toast the name the ad page gives it. «حظر أحد المستخدمين» is not a title: with no name the page gives
     // the menu none, and the menu says «حظر هذا الحساب» / «تم حظر هذا الحساب» as it does on every page that names nobody (M review F4).
     for (final (String name, String dialog, String toast) in <(String, String, String)>[
-      ('مؤسسة النور', 'حظر مؤسسة النور', 'تم حظر مؤسسة النور'),
-      ('  مؤسسة النور ', 'حظر مؤسسة النور', 'تم حظر مؤسسة النور'),
+      ('مؤسسة النور', 'حظر \u2068مؤسسة النور\u2069', 'تم حظر \u2068مؤسسة النور\u2069'),
+      ('  مؤسسة النور ', 'حظر \u2068مؤسسة النور\u2069', 'تم حظر \u2068مؤسسة النور\u2069'),
       ('', 'حظر هذا الحساب', 'تم حظر هذا الحساب'),
       ('   ', 'حظر هذا الحساب', 'تم حظر هذا الحساب'),
     ]) {

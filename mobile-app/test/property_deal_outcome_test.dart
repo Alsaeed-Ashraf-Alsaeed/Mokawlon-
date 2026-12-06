@@ -221,9 +221,9 @@ void main() {
   group('the trail', () {
     testWidgets('a sale: «تم البيع إلى» the taker, the link, then the rating with its stars, number and words', (WidgetTester tester) async {
       await _box(tester, _mine());
-      expect(_takerLine(tester), 'تم البيع إلى السيد');
+      expect(_takerLine(tester), 'تم البيع إلى \u2068السيد\u2069');
       expect(find.text(kDealChatLink), findsOneWidget);
-      expect(find.text('قيّمك السيد على هذا العقار'), findsOneWidget);
+      expect(find.text('قيّمك \u2068السيد\u2069 على هذا العقار'), findsOneWidget);
       expect(find.text('4.5'), findsOneWidget);
       expect(find.text('«تعامل راقٍ وصادق»'), findsOneWidget);
       expect(tester.getTopLeft(_chat).dy, lessThan(tester.getTopLeft(_rating).dy), reason: 'the rating comes at the end');
@@ -249,7 +249,7 @@ void main() {
       await _box(tester, _mine());
       final Rect taker = tester.getRect(find.byKey(const ValueKey<String>('dealOutcomeTaker')));
       final Rect link = tester.getRect(find.text(kDealChatLink));
-      final Rect rated = tester.getRect(find.text('قيّمك السيد على هذا العقار'));
+      final Rect rated = tester.getRect(find.text('قيّمك \u2068السيد\u2069 على هذا العقار'));
       final double above = link.top - taker.bottom, below = rated.top - link.bottom;
       expect(above, greaterThan(0));
       expect(below, lessThanOrEqualTo(above * 1.25), reason: 'above $above, below $below');
@@ -257,7 +257,7 @@ void main() {
 
     testWidgets('a rental reads «تم التأجير إلى»; a whole rate has no decimal; no words, no quotes', (WidgetTester tester) async {
       await _box(tester, _mine(offer: 'yearlyRent', rating: <String, Object>{'rate': 4, 'body': '', 'raterName': 'السيد'}));
-      expect(_takerLine(tester), 'تم التأجير إلى السيد');
+      expect(_takerLine(tester), 'تم التأجير إلى \u2068السيد\u2069');
       expect(find.text('4'), findsOneWidget);
       expect(find.textContaining('«'), findsNothing);
     });
@@ -326,7 +326,7 @@ void main() {
       await _pump(tester, PropertyPage(property: p), const <Property>[]);
       expect(_outcome, findsOneWidget);
       expect(find.text(kDealChatLink), findsOneWidget);
-      expect(find.text('قيّمك السيد على هذا العقار'), findsOneWidget);
+      expect(find.text('قيّمك \u2068السيد\u2069 على هذا العقار'), findsOneWidget);
       final Rect title = tester.getRect(find.text(p.title));
       final Rect trail = tester.getRect(_outcome);
       final Rect line = tester.getRect(_line.first);

@@ -406,6 +406,8 @@ void main() {
       await pump(tester, s);
       await tester.tap(find.text('توثيق الحساب').first);
       await _settle(tester);
+      // pathwalk NAME-ISO: the account's name in the confirmation is ONE isolate (spelled, never built with the helper).
+      expect(find.text('سيظهر شعار «موثق» على حساب \u2068مقاول التجربة\u2069 لكل العملاء. هل راجعت الوثيقة؟'), findsOneWidget);
       await tester.tap(find.text('نعم، وثّق الحساب'));
       await _settle(tester);
       expect(s.said.last, 'POST /admin/verification/$_a1/decision');
@@ -848,8 +850,8 @@ void main() {
         await tester.tap(remove(_a1));
         await _settle(tester);
         expect(find.descendant(of: find.byType(AlertDialog), matching: find.text('إزالة التوثيق')), findsNWidgets(2), reason: 'the dialog\'s title and its red button');
-        expect(find.text('سيختفي شعار «موثّق» من حساب مؤسسة البناء لدى الجميع، وسيصله إشعار بالإزالة وسببها.'), findsOneWidget);
-        expect(queueRemoveMessage('X'), 'سيختفي شعار «موثّق» من حساب X لدى الجميع، وسيصله إشعار بالإزالة وسببها.');
+        expect(find.text('سيختفي شعار «موثّق» من حساب \u2068مؤسسة البناء\u2069 لدى الجميع، وسيصله إشعار بالإزالة وسببها.'), findsOneWidget);
+        expect(queueRemoveMessage('X'), 'سيختفي شعار «موثّق» من حساب \u2068X\u2069 لدى الجميع، وسيصله إشعار بالإزالة وسببها.');
         expect(find.text('سبب الإزالة (يصل لصاحب الحساب)'), findsOneWidget);
         expect(find.descendant(of: find.byType(AlertDialog), matching: find.text('إلغاء')), findsOneWidget);
         expect(confirmEnabled(tester), isFalse, reason: 'a removal without a reason');

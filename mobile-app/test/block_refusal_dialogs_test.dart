@@ -359,7 +359,7 @@ void main() {
         await menu(tester, byContent: byContent);
         await choose(tester, 'الإبلاغ عن');
         await sendReport(tester);
-        expect(find.widgetWithText(AlertDialog, byContent ? 'حظر هذا الحساب' : 'حظر مقاول'), findsOneWidget, reason: 'the block offered after a report');
+        expect(find.widgetWithText(AlertDialog, byContent ? 'حظر هذا الحساب' : 'حظر \u2068مقاول\u2069'), findsOneWidget, reason: 'the block offered after a report');
         await tester.tap(find.text('حظر'));
         await tester.pumpAndSettle();
         expect(dialog(), findsOneWidget);
@@ -403,7 +403,7 @@ void main() {
         await menu(tester, byContent: byContent);
         await block(tester);
         expect(dialog(), findsNothing);
-        expect(find.text(byContent ? 'تم حظر هذا الحساب' : 'تم حظر مقاول'), findsOneWidget);
+        expect(find.text(byContent ? 'تم حظر هذا الحساب' : 'تم حظر \u2068مقاول\u2069'), findsOneWidget);
         expect(blockedCalls, 1);
         expect(BlockedUsers.instance.all, <String>[_poster]);
         await settle(tester);

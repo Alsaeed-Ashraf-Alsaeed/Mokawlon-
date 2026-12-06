@@ -26,8 +26,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/deals_api.dart';
 import 'package:real_state/data/api/places_api.dart' show PlaceNames;
 import 'package:real_state/data/api/properties_owner.dart';
+import 'package:real_state/data/models/idea_model.dart';
 import 'package:real_state/data/models/property_model.dart';
 import 'package:real_state/logic/deal_cubit/deal_cubit.dart';
+import 'package:real_state/ui/pages/idea_photo_page.dart' show ideaInspirationSource;
 import 'package:real_state/ui/pages/verification_queue_api_page.dart' show queueRemoveMessage;
 import 'package:real_state/ui/widgets/chat/deal_review_sheet.dart' show dealReviewTitle;
 import 'package:real_state/ui/widgets/chat/deal_strip.dart';
@@ -288,5 +290,18 @@ void main() {
         expect(find.descendant(of: find.byType(AlertDialog), matching: find.text('حظر هذا الحساب')), findsOneWidget);
       });
     }
+  });
+
+  group('the idea photo\'s «أعمال …», handed to the request form (drawn there as «من …», idea_request_prefill_test.dart)', () {
+    IdeaPhoto photo(String name) => IdeaPhoto(
+        imageUrl: 'https://files.example.invalid/ideas/1.webp', title: 'مجلس', note: '', contractorPhone: '', contractorName: name,
+        contractorImageUrl: '', contractorLocation: 'الخرج');
+
+    test('the contractor is said once, trimmed; a photo that names nobody hands no source', () {
+      expect(ideaInspirationSource(photo(' $_latin ')), 'أعمال \u2068Al Waha Contracting & Maintenance Est.\u2069');
+      _holds(ideaInspirationSource(photo(_arabic))!);
+      expect(ideaInspirationSource(photo('')), isNull);
+      expect(ideaInspirationSource(photo('   ')), isNull);
+    });
   });
 }
