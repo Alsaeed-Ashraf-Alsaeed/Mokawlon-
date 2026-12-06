@@ -36,6 +36,7 @@ const Set<String> CONVERTERS = <String>{
   'FormNumberFormatter',
   'GroupedDigitsFormatter',
   // The milestone amount box: since offrw MONEY B2 (5 Dec 2026) it folds both digit sets and «٫» one for one (`asciiNumber`), keeps every mark as typed and never refuses a key.
+  // The schedule sheet's days box names it too (offrw MONEY B3, 6 Dec 2026): a whole-number box has no regroup to do, and this is exactly the fold it needs.
   'MilestoneAmountFormatter',
   // offrw MONEY B1a (4 Dec 2026): the offer sheet's four whole-riyal boxes. It folds both digit sets and «٫» one for one, keeps a text it cannot read as typed, and never refuses a key.
   'RiyalAmountFormatter',
@@ -56,10 +57,7 @@ const Map<String, String?> FRACTION_CONVERTERS = <String, String?>{
 /// it FAILS when an entry has no gap left, so the lane that fixes its box deletes its own line here in the same push.
 ///
 /// Measured against origin 1b655e64b on 4 December 2026 (the inventory is `.git/mokawlon-2a/testnums-digits/INVENTORY.md`).
-const Map<String, String> PENDING = <String, String>{
-  // offers polish lane (offrw): the schedule length box has a number keyboard and no formatter at all.
-  'ui/widgets/quotes/schedule_sheets.dart': 'offers polish lane (offrw): the schedule length (days) box',
-};
+const Map<String, String> PENDING = <String, String>{};
 
 /// One entry per name in [CONVERTERS]: how to build it, and the digits it should give back for [allArabicIndic] / [allPersian] cut to [take] digits (a
 /// class with a cap is built with room, or cut to its cap). `expected` is what the class keeps, digits only: `GroupedDigitsFormatter` drops a leading zero.
@@ -575,6 +573,8 @@ void main() {
         'ui/widgets/project_plan/add_work_dialog.dart',
         'ui/widgets/auth/auth_widgets.dart',
         'ui/widgets/rega/fal_check_card.dart',
+        // offrw MONEY B3: the schedule sheet's days box, off the PENDING list now that it names a converter; the scan must keep seeing its box.
+        'ui/widgets/quotes/schedule_sheets.dart',
         ...PENDING.keys,
       ]) {
         expect(files, contains(must), reason: '$must has a number box the scan did not see');

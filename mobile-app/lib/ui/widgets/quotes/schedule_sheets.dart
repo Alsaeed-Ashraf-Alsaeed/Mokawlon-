@@ -14,10 +14,13 @@
 //     them in the same call) or «رفض».
 // A date is a DAY on Riyadh's clock; the first day anyone may pick is today there.
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show TextInputFormatter;
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../data/amount_box_text.dart' show stripBidi;
 import '../../../data/api/quote_failure.dart';
 import '../../../data/api/schedule_moves.dart';
+import '../../../data/form_number_text.dart' show FormNumberReading, NumberBoxKind, readFormNumber;
 import '../../../data/models/asked_service_model.dart';
 import '../../../data/models/schedule_round_model.dart';
 import '../../../data/models/service_application_model.dart';
@@ -25,10 +28,10 @@ import '../../../data/text_cut.dart';
 import '../../../logic/users_cubit/user_cubit.dart';
 import '../../../styles/app_theme.dart';
 import '../../../styles/my_style.dart';
+import '../milestones/milestone_sheets.dart' show MilestoneAmountFormatter;
 import 'offer_door_run.dart';
 import 'price_talk_sheets.dart'
     show OfferMessageField, ReadOffer, kAcceptMessageField, kDeclineReasonField, kOfferSheetAmber, kOfferSheetRed, offerSheetFrame, showOfferSheet;
-import 'quote_form.dart' show quoteAmountOf;
 import 'quote_terms.dart';
 import 'schedule_talk.dart';
 
@@ -55,6 +58,46 @@ const String kScheduleEndLabel = 'الانتهاء';
 const String kScheduleLengthLabel = 'المدة';
 const String kScheduleFitHeading = 'عدّل تواريخ انتهاء المراحل لتناسب الموعد الجديد';
 const String kScheduleResultLabel = 'سيصبح الموعد';
+
+/// The sentence the days box says under itself for a text it cannot read as a whole number of days: «المدة بالأيام: أدخل رقمًا صحيحًا بلا كسور» (the
+/// owner's, first-hand, 4 Dec 2026, «1-a 2-yes 3-a 4-yes approved»: row 7 of the sentence table, the shipped form of `spec_field_input.dart` with this
+/// box's own label). One sentence for every days problem («5.5», «1,5», «1.500», «٥٫٥», letters, «5 يوم», a sign): the box says what it wants, not which
+/// way the text went wrong.
+const String kScheduleLengthNamedSentence = '$kScheduleLengthField: أدخل رقمًا صحيحًا بلا كسور';
+
+/// The most days a typed length moves the period by (and the fewest is 1): a readable number outside 1..3650 is ignored, not named.
+const int kScheduleLengthMaxDays = 3650;
+
+/// What the days box holds.
+enum ScheduleLengthText {
+  /// Nothing, or only invisible marks.
+  blank,
+
+  /// A whole number of days from 1 to [kScheduleLengthMaxDays]: the period moves to it.
+  days,
+
+  /// A whole number the sheet does not take («0», «3651», a number of any length above the ceiling): ignored, as it always was, and NOT named. It is a
+  /// number somebody meant, only too big or too small, and the field shows the period's real length once it is left.
+  ignored,
+
+  /// A text that is no whole number of days («5.5», «1,5», «1.500», «٥٫٥», «5 يوم», «-5», a lone point, letters): kept as typed, named, and it moves nothing.
+  named,
+}
+
+/// What the days box holds, and the number of days when it is [ScheduleLengthText.days] (0 otherwise). The reading is goods' (`readFormNumber`, the
+/// whole-number kind, the one reader every number box shares) after the invisible marks a pasted text carries are taken out (`stripBidi`, as every money
+/// box does). It is NOT `readAmountBox`: that one skips a unit word of RIYALS at an end («5 ريال» reads 5), and a days box takes no unit word at all, so
+/// «5 ريال» and «5 يوم» are both named. No `int.parse` and no `toInt` on the typed text: a text of any length is answered, and one above the ceiling is
+/// ignored, never a throw.
+({ScheduleLengthText state, int days}) readScheduleLength(String text) {
+  final String clean = stripBidi(text).trim();
+  if (clean.isEmpty) return (state: ScheduleLengthText.blank, days: 0);
+  final FormNumberReading reading = readFormNumber(clean, NumberBoxKind.whole);
+  final num? value = reading.value;
+  if (reading.problem != null || value == null) return (state: ScheduleLengthText.named, days: 0);
+  if (value < 1 || value > kScheduleLengthMaxDays) return (state: ScheduleLengthText.ignored, days: 0);
+  return (state: ScheduleLengthText.days, days: value.round());
+}
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // Openers
@@ -387,7 +430,14 @@ class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<Sc
     setState(_syncLength);
   }
 
-  void _syncLength() {
+  /// Whether the box holds a text it cannot read as a whole number of days («5.5», «1,5», «5 يوم»): kept as typed, named under the box, and the send is off.
+  bool get _lengthNamed => readScheduleLength(_length.text).state == ScheduleLengthText.named;
+
+  /// Writes the period's real length into the box, EXCEPT over a named text: the blur listener and `_send` (which calls this before it asks `_canSend`)
+  /// both reach here, and a named text that either of them wrote over would lose its sentence and let the send through on a period nobody typed. A
+  /// date pick sets the period another way, so it passes [force]: the box then shows the new period's length and the sentence goes with the text it was about.
+  void _syncLength({bool force = false}) {
+    if (_lengthNamed && !force) return;
     _length.text = _startsOn.isNotEmpty && _endsOn.isNotEmpty && _endsOn.compareTo(_startsOn) >= 0 ? '${quotePeriodDays(_startsOn, _endsOn)}' : '';
   }
 
@@ -408,7 +458,7 @@ class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<Sc
       final int len = _startsOn.isNotEmpty && _endsOn.isNotEmpty && _endsOn.compareTo(_startsOn) >= 0 ? quotePeriodDays(_startsOn, _endsOn) : 0;
       _startsOn = day;
       if (len > 0) _endsOn = quoteDayPlus(day, len - 1);
-      _syncLength();
+      _syncLength(force: true);
       _refit();
     });
   }
@@ -420,16 +470,18 @@ class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<Sc
     if (day == null || !mounted) return;
     setState(() {
       _endsOn = day;
-      _syncLength();
+      _syncLength(force: true);
       _refit();
     });
   }
 
+  /// The box was typed in: a whole number of days from 1 to 3650 moves the end; a text the box cannot read (named) moves nothing and keeps its sentence under
+  /// the box; blank, 0 and a number above 3650 are ignored as they always were, and are not named.
   void _onLength(String text) {
-    final num n = quoteAmountOf(text);
+    final ({ScheduleLengthText state, int days}) read = readScheduleLength(text);
     setState(() {
-      if (_startsOn.isNotEmpty && n >= 1 && n <= 3650) {
-        _endsOn = quoteDayPlus(_startsOn, n.toInt() - 1);
+      if (_startsOn.isNotEmpty && read.state == ScheduleLengthText.days) {
+        _endsOn = quoteDayPlus(_startsOn, read.days - 1);
         _refit();
       }
     });
@@ -462,7 +514,7 @@ class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<Sc
   bool get _stuck => widget.usersCubit.offerRefusals.isStuck(_door, _offer.quoteKey, body: _body(), state: scheduleStateFingerprint(_offer));
 
   bool get _canSend =>
-      !_sending && !metered && !_stuck && _startsOn.isNotEmpty && _endsOn.isNotEmpty && _note.text.trim().isNotEmpty && _differs;
+      !_sending && !metered && !_stuck && !_lengthNamed && _startsOn.isNotEmpty && _endsOn.isNotEmpty && _note.text.trim().isNotEmpty && _differs;
 
   Future<bool> _confirm() async {
     final bool? yes = await showDialog<bool>(
@@ -585,12 +637,18 @@ class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<Sc
           controller: _length,
           focusNode: _lengthFocus,
           keyboardType: TextInputType.number,
+          // Folds ٠-٩ and ۰-۹ to 0-9 and «٫» to «.» one to one and touches nothing else: it keeps every other character as typed, never refuses a key, never
+          // returns what the box held, and keeps the selection and an open composition. The milestone amount box's formatter does exactly that (the digits guard's
+          // CONVERTERS), so it is the one used; the reader (`readScheduleLength`) says what the folded text means.
+          inputFormatters: const <TextInputFormatter>[MilestoneAmountFormatter()],
           textDirection: TextDirection.ltr,
           textAlign: TextAlign.right,
           onChanged: _onLength,
           decoration: InputDecoration(
             labelText: kScheduleLengthField,
             suffixText: 'يوم',
+            errorText: _lengthNamed ? kScheduleLengthNamedSentence : null,
+            errorMaxLines: 3,
             filled: true,
             fillColor: Colors.white,
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(10.r), borderSide: BorderSide.none),
