@@ -12,6 +12,8 @@
 // read back from the code under test. The «1,001» a rounded 1000.50 would say is nowhere in view.
 //
 // Fixtures: no phone-shaped digit run (the amounts are grouped with «,» or are short).
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -101,6 +103,30 @@ void main() {
     isGuestUser = true;
   });
   tearDown(() => isGuestUser = wasGuest);
+
+  group('THE PIN: the two files that draw a budget hold no rounding label', () {
+    test('B0 budget_chip.dart and project_card.dart name neither formatAmount nor formatRiyals outside a comment or an import (a call or a tear-off), and were read', () {
+      final RegExp rounding = RegExp(r'\b(formatRiyals|formatAmount)\b');
+      for (final String path in <String>['lib/ui/widgets/request/budget_chip.dart', 'lib/ui/widgets/project_card.dart']) {
+        final String text = File(path).readAsStringSync();
+        expect(text.length, greaterThan(2000), reason: '$path was read');
+        expect(text, contains('priceFigureOf('), reason: '$path draws its budget through the figure the offers use');
+        bool inDirective = false;
+        final List<String> found = <String>[];
+        final List<String> lines = text.split('\n');
+        for (int i = 0; i < lines.length; i++) {
+          final String t = lines[i].trimLeft();
+          if (inDirective || t.startsWith('import ') || t.startsWith('export ')) {
+            inDirective = !t.trimRight().endsWith(';');
+            continue;
+          }
+          if (t.startsWith('//')) continue;
+          if (rounding.hasMatch(lines[i])) found.add('$path:${i + 1}: ${t.trimRight()}');
+        }
+        expect(found, isEmpty, reason: 'a stored budget is drawn through priceFigureOf / priceLabelOf, never rounded');
+      }
+    });
+  });
 
   group('THE CHIP\'S WORDS (BudgetChip.describe): a stored budget keeps its halalas, a whole one reads as always', () {
     test('B1 a range 1000.50 to 3000.50 says «من 1,000.50 إلى 3,000.50 ريال» (the unit once), a ceiling «حتى 1,000.50 ريال», a floor «من 1,000.50 ريال»', () {

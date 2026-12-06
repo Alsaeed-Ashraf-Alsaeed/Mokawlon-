@@ -54,64 +54,75 @@ const List<String> _offerFiles = <String>[
   'lib/ui/pages/full_asked_service_page.dart',
 ];
 
-/// One line the rounding labels may stand on: the file, a fragment that line holds (and no other line of the file does), and why it is class (c): not a stored
-/// offer amount.
-typedef _Allowed = ({String file, String fragment, String why});
+/// One line the rounding labels may stand on: the file, a fragment that line holds (and no other line of the file does), HOW MANY rounding labels the line holds
+/// (calls and tear-offs together: a line that gains one fails, even where the fragment still matches), and why it is class (c): not a stored offer amount.
+typedef _Allowed = ({String file, String fragment, int calls, String why});
 
 const List<_Allowed> _allowed = <_Allowed>[
   (
     file: 'lib/ui/widgets/quotes/price_talk_sheets.dart',
     fragment: "return '\${formatAmount(halalas ~/ 100)}.",
+    calls: 1,
     why: 'exactAmount itself: the whole-riyal part of an amount that is then written with its halalas',
   ),
   (
     file: 'lib/ui/widgets/quotes/price_talk_sheets.dart',
     fragment: 'String priceLabelOf(num price) =>',
+    calls: 1,
     why: 'the label itself: a whole amount is exactly formatRiyals',
   ),
   (
     file: 'lib/ui/widgets/quotes/price_talk_sheets.dart',
     fragment: 'String priceFigureOf(num price) =>',
+    calls: 1,
     why: 'the figure itself: a whole amount is exactly formatAmount',
   ),
   (
     file: 'lib/ui/widgets/quotes/price_talk_sheets.dart',
     fragment: "final String head = 'المجموع \${formatAmount(sum)} من",
+    calls: 1,
     why: 'the rows\' sum, typed in whole-riyal boxes (K1): whole by construction (the stored price beside it goes through priceLabelOf)',
   ),
   (
     file: 'lib/ui/widgets/quotes/price_talk_sheets.dart',
     fragment: 'Text(formatRiyals(price),',
+    calls: 1,
     why: 'the confirm\'s figure: the price the person TYPED in the whole-riyal box (K1)',
   ),
   (
     file: 'lib/ui/widgets/quotes/quote_form.dart',
     fragment: "'مجموع البنود \${formatAmount(parts)} ريال، والمبلغ المعلن",
+    calls: 2,
     why: 'the lines and the total as TYPED in the offer sheet\'s whole-riyal boxes (K1)',
   ),
   (
     file: 'lib/ui/widgets/quotes/quote_form.dart',
     fragment: "return 'مجموع المراحل \${formatAmount(sum)} ريال والسعر الإجمالي",
+    calls: 2,
     why: 'the milestones and the price as TYPED in the offer sheet\'s whole-riyal boxes (K1)',
   ),
   (
     file: 'lib/ui/widgets/quotes/quote_form.dart',
     fragment: "_caption('مجموع البنود \${formatRiyals(v.linesTotal)}')",
+    calls: 1,
     why: 'the lines as TYPED (the sheet draws no box for them where the price stands, so this line only exists over boxes)',
   ),
   (
     file: 'lib/ui/widgets/quotes/quote_form.dart',
     fragment: "sum > 0 && !held ? formatRiyals(sum) : '—',",
+    calls: 1,
     why: '«سعر بالبنود»\'s total: the typed parts added up, over boxes (whole by construction)',
   ),
   (
     file: 'lib/ui/widgets/quotes/quote_form.dart',
     fragment: "'مجموع المراحل \${formatAmount(sum)} من \${formatAmount(v.price)} · المتبقي \${formatRiyals(left)}'",
+    calls: 3,
     why: 'the typed milestones against the typed price, over boxes (whole by construction)',
   ),
   (
     file: 'lib/ui/widgets/quotes/quote_widgets.dart',
     fragment: "'\${formatRiyals(application.commission)}',",
+    calls: 1,
     why: 'the commission is COMPUTED (1% of the price, `ServiceApplication.commission`), never stored: its drawing is the lead\'s decision, not a stored-amount sweep',
   ),
 ];
@@ -119,21 +130,37 @@ const List<_Allowed> _allowed = <_Allowed>[
 /// A rounding label's call.
 final RegExp _rounds = RegExp(r'\b(formatRiyals|formatAmount)\s*\(');
 
-/// Every `file:line` in [sources] (path -> text) where a rounding label is called and the line is neither a comment nor on [allowed]; and the allowed lines
-/// that matched no line or more than one (a stale entry is as wrong as a loose one).
+/// A rounding label's mention that is no call: a tear-off (`.map(formatRiyals)`, `final f = formatAmount;`), which rounds all the same.
+final RegExp _tearOff = RegExp(r'\b(formatRiyals|formatAmount)\b(?!\s*\()');
+
+/// Every `file:line` in [sources] (path -> text) that holds a rounding label (a call or a tear-off) and is neither a comment, an `import` / `export` statement
+/// (its `show formatAmount` lists included, to the line that ends the statement) nor on [allowed]; every allowed line that holds a different NUMBER of rounding
+/// labels than its entry says (a second call added beside an allowed one is the first thing to fail); and the allowed entries that matched no line or more than
+/// one (a stale entry is as wrong as a loose one).
 ({List<String> violations, List<String> stale}) _scan(Map<String, String> sources, List<_Allowed> allowed) {
   final List<String> violations = <String>[];
   final Map<_Allowed, int> hits = <_Allowed, int>{for (final _Allowed a in allowed) a: 0};
   sources.forEach((String path, String text) {
     final List<String> lines = text.split('\n');
+    bool inDirective = false;
     for (int i = 0; i < lines.length; i++) {
       final String line = lines[i];
-      if (line.trimLeft().startsWith('//')) continue;
-      if (!_rounds.hasMatch(line)) continue;
+      final String t = line.trimLeft();
+      if (inDirective || t.startsWith('import ') || t.startsWith('export ')) {
+        inDirective = !t.trimRight().endsWith(';');
+        continue;
+      }
+      if (t.startsWith('//')) continue;
+      final int calls = _rounds.allMatches(line).length;
+      final int tearOffs = _tearOff.allMatches(line).length;
+      if (calls + tearOffs == 0) continue;
       final Iterable<_Allowed> on = allowed.where((_Allowed a) => a.file == path && line.contains(a.fragment));
       if (on.isEmpty) violations.add('$path:${i + 1}: ${line.trim()}');
       for (final _Allowed a in on) {
         hits[a] = hits[a]! + 1;
+        if (calls + tearOffs != a.calls) {
+          violations.add('$path:${i + 1}: holds ${calls + tearOffs} rounding labels ($calls calls, $tearOffs tear-offs), its allowed entry says ${a.calls}: ${line.trim()}');
+        }
       }
     }
   });
@@ -190,17 +217,64 @@ void main() {
       final ({List<String> violations, List<String> stale}) ok = _scan(
         <String, String>{file: planted},
         const <_Allowed>[
-          (file: file, fragment: 'formatRiyals(q.price)', why: 'a typed value, for the test'),
-          (file: file, fragment: 'formatAmount(first.price)', why: 'a typed value, for the test'),
+          (file: file, fragment: 'formatRiyals(q.price)', calls: 1, why: 'a typed value, for the test'),
+          (file: file, fragment: 'formatAmount(first.price)', calls: 1, why: 'a typed value, for the test'),
         ],
       );
       expect(ok.violations, isEmpty);
       expect(ok.stale, isEmpty);
       final ({List<String> violations, List<String> stale}) stale = _scan(
         <String, String>{file: planted},
-        const <_Allowed>[(file: file, fragment: 'formatRiyals(nothing here)', why: 'a line that is gone')],
+        const <_Allowed>[(file: file, fragment: 'formatRiyals(nothing here)', calls: 1, why: 'a line that is gone')],
       );
       expect(stale.stale, hasLength(1), reason: 'an allowed line that matches nothing is reported');
+    });
+
+    test('F4 hole 1: a SECOND rounding call planted on an allowed line fails, where the fragment still matches (the stored price back on formatRiyals beside the typed sum)', () {
+      const String file = 'lib/ui/widgets/quotes/price_talk_sheets.dart';
+      const List<_Allowed> allowed = <_Allowed>[
+        (file: file, fragment: "final String head = 'المجموع", calls: 1, why: 'the rows\' sum, typed in whole-riyal boxes: for the test'),
+      ];
+      final ({List<String> violations, List<String> stale}) intact = _scan(
+          <String, String>{file: "  final String head = 'المجموع \${formatAmount(sum)} من \${priceLabelOf(price)}';"}, allowed);
+      expect(intact.violations, isEmpty, reason: 'the allowed line as it stands holds its one call');
+      expect(intact.stale, isEmpty);
+      final ({List<String> violations, List<String> stale}) planted = _scan(
+          <String, String>{file: "  final String head = 'المجموع \${formatAmount(sum)} من \${formatRiyals(price)}';"}, allowed);
+      expect(planted.violations, hasLength(1));
+      expect(planted.violations.single, startsWith('$file:1: holds 2 rounding labels (2 calls, 0 tear-offs), its allowed entry says 1:'));
+      expect(planted.stale, isEmpty, reason: 'the fragment still matches the one line: only the count fails');
+    });
+
+    test('F4 hole 2: a tear-off fails (map(formatRiyals), a variable holding formatAmount) unless its line is allowed with that count; imports, their `show` lists and comments are not read',
+        () {
+      const String file = 'lib/ui/widgets/quotes/quote_widgets.dart';
+      final String planted = <String>[
+        "import '../project_plan/plan_widgets.dart' show formatAmount;",
+        "import '../project_plan/plan_widgets.dart'",
+        '    show formatAmount, formatRiyals;',
+        'final String a = priceLabelOf(q.price);',
+        '// <num>[x].map(formatRiyals) is what this said once',
+        'final String b = <num>[application.price].map(formatRiyals).first;',
+        'final String Function(num) c = formatAmount;',
+        "export 'x.dart' show formatRiyals;",
+      ].join('\n');
+      final ({List<String> violations, List<String> stale}) r = _scan(<String, String>{file: planted}, const <_Allowed>[]);
+      expect(r.violations, <String>[
+        '$file:6: final String b = <num>[application.price].map(formatRiyals).first;',
+        '$file:7: final String Function(num) c = formatAmount;',
+      ]);
+      final ({List<String> violations, List<String> stale}) allowed = _scan(<String, String>{file: planted}, const <_Allowed>[
+        (file: file, fragment: '.map(formatRiyals).first', calls: 1, why: 'a typed value, for the test'),
+        (file: file, fragment: 'Function(num) c = formatAmount', calls: 1, why: 'a typed value, for the test'),
+      ]);
+      expect(allowed.violations, isEmpty, reason: 'an allowed tear-off holds exactly the labels its entry counts');
+      expect(allowed.stale, isEmpty);
+      final ({List<String> violations, List<String> stale}) wrongCount = _scan(<String, String>{file: planted}, const <_Allowed>[
+        (file: file, fragment: '.map(formatRiyals).first', calls: 0, why: 'a typed value, for the test'),
+        (file: file, fragment: 'Function(num) c = formatAmount', calls: 1, why: 'a typed value, for the test'),
+      ]);
+      expect(wrongCount.violations, hasLength(1), reason: 'an allowed line that holds a tear-off its entry does not count fails');
     });
   });
 
