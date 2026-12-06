@@ -32,6 +32,7 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/widgets/applications_section.dart';
 import 'package:real_state/ui/widgets/quotes/quote_form.dart';
+import 'package:real_state/ui/widgets/quotes/set_price.dart' show setPriceDraftOf;
 
 import 'offer_edits_support.dart' as support;
 
@@ -281,7 +282,8 @@ List<ProposedStage> _twoStages(num a, num b) => <ProposedStage>[
     ];
 
 /// The first-send sheet, opened over [initial] and, where given, the draft kept for it.
-Future<List<QuoteSheetValues>> _openSheet(WidgetTester tester, {required QuoteSheetValues initial, QuoteSheetValues? draft}) async {
+Future<List<QuoteSheetValues>> _openSheet(WidgetTester tester,
+    {required QuoteSheetValues initial, QuoteSheetValues? draft, QuoteSheetMode mode = QuoteSheetMode.send, ServiceApplication? offer}) async {
   tester.view.physicalSize = const Size(1080, 2400);
   tester.view.devicePixelRatio = 2.625;
   addTearDown(tester.view.reset);
@@ -299,6 +301,8 @@ Future<List<QuoteSheetValues>> _openSheet(WidgetTester tester, {required QuoteSh
               child: QuoteFormSheet(
                 initial: initial,
                 draft: draft,
+                mode: mode,
+                offer: offer,
                 today: '2026-11-24',
                 onSend: (QuoteSheetValues v) async => sent.add(v),
               ),
@@ -788,6 +792,31 @@ void main() {
       expect(sent.length, 1);
       expect(sent.single.total, 9000);
       expect(sent.single.stages.map((ProposedStage s) => s.amount).toList(), <num>[4500, 4500]);
+    });
+
+    testWidgets('O8 «حدد السعر» over an offer whose PRICE stands: its milestones\' amounts are drawn as text (no box, so nothing is named), and the door is sent the offer\'s own '
+        'stored 4500.40 + 4499.50, never what the hidden box holds', (WidgetTester tester) async {
+      final ServiceApplication offer = ServiceApplication.fromJson(<String, dynamic>{
+        'apiId': 'q-2', 'contractorPhone': '+966552160052', 'status': 'pending', 'price': 8999.90, 'filedPrice': 8999.90, 'message': 'عرض',
+        'date': '2026-10-25T10:00:00.000Z', 'negotiation': 'none', 'rounds': <Map<String, dynamic>>[], 'durationDays': 0, 'priceMode': 'total',
+        'proposedStages': <Map<String, dynamic>>[
+          <String, dynamic>{'id': 'p1', 'title': 'الأساسات', 'amount': 4500.40},
+          <String, dynamic>{'id': 'p2', 'title': 'التشطيب', 'amount': 4499.50},
+        ],
+      });
+      final List<QuoteSheetValues> sent = await _openSheet(
+          tester,
+          mode: QuoteSheetMode.setPrice,
+          offer: offer,
+          initial: QuoteSheetValues(
+              total: 8999.90, startsOn: '2026-12-01', endsOn: '2026-12-31', stages: _twoStages(4500.40, 4499.50)));
+      expect(_k('stage-amount-0').evaluate(), isEmpty, reason: 'the offer\'s own amounts are drawn as text, not typed');
+      expect(find.text(_s1), findsNothing, reason: 'no box on screen holds a text it cannot read');
+      await _sheetSend(tester);
+      await _sentAndClosed(tester);
+      expect(sent.length, 1, reason: 'a box nobody can see never refuses the send');
+      expect(setPriceDraftOf(sent.single, offer).stages!.map((ProposedStage s) => s.amount).toList(), <num>[4500.40, 4499.50],
+          reason: 'what the door is sent is the offer\'s own amounts, to the halala');
     });
 
     testWidgets('O7 «وزّع تلقائيًا» writes the numbers the APP computed, in whole riyals, as it always did (never named)', (WidgetTester tester) async {
