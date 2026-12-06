@@ -16,15 +16,6 @@ import '../marketplace/form_number_formatter.dart';
 /// nineteen choices, «نوع العطل» sixteen, «نوع العمل» fifteen). Shorter questions stay as they were.
 const int kSearchableChoices = 15;
 
-/// Whether [text], as an integer box holds it, has a DIGIT after its point («4500.5», «.5», and «4500.0», «4.000», «10.000»): not «4500» and not «4500.», a bare point. A seller who writes thousands
-/// with a dot («10.000 ساعة», «18.000» BTU) means ten thousand, so what the box holds is NAMED and never read as 10, whether the digits after the point are zeros or not (R54; the count boxes of
-/// the goods form follow the same rule, `decimalPlacesOf(text) > 0`). The box's text is only digits and at most one point (its formatter), so this is the point not being the last character.
-bool _holdsAFraction(String text) {
-  final String t = text.trim();
-  final int dot = t.indexOf('.');
-  return dot >= 0 && dot < t.length - 1 && num.tryParse(t) != null;
-}
-
 /// The box under «أخرى»: takes out, as it is typed or pasted, the characters the server refuses in a written answer ([withoutOtherForbidden]: the control characters, TAB and the newline included,
 /// and the bidi and zero-width marks), and stops at [kOtherTextMax] in the SERVER's unit, UTF-16 units (`String.length`), never inside a letter and its marks or half an emoji ([cutText]).
 /// A text field's own `maxLength` counts what a reader sees as one letter instead, so 100 emoji (200 units) or 70 letters with a damma (140) passed the box and were refused by the check and
@@ -101,6 +92,8 @@ bool choiceMatches(String option, String query) {
 /// catalogue: forty types, one input widget per *kind* of answer rather than
 /// one form per type.
 ///
+/// A number question keeps what it cannot read and names it under itself ([readFormNumber]); the form's gate refuses it by the same words, so nothing is dropped, sent as another number or answered null.
+///
 /// Writes into the shared `specs` map via [onChanged]; never holds the value
 /// itself, so the parent `PageView` can dispose and rebuild this page without
 /// losing an answer (the documented PageView trap).
@@ -113,7 +106,6 @@ class SpecFieldInput extends StatefulWidget {
     this.enabled = true,
     this.allowOther = false,
     this.optional = false,
-    this.sendsFraction = false,
     this.alreadyMarked = false,
   });
 
@@ -130,18 +122,6 @@ class SpecFieldInput extends StatefulWidget {
   /// (owner, 10 Nov 2026: "add other with every select"). The property and project forms pass true; the
   /// marketplace form does not, and its questions are unchanged.
   final bool allowOther;
-
-  /// Whether the form REFUSES what the box names, so the box keeps what it cannot read and says so under itself (goods IN-4 R66, which owns the word «refuses»: the goods form passes true).
-  ///
-  /// False is the box as it always was, byte for byte, in the property, project and request forms: a comma, a thousands mark or a space between digits is dropped at the key («4,5» is 45), a second
-  /// point is refused («1.2.3» is 1.23), a third decimal of a «ريال» question is read as the number («10.000» is 10), and an INTEGER question's fraction («4500.5», and «4500.0», «4.000» too: R54) is
-  /// kept with the sentence «{السؤال}: أدخل رقمًا صحيحًا بلا كسور» under the box and answered `null`.
-  ///
-  /// True: the box answers the number when it can read the text (a clean grouping is read: «10,000» is 10000), a DOUBLE for a fraction in an integer question, and the RAW trimmed text when it names what
-  /// it cannot read («4,5», «1.2.3», «10.000» in a «ريال» question, «2.500» in a measure question: [readFormNumber]), so the form's gate can refuse it by name and nothing is ever sent as a different
-  /// number. It also says its own sentence ([numberBoxSentence]) under every kind of number box, not only the integer one. Property and project move to true when their lanes move the whole-number
-  /// check into the shared [validateSpecField] and add the third-decimal one (PROP-NUM). A value with no digit after its point («4500», «4500.») is answered as the int 4500 either way.
-  final bool sendsFraction;
 
   /// The form already says something under this question (a mark of its gate): the box does not say its own sentence beside it, so there is one sentence under a question, never two.
   final bool alreadyMarked;
@@ -478,30 +458,9 @@ class _SpecFieldInputState extends State<SpecFieldInput> {
     );
   }
 
-  /// The sentence under an integer box that holds a fraction, or nothing: the question, then what to do, in the house form of [validateSpecField]'s «{السؤال}: أدخل رقمًا صحيحًا». It reads
-  /// the box itself, so it is there from the first frame for a stored fraction and goes the moment the fraction does, whoever rebuilds the page.
-  Widget _wholeNumberSentence() {
-    final TextEditingController controller = _controller!;
-    return ListenableBuilder(
-      listenable: controller,
-      builder: (BuildContext context, Widget? _) {
-        if (!_holdsAFraction(controller.text)) return const SizedBox.shrink();
-        return Padding(
-          padding: EdgeInsets.only(top: 4.h),
-          child: Text(
-            '${widget.field.label}: أدخل رقمًا صحيحًا بلا كسور',
-            key: ValueKey<String>('spec-whole-${widget.field.key}'),
-            textAlign: TextAlign.start,
-            style: TextStyle(fontSize: 11.5.r, height: 1.5, color: const Color(0xFFB3261E)),
-          ),
-        );
-      },
-    );
-  }
-
-  /// The sentence under a number box that KEEPS what it cannot read ([SpecFieldInput.sendsFraction]), or nothing: the reader's one problem for what the box holds ([readFormNumber]), in the order
-  /// the reader says it (a mark, a second point, then what the kind adds). IN-3's fraction sentence keeps its key, `spec-whole-{key}`; the new ones are `spec-marks-{key}`. Like
-  /// [_wholeNumberSentence] it reads the controller itself, so it is there from the first frame for a stored text and goes the moment the text is mended, whoever rebuilds the page.
+  /// The sentence under a number box, or nothing: the reader's one problem for what the box holds ([readFormNumber]), in the order the reader says it (a mark, a second point, then what the kind adds).
+  /// IN-3's fraction sentence keeps its key, `spec-whole-{key}`; the new ones are `spec-marks-{key}`. It reads the controller itself, so it is there from the first frame for a stored text and goes the
+  /// moment the text is mended, whoever rebuilds the page.
   Widget _numberSentence(NumberBoxKind kind) {
     final TextEditingController controller = _controller!;
     return ListenableBuilder(
@@ -525,7 +484,7 @@ class _SpecFieldInputState extends State<SpecFieldInput> {
     );
   }
 
-  /// What a number box that keeps what it cannot read ([SpecFieldInput.sendsFraction]) answers for [text], already trimmed and not empty: the number when [readFormNumber] reads it (the int for a whole
+  /// What a number box answers for [text], already trimmed and not empty: the number when [readFormNumber] reads it (the int for a whole
   /// value in an integer question), the double for an integer question's fraction, and the raw text for anything the reader names, so the form's gate refuses it by name and it is never sent as a number.
   dynamic _keptAnswer(String text, NumberBoxKind kind) {
     final FormNumberReading r = readFormNumber(text, kind);
@@ -555,16 +514,9 @@ class _SpecFieldInputState extends State<SpecFieldInput> {
                   decimal: widget.field.kind == SpecKind.decimal)
               : TextInputType.text,
           // A number is READ the way it is meant, never filtered: the digits of every script as 0-9 and «٫» as the point, so «4500٫5» is 4500.5 and not 45005. The filter that was here dropped «٫» and
-          // every Arabic-Indic and Persian digit WITHOUT A WORD and the next digit landed after the gap. Spaces go first (a pasted «4 500»); a second point, a 4th decimal and a 13th character are refused.
-          // A form that refuses what the box names (goods) gets the box that KEEPS what it cannot read (marks, spaces, a second point) and names it; every other form gets the box as it was.
-          inputFormatters: !numeric
-              ? null
-              : widget.sendsFraction
-                  ? <TextInputFormatter>[FormNumberFormatter(places: 3, maxLength: 12, keepsMarks: true)]
-                  : <TextInputFormatter>[
-                      FilteringTextInputFormatter.deny(RegExp(r'\s')),
-                      FormNumberFormatter(places: 3, maxLength: 12),
-                    ],
+          // every Arabic-Indic and Persian digit WITHOUT A WORD and the next digit landed after the gap. The box KEEPS what it cannot read (a mark, a space, a second point) and names it under itself;
+          // what has no reading at all (a letter, a 4th decimal, a 13th digit) is refused.
+          inputFormatters: numeric ? <TextInputFormatter>[FormNumberFormatter(places: 3, maxLength: 12, keepsMarks: true)] : null,
           textDirection: numeric ? TextDirection.ltr : TextDirection.rtl,
           textAlign: numeric ? TextAlign.left : TextAlign.right,
           style: TextStyle(fontSize: 14.r),
@@ -592,32 +544,15 @@ class _SpecFieldInputState extends State<SpecFieldInput> {
             final String text = raw.trim();
             if (text.isEmpty) {
               widget.onChanged(null);
-            } else if (numeric && widget.sendsFraction) {
+            } else if (numeric) {
               widget.onChanged(_keptAnswer(text, specNumberKind(widget.field)!));
-            } else if (widget.field.kind == SpecKind.integer) {
-              final num? n = num.tryParse(text);
-              if (n == null || !n.isFinite) {
-                widget.onChanged(null);
-              } else if (_holdsAFraction(text)) {
-                // A digit after the point (R54: «4500.0», «4.000», «10.000» too) in a form that does not refuse what the box names: null, as it always was. Never the int 4 or 10. (A form that does, `sendsFraction`,
-                // is answered above by [_keptAnswer]: the DOUBLE, so its gate can refuse it.)
-                widget.onChanged(null);
-              } else {
-                // A whole number, «4500.» (a bare point) too, is the int 4500, so it is written 4500 and never 4500.0.
-                widget.onChanged(n.truncate());
-              }
-            } else if (widget.field.kind == SpecKind.decimal) {
-              widget.onChanged(num.tryParse(text));
             } else {
               widget.onChanged(text);
             }
           },
         ),
         // The sentence is always a later child of the same column, so the box keeps its place in the tree (and its editing state and keyboard) when the sentence comes and goes.
-        if (numeric && widget.sendsFraction && !widget.alreadyMarked)
-          _numberSentence(specNumberKind(widget.field)!)
-        else if (widget.field.kind == SpecKind.integer && !widget.sendsFraction && !widget.alreadyMarked)
-          _wholeNumberSentence(),
+        if (numeric && !widget.alreadyMarked) _numberSentence(specNumberKind(widget.field)!),
       ],
     );
   }

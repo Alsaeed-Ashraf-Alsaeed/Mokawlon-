@@ -47,7 +47,7 @@ Future<List<dynamic>> _pump(WidgetTester tester, SpecField field, {dynamic value
     builder: (BuildContext context, Widget? _) => MaterialApp(
       home: Scaffold(
         body: SingleChildScrollView(
-          child: SpecFieldInput(key: UniqueKey(), field: field, value: value, onChanged: emitted.add, sendsFraction: true, alreadyMarked: alreadyMarked),
+          child: SpecFieldInput(key: UniqueKey(), field: field, value: value, onChanged: emitted.add, alreadyMarked: alreadyMarked),
         ),
       ),
     ),
@@ -74,7 +74,6 @@ Future<void> _pumpHosted(WidgetTester tester, SpecField field) async {
               field: field,
               value: answer,
               onChanged: (dynamic v) => setState(() => answer = v),
-              sendsFraction: true,
             ),
           ),
         ),

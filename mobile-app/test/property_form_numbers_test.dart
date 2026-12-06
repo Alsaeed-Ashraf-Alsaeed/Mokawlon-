@@ -5,7 +5,7 @@
 // THE PROPERTY FORM'S NUMBER BOXES (pwR5-PROPNUM-A + PROP-AR; the owner, 4 Dec 2026, first-hand: «add arabic numbers everywhere»):
 //  * area and price take Arabic-Indic and Persian digits and «٫», keep the two places the columns hold, and an EDIT opens them as the advert stores them (4500.46 was cut to 4500);
 //  * the ad licence, FAL and extra licence boxes fold their digits to 0-9 as typed, and the check and the send carry 0-9 (a stored or drafted licence shows as it was stored and is folded at the check and the send) (the server does not fold, and refused «٧٠٠…»);
-//  * the questions of the catalogue use the box that KEEPS what it cannot read and names it (`sendsFraction`): «4,5», «1.2.3», a third decimal of a «ريال» question and a fraction in a whole-number
+//  * the questions of the catalogue use the box that KEEPS what it cannot read and names it (the only box `SpecFieldInput` has): «4,5», «1.2.3», a third decimal of a «ريال» question and a fraction in a whole-number
 //    question are REFUSED at the step, the sentence under the box and in the banner, the text kept (nothing is dropped or sent as another number).
 // The real page is driven as a seller drives it, and the REQUEST is read: the real `PropertiesWritesApi` over a recording HTTP client, so a number on the wire is the number the server gets.
 // Fixtures: backend/etl/fixtures/known-numbers.txt (+966500000001); the licences are the mock families of rega-provider.ts (ad 70000000XX, FAL 80000000XX).

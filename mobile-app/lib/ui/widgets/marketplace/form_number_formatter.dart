@@ -13,8 +13,8 @@ import '../../../data/form_number_text.dart' show asciiNumber;
 /// point. Anything else, «،» (the Arabic comma) included, and anything that would make the text longer than [maxLength] or put another digit past the last place, is refused: the field keeps what
 /// it had. «،» is not dropped on purpose: dropped silently, a pasted «4،5» would be read as 45.
 ///
-/// That is the box as it is with [keepsMarks] false, the default: every form but goods (property, project, request) and every test written before goods IN-4. With [keepsMarks] true (the goods form's
-/// boxes, and the shared box where its form says it refuses what the box names, `sendsFraction`) the box KEEPS what it cannot read and the reader (`readFormNumber`) names it: a comma, a thousands mark,
+/// That is the box as it is with [keepsMarks] false, the default: no box in lib builds it since goods E12 (every number box passes true), and the tests written before goods IN-4 do. With [keepsMarks] true (every
+/// number box: the goods form's, the shared `SpecFieldInput`'s, the property form's and the filters') the box KEEPS what it cannot read and the reader (`readFormNumber`) names it: a comma, a thousands mark,
 /// «،», a space and a second point are written through exactly as typed, because a mark dropped at the key is silent and the next digit lands after the gap (typed «4,5» was 45, typed «1.2.3» was
 /// «1.23», the price's «10.000» was «10.00»). Only what has no reading at all is refused (typed: that key; pasted: the whole text): a letter, a character that is none of a digit, a point, a mark or
 /// a space, a text longer than [maxLength] digits and points (marks and spaces are free, the whole text is at most twice that), and a [places]+1th decimal after a point whose tail is all digits.

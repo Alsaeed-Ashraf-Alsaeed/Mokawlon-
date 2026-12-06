@@ -1712,8 +1712,6 @@ class _ListingFormPageState extends State<ListingFormPage> {
       enabled: !_busy,
       optional: optional,
       allowOther: listingAcceptsOther(f),
-      // A fraction in a whole-number question is answered as the number, so the gate below ([listingAnswerProblem]) can name it; and the box says nothing of its own while the form marks the question.
-      sendsFraction: true,
       alreadyMarked: _markOf(ListingFieldIds.spec(f.key)) != null,
       // setState, not a bare mutation: `SpecFieldInput` is controlled: it draws its chips and its switch from `widget.value` and keeps no copy. Writing into the map without
       // rebuilding stores the answer and changes nothing on screen.

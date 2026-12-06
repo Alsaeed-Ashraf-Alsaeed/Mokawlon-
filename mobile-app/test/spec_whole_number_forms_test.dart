@@ -6,13 +6,14 @@
 // are driven here as a seller drives them, to hold what the plan says of them: the box keeps the point it is given («4.5», «٤٫٥»), says «{السؤال}: أدخل رقمًا صحيحًا بلا كسور» under itself, and the form
 // is handed NO answer for a fraction (their lanes' call; null until they move the check into the shared one). The goods form is in goods_number_boxes_test.dart.
 //
-// GOODS IN-4 (R66) AND E10 (R88): the goods form's number boxes KEEP a comma, a space or a second point and name it (`sendsFraction: true`), and since E10 the PROJECT form passes it too, so every form that draws
-// `SpecFieldInput` does. The project page's boxes and its step gate are held in request_form_spec_numbers_test.dart, typed and pasted; the pin that stood here («4,5» is 45 on the real project page, the boxes
-// byte for byte as they were) is replaced there, not deleted: its read rows («4 500», «4،500») have successors in that file.
-// THE PROPERTY FORM MOVED (pwR5-PROPNUM-A): it passes `sendsFraction: true` now, and its gate refuses what the box names, so its IN-4 pin («4,5» is 45) is gone from here: its boxes are held in
-// property_form_numbers_test.dart, typed and pasted, refused at the step.
+// GOODS IN-4 (R66), E10 (R88) AND E12: the number boxes of every form that draws `SpecFieldInput` KEEP a comma, a space or a second point and name it, and since E12 the box has no other mode (the parameter that chose
+// is gone, and the last test below holds that). The project page's boxes and its step gate are held in request_form_spec_numbers_test.dart, typed and pasted; the pin that stood here («4,5» is 45 on the real
+// project page, the boxes byte for byte as they were) is replaced there, not deleted: its read rows («4 500», «4،500») have successors in that file.
+// THE PROPERTY FORM MOVED (pwR5-PROPNUM-A): its gate refuses what the box names, so its IN-4 pin («4,5» is 45) is gone from here: its boxes are held in property_form_numbers_test.dart, typed and pasted,
+// refused at the step. What the two pages do with «4,5» is the page row at the end of `_holdsTheSentence`: the box keeps it and says the mark's sentence.
 // Fixtures: backend/etl/fixtures/known-numbers.txt (+966500000001).
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -166,7 +167,6 @@ void main() {
     expect(find.text('مواصفات شقة'), findsOneWidget, reason: 'the specs step, or nothing below proves anything');
     expect(_firstInteger, findsWidgets, reason: 'the step asks an integer question');
     final SpecFieldInput q = _asked(tester);
-    expect(q.sendsFraction, isTrue, reason: 'the property form moved its check into the shared one (pwR5-PROPNUM-A): the box keeps the fraction and the step refuses it by name');
     await _holdsTheSentence(tester, q);
   });
 
@@ -198,7 +198,27 @@ void main() {
     expect(find.textContaining('الخطوة 2 من 6'), findsOneWidget, reason: 'the specs step, or nothing below proves anything');
     expect(_firstInteger, findsWidgets, reason: 'the step asks an integer question');
     final SpecFieldInput q = _asked(tester);
-    expect(q.sendsFraction, isTrue, reason: 'the project form moved its check into the shared one (goods E10): the box keeps the fraction and the step refuses it by name');
     await _holdsTheSentence(tester, q);
+  });
+
+  // The box has ONE mode since goods E12, and nothing behaviour-shaped can tell a second one back in: a parameter that compiles and is read by nothing passes every row above. So the constructor's parameter
+  // set is pinned EXACTLY (an allowlist: a flag under any name fails, not one name), and the box has one formatter, the one that keeps what it cannot read.
+  test('E12: THE BOX TAKES EXACTLY THESE PARAMETERS and builds ONE formatter, the keeping one; the word of the old flag is in no file of lib', () {
+    String code(String path) => File(path).readAsLinesSync().where((String l) => !l.trimLeft().startsWith('//')).join('\n');
+    final String box = code('lib/ui/widgets/properties/spec_field_input.dart');
+    final int at = box.indexOf('const SpecFieldInput({');
+    expect(at, greaterThanOrEqualTo(0), reason: 'the constructor is where this pin looks');
+    final String params = box.substring(at, box.indexOf('});', at));
+    final List<String> named = <String>[for (final RegExpMatch m in RegExp(r'(?:super|this)\.(\w+)').allMatches(params)) m.group(1)!]..sort();
+    expect(named, <String>['alreadyMarked', 'allowOther', 'enabled', 'field', 'key', 'onChanged', 'optional', 'value']..sort(), reason: 'a new parameter is a new decision: write it here on purpose');
+    expect(RegExp(r'FormNumberFormatter\(').allMatches(box).length, 1, reason: 'one formatter in the box');
+    expect(RegExp(r'FormNumberFormatter\([^)]*keepsMarks: true').allMatches(box).length, 1, reason: 'and it keeps what it cannot read');
+    int scanned = 0;
+    for (final FileSystemEntity f in Directory('lib').listSync(recursive: true)) {
+      if (f is! File || !f.path.endsWith('.dart')) continue;
+      scanned++;
+      expect(f.readAsStringSync(), isNot(contains('sendsFraction')), reason: '${f.path}: the flag is gone, comments included');
+    }
+    expect(scanned, greaterThan(300), reason: 'the scan reached the files of lib, not an empty directory');
   });
 }

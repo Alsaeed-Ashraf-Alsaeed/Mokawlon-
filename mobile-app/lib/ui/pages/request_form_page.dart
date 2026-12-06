@@ -1535,7 +1535,6 @@ class _RequestFormPageState extends State<RequestFormPage> {
           value: _specs[field.key],
           enabled: !_busy,
           allowOther: true,
-          sendsFraction: true,
           alreadyMarked: _marked('spec:${field.key}'),
           onChanged: (Object? v) => setState(() {
             if (v == null) {

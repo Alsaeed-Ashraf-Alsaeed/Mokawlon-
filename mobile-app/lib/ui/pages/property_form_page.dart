@@ -1463,9 +1463,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
           enabled: !_busy,
           allowOther: true,
           optional: _isWanted,
-          // The box that KEEPS what it cannot read and names it under itself («4,5», «1.2.3», a third decimal of a «ريال» question, a fraction in a whole-number one): the step's gate refuses it by name
-          // ([propertyAnswerProblem]), so nothing is dropped, sent as another number or answered null. The page marks no box of its own (only its banner), so the box says its own sentence.
-          sendsFraction: true,
+          // The page marks no box of its own (only its banner), so the box says its own sentence.
           // setState, not a bare mutation: [SpecFieldInput] is controlled —
           // it draws its chips and its switch from `widget.value` and keeps no
           // copy of its own. Writing into the map without rebuilding stored
