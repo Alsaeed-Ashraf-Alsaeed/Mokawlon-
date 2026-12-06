@@ -37,8 +37,8 @@
 /// verbatim in Arabic, so they are append-only too.
 library;
 
+import '../catalogue/spec_answer_problem.dart';
 import '../catalogue/spec_field.dart';
-import '../form_number_text.dart';
 
 // `SpecField` and `SpecKind` are shared with the property catalogue: the two
 // ask entirely different questions, but a question has one shape, and
@@ -3052,31 +3052,17 @@ bool holdsBareOther(Object? value) => value == kOtherOption || (value is List<dy
 /// Whether [value] is, or holds, an «أخرى» answer, written or not.
 bool holdsOtherAnswer(Object? value) => isOtherAnswer(value) || (value is List<dynamic> && value.any(isOtherAnswer));
 
-/// The one problem with the answer to [field], or null: the shared check, with «أخرى: …» a good answer where the form offers it ([listingAcceptsOther]).
+/// The one problem with the answer to [field], or null: the shared check of a number question's answer ([specAnswerProblem]: the number the box KEPT and named, the shared sentences, a fraction in a
+/// whole-number question), with «أخرى: …» a good answer where the form offers it ([listingAcceptsOther]), and the goods form's own two rules for «أخرى».
 ///
-/// A question that LISTS a plain «أخرى» among its options (141 of the catalogue's do) has it as a good answer, so an old row that answered it is not refused when it is
-/// edited. [unwrittenOther] is the seller's own pick in this form: the box under it is on screen, and a bare «أخرى» there is a half-made answer, said as the shared check says it
-/// («اكتب ما تقصده في «أخرى»»), whether the question lists the word or not.
+/// A question that LISTS a plain «أخرى» among its options (141 of the catalogue's do) has it as a good answer, so an old row that answered it is not refused when it is edited. The two rules are goods' own:
+/// the two questions the board indexes ([kListingFoldedKeys]) are asked as a plain choice, a written «أخرى: …» is refused there; and [unwrittenOther], the seller's own pick in this form (the box under it is on
+/// screen), makes a bare «أخرى» a half-made answer, said as the shared check says it («اكتب ما تقصده في «أخرى»»), whether the question lists the word or not.
 String? listingAnswerProblem(SpecField field, Object? value, {bool unwrittenOther = false}) {
-  // A number the box KEPT and named (goods IN-4): a String holding a mark or a second point («4,5», «1.2.3»), and the numbers the shared check reads as something else: «10.000» in a «ريال» question (it
-  // parses as 10.0 and the shared check passes it), «2.500» in a measure question (2.5), a stored 10.125 in a «ريال» question. Said by name, with the label, before the shared check, which has no
-  // sentence for them («{السؤال}: أدخل رقمًا صحيحًا» for «4,5» and none at all for the other two). A String that is no number at all («abc») keeps the shared sentence.
-  final NumberBoxKind? numberKind = specNumberKind(field);
-  if (numberKind != null && (value is String || (value is num && numberKind == NumberBoxKind.money))) {
-    final NumberTextProblem? named = readFormNumber('$value', numberKind).problem;
-    if (named != null && named != NumberTextProblem.fraction) return numberBoxSentence(named, numberKind, label: field.label);
-  }
   final bool other = listingAcceptsOther(field);
-  final String? problem = validateSpecField(field, value, allowOther: other);
+  // The folded questions are choices, never number questions (a test holds that), so the shared check's number and fraction gates have nothing to say to them: the plain choice check is all they get.
+  final String? problem = other ? specAnswerProblem(field, value) : validateSpecField(field, value, allowOther: false);
   if (problem != null) return problem;
-  // A whole-number question that holds a fraction («4500.5» hours, «2018.7» as a year), said after the shared check's min and max (those words do not move). The shared check reads a number and a
-  // range and never whether it is whole, so this is the goods form's own line: the server keeps a fraction in an integer question too, and the box sends the number now (it answered null before, and
-  // the answer was lost without a word). A fraction is a DOUBLE, whole-valued or not (R54): «4.000» typed in the box is 4.0, and a seller who writes thousands with a dot means four thousand, so the
-  // answer is refused, never read as 4. A numeric string is a number to the shared check, so one with a digit after its point is a fraction here too; «4500.» (a bare point) is whole.
-  if (field.kind == SpecKind.integer) {
-    final bool fraction = value is double || (value is String && RegExp(r'\.\d').hasMatch(value) && num.tryParse(value) != null);
-    if (fraction) return '${field.label}: أدخل رقمًا صحيحًا بلا كسور';
-  }
   if (!other || !unwrittenOther || !holdsBareOther(value)) return null;
   return validateSpecField(
     SpecField(

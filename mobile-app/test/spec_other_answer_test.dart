@@ -215,7 +215,14 @@ void main() {
     expect(RegExp(r'allowOther: true\)').allMatches(code('lib/data/properties/property_schema.dart')).length, 0, reason: 'the property gate delegates; the rule has one home');
     expect(code('lib/data/properties/property_schema.dart'), contains('=> specAnswerProblem(field, value);'));
     expect(code('lib/data/projects/request_draft_rules.dart'), contains('String? problem = specAnswerProblem(field, value);'));
-    // The marketplace check passes it for every question that takes one: once, in the one place the goods checks go through.
-    expect(RegExp(r'allowOther: other').allMatches(code('lib/data/marketplace/listing_schema.dart')).length, 1);
+    // The marketplace check is the shared one for every question that takes «أخرى» since goods E12b: `specAnswerProblem` once, in the one place the goods checks go through; the two folded questions
+    // get the plain choice check (`allowOther: false`) once, and the tail that re-validates a bare «أخرى» keeps its own `allowOther: true,` once. No `allowOther: other` is left, and the file no longer
+    // reads the number reader (the shared check does).
+    final String listing = code('lib/data/marketplace/listing_schema.dart');
+    expect(RegExp(r'specAnswerProblem\(field, value\)').allMatches(listing).length, 1);
+    expect(RegExp(r'allowOther: false\)').allMatches(listing).length, 1);
+    expect(RegExp(r'allowOther: true,').allMatches(listing).length, 1);
+    expect(RegExp(r'allowOther: other').allMatches(listing).length, 0);
+    expect(listing, isNot(contains('form_number_text.dart')));
   });
 }
