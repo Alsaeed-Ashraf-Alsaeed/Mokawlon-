@@ -254,5 +254,23 @@ void main() {
       await _card(tester, _offer(price: 2999.59, lines: <Map<String, dynamic>>[_line('المصنعية', 1000.20), _line('المواد', 2000.40)]));
       expect(find.text('مجموع البنود 3,000.60 ريال ويختلف عن المبلغ المعلن'), findsOneWidget);
     });
+
+    testWidgets('F3c «مسار عرضك» draws each line\'s SHARE of the halala-exact total: lines 2.97 + 10.23 (13.20) read «23%» and «78%»; on a plain double sum (13.200000000000001) they would read «22%» and «77%»',
+        (WidgetTester tester) async {
+      expect(2.97 + 10.23 == 13.20, isFalse, reason: 'the double sum is 13.200000000000001, a hair over: this is why the total is added in halalas');
+      expect((2.97 * 100 / 13.20).round(), 23, reason: '22.5 shares round half up');
+      expect((2.97 * 100 / (2.97 + 10.23)).round(), 22, reason: 'divided by the double sum it is 22.4999…, which rounds down');
+      await _journey(tester, _offer(price: 13.20, lines: <Map<String, dynamic>>[_line('المصنعية', 2.97), _line('المواد', 10.23)]));
+      expect(find.text('2.97 ريال'), findsOneWidget, reason: 'the lines were drawn, so the shares below are read off a journey that drew them');
+      expect(find.text('10.23 ريال'), findsOneWidget);
+      expect(find.text('23%'), findsOneWidget);
+      expect(find.text('78%'), findsOneWidget);
+      expect(find.text('22%'), findsNothing);
+      expect(find.text('77%'), findsNothing);
+      expect(find.textContaining('لا يساوي السعر'), findsNothing, reason: 'the lines make the price (13.20)');
+      await _journey(tester, _offer(price: 1000, lines: <Map<String, dynamic>>[_line('المصنعية', 600), _line('المواد', 400)]));
+      expect(find.text('60%'), findsOneWidget, reason: 'CONTROL: whole lines');
+      expect(find.text('40%'), findsOneWidget);
+    });
   });
 }
