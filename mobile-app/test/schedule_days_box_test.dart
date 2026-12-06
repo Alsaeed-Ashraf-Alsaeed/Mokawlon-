@@ -717,6 +717,29 @@ void main() {
       }
     });
 
+    group('$who: a blur is no edit: the days box touched and left keeps the line the last send left (nothing about the values changed)', () {
+      for (final _Source source in _sources) {
+        testWidgets('${source.name}: the box focused, nothing typed, left: the line stays, once', (WidgetTester tester) async {
+          final _Open sheet = await _open(tester, contractor: contractor);
+          await source.make(tester, sheet);
+          await schedFrames(tester, 5);
+          final String sentence = source.sentence(contractor);
+          expect(_footError(tester), sentence, reason: 'CONTROL: the footer says the refusal');
+          await tester.ensureVisible(_k('scheduleLength'));
+          await tester.pump();
+          await tester.tap(_k('scheduleLength'));
+          await schedFrames(tester, 3);
+          expect(tester.widget<TextField>(_k('scheduleLength')).focusNode!.hasFocus, isTrue, reason: 'CONTROL: the box holds the focus');
+          expect(_footError(tester), sentence, reason: 'a touch is no edit');
+          await _leave(tester);
+          expect(tester.widget<TextField>(_k('scheduleLength')).focusNode!.hasFocus, isFalse, reason: 'CONTROL: it was left');
+          expect(_footError(tester), sentence, reason: 'a blur is no edit: the line stays');
+          expect(_saying(tester, sentence), 1);
+          expect(sheet.store.sent.length, 0);
+        });
+      }
+    });
+
     group('$who: the very same send, refused before: «تعذر حفظ هذا التعديل» is not said beside the box\'s own sentence, and comes back with the same send', () {
       final Set<String> reachable = <String>{
         'the days box, a text it cannot read («5.5»)',
