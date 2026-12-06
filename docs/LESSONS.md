@@ -4885,3 +4885,20 @@ A budget with halalas is drawn with them on the budget chip, the chat card's pri
 1. **A line-by-line «does this line end the import?» test is a parser with no memory, and each fix to it met the next hole.** The A2 entry's item 5 taught `_endsStatement` to drop a trailing `//`; the re-check then planted `show formatRiyals /* see https://… */;`, whose URL `//` read as a line comment, so the `;` was lost and the pin skipped the next line (a `formatRiyals` tear-off planted there in the real `talk_header.dart` left both pins green). A comment across lines, a `;` inside a comment or a path, and code after the `;` on its own line were each another hole. The pins now read the code through `mobile-app/test/dart_code_lines.dart`: one pass over the whole text, comments out (`//`, and `/* */` nested and across lines), strings kept (escapes, raw, triple quotes, the code inside `${}` with its own strings), each `import` / `export` out to its own `;` and the code after it kept. `_endsStatement` is gone.
 2. **A reader shared by two pins gets one grid, run through EACH pin's own scan, and each cell expects exactly the planted line.** `scannerGrid()` generates 97 cells ({import, export} x 11 ways a statement ends x {a call, a tear-off} x {the next line, after the `;` on its own line}, and 9 code-only shapes), so a reader that hides a line and one that names the import's own `show formatRiyals` both fail it. Nine reader mutants (block comments ignored, nesting ignored, the code after the `;` dropped, strings not followed, escapes, interpolation, triple quotes, the word boundary on «import», a `;` inside a comment ending the statement) each fail both grid rows. The word-boundary mutant first SURVIVED: its cell put the label after a `;`, which the mutant reads too. A cell must hold its label where only the right reading reaches it.
 3. **A string the reader mistakes for code can hide code; one it mistakes for a longer string cannot**, because the scan keeps a string's text. So the cells that matter are those where a misread string would expose a `//`: an escaped quote, a string inside an interpolation, a quote inside a triple-quoted string. A raw string misread as a plain one only makes a string longer.
+
+## 2026-12-06 — A retired feature's tests can hold the only guard of shared code it called: move those rows to a live caller before the deletion
+
+1. **Deleting the payment plan's app half (pathwalk D3), two of its test files were the only guards of code that stays.**
+   `evidence_uploads_test.dart` held every refusal of U1/U2's private kind (a type U1 does not sign, a file past the ceiling, an upload not
+   completed, the day cap's sentence, no bearer on the store's PUT), which chat photographs and verification documents also go through; and
+   `signed_reads_test.dart` drew `PrivateImage`'s signing and caching guards through the plan's `StageTile`, at the plan's photo address. Deleted
+   with the plan, every suite stays green and those rules are held by nothing. The plan's review found the same three times on the server
+   (`0387`'s report notices, `0376`'s quote door, the ETL witnesses in `load-plans.test.mjs`).
+2. **How to apply: sort a retiring feature's test rows by the code they ASSERT, not by the file they sit in.** A row whose subject survives (a
+   shared helper, a shared widget, an allow list) moves first, onto a live caller (here `uploadChatImage`, `SitePhotoStrip`, a chat photograph's
+   address), in a commit of its own that is green on the old code; the deletion commit then removes only rows whose subject is gone. A
+   feature's entry in a shared allow list (the plan's signed-read path) goes with the feature, so a test sample that used it moves to a live kind
+   first.
+3. **A test in another stack that reads the deleted file refuses the deletion's push, not the next layer's.** `backend/db`'s `0015` (enum ports
+   found by walking `mobile-app/lib`) and `0060` (a ledger read from the Dart model) failed on the app-only deletion. Before deleting app
+   files, grep every stack's tests for the paths AND the names (an enum found by a walk names no path), and carry those edits in the same push.
