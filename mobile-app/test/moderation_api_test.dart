@@ -205,8 +205,8 @@ void main() {
       }
     });
 
-    test('each text cut to O1\'s cap between characters', () async {
-      await api().file(_report(details: '${'ب' * 499}😀', summary: '${'س' * 999}😀x'), reportedId: _a);
+    test('each text cut to O1\'s cap between characters (CODE POINTS: the 500th and the 1000th is a letter with its fatha, two of them, so it does not fit and is left out whole)', () async {
+      await api().file(_report(details: '${'ب' * 499}بَ', summary: '${'س' * 999}سَ'), reportedId: _a);
       expect(body()['details'], 'ب' * 499);
       expect(body()['contentSummary'], 'س' * 999);
     });

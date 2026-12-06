@@ -169,9 +169,9 @@ void main() {
       expect(jsonDecode(sent.single.body), <String, dynamic>{'listingId': _advert, 'reason': 'scam', 'details': 'سعر وهمي'});
     });
 
-    test('A GUEST files too, unsigned (O1b takes a report from nobody, as O1 does); the words cut to 500 between characters', () async {
+    test('A GUEST files too, unsigned (O1b takes a report from nobody, as O1 does); the words cut to 500 CODE POINTS between characters (the 500th is a letter with its fatha: two, so it is left out whole)', () async {
       await api().fileByContent(const ContentRef(ContentRefKind.request, _advert),
-          reason: ReportReason.other, details: '${'ب' * 499}😀');
+          reason: ReportReason.other, details: '${'ب' * 499}بَ');
       expect(sent.single.headers.containsKey('authorization'), isFalse);
       expect(jsonDecode(sent.single.body), <String, dynamic>{'requestId': _advert, 'reason': 'other', 'details': 'ب' * 499});
     });

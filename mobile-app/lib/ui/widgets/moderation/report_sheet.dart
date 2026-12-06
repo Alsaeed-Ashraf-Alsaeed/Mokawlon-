@@ -2,6 +2,7 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show TextInputFormatter;
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/api/api_client.dart';
@@ -13,6 +14,7 @@ import '../../../main.dart' show userPhone;
 import '../../../shared.dart';
 import '../../../styles/my_style.dart';
 import '../../pages/profile_page.dart' show kBlockedListPath;
+import '../reviews/review_words_limit.dart' show CodePointCounter, CodePointLimit;
 
 /// The "الإبلاغ عن محتوى" bottom sheet.
 ///
@@ -104,6 +106,7 @@ class _ReportSheet extends StatefulWidget {
 }
 
 class _ReportSheetState extends State<_ReportSheet> {
+  /// O1's and O1b's `details`, in CODE POINTS (`report-routes.ts:51`, `:78`; the same number as [ReportsApi.maxDetails], which cuts a text the box did not stop).
   static const int _detailsLimit = 500;
 
   final TextEditingController _details = TextEditingController();
@@ -279,9 +282,12 @@ class _ReportSheetState extends State<_ReportSheet> {
                     controller: _details,
                     enabled: !_sending,
                     maxLines: 3,
-                    maxLength: _detailsLimit,
+                    // O1's `details` is 500 CODE POINTS (report-routes.ts:51, :78; Ajv): the box stops there and the counter reads them, never a text field's own `maxLength` and counter,
+                    // which count what a reader sees as one letter.
+                    inputFormatters: const <TextInputFormatter>[CodePointLimit(_detailsLimit)],
                     style: MyStyles.textsmall.copyWith(color: Colors.black),
                     decoration: InputDecoration(
+                      counter: CodePointCounter(controller: _details, max: _detailsLimit),
                       hintText: 'تفاصيل إضافية (اختياري)',
                       hintStyle: MyStyles.textsmall
                           .copyWith(color: Colors.black38, fontSize: 14.r),

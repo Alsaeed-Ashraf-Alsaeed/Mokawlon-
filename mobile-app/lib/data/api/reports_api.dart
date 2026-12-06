@@ -32,8 +32,8 @@ class ReportsApi implements ReportFiler {
 
   final ApiClient _client;
 
-  /// O1's caps: what its schema refuses past them is cut here to them, between characters
-  /// (`cutText`), so a long report is filed rather than refused.
+  /// O1's caps, in CODE POINTS (Ajv `maxLength` counts them): what its schema refuses past them is cut here to
+  /// them, between characters (`cutTextToCodePoints`), so a long report is filed rather than refused.
   static const int maxDetails = 500;
   static const int maxContentSummary = 1000;
 
@@ -54,10 +54,10 @@ class ReportsApi implements ReportFiler {
         'reportedUserId': reportedId,
         'kind': report.kind.name,
         'reason': report.reason.name,
-        'details': cutText(report.details.trim(), maxDetails),
+        'details': cutTextToCodePoints(report.details.trim(), maxDetails),
         'contentId': isApiId(content) ? content : null,
         'contentKey': null,
-        'contentSummary': cutText(report.contentSummary, maxContentSummary),
+        'contentSummary': cutTextToCodePoints(report.contentSummary, maxContentSummary),
       },
       auth: signed,
     );
@@ -72,7 +72,7 @@ class ReportsApi implements ReportFiler {
     final bool signed = await _client.hasSession();
     await _client.postJson(
       '/reports/by-content',
-      <String, dynamic>{...content.body, 'reason': reason.name, 'details': cutText(details.trim(), maxDetails)},
+      <String, dynamic>{...content.body, 'reason': reason.name, 'details': cutTextToCodePoints(details.trim(), maxDetails)},
       auth: signed,
     );
   }
