@@ -126,8 +126,8 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
     return r.problem != null || r.over;
   }
 
-  /// The area the board is asked for: the reader's number through [boardWholeNumber] (a zero is no filter; a number past [BoardRanges.maxArea] is still dropped
-  /// there, and has no line of its own yet).
+  /// The area the board is asked for: the reader's number through [boardWholeNumber] (a zero is no filter; a number past [BoardRanges.maxArea] is dropped
+  /// there, and its box is HELD with [kBoardAreaRangeSentence] under it, so «عرض النتائج» never applies it).
   int? _areaOf(TextEditingController c) {
     final int? n = _areaReading(c).value;
     return n == null ? null : boardWholeNumber('$n', BoardRanges.maxArea);
@@ -191,7 +191,8 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
   }
 
   /// The line under the area row for a HELD area box, in the same shape, labelled «أقل مساحة: » or «أعلى مساحة: »: a fraction in the forms' own words
-  /// («{label}: أدخل رقمًا صحيحًا بلا كسور»), a mark or a second point in the shared reader's ([numberBoxSentence]). Null where the box is blank or readable.
+  /// («{label}: أدخل رقمًا صحيحًا بلا كسور»), a mark or a second point in the shared reader's ([numberBoxSentence]), a number past [BoardRanges.maxArea] with
+  /// [kBoardAreaRangeSentence]. Null where the box is blank or readable.
   String? _areaLine(String label, TextEditingController c) {
     final ({int? value, NumberTextProblem? problem, bool over}) r = _areaReading(c);
     if (r.over) return '$label: $kBoardAreaRangeSentence';

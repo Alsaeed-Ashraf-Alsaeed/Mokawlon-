@@ -178,7 +178,7 @@ const List<_Row> _priceRows = <_Row>[
 ];
 
 /// The area rows. The area boxes are not riyals: no grouping is written, no unit word is read, and a fraction (any digit after the point, «10.000» too) is
-/// named with the form's own «أدخل رقمًا صحيحًا بلا كسور». A number past the 10,000,000 ceiling is NOT here: it has no approved sentence yet (the report says so).
+/// named with the form's own «أدخل رقمًا صحيحًا بلا كسور». A number past the 10,000,000 ceiling is named with the lead's «اكتب مساحة من 0 إلى 10,000,000 م²» (the last two rows).
 const List<_Row> _areaRows = <_Row>[
   ('4,5', '4,5', '4,5', _noMark, null),
   ('4٫5', '4.5', '4.5', _noFraction, null),
