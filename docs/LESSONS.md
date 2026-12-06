@@ -4757,3 +4757,31 @@ Migration 0537 restates `push_job` with `application_id` as its last column and 
 5. **The app takes the key only if `isApiId`**, as the notice's own id does (`_markTheNoticeRead`): the test row list has eight junk values
    (blank, a space, a space either end, one hex digit too many, the old short id, words, a path); the mutant that removes the check killed the
    one row that holds them, and no other.
+
+## 2026-12-06 — An equivalent mutant is equivalent for one reader, a pin on a line counts its calls, and a skip rule is a hole with a shape (offrw A2: a stored budget is drawn as stored, and the three «within one riyal» checks compare in halalas)
+
+A budget with halalas is drawn with them on the budget chip, the chat card's price, the project card's price box and sentence, and the verdict «أعلى من الميزانية بـ …» (its excess taken in whole halalas: 1000.50 over 1000 says «0.50 ريال», never «1 ريال»); a whole budget reads byte for byte as before. The offer card's three «within one riyal» checks compare in whole halalas through `amountsWithinOneRiyal`. The price pin counts the rounding labels on each allowed line and flags a tear-off. App only; the owner's rule of 4 Dec 2026: money is never guessed, amounts keep their halalas.
+
+1. **An equivalent mutant is equivalent for ONE reader of the thing mutated; list the readers and probe each before you say «for every drawn text».** B4's
+   review asked for one card row (lines 1000.20 + 2000.40 under 2,999.60) so that «`breakdownTotal` back on a plain double fold» would die. That was
+   true at the B4 head, where the card compared `(total - price).abs() <= 1` on doubles. Once the comparison itself rounds each side into halalas
+   (`amountsWithinOneRiyal`), the double fold gives the same halalas FOR THAT COMPARISON, so the mutant survives every row about the card's red line
+   and the amber line (probe, 399,641 random lists of one to four two-decimal amounts: the halala comparison of the double fold and of the halala
+   sum disagree in 0; `probe/fz.dart` asked only that question). I wrote «equivalent for every drawn text», and that was false: `breakdownTotal` has other
+   readers, and «مسار عرضك» divides each line by it (`quote_journey.dart`, `(l.amount * 100 / total).round()`). Lines 2.97 + 10.23 draw «23%» and «78%» over
+   the halala total 13.20 and «22%» and «77%» over the double fold 13.200000000000001. The Opus review's probe row found it; F3c is that row. Two
+   rounding layers cover each other only where the outer one is the reader. Mutate each layer with the other intact, name the readers
+   (`grep -rn breakdownTotal lib`: the comparison, the amber line's text, the shares, and the bar's width, which draws no text), probe each reader with the inputs that reader is sensitive to
+   (a share needs a total whose half-way case flips, not a pair within 1.50), kill the inner layer with a row on its own exactness (`breakdownTotal ==
+   3000.60`, F3a) and with one row per reader that is NOT covered by the outer layer (F3c for the shares).
+2. **A pin on a line is a pin on a fragment until it counts.** The allowlist matched «a line containing this fragment», so a second `formatRiyals(`
+   planted on an allowed line passed (the stored price back on the rounding label beside the typed sum). Each entry now says how many rounding
+   labels its line holds, and a line that holds a different number fails. A line that holds three legitimately (the typed milestones against the
+   typed price) says `calls: 3`, so «exactly one» was the wrong rule and «exactly the entry's number» is the right one.
+3. **A syntactic pin on a call misses the same name without its parenthesis.** `map(formatRiyals)` and `final f = formatAmount;` round all the same.
+   The scan reads a second pattern (the name not followed by `(`) and skips whole `import` / `export` statements to their `;`, so a `show formatAmount`
+   list on its own line is not a finding. Counting the two patterns together is what lets an allowed line carry a tear-off by saying so.
+4. **A figure that rounds belongs to a type, not to a call site.** `formatAmount` (the figure) and `formatRiyals` (the figure and the unit) are
+   rounding labels; the budget was the one stored amount still drawn through them after B4 (its chip, its card, its verdict). The cheap way to find
+   the next one is the pin: a file that draws a stored amount joins a scan with an allowlist, instead of a survey that is true on the day it is written.
+5. **A scanner that skips a statement «to the next `;`» is the 4 Oct lesson again (a check that exempts a line stops looking at it).** The pins skipped an `import` until a line ended with `;`, so `import 'x.dart'; // why` swallowed every line after it up to the next `;`, and a rounding call there went unread. Both scanners now drop a trailing `//` comment before the test (`_endsStatement`), with a row that plants the shape. The re-check found the next shape at once: a `/* … */` comment before or after the `;` still hides the line after it (planted in the real `talk_header.dart`, both pins stayed green; nothing in `lib` has that shape today; a follow-up adds the skip). Generate the shapes, as the 4 Oct entry did, instead of planting one at a time.
