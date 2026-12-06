@@ -177,11 +177,12 @@ export type ResolveOutcome =
   | { outcome: 'state_changed' }
   | { outcome: 'refused'; code: 'report_routed' | 'report_party' | 'takedown_unavailable' | 'takedown_target_required' | 'takedown_not_theirs' | 'restore_nothing' | 'restore_replaced' | 'restore_cancelled' | 'moderator_elevated' };
 
-async function verdict(tx: Queryer, id: string, sql: string, params: unknown[], seen?: { value: string; status: string }): Promise<ResolveOutcome> {
+async function verdict(tx: Queryer, id: string, sql: string, params: unknown[], seen?: { value: string; status: string; action?: string }): Promise<ResolveOutcome> {
   await tx.query('SAVEPOINT report_verdict');
   try {
     // pwR5-Q3a: asked first, inside the savepoint, so `moderator_elevated` maps as the door's own does. `same`: his own press landed, so the door is not run again.
-    const held = seen === undefined ? 'holds' : await moderationState(tx, 'report', id, seen.value, { status: seen.status });
+    // pwR5-Q3aN1: a press that asks a takedown says so (`action: 'takedown'`), so `same` needs the report to have taken one down (0536); a press that asks none sends no action and keeps 0535's answer.
+    const held = seen === undefined ? 'holds' : await moderationState(tx, 'report', id, seen.value, { status: seen.status, action: seen.action });
     if (held === 'changed') { await tx.query('RELEASE SAVEPOINT report_verdict'); return { outcome: 'state_changed' }; }
     if (held !== 'same') await tx.query(sql, params);
     await tx.query('RELEASE SAVEPOINT report_verdict');
@@ -198,7 +199,7 @@ async function verdict(tx: Queryer, id: string, sql: string, params: unknown[], 
 
 /** O3. Close (or reopen with `pending`), taking the content down in the same statement when asked. */
 export const resolveReport = (tx: Queryer, id: string, status: 'resolved' | 'dismissed' | 'pending', note?: string | null, takedown = false, seen?: string) =>
-  verdict(tx, id, 'SELECT report_resolve($1, $2::report_status, $3, $4)', [id, status, note ?? null, takedown], seen === undefined ? undefined : { value: seen, status });
+  verdict(tx, id, 'SELECT report_resolve($1, $2::report_status, $3, $4)', [id, status, note ?? null, takedown], seen === undefined ? undefined : { value: seen, status, action: takedown ? 'takedown' : undefined });
 /** O3's undo: what a report took down comes back, and the report is dismissed. */
 export const restoreReport = (tx: Queryer, id: string, note?: string | null) =>
   verdict(tx, id, 'SELECT report_restore($1, $2)', [id, note ?? null]);
