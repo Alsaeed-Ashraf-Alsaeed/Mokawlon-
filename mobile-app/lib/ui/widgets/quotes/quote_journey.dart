@@ -26,10 +26,47 @@ String quoteDateWord(DateTime d) {
   return '${d.day} ${months[d.month - 1]}';
 }
 
+/// Whether a price talk brought the offer to a price it was not sent at: an acceptance, or the contractor's own new price, moved it
+/// (0489's `application_round`; the customer's price does not move it until it is accepted). An offer whose price as sent is lost
+/// ([ServiceApplication.offeredTerms] null) was moved by such a round.
+bool offerPriceMoved(ServiceApplication q) {
+  if (!q.hasPrice) return false;
+  final bool byRound = q.rounds.any((QuoteRound r) => r.kind == RoundKind.accepted || (r.kind == RoundKind.counter && r.by == RoundBy.contractor));
+  if (!byRound) return false;
+  final num? sent = q.offeredTerms?.price;
+  return sent == null || sent != q.price;
+}
+
+/// What «تفاصيل عرضك» calls the offer's price: «السعر المتفق عليه» once a price is agreed, «سعرك الجديد» where the contractor's own new
+/// price moved it and nothing is agreed yet, else «السعر».
+String offerPriceLabel(ServiceApplication q) {
+  if (q.hasPrice && q.isAgreed) return 'السعر المتفق عليه';
+  if (offerPriceMoved(q)) return 'سعرك الجديد';
+  return 'السعر';
+}
+
+/// The banner of «تفاصيل عرضك» once the offer was brought to a new price (the owner, 7 Dec 2026: «if the user accepts a new price and
+/// updated the milestones of the parts this one should follow the new price details and should have an updated banners»): it names
+/// what follows the new price, the parts, the milestones, both or the offer itself, and the price. Null where nothing moved, and where
+/// a list does not add up to the new price yet (it is not updated: the re-split card above says so, and the parts' own line).
+String? offerUpdatedLine(ServiceApplication q) {
+  if (!offerPriceMoved(q)) return null;
+  final bool parts = q.hasBreakdown, stages = q.stagesPriced;
+  if (parts && !amountsWithinOneRiyal(q.breakdownTotal, q.price)) return null;
+  if (stages && q.stagedTotal != q.price) return null;
+  final String what = parts && stages ? 'البنود والمراحل' : (parts ? 'البنود' : (stages ? 'المراحل' : 'العرض'));
+  final String onto = q.isAgreed ? 'السعر المتفق عليه' : 'سعرك الجديد';
+  return 'تم تحديث $what على $onto ${priceLabelOf(q.price)}';
+}
+
 /// «عرضي على هذا المشروع», design C (the owner, 16 Nov 2026: «C», of seven rendered): the offer's path first («مسار
 /// عرضك»: what happened, and what waits now, with its buttons in its step; [offerPathItems], the same list the customer's card
-/// draws), then the offer as sent («العرض كما أرسلته»: the price as it was sent and how it is priced), «تفاصيل عرضك» (the offer
-/// as it stands now: when the work runs, the warranty, the price lines, and «تحديث التفاصيل»), the milestones with their
+/// draws; the door that proposes a site visit at its top, [visitPropose]), then «تفاصيل عرضك» (the offer as it stands now: its price
+/// and how it is priced, a line saying the offer was brought to a new price ([offerUpdatedLine]), when the work runs, the warranty,
+/// the price lines, and «تحديث التفاصيل»; the price as SENT is the path's first step, so the card «العرض كما أرسلته» that said it again
+/// went, the owner, 7 Dec 2026: «there is a card below the stepper which is the offer as you sent remove it», then «offer details is
+/// important and the user should see it the total price … this one should follow the new price details and should have an updated
+/// banners»), the milestones with their
 /// amounts as they stand now, and the contractor's message (plan §6.8). The path opens with the [TalkHeader] once the price was talked
 /// over («السعر الحالي»: the customer's card has the same), its steps carry their dates and messages as Design A draws them, and the
 /// dates read the clock again each minute ([MinuteClock]).
@@ -44,6 +81,7 @@ class QuoteJourney extends StatelessWidget {
     this.scheduleAnswers,
     this.scheduleNew,
     this.visit,
+    this.visitPropose,
     this.outcome,
     this.onSetPrice,
     this.onUpdateDetails,
@@ -75,6 +113,12 @@ class QuoteJourney extends StatelessWidget {
 
   /// The site visit's own card ([SiteVisitCard]): drawn in the visit's step. Null: no visit step.
   final Widget? visit;
+
+  /// The door that proposes a site visit ([SiteVisitProposeButton]), drawn at the top of «مسار عرضك» and not in the visit's step (the
+  /// owner, 7 Dec 2026: «suggest a day for appointment or check should a button not in the stepper progress of the contractor should be a
+  /// button on the top of the stepper card»). Null: no door now. Where it is given and no visit was ever proposed, the path draws no visit
+  /// step at all: that step was only the invitation, and the door is above.
+  final Widget? visitPropose;
 
   /// An accepted offer's commission: drawn in its last step.
   final Widget? outcome;
@@ -133,7 +177,7 @@ class QuoteJourney extends StatelessWidget {
       pairBlocked: project.customerBlockedByCaller,
       visitShut: visitArrangeLock(q, project) != null,
       answers: answers,
-      visit: visit,
+      visit: visitPropose != null && q.visitStatus == SiteVisitStatus.none && q.visitDateTime == null ? null : visit,
       outcome: outcome,
       newPrice: newPrice,
       scheduleAnswers: scheduleAnswers,
@@ -144,17 +188,13 @@ class QuoteJourney extends StatelessWidget {
     );
     // The day the page's words are said against: the clock handed in, else the app's own (`quoteNow`, which a test may pin).
     final String today = riyadhToday(now == null ? null : clock);
-    // The offer as it was SENT (plan §1.4b-10, §14.3): a price talk moves the price (0489) and never the way it is priced, so the
-    // price said here is the one sent ([ServiceApplication.offeredTerms]), and none where nobody can say it any more, rather
-    // than the one that stands now. «بعد المعاينة» where it was sent with no price (a «حدد السعر» step set it later).
-    final ({num price, int days})? sent = q.offeredTerms;
-    final num sentPrice = sent?.price ?? 0;
-    final bool sentPriceless = offerSentWithoutPrice(q);
+    final String? updated = offerUpdatedLine(q);
     // What the reader unfolded stays with its step across the minute redraw and the page's re-read ([StepFolds]).
     return StepFolds(child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         _section('مسار عرضك', Icons.route_outlined, <Widget>[
+          if (visitPropose != null) ...<Widget>[visitPropose!, SizedBox(height: 10.h)],
           if (TalkHeader.isShownFor(q)) ...<Widget>[
             // The step that waits holds «بانتظار ردك» beside the answers: the header leaves that to it.
             TalkHeader(
@@ -169,19 +209,14 @@ class QuoteJourney extends StatelessWidget {
           ...offerPathStepWidgets(steps, contractorPage: true),
         ], key: const ValueKey<String>('quoteJourneyPath'), trailing: _status(q)),
         if (onResplit != null) _resplitCard(),
-        _section('العرض كما أرسلته', Icons.description_outlined, <Widget>[
-          if (sentPriceless)
-            _kv('السعر', 'بعد المعاينة', key: 'quoteSentPrice')
-          else if (sentPrice > 0)
-            _kv('السعر', priceLabelOf(sentPrice), bold: true, key: 'quoteSentPrice'),
-          // The sheet's own two words, where there are lines for the choice to be about.
-          if (sentPrice > 0 && !sentPriceless && q.hasBreakdown)
-            _kv('طريقة التسعير', q.priceMode == QuotePriceMode.parts ? 'سعر بالبنود' : 'سعر إجمالي',
-                icon: Icons.tune, key: 'quoteSentMode'),
-        ], key: const ValueKey<String>('quoteJourneySent')),
-        // «تفاصيل عرضك» (plan §6.8): the offer as it stands now. A «تحديث التفاصيل» or a «حدد السعر» changes these, never the
-        // sent price above.
+        // «تفاصيل عرضك» (plan §6.8): the offer as it stands now, its price first. A price talk, a «تحديث التفاصيل» or a «حدد السعر»
+        // changes these; the price as sent is the path's first step.
         _section('تفاصيل عرضك', Icons.list_alt_outlined, <Widget>[
+          if (updated != null) _updatedBanner(updated),
+          _kv(offerPriceLabel(q), q.hasPrice ? priceLabelOf(q.price) : 'بعد المعاينة', bold: q.hasPrice, key: 'quoteOfferPrice'),
+          // The sheet's own two words, where there are lines for the choice to be about.
+          if (q.hasPrice && q.hasBreakdown)
+            _kv('طريقة التسعير', q.priceMode == QuotePriceMode.parts ? 'سعر بالبنود' : 'سعر إجمالي', icon: Icons.tune, key: 'quoteOfferMode'),
           if (q.hasPeriod)
             _kv('مدة التنفيذ', quotePeriodWithDays(q, today: today), icon: Icons.date_range_outlined, key: 'quoteSentPeriod')
           else if (offerHasLengthOnly(q)) ...<Widget>[
@@ -222,8 +257,7 @@ class QuoteJourney extends StatelessWidget {
             ),
           ],
         ], key: const ValueKey<String>('quoteJourneyDetails')),
-        // Out of «العرض كما أرسلته» (plan §14.3): a price talk re-splits the milestones' amounts (0489), so they are drawn as
-        // they stand now, each with its end date.
+        // A price talk re-splits the milestones' amounts (0489, 0545), so they are drawn as they stand now, each with its end date.
         if (q.isStaged)
           _section('المراحل', Icons.view_timeline_outlined, <Widget>[_stages(q, today: today)],
               key: const ValueKey<String>('quoteJourneyStages')),
@@ -299,6 +333,25 @@ class QuoteJourney extends StatelessWidget {
   Widget _lengthLock(String line) => Padding(
         padding: EdgeInsets.only(top: 4.h, bottom: 4.h),
         child: OfferLockLine(line, key: const ValueKey<String>('quoteSetDatesLock')),
+      );
+
+  /// The line that says the offer was brought to a new price, in the colours of the page, above its price.
+  Widget _updatedBanner(String line) => Container(
+        key: const ValueKey<String>('quoteOfferUpdated'),
+        margin: EdgeInsets.only(bottom: 8.h),
+        padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
+        decoration: BoxDecoration(
+          color: AppTheme.accent.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(10.r),
+          border: Border.all(color: AppTheme.accent.withValues(alpha: 0.30)),
+        ),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
+          Icon(Icons.check_circle_outline, size: 16.r, color: AppTheme.accent),
+          SizedBox(width: 6.w),
+          Expanded(
+            child: Text(line, style: TextStyle(fontSize: 12.r, height: 1.5, fontWeight: FontWeight.w700, color: AppTheme.textPrimary)),
+          ),
+        ]),
       );
 
   /// How the offer stands ([myQuoteStatus]), at the path's head.

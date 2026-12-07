@@ -137,7 +137,7 @@ void main() {
     expect(mine.now, isFalse);
   });
 
-  testWidgets('THE PAGE: the status at the path\'s head, «بانتظار ردك» in the step that waits, the offer as sent with no tax '
+  testWidgets('THE PAGE: the status at the path\'s head, «بانتظار ردك» in the step that waits, the offer\'s price with no tax '
       'line, the breakdown\'s shares, the stages\' shares, and the message', (WidgetTester tester) async {
     await _pump(
       tester,
@@ -157,7 +157,7 @@ void main() {
     expect(find.text('الأزرار'), findsOneWidget);
     // An offer stored «غير شامل الضريبة» shows no tax at all (the owner, 18 Nov 2026), while the section that held
     // the lines is drawn: its price row is on screen.
-    expect(find.byKey(const ValueKey<String>('quoteSentPrice')), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('quoteOfferPrice')), findsOneWidget);
     expect(find.byKey(const ValueKey<String>('quoteSentPayable')), findsNothing);
     expect(find.textContaining('ضريب', findRichText: true), findsNothing);
     expect(find.descendant(of: find.byKey(const ValueKey<String>('quoteBreakdown')), matching: find.text('50%')),

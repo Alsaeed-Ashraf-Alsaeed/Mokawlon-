@@ -614,8 +614,8 @@ void main() {
           scale: scale,
         );
 
-    testWidgets('«العرض كما أرسلته» keeps the price as sent and how it is priced; «تفاصيل عرضك» holds the offer as it stands now '
-        'and «تحديث التفاصيل»', (WidgetTester tester) async {
+    testWidgets('NO «العرض كما أرسلته» any more (the owner, 7 Dec 2026: the price as sent is the path\'s first step): «تفاصيل عرضك» holds '
+        'the offer as it stands now, its price and how it is priced first, and «تحديث التفاصيل»', (WidgetTester tester) async {
       int updates = 0;
       await pumpJourney(
         tester,
@@ -632,15 +632,13 @@ void main() {
         ),
         onUpdateDetails: () => updates++,
       );
-      final Finder sent = find.byKey(const ValueKey<String>('quoteJourneySent'));
+      expect(find.byKey(const ValueKey<String>('quoteJourneySent')), findsNothing);
+      expect(find.text('العرض كما أرسلته'), findsNothing);
       final Finder details = find.byKey(const ValueKey<String>('quoteJourneyDetails'));
-      expect(find.descendant(of: sent, matching: find.byKey(const ValueKey<String>('quoteSentPrice'))), findsOneWidget);
-      expect(find.descendant(of: sent, matching: find.byKey(const ValueKey<String>('quoteSentMode'))), findsOneWidget);
-      // None of the offer's CURRENT terms sit in the as-sent section any more.
-      for (final String k in <String>['quoteSentPeriod', 'quoteSentWarranty', 'quoteBreakdown']) {
-        expect(find.descendant(of: sent, matching: find.byKey(ValueKey<String>(k))), findsNothing, reason: k);
+      for (final String k in <String>['quoteOfferPrice', 'quoteOfferMode', 'quoteSentPeriod', 'quoteSentWarranty', 'quoteBreakdown']) {
         expect(find.descendant(of: details, matching: find.byKey(ValueKey<String>(k))), findsOneWidget, reason: k);
       }
+      expect(find.byKey(const ValueKey<String>('quoteOfferUpdated')), findsNothing, reason: 'nothing moved the price: no banner');
       expect(find.descendant(of: details, matching: find.text('من 1 ديسمبر إلى 31 ديسمبر · 31 يومًا')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey<String>('quoteUpdateDetails')));
       expect(updates, 1);
@@ -669,11 +667,11 @@ void main() {
       expect(find.byKey(const ValueKey<String>('quoteJourneyDetails')), findsOneWidget, reason: 'CONTROL: the section is there');
     });
 
-    testWidgets('an offer sent with no price says so in the sent section, and the contractor\'s pseudo-step holds «حدد السعر»',
+    testWidgets('an offer sent with no price says so in «تفاصيل عرضك», and the contractor\'s pseudo-step holds «حدد السعر»',
         (WidgetTester tester) async {
       int presses = 0;
       await pumpJourney(tester, _offer(price: 0, startsOn: null, endsOn: null), onSetPrice: () => presses++);
-      expect(find.descendant(of: find.byKey(const ValueKey<String>('quoteSentPrice')), matching: find.text('بعد المعاينة')), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey<String>('quoteOfferPrice')), matching: find.text('بعد المعاينة')), findsOneWidget);
       expect(find.text('السعر والمدة بعد المعاينة'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey<String>('offerPathSetPrice')));
       expect(presses, 1);

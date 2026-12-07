@@ -212,12 +212,12 @@ void main() {
       await _pumpIn(tester, QuoteJourney(application: q, project: support.offerTestRow(), myPhone: '', now: _now));
     }
 
-    testWidgets('J1 «العرض كما أرسلته»: the sent price says «1,000.50 ريال»; CONTROL: a whole one says «1,000 ريال»', (WidgetTester tester) async {
+    testWidgets('J1 «تفاصيل عرضك»: the price says «1,000.50 ريال»; CONTROL: a whole one says «1,000 ريال»', (WidgetTester tester) async {
       await journey(tester, _offer(price: 1000.50));
-      expect(_in('quoteSentPrice', '1,000.50 ريال'), findsOneWidget);
+      expect(_in('quoteOfferPrice', '1,000.50 ريال'), findsOneWidget);
       _noRounding('1,001');
       await journey(tester, _offer(price: 1000));
-      expect(_in('quoteSentPrice', '1,000 ريال'), findsOneWidget);
+      expect(_in('quoteOfferPrice', '1,000 ريال'), findsOneWidget);
     });
 
     testWidgets('J2 the breakdown: the parts say their halalas, and the sum line (4500.25 + 0.50) says «4,500.75 ريال»', (WidgetTester tester) async {

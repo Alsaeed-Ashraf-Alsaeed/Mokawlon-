@@ -366,7 +366,7 @@ void main() {
     });
   });
 
-  group('«العرض كما أرسلته» (the contractor\'s own page)', () {
+  group('«تفاصيل عرضك» (the contractor\'s own page; «العرض كما أرسلته» went on 7 Dec 2026: the price as sent is the path\'s first step)', () {
     /// A «سعر بالبنود» offer sent at 150,000 over December, its price moved to 140,000 by the contractor since, its milestones
     /// re-split to the new price, stored «شامل المواد» before the sheet stopped asking.
     ServiceApplication moved() => _offer(
@@ -380,22 +380,25 @@ void main() {
           ],
         );
 
-    testWidgets('AS SENT: the price it was sent at and how it is priced, the period with its days, the warranty, the lines with '
-        'their shares; no materials; not the price the talk moved it to', (WidgetTester tester) async {
+    testWidgets('AS IT STANDS: the price the talk moved it to («سعرك الجديد»), how it is priced, the period with its days, the warranty, '
+        'the lines with their shares; no materials; the price it was SENT at is the path\'s first step', (WidgetTester tester) async {
       await _pumpJourney(tester, moved());
       expect(<List<String?>>[
-        _texts(tester, 'quoteSentPrice'),
-        _texts(tester, 'quoteSentMode'),
+        _texts(tester, 'quoteOfferPrice'),
+        _texts(tester, 'quoteOfferMode'),
         _texts(tester, 'quoteSentPeriod'),
         _texts(tester, 'quoteSentWarranty'),
       ], <List<String>>[
-        <String>['السعر', '150,000 ريال'],
+        <String>['سعرك الجديد', '140,000 ريال'],
         <String>['طريقة التسعير', 'سعر بالبنود'],
         <String>['مدة التنفيذ', 'من 1 ديسمبر إلى 31 ديسمبر · 31 يومًا'],
         <String>['الضمان', 'سنتان على العزل'],
       ]);
-      final Finder sent = find.byKey(const ValueKey<String>('quoteJourneySent'));
-      expect(find.descendant(of: sent, matching: find.text('140,000 ريال')), findsNothing);
+      expect(find.byKey(const ValueKey<String>('quoteJourneySent')), findsNothing);
+      expect(find.textContaining('أرسلتَ عرضك بـ 150,000 ريال'), findsOneWidget, reason: 'the price as sent, once, in the path');
+      expect(find.byKey(const ValueKey<String>('quoteOfferUpdated')), findsNothing,
+          reason: 'its lines (150,000) were never re-split to 140,000: nothing says they were');
+      final Finder sent = find.byKey(const ValueKey<String>('quoteJourneyDetails'));
       expect(_texts(tester, 'quoteBreakdown'),
           <String>['تفصيل السعر', 'المصنعية', '40%', '60,000 ريال', 'الخرسانة', '60%', '90,000 ريال']);
       expect(find.descendant(of: sent, matching: find.textContaining('المواد')), findsNothing,
@@ -406,7 +409,7 @@ void main() {
     testWidgets('«المراحل» in their own section, at the amounts that stand now, each «حتى» its end with its share of the price',
         (WidgetTester tester) async {
       await _pumpJourney(tester, moved());
-      expect(find.descendant(of: find.byKey(const ValueKey<String>('quoteJourneySent')), matching: find.text('الهيكل')),
+      expect(find.descendant(of: find.byKey(const ValueKey<String>('quoteJourneyDetails')), matching: find.text('الهيكل')),
           findsNothing);
       expect(<String?>[_text(tester, 'quoteStageTerms0'), _text(tester, 'quoteStageTerms1')],
           <String>['حتى 15 ديسمبر · 29% من السعر', 'حتى 31 ديسمبر · 71% من السعر']);
@@ -414,17 +417,17 @@ void main() {
           findsOneWidget);
     });
 
-    testWidgets('AN OLDER OFFER as sent: its days; no «طريقة التسعير» without lines; «سعر إجمالي» where it has them; no warranty '
+    testWidgets('AN OLDER OFFER: its days; no «طريقة التسعير» without lines; «سعر إجمالي» where it has them; no warranty '
         'row without one', (WidgetTester tester) async {
       await _pumpJourney(tester, _offer(startsOn: null, endsOn: null, days: 21, price: 36000, filedPrice: 36000));
       expect(<Object?>[
         _texts(tester, 'quoteSentPeriod'),
-        find.byKey(const ValueKey<String>('quoteSentMode')).evaluate().length,
+        find.byKey(const ValueKey<String>('quoteOfferMode')).evaluate().length,
         find.byKey(const ValueKey<String>('quoteSentWarranty')).evaluate().length,
       ], <Object>[<String>['المدة: 21 يومًا'], 0, 0], reason: 'an offer with a length and no dates says «المدة: N يومًا» (plan §6.8)');
 
       await _pumpJourney(tester, _offer(lines: _lines150, filedPrice: 150000));
-      expect(_texts(tester, 'quoteSentMode'), <String>['طريقة التسعير', 'سعر إجمالي']);
+      expect(_texts(tester, 'quoteOfferMode'), <String>['طريقة التسعير', 'سعر إجمالي']);
     });
   });
 

@@ -97,6 +97,7 @@ class SiteVisitCard extends StatelessWidget {
     this.busy = false,
     this.now,
     this.shutLine,
+    this.proposeAbove = false,
   });
 
   final ServiceApplication application;
@@ -120,11 +121,29 @@ class SiteVisitCard extends StatelessWidget {
   /// because the server never refuses one (a visit can always be turned down).
   final String? shutLine;
 
+  /// The door that proposes a visit is drawn by the page, not in this card (the contractor's own page: at the top of its path card; the
+  /// owner, 7 Dec 2026: «suggest a day for appointment or check should a button not in the stepper progress of the contractor should be a
+  /// button on the top of the stepper card»). The card then draws the visit's state and the answers only, and [SiteVisitProposeButton]
+  /// draws the door from [proposeLabel].
+  final bool proposeAbove;
+
+  /// The words of the door that proposes a visit, or null where there is none: where visits are shut, and while a proposal that has not
+  /// expired waits (the reader's own: 0521's `visit_waiting`; the other side's: the answers come first, a decline then frees it).
+  String? get proposeLabel {
+    final DateTime? at = application.visitDateTime;
+    if (shutLine != null) return null;
+    final bool proposed = application.visitStatus == SiteVisitStatus.proposed && at != null;
+    if (proposed && at.isAfter(now ?? DateTime.now())) return null;
+    if (at == null) return 'اقترح موعد معاينة';
+    return application.visitStatus == SiteVisitStatus.confirmed ? 'تغيير الموعد' : 'اقترح موعدًا آخر';
+  }
+
   /// The model's one answer (H5-1d): the API's `proposedByMe` where the quote came from it, else
   /// the proposer's phone against [myPhone], as a Firestore document stored it.
   bool get _iProposed => application.visitIsMine(myPhone);
 
-  Future<void> _propose(BuildContext context) async {
+  /// Opens the picker and proposes the moment picked (nothing when it is dismissed).
+  Future<void> propose(BuildContext context) async {
     final DateTime? picked = await pickSiteVisit(
       context,
       initial: application.visitDateTime,
@@ -145,9 +164,10 @@ class SiteVisitCard extends StatelessWidget {
     final bool expired = proposed && !at.isAfter(now ?? DateTime.now());
     final bool owesAnswer = proposed && !expired && !_iProposed;
     final bool shut = shutLine != null;
-    // 0521 (offrw B7, case 9.1): a proposer proposes again only after an answer or once the proposal has expired: while MY proposal waits, the card draws no door at all
-    // (the server answers `visit_waiting`), and says whose answer it waits on.
-    final bool waitingOnTheOther = proposed && !expired && _iProposed;
+    // The door, where this card draws it: [proposeLabel] is the one rule, null where the card draws none: shut, or a proposal that waits
+    // on either side (0521, offrw B7, case 9.1: a proposer proposes again only after an answer or once the proposal has expired; while
+    // MY proposal waits the server answers `visit_waiting`, and the card says whose answer it waits on).
+    final String? door = proposeAbove ? null : proposeLabel;
 
     final Color accent = confirmed ? AppTheme.accent : AppTheme.textSecondary;
 
@@ -210,7 +230,7 @@ class SiteVisitCard extends StatelessWidget {
               style: TextStyle(fontSize: 11.r, height: 1.6, color: AppTheme.textSecondary, fontWeight: FontWeight.w600),
             ),
           ],
-          if (busy || owesAnswer || !(shut || waitingOnTheOther)) SizedBox(height: 9.h),
+          if (busy || owesAnswer || door != null) SizedBox(height: 9.h),
           if (busy)
             Center(
               child: SizedBox(
@@ -244,15 +264,11 @@ class SiteVisitCard extends StatelessWidget {
                 ),
               ],
             )
-          else if (shut || waitingOnTheOther)
-            const SizedBox.shrink()
-          else
+          else if (door != null)
             _outlinedButton(
-              label: at == null
-                  ? 'اقترح موعد معاينة'
-                  : (confirmed ? 'تغيير الموعد' : 'اقترح موعدًا آخر'),
+              label: door,
               icon: Icons.edit_calendar_outlined,
-              onPressed: () => _propose(context),
+              onPressed: () => propose(context),
             ),
         ],
       ),
@@ -347,6 +363,29 @@ class SiteVisitCard extends StatelessWidget {
             fontWeight: FontWeight.bold,
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// The door [SiteVisitCard.proposeAbove] leaves out of its card, drawn where the page puts it (the contractor's own page: at the top of
+/// «مسار عرضك»). The same words and the same rule as the card's ([SiteVisitCard.proposeLabel]); off while the card's write is in flight.
+class SiteVisitProposeButton extends StatelessWidget {
+  const SiteVisitProposeButton({super.key, required this.card});
+
+  final SiteVisitCard card;
+
+  @override
+  Widget build(BuildContext context) {
+    final String? label = card.proposeLabel;
+    if (label == null) return const SizedBox.shrink();
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: OutlinedButton.icon(
+        key: const ValueKey<String>('visitProposeTop'),
+        onPressed: card.busy ? null : () => card.propose(context),
+        icon: Icon(Icons.edit_calendar_outlined, size: 16.r),
+        label: Text(label, style: TextStyle(fontSize: 12.r)),
       ),
     );
   }

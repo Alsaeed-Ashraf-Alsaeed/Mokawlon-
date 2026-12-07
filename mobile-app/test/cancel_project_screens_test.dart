@@ -447,7 +447,8 @@ void main() {
     expect(find.text('تم قبول عرضك'), findsOneWidget, reason: 'CONTROL: the contractor\'s own view is drawn');
     expect(find.text(kCancelProjectButton), findsNothing);
     expect(find.text(_planDoor), findsNothing, reason: 'the old plan\'s door, retired, on the hired contractor\'s side too');
-    expect(find.byType(SiteVisitCard), findsOneWidget, reason: 'CONTROL: the hired contractor may arrange a visit');
+    // W5 (the owner, 7 Dec 2026): with no visit yet, the door to propose one is a button at the top of «مسار عرضك», and no step holds a card.
+    expect(find.byType(SiteVisitProposeButton), findsOneWidget, reason: 'CONTROL: the hired contractor may arrange a visit');
 
     // The same project once the customer cancelled it, read with no cancelledAt (an older server's D2): «مغلق» alone.
     await _pump(tester, _Cubit(_Quotes(<ServiceApplication>[_hired()]), _Reviews(), _Writes(), _Mine(null), customer: false),
@@ -455,6 +456,7 @@ void main() {
     expect(find.text('تم قبول عرضك'), findsOneWidget, reason: 'CONTROL: still the contractor\'s own view');
     expect(find.text(_planDoor), findsNothing, reason: 'the old plan\'s door, retired');
     expect(find.byType(SiteVisitCard), findsNothing, reason: 'the contractor was offered a visit on a cancelled project');
+    expect(find.byType(SiteVisitProposeButton), findsNothing, reason: 'the contractor was offered a visit on a cancelled project');
   });
 
   testWidgets('«ملغي» on the badge and on the card of «طلباتي», and no reopening a cancelled project (the «إجراءات» menu of '

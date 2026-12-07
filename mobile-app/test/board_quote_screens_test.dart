@@ -141,7 +141,8 @@ void main() {
   testWidgets('THE CONTROL — the same quote on a store that negotiates: the instrument sees the site visit, the thread and the round', (WidgetTester tester) async {
     isGuestUser = false;
     await _pump(tester, _apiRow(), _Contractor(_Quotes(mine: _pending())));
-    expect(find.byType(SiteVisitCard), findsOneWidget);
+    // W5 (the owner, 7 Dec 2026): with no visit yet, the door to propose one is a button at the top of «مسار عرضك», and no step holds a card.
+    expect(find.byType(SiteVisitProposeButton), findsOneWidget);
     // The exchange is design C's path now («مسار عرضك», 16 Nov 2026): the customer's round is a step of it.
     // price talks (owner 18 Nov): the moves read as sentences, the card's words («اقترح العميل …», «اقترحتَ …», «بانتظار رد المقاول»).
     expect(find.textContaining('اقترح العميل'), findsOneWidget);

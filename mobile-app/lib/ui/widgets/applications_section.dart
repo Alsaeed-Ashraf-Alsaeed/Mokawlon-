@@ -2650,6 +2650,20 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   }
 
 
+  /// The contractor's own visit card on his page, or null where no visit is arranged any more (the offer is no longer actionable, or
+  /// its visits are over). Its propose door is the page's ([SiteVisitCard.proposeAbove]).
+  SiteVisitCard? _contractorVisitCard() => _mine!.isActionableAt(DateTime.now()) && !_visitsOver(_mine!)
+      ? SiteVisitCard(
+          application: _mine!,
+          myPhone: userPhone ?? '',
+          shutLine: visitArrangeLock(_mine!, widget.askedService),
+          busy: _visitBusyFor == _mine!.quoteKey,
+          proposeAbove: true,
+          onPropose: (DateTime at) => _proposeVisit(_mine!, at),
+          onRespond: (bool accepted) => _respondToVisit(_mine!, accepted),
+        )
+      : null;
+
   Widget _contractorView() {
     if (!widget.drawsMyQuote) return const SizedBox.shrink();
     final applied = _mine != null;
@@ -2657,6 +2671,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     // the offer's path. Changing an accepted deal is a conversation in the chat the acceptance opened, not a form — so its
     // door is that chat (J2 by hire), where the chat can address the customer at all.
     final bool hired = applied && _mine!.isApproved;
+    final SiteVisitCard? visitCard = applied ? _contractorVisitCard() : null;
     return Padding(
       padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 12.h),
       child: Column(
@@ -2722,17 +2737,13 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 // proposal of his own in the decision step.
                 scheduleAnswers: _scheduleAnswers(_mine!),
                 scheduleNew: _scheduleNew(_mine!),
-                // The other half of the same arrangement the customer sees on their copy of this offer.
-                visit: _mine!.isActionableAt(DateTime.now()) && !_visitsOver(_mine!)
-                    ? SiteVisitCard(
-                        application: _mine!,
-                        myPhone: userPhone ?? '',
-                        shutLine: visitArrangeLock(_mine!, widget.askedService),
-                        busy: _visitBusyFor == _mine!.quoteKey,
-                        onPropose: (DateTime at) => _proposeVisit(_mine!, at),
-                        onRespond: (bool accepted) => _respondToVisit(_mine!, accepted),
-                      )
-                    : null,
+                // The other half of the same arrangement the customer sees on their copy of this offer; its door that proposes a
+                // visit is drawn at the top of the path card (the owner, 7 Dec 2026), the visit's state and answers in its step.
+                visit: visitCard,
+                visitPropose: switch (visitCard) {
+                  final SiteVisitCard card when card.proposeLabel != null => SiteVisitProposeButton(card: card),
+                  _ => null,
+                },
                 // Owed the moment the offer is accepted (المادة الثانية: within ten days), so stated where they
                 // learn they won.
                 outcome: _mine!.isApproved && _mine!.hasPrice ? CommissionNote(application: _mine!) : null,
