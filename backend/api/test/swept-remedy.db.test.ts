@@ -163,7 +163,7 @@ describe('an ended goods listing comes back by the remedy its notice prints', ()
     assert.deepEqual(await listingRow(id), { status: 'approved', is_active: false, on_board: false });
     assert.deepEqual(await told(id), {
       title: 'تم اعتماد عرضك',
-      body: 'عرضك "خلاطة خرسانة محدثة" اعتُمد، وهو متوقف مؤقتاً. أعد تشغيله ليظهر في سوق المواد والمعدات',
+      body: 'عرضك "خلاطة خرسانة محدثة" اعتُمد، وهو متوقف مؤقتًا. أعد تشغيله ليظهر في سوق المواد والمعدات',
     });
   });
 });

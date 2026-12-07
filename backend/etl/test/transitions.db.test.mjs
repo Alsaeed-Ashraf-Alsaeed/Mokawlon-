@@ -229,8 +229,11 @@ const BODIES = {
   // `IF app_is_etl() THEN RETURN NULL`, which every excuse above rests on (re-read, then re-pinned).
   trg_submission_tells_moderators: '545f0142abcf977bdb93aa07058da560',
   // 0468, 0471, 0472: each writes only notices and returns at once in ETL mode (the excuses say so).
-  trg_advert_reserved_tells: '15bb676094c0675501bf865d79a384da',
-  trg_saved_advert_tells_savers: 'f2cbc038e3bcd9496c643fb78592fd46',
+  // 0550: both re-pinned after re-reading TELLS_RESERVED and TELLS_ADVERT_SAVERS against it. Only the words changed, read from the
+  // listing's `offer_group` in DECLARE (a read of NEW, as `kind_` and `on_` already were); the first statement is still
+  // `IF app_is_etl() THEN RETURN NULL`, and the only write is still the notice.
+  trg_advert_reserved_tells: '4511616cd5d089c97fffef02341f12ce',
+  trg_saved_advert_tells_savers: 'db44790e8362e8f6ff6b19883a9611c2',
   // 0479: passes over a quote the hire turned out (the hire tells it); still notices only, still returns at once in ETL mode.
   trg_saved_project_tells_savers: '184e5918944773cda9cf79af1e98355a',
   // 0479: clears the hire mark when a status other than rejected is written; the load writes no mark.

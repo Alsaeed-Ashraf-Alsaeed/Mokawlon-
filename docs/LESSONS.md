@@ -4963,3 +4963,25 @@ A budget with halalas is drawn with them on the budget chip, the chat card's pri
    building it, so a type the body names without its schema («'perDay'::price_unit») failed «type "price_unit" does not exist» in the
    migration, though the same body parsed at CREATE FUNCTION. **How to apply:** name every type and function in such a body with its
    schema (`public.price_unit`).
+
+## 2026-12-07 — A database copied from a template has no database ACL: 0411's «no temporary tables» is gone from the copy (goods B11)
+
+To test a migration without putting it into the shared local database, B11 copied that database with `CREATE DATABASE … TEMPLATE
+mokawlon` and migrated the copy. The full db suite on the copy failed 7 tests, all in 0411's file: every login could create a temporary
+table again. The copy's `pg_database.datacl` was NULL, Postgres's default, under which PUBLIC holds TEMPORARY. `CREATE DATABASE` copies the
+template's objects, their grants included, but never the database's own ACL, and 0411 ran its `REVOKE TEMPORARY ON DATABASE` on the
+original only. Nothing in B11 was wrong: with 0411's two statements replayed on the copy the file passed 10 of 10. **How to apply:** after
+`CREATE DATABASE x TEMPLATE y`, replay y's database-level grants on x before trusting a suite there (`REVOKE TEMPORARY ON DATABASE x FROM
+PUBLIC` and `… FROM mokawlon_app, mokawlon_worker, mokawlon_ro`, as 0411 does), and compare `datacl` of the two. On a copy without the replay, 0411 is red
+whatever the change does, so its red says nothing; replay first, and a red 0411 means something again.
+
+## 2026-12-07 — A migration that replaces a trigger body the ETL excuses is red in `backend/etl`, not in `backend/db` (goods B11)
+
+B11's 0550 replaced `trg_advert_reserved_tells` and `trg_saved_advert_tells_savers` with new words only. The db suite, the api's
+`test:db` and fourteen mutants were green, and the push was still refused, at the hook's «etl loader tests (db)». The cause:
+`backend/etl/test/transitions.db.test.mjs` pins the md5 of every function body an ETL excuse in `src/transitions.mjs` rests on (its
+`BODIES`), so any change to such a body is red there until the excuse is re-read and the pin moved. The gates had run every DB stage but
+that one. **How to apply:** before a push that replaces a function, grep its name in `backend/etl/test/transitions.db.test.mjs`. If it
+is pinned, re-read the excuse naming it against the new body; if the excuse still holds, write down why beside the new md5 (read
+on a copy with the migration, `SELECT md5(prosrc) FROM pg_proc WHERE proname = …`). Then run `npm run test:db` from `backend/etl` with
+that copy's URL. Count it among the gates with `backend/db`'s `npm test` and the api's `test:db`: the hook runs all three on a database.
