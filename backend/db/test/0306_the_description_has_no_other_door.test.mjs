@@ -126,7 +126,8 @@ describe('0306 the description has no other door', () => {
               has_function_privilege('mokawlon_worker', $1::regprocedure, 'EXECUTE') AS worker,
               has_function_privilege('mokawlon_ro', $1::regprocedure, 'EXECUTE') AS ro`, [sig])).rows[0];
     assert.deepEqual(await acl('trg_applications_gate()'), { pub: false, app: false, worker: false, ro: false });
-    assert.deepEqual(await acl('plan_recount(uuid)'), { pub: false, app: false, worker: false, ro: false });
+    // `plan_recount` was the third, until 0544 dropped it with the payment plan (pathwalk D5b).
+    assert.equal((await db.query("SELECT to_regprocedure('plan_recount(uuid)') AS f")).rows[0].f, null);
     assert.deepEqual(await acl('request_complete(uuid,text)'), { pub: false, app: true, worker: false, ro: false });
   });
 });

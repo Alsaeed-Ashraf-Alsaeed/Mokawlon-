@@ -197,8 +197,8 @@ policy — so no header the uploader sent reaches the public address (59c-1: a C
 uploader's `immutable, max-age=31536000`, which a takedown cannot reach), that is safe to call
 twice, and that FAILS rather than reporting success while the source object is still there; give
 `settle` the same replacement IN PLACE for the uploads that are never moved — a document, a
-chat picture, a complaint's attachment — which U2 and the evidence
-completion call once the store's numbers match and before the row completes (59d: a moderator's
+chat picture, a complaint's attachment — which U2 calls (and the payment plan's evidence
+completion did, until D4 retired it) once the store's numbers match and before the row completes (59d: a moderator's
 signed GET served a `Content-Disposition` the uploader chose) —
 a half-move reported as done completes the row, and the leftover source is then outside the
 sweep for ever; meter-wise, completing is charged three hundred a day (0234) because asking
@@ -535,14 +535,13 @@ all, so an unhandled raise is a 500 and matching English would be a denylist ove
     request_is_yours          no such project, or not the caller's — ONE answer, 404
     request_in_progress       only a project in progress finishes
     request_close_by_both     the contractor can still answer: the close request is the door (0491), 409 close_by_both
-    request_plan_unpaid       a milestone is still unpaid
-    request_plan_unaccepted   the plan has not finished
 
-The last two are other sessions' findings, enforced in the door and answered separately so a
-customer is told which applies. Do not fold them together. Since 0491 (A-a, the owner, 19 Nov 2026)
-they are reached only once the contractor has left or is suspended: while the contractor can
-answer, the customer does not finish alone, and the project closes when both agree (0481's close
-request, in the hire's chat).
+Since 0491 (A-a, the owner, 19 Nov 2026) the customer finishes alone only once the contractor has
+left or is suspended: while the contractor can answer, the project closes when both agree (0481's
+close request, in the hire's chat). The payment plan's two refusals, `request_plan_unpaid` and
+`request_plan_unaccepted` (409 `plan_unpaid` / `plan_unaccepted`), went with the plan (0544; the
+owner, 27 Nov 2026: «the payemnt plan remove it»): a kept plan row holds up nothing. The route's
+switch is exhaustive, so a refusal the door adds later is a type error, not a wrong reason.
 
 **Both tell the people they concern, from their own doors** (H4h-2, 0300). Firebase's phone
 wrote `requestWithdrawn` to every applicant before its delete and `projectCompleted` to the hire

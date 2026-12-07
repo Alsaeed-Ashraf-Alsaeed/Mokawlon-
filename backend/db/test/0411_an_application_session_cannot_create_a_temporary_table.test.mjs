@@ -127,13 +127,21 @@ describe('H3 the exploit: forged temporary tables make app_is_moderator() true f
 
 // ======================================================================================================================================
 describe('H4 the functions that build a temporary table are definers owned by the owner', () => {
-  // That the application role still RUNS plan_save_structure is the plan tests' to show (0060, 0267, 0268, 0381 and the API's plan routes call it as
-  // the customer): they are in the same suites, and a revoke that broke the definer fails them, not this file.
-  test('by the catalogue: every such body is SECURITY DEFINER and owned by mokawlon_owner, and plan_save_structure is one of them', async () => {
+  // `plan_save_structure` was the one such function, and this test's control found it. 0544 dropped it with the payment plan
+  // (pathwalk D5b; the owner, 27 Nov 2026: «the payemnt plan remove it»), so none is left, and the rule stands for the next one:
+  // a function that builds a temporary table runs as the owner, or the application role cannot run it at all.
+  test('by the catalogue: every such body is SECURITY DEFINER and owned by mokawlon_owner (none since 0544)', async () => {
+    const PATTERN = 'create\\s+(global\\s+|local\\s+)?temp(orary)?\\s+(table|view|sequence)';
     const { rows } = await db.query(
       `SELECT proname, prosecdef AS definer, pg_get_userbyid(proowner) AS owner FROM pg_proc
-        WHERE pronamespace = 'public'::regnamespace AND prosrc ~* 'create\\s+(global\\s+|local\\s+)?temp(orary)?\\s+(table|view|sequence)' ORDER BY 1`);
-    assert.ok(rows.some((r) => r.proname === 'plan_save_structure'), 'CONTROL: the query finds the one function known to do it');
+        WHERE pronamespace = 'public'::regnamespace AND prosrc ~* $1 ORDER BY 1`, [PATTERN]);
+    // CONTROL: the pattern, read by the same operator, finds the body the dropped door had, and passes one that only names a
+    // temporary value.
+    const { rows: [c] } = await db.query(
+      `SELECT $2 ~* $1 AS built, $3 ~* $1 AS named`,
+      [PATTERN, 'BEGIN CREATE TEMP TABLE _draft ON COMMIT DROP AS SELECT 1; END', 'BEGIN tmp := temp_value; END']);
+    assert.deepEqual(c, { built: true, named: false }, 'CONTROL: the pattern reads a body that builds a temporary table');
+    assert.deepEqual(rows.map((r) => r.proname), [], 'a function builds a temporary table again: it must be a definer owned by the owner');
     assert.deepEqual(rows.filter((r) => !r.definer || r.owner !== 'mokawlon_owner'), [],
       'a function that creates a temporary table is not a definer owned by the owner: the application role cannot run it any more');
   });

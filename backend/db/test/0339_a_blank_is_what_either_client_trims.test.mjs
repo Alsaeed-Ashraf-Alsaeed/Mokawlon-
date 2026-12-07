@@ -112,11 +112,12 @@ describe('0339 the functions that still trim by the space alone', () => {
   // 0489: application_round left this list: its names and messages are read through app_trim.
   // 0521: application_decide, request_complete_tells_contractor, request_set_open and request_withdraw_tells_applicants left this list: the customer is named through notice_first_name (app_trim).
   // 0521 (B7 review B, NIT): application_visit and application_withdraw left it too: the contractor's name in their notices is read through app_trim, as every other notice's.
+  // 0544: plan_accept left it, dropped with the payment plan (pathwalk D5b).
   const STILL = [
     'account_suspend', 'account_unsuspend', 'ad_review',
     'complaint_appeal', 'complaint_attach', 'complaint_decide', 'complaint_open', 'complaint_register',
     'complaint_respond', 'complaint_withdraw', 'content_view', 'listing_review', 'message_post', 'message_preview',
-    'parse_loose_price', 'plan_accept', 'property_review', 'push_message_job', 'quote_filed_tells_customer',
+    'parse_loose_price', 'property_review', 'push_message_job', 'quote_filed_tells_customer',
     'request_complete', 'request_edit_tells_applicants', 'request_review',
     'verification_decide', 'verification_submit',
   ];

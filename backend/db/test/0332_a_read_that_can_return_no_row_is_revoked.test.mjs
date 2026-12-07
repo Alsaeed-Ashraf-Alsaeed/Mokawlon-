@@ -51,11 +51,12 @@ describe('0332: a read that can return no row is revoked', () => {
   });
 
   test('and the app keeps the reads its own rows come back through', async () => {
-    // The six analytics lost, and the plans the worker lost, are read by the app through policies
-    // keyed on the caller it is: nothing here takes those away.
+    // The six analytics lost are read by the app through policies keyed on the caller it is: nothing here takes
+    // those away. (`project_plans`, which the worker lost here, was a seventh until 0544 took the app's read too,
+    // with the payment plan: pathwalk D5b.)
     const lost = [];
     for (const t of ['conversations', 'messages', 'notifications', 'ideabooks', 'ideabook_items',
-                     'push_tokens', 'project_plans']) {
+                     'push_tokens']) {
       const v = (await db.query("SELECT has_any_column_privilege('mokawlon_app', $1, 'SELECT') AS v", [t])).rows[0].v;
       if (!v) lost.push(t);
     }

@@ -620,21 +620,8 @@ describe('R a project', () => {
     assert.deepEqual([await synced(s.K2), await synced(s.K3)], [1, 1], 'CONTROL: the others are told through the same filter');
   });
 
-  test('the plan\'s last payment completes the project and closes its chats the same way', async () => {
-    const s = await scene('بناء ملحق خارجي');
-    await hire(s);
-    await asApp(s.C, 'SELECT plan_open($1)', [s.req]);
-    await asApp(s.C, 'SELECT plan_save_structure($1, $2::jsonb)', [s.req, JSON.stringify([{ id: 's1', title: 'الأساسات', amount: 100000 }])]);
-    await asApp(s.K1, 'SELECT plan_accept($1, (SELECT structure_version FROM project_plans WHERE request_id = $1))', [s.req]);
-    const stage = (await db.query("SELECT id FROM plan_stages WHERE plan_id = $1 AND stage_key = 's1'", [s.req])).rows[0].id;
-    const move = (who, next) => asApp(who, 'SELECT plan_stage_move($1, $2::stage_status, NULL)', [stage, next]);
-    await move(s.K1, 'inProgress'); await move(s.K1, 'submitted'); await move(s.C, 'approved');
-    await clear([s.C, s.K1, s.K2, s.K3]);
-    await move(s.C, 'paid');
-    assert.equal((await db.query('SELECT status::text AS s FROM requests WHERE id = $1', [s.req])).rows[0].s, 'completed', 'CONTROL: the recount completed it');
-    assert.deepEqual(await marks(s.t), { K2: 'readOnly', K3: 'readOnly', K1: 'agreed' });
-    assert.deepEqual([await synced(s.K1), await synced(s.K2), await synced(s.K3)], [0, 1, 1]);
-  });
+  // `the plan's last payment completes the project and closes its chats the same way` was here, until 0544 dropped the payment
+  // plan's doors (pathwalk D5b): a project closes through `request_complete` alone now, the test above.
 
   test('a cancel after a hire: the hire it ended is still the pair (the cancel arm); the others read only', async () => {
     const s = await scene('تشطيب فيلا');

@@ -401,21 +401,19 @@ describe('decision AA as answered on 17 September — deleting an account marks 
     await db.query("UPDATE applications SET status='approved', decided_at=now() WHERE id=$1", [ap]);
     const eng = await one('SELECT id AS v FROM engagements WHERE request_id=$1', [req]);
 
-    await asApp(s.me, 'user', async (q) => {
-      await q('SELECT plan_open($1)', [req]);
-      await q('SELECT plan_save_structure($1,$2::jsonb)',
-        [req, JSON.stringify([{ id: 'a', title: 'الأساسات', amount: 50000 }])]);
-    });
-    const st = await one('SELECT id AS v FROM plan_stages WHERE plan_id=$1', [req]);
-    await asApp(s.other, 'user', async (q) => {
-      await q('SELECT plan_accept($1,(SELECT structure_version FROM project_plans WHERE request_id=$1))', [req]);
-      await q(`SELECT plan_stage_move($1,'inProgress')`, [st]);
-      await q(`SELECT plan_stage_move($1,'submitted')`, [st]);
-    });
-    await asApp(s.me, 'user', async (q) => {
-      await q(`SELECT plan_stage_move($1,'approved')`, [st]);
-      await q(`SELECT plan_stage_move($1,'paid')`, [st]);
-    });
+    // A KEPT schedule, as the doors left it: agreed, its one milestone paid, and the move recorded. The doors
+    // are gone with the payment plan (0544, pathwalk D5b; the owner, 27 Nov 2026: «the payemnt plan remove
+    // it»), and its rows stay (the owner, 17 Sep: delete = mark only), so they are planted as they stand.
+    await db.query(
+      `INSERT INTO project_plans (request_id, contractor_id, engagement_id, accepted_by_contractor_at, accepted_total,
+                                  total_amount, paid_amount)
+       VALUES ($1, $2, $3, now(), 50000, 50000, 50000)`, [req, s.other, eng]);
+    const st = (await db.query(
+      `INSERT INTO plan_stages (plan_id, ordinal, stage_key, title, amount, status)
+       VALUES ($1, 1, 'a', 'الأساسات', 50000, 'paid') RETURNING id`, [req])).rows[0].id;
+    await db.query(
+      `INSERT INTO plan_stage_events (stage_id, ordinal, from_status, to_status, moved_by, actor_id)
+       VALUES ($1, 1, 'approved', 'paid', 'customer', $2)`, [st, s.me]);
     // Strand it. No door does this — engagements are cancelled, not deleted —
     // but an ETL load or a repair script can, which is the whole scenario.
     await asEtl('DELETE FROM engagements WHERE id=$1', [eng]);

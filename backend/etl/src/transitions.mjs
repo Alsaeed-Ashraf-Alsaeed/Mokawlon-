@@ -1,26 +1,26 @@
 // منصة مقاولون — where the ETL must present a transition, not an end state.
 //
-// Sixty-nine triggers in this schema fire on UPDATE and never on INSERT, by
-// `pg_trigger`'s own bits at 0515 (sixty-six at 0503, sixty-five at 0498, fifty-nine at 0487, fifty-eight at 0479, fifty-seven at 0476, fifty-six at 0472, fifty-one at 0447, forty-seven at 0424, forty-two at 0396, thirty-nine at 0370). A loader that inserts a row
+// Seventy triggers in this schema fire on UPDATE and never on INSERT, by
+// `pg_trigger`'s own bits at 0544, which dropped the payment plan's `plan_stage_move` (seventy-one before it, sixty-nine at 0515, sixty-six at 0503, sixty-five at 0498, fifty-nine at 0487, fifty-eight at 0479, fifty-seven at 0476, fifty-six at 0472, fifty-one at 0447, forty-seven at 0424, forty-two at 0396, thirty-nine at 0370). A loader that inserts a row
 // at its final state does not fire them, gets no error, and produces a table that looks
-// right. Six of them have work a load must present:
+// right. Five of them have work a load must present:
 //
 //   applications . application_approval   AFTER  UPDATE OF status
-//   plan_stages  . plan_stage_move        BEFORE UPDATE OF status
 //   reviews      . reviews_reply          BEFORE UPDATE OF reply
 //   messages     . messages_withdrawn     AFTER  UPDATE OF deleted_at
 //   sessions     . sessions_revoke_elevations  AFTER UPDATE OF revoked_at
 //   uploads      . uploads_held_stays     BEFORE UPDATE OF detached_at  (0304)
 //
-// and sixty have nothing to present on load, each declared in
+// and sixty-five have nothing to present on load, each declared in
 // NO_TRANSITION below with the reason, by what its function does.
 //
-// The first of the six already bit: `requests.mjs` inserted applications at their
+// The first of them already bit: `requests.mjs` inserted applications at their
 // source status, and an approved one produced no engagement, no rejected
 // rivals and no `inProgress` request — silently, because every application in
 // today's export happens to be `pending`.
 //
-// `plan_stages` is the one whose failure looks correct. `plan_stage_move` does
+// (HISTORY, kept for the lesson: the payment plan is retired and 0544 dropped its triggers.)
+// `plan_stages` was the one whose failure looks correct. `plan_stage_move` does
 // two jobs — enforce the transition matrix and write the `plan_stage_events`
 // row, "so the history cannot be forgotten by the code path that made it" —
 // while `plan_totals` is `AFTER INSERT OR DELETE OR UPDATE` and fires anyway.
@@ -46,11 +46,11 @@
 // cannot stay on it once a loader targets it.
 // `reviews` was on this list and has a loader now, so it is gone from it — the
 // list shrinks by itself and a test enforces that. `plan_stages` left it the
-// same way and is back on it: its loader was retired with the payment plan (the
-// owner, 27 Nov 2026: «the payemnt plan remove it»; pathwalk D5a), and 0544
-// (D5b) drops `plan_stage_move`, when its entry below goes too.
+// same way, came back when its loader was retired with the payment plan (the
+// owner, 27 Nov 2026: «the payemnt plan remove it»; pathwalk D5a), and is gone
+// again: 0544 dropped `plan_stage_move` (pathwalk D5b).
 //
-// ONE THING THE PLAN_STAGES NOTE GOT WRONG, recorded because the loader was
+// ONE THING THE PLAN_STAGES NOTE GOT WRONG (history too), recorded because the loader was
 // written against it: it said to move each milestone through the matrix "so
 // `plan_stage_events` records how it got there". An ETL move records nothing.
 // `trg_plan_stage_move` opens with `IF app_is_etl() THEN RETURN NEW`, which
@@ -306,12 +306,6 @@ export const NO_TRANSITION = {
 
 // Per trigger, like the rest: the reason is what a loader of that table will have to do for THAT trigger.
 export const NOT_YET_LOADED = {
-  plan_stages: {
-    plan_stage_move: 'never loaded again: the payment plan is retired (the owner, 27 Nov 2026: «the payemnt plan remove it») and '
-      + 'its loader went with it (pathwalk D5a). Its five tables keep every row, and nothing loads into them. Migration 0544 '
-      + '(D5b) drops this trigger, and this entry goes in the same push: `test/loaders.test.mjs` refuses an entry the migrations '
-      + 'no longer declare.',
-  },
   sessions: {
     sessions_revoke_elevations: 'never loaded, by decision: every account signs in afresh at cutover, so '
       + '`sessions` starts empty and `sessions_revoke_elevations` has nothing to replay. If sessions are ever '

@@ -236,17 +236,17 @@ void main() {
     expect(c.lastRequestFailure, isNull);
   });
 
-  test('H4h-3: a refusal lands by its reason for the page, and nothing moves — a completion with a milestone unpaid', () async {
+  test('H4h-3: a refusal lands by its reason for the page, and nothing moves — a completion of a project no longer in progress', () async {
     final UsersCubit c = _cubit(
-        writes: _ApiWrites(refuse: const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'plan_unpaid'})),
+        writes: _ApiWrites(refuse: const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'not_in_progress'})),
         owner: _Owner());
     final AskedService r = _one(apiId: _id);
     expect(await c.completeAskedServiceFromCubit(askedService: r, approved: approved()), isFalse);
-    expect(<Object?>[c.lastRequestFailure, r.status.name], <Object?>['plan_unpaid', 'pending']);
+    expect(<Object?>[c.lastRequestFailure, r.status.name], <Object?>['not_in_progress', 'pending']);
     expect(await c.setAskedServiceOpenFromCubit(askedService: r, isOpen: false), isFalse);
-    expect(c.lastRequestFailure, 'plan_unpaid');
+    expect(c.lastRequestFailure, 'not_in_progress');
     expect(await c.deleteAskedService(r), isFalse);
-    expect(c.lastRequestFailure, 'plan_unpaid');
+    expect(c.lastRequestFailure, 'not_in_progress');
   });
 
   test('«عدّل وأعد الإرسال» (0511): the form\'s save goes through the seam and answers the NEW project\'s address — the old entry leaves both '

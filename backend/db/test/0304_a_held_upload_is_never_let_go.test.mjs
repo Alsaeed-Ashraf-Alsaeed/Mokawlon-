@@ -331,6 +331,12 @@ describe('0304 who writes a let-go — the catalogue pin, secondary to the trigg
       account_photo_clear: [L1_FILE, 'NO KEY '],
     };
     assert.equal(Object.keys(LATER).length, 11);
+    // Dropped since, by the migration named: the payment plan's evidence door went in 0544 with the plan (pathwalk D5b; the
+    // owner, 27 Nov 2026: «the payemnt plan remove it»). Found by its name, as the files above are.
+    const RETIRED_FILE = readdirSync(MIGRATIONS).find((f) => f.endsWith('_the_payment_plan_is_retired_and_its_rows_are_kept.sql'));
+    assert.ok(RETIRED_FILE, '0544 is not in the migrations directory under its name');
+    assert.match(readFileSync(join(MIGRATIONS, RETIRED_FILE), 'utf8'), /^DROP FUNCTION plan_stage_photos_set\(uuid, uuid\[\]\);$/m);
+    const DROPPED = { plan_stage_photos_set: RETIRED_FILE };
     const now = readFileSync(join(MIGRATIONS, '0304_a_held_upload_is_never_let_go.sql'), 'utf8');
     for (const [name, file, undo] of CASES) {
       const m = new RegExp(`CREATE OR REPLACE FUNCTION ${name}\\(([\\s\\S]*?)\\$\\$([\\s\\S]*?)\\$\\$;`).exec(now);
@@ -354,8 +360,16 @@ describe('0304 who writes a let-go — the catalogue pin, secondary to the trigg
         assert.equal(less, latest, `${name}: ${later} changes more than it declares`);
         latest = b;
       }
-      const installed = (await db.query(`SELECT prosrc FROM pg_proc WHERE proname = $1`, [name])).rows[0].prosrc;
-      assert.equal(code(installed), latest, `${name}: the installed body is not its latest migration's`);
+      const rows = (await db.query(`SELECT prosrc FROM pg_proc WHERE proname = $1`, [name])).rows;
+      if (DROPPED[name]) {
+        // Its chain above still holds, since migrations are history; the database holds no such function.
+        assert.deepEqual(rows, [], `${name}: ${DROPPED[name]} dropped it, and the database still has it`);
+        continue;
+      }
+      assert.equal(rows.length, 1, `${name}: the database has ${rows.length} functions of that name`);
+      assert.equal(code(rows[0].prosrc), latest, `${name}: the installed body is not its latest migration's`);
     }
+    // CONTROL: the dropped one was walked, and it is the only one.
+    assert.deepEqual(CASES.map(([n]) => n).filter((n) => DROPPED[n]), Object.keys(DROPPED));
   });
 });

@@ -595,7 +595,7 @@ export async function replacementOf(tx: Queryer, id: string): Promise<string | n
 // D6/D7 — the customer ends their project (batch 29)
 
 export type CompleteOutcome = { outcome: 'completed' }
-  | { outcome: 'unknown' | 'not_in_progress' | 'close_by_both' | 'plan_unpaid' | 'plan_unaccepted' };
+  | { outcome: 'unknown' | 'not_in_progress' | 'close_by_both' };
 
 /**
  * D6. «تم إنجاز المشروع» — the customer says the work is done.
@@ -610,11 +610,10 @@ export type CompleteOutcome = { outcome: 'completed' }
  * refuses `request_close_by_both`, and the project closes when both agree — the close request in the hire's chat
  * (0481). It finishes alone only once the contractor has left or is suspended.
  *
- * TWO OF THE FIVE ARE OTHER SESSIONS' FINDINGS and are worth knowing about before anybody
- * "simplifies" this: a plan with an unpaid milestone must not be finished by this button
- * (`mokawlon-e6`), and neither must a plan that was shrunk until no milestone was unpaid
- * (`mokawlon-2f`, HIGH — it completed a project 200,000 short). They are the plan's rules,
- * enforced in the door, and they answer separately so a customer is told which one applies.
+ * THE PAYMENT PLAN'S TWO REFUSALS ARE GONE (0544; the owner, 27 Nov 2026: «the payemnt plan remove it»).
+ * `request_plan_unpaid` and `request_plan_unaccepted` were other sessions' findings (`mokawlon-e6`, `mokawlon-2f`)
+ * while a plan could hold the money; the plan is retired, its kept rows hold up nothing, and the door raises
+ * neither name any more. Three refusals are left, each matched below.
  */
 export async function completeRequest(
   tx: Queryer, id: string, title?: string | null,
@@ -631,8 +630,6 @@ export async function completeRequest(
       case 'request_is_yours': return { outcome: 'unknown' };
       case 'request_in_progress': return { outcome: 'not_in_progress' };
       case 'request_close_by_both': return { outcome: 'close_by_both' };
-      case 'request_plan_unpaid': return { outcome: 'plan_unpaid' };
-      case 'request_plan_unaccepted': return { outcome: 'plan_unaccepted' };
       default: throw err;
     }
   }

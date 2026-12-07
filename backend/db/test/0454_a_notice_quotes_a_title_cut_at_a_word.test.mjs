@@ -461,7 +461,10 @@ describe('W the moderators\' decisions: property_review, listing_review, ad_revi
 });
 
 // =====================================================================================================================================
-describe('W a project and its schedule: request_invite, plan_stage_move, plan_stage_photos_set, plan_close_answer', () => {
+// The schedule's three writers (plan_stage_move, plan_stage_photos_set, plan_close_answer) were walked here too, until 0544 dropped
+// them with the payment plan (pathwalk D5b; the owner, 27 Nov 2026: «the payemnt plan remove it»). Their statements in this
+// migration are still held below (M), as history; the database holds none of them.
+describe('W a project: request_invite', () => {
   test('request_invite: a brief past 50, and a short one', async () => {
     const C = await mk('عميل'), K = await mk('مقاول مدعو', { contractor: true, canary: false });
     for (const brief of [past(50), { text: SHORT, cut: SHORT }]) {
@@ -471,48 +474,6 @@ describe('W a project and its schedule: request_invite, plan_stage_move, plan_st
       const body = await one(K, 'دعوة لتقديم عرض');
       assert.ok(body.endsWith(`: ${brief.cut}`), body);
       if (brief.text !== SHORT) assert.ok(!body.includes(brief.text) && !body.includes('...'), body);
-    }
-  });
-
-  test('plan_stage_move and plan_stage_photos_set: a milestone with a long title and one with a short one', async () => {
-    const C = await mk('عميل'), K = await mk('مقاول', { contractor: true });
-    const req = await hired(C, K);
-    await asApp(C, 'SELECT plan_open($1)', [req]);
-    await asApp(C, 'SELECT plan_save_structure($1, $2::jsonb)', [req, JSON.stringify([{ id: 's1', title: TITLE, amount: 100000 }, { id: 's2', title: SHORT, amount: 50000 }])]);
-    await asApp(K, 'SELECT plan_accept($1, (SELECT structure_version FROM project_plans WHERE request_id = $1))', [req]);
-    const [s1, s2] = await Promise.all(['s1', 's2'].map(async (k) => (await db.query('SELECT id FROM plan_stages WHERE plan_id = $1 AND stage_key = $2', [req, k])).rows[0].id));
-    const move = (who, stage, to, note = null) => asApp(who, 'SELECT plan_stage_move($1, $2::stage_status, $3, NULL)', [stage, to, note]);
-    const missing = past(280);
-    for (const [stage, text, c] of [[s1, TITLE, CUT40], [s2, SHORT, SHORT]]) {
-      await clear([C, K]);
-      await move(K, stage, 'inProgress');
-      quotes(await one(C, 'بدأ تنفيذ مرحلة'), '"', c, '"', text);
-      // The pictures while it is under way: once approved, a milestone's evidence is the record (0314).
-      const up = (await db.query(`INSERT INTO uploads (account_id, kind, object_key, content_type, bytes, completed_at)
-        VALUES ($1, 'stage_evidence', $2, 'image/webp', 64, now()) RETURNING id`, [K, `stages/${K}/q454-${++n}.webp`])).rows[0].id;
-      assert.equal((await asApp(K, 'SELECT outcome FROM plan_stage_photos_set($1, $2::uuid[])', [stage, [up]])).rows[0].outcome, 'set');
-      assert.equal(await one(C, 'صور جديدة لمرحلة في مشروعك'), `أضاف المقاول صورًا لمرحلة "${c}".`);
-      await move(K, stage, 'submitted');
-      quotes(await one(C, 'مرحلة بانتظار الاعتماد'), '"', c, '"', text);
-      await move(C, stage, 'inProgress', stage === s1 ? missing.text : SHORT);
-      assert.equal(await one(K, 'المرحلة لم تكتمل بعد'), `أعاد العميل مرحلة "${c}" لاستكمالها. ما ينقص: ${stage === s1 ? missing.cut : SHORT}`);
-      await move(K, stage, 'submitted');
-      await move(C, stage, 'approved');
-      quotes(await one(K, 'تم اعتماد المرحلة'), '"', c, '"', text);
-    }
-  });
-
-  test('plan_close_answer: a refusal\'s reason past 300, and a short one', async () => {
-    const C = await mk('عميل'), K = await mk('مقاول', { contractor: true });
-    for (const reason of [past(300), { text: SHORT, cut: SHORT }]) {
-      const req = await hired(C, K);
-      await asApp(C, 'SELECT plan_open($1)', [req]);
-      await asApp(C, 'SELECT plan_save_structure($1, $2::jsonb)', [req, JSON.stringify([{ id: 's1', title: 'الأساسات', amount: 100000 }])]);
-      await asApp(K, 'SELECT plan_accept($1, (SELECT structure_version FROM project_plans WHERE request_id = $1))', [req]);
-      await asApp(C, 'SELECT plan_close_ask($1)', [req]);
-      await clear([C]);
-      await asApp(K, 'SELECT plan_close_answer($1, false, $2)', [req, reason.text]);
-      assert.equal(await one(C, 'رُفض طلب حذف الخطة'), `رفض المقاول حذف خطة المراحل والدفعات، فبقيت كما هي. السبب: ${reason.cut}`);
     }
   });
 });
@@ -599,6 +560,7 @@ const STORED = {
   body: 'a rating\'s words as stored; no notice quotes them',
   deal: 'the deal row\'s copy of the title, at its column\'s 80; every notice that quotes it cuts it again at 40, through notice_cut',
 };
+// 0544: plan_recount, plan_save_structure and plan_stage_move left this list, dropped with the payment plan (pathwalk D5b).
 const KEEP = [
   ['account_unsuspend', 'left(reason, 500)', 1, 'the lift\'s reason in account_moderation; the notice says no reason'],
   ['ad_review', 'left(p_note, 300)', 1, STORED.note],
@@ -617,10 +579,6 @@ const KEEP = [
   ['listing_review_write', "left(coalesce(app_trim(p_body), ''), 400)", 1, STORED.body],
   ['review_write', "left(app_trim(coalesce(p_body, '')), 400)", 1, STORED.body],
   ['review_delete', 'left(p_reason, 300)', 1, 'the delete\'s reason on the review; the notice never says it (0377)'],
-  ['plan_recount', "left(coalesce((SELECT t.label FROM request_trades rt JOIN trades t ON t.id = rt.trade_id WHERE rt.request_id = e.request_id ORDER BY rt.ordinal LIMIT 1), 'مشروع'), 200)", 1,
-    'a completed job\'s title in contractor_jobs_done; no notice quotes it'],
-  ['plan_save_structure', "left(coalesce(nullif(e->>'title', ''), 'مرحلة'), 120)", 1, 'a milestone\'s title as stored, at its column\'s 120; a notice quotes it cut again at 40'],
-  ['plan_stage_move', "left(regexp_replace(app_trim(p_note), '\\s+', ' ', 'g'), 280)", 1, 'the milestone\'s note as stored; the notice cuts this move\'s note itself, through notice_cut'],
   ['verification_decide', "left(coalesce(nullif(btrim(coalesce(p_note, '')), ''), CASE WHEN p_status = 'verified' THEN 'تم توثيق حسابك بعد المراجعة' ELSE 'لم يتم قبول طلب التوثيق بعد المراجعة' END), 500)", 1,
     'the note as stored and sent whole as the body: 500 is the bound of both columns (verification_requests.note, notifications.body), '
     + 'so a mark would make 501, which both refuse; P5\'s schema refuses a note over 500, so through the door it never cuts'],
@@ -704,6 +662,9 @@ describe('M the file: each writer is its last migration\'s statement with counte
   const REPLY = [["left(v_name, 40) || ': ' || CASE WHEN length(v_text) > 60 THEN left(v_text, 60) || '...' ELSE v_text END",
     "notice_cut(v_name, 40) || ': ' || notice_cut(v_text, 60)", 1]];
   const W = (name, sig, grant, swaps) => ({ name, sig, app: grant === 'app', worker: grant === 'worker', swaps });
+  // Dropped since, by 0544 with the payment plan (pathwalk D5b): their statement here is still checked, and the database holds none.
+  const RETIRED_FILE = FILES.find((f) => f.endsWith('_the_payment_plan_is_retired_and_its_rows_are_kept.sql'));
+  const DROPPED = new Set(['plan_stage_move', 'plan_stage_photos_set', 'plan_close_answer']);
   const WRITERS = [
     W('property_deal_propose', 'property_deal_propose(uuid,uuid)', 'app', [plain('v_title', 40)]),
     W('property_deal_answer', 'property_deal_answer(uuid,boolean)', 'app', [plain('d.property_title', 40, 2)]),
@@ -760,6 +721,12 @@ describe('M the file: each writer is its last migration\'s statement with counte
       assert.equal(mine.length, 1);
       assert.equal(mine[0], want, `${FILE} is not ${earlier.file}'s body with the counted changes: the restatement changed something else`);
       const { rows } = await db.query(`SELECT prosrc FROM pg_proc WHERE proname = $1 AND pronamespace = 'public'::regnamespace`, [w.name]);
+      if (DROPPED.has(w.name)) {
+        assert.ok(RETIRED_FILE, '0544 is not in the migrations directory under its name');
+        assert.match(readFileSync(join(MIGRATIONS, RETIRED_FILE), 'utf8'), new RegExp(`^DROP FUNCTION ${w.name}\\(`, 'm'));
+        assert.equal(rows.length, 0, `${RETIRED_FILE} dropped ${w.name}, and the database still has it`);
+        return;
+      }
       assert.equal(rows.length, 1, `exactly one ${w.name} is installed`);
       assert.equal(rows[0].prosrc, lastDefinition(w.name, FILES).body, 'the installed text is not the last migration\'s');
     });
@@ -782,6 +749,10 @@ describe('M the file: each writer is its last migration\'s statement with counte
 
   test('grants and settings as installed: definers of the owner, search_path = public, volatile; who may execute each, as before', async () => {
     for (const w of WRITERS) {
+      if (DROPPED.has(w.name)) {
+        assert.equal((await db.query('SELECT to_regprocedure($1) AS f', [w.sig])).rows[0].f, null, w.name);
+        continue;
+      }
       const { rows: [r] } = await db.query(
         `SELECT p.prosecdef AS definer, pg_get_userbyid(p.proowner) AS owner, p.proconfig AS config, p.provolatile AS vol,
                 has_function_privilege('mokawlon_app', p.oid, 'EXECUTE') AS app, has_function_privilege('mokawlon_worker', p.oid, 'EXECUTE') AS worker,

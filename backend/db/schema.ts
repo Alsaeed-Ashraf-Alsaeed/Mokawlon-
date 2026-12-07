@@ -1601,27 +1601,6 @@ export interface PlaceAliases {
   listed: Generated<boolean>;
 }
 
-export interface PlanBoard {
-  acceptedByContractorAt: Timestamp | null;
-  amount: Numeric | null;
-  completedAt: Timestamp | null;
-  contractorId: string | null;
-  customerId: string | null;
-  dueAt: Timestamp | null;
-  note: string | null;
-  ordinal: number | null;
-  paidAmount: Numeric | null;
-  photoCount: Int8 | null;
-  requestId: string | null;
-  stageId: string | null;
-  stageKey: string | null;
-  status: StageStatus | null;
-  structureVersion: Int8 | null;
-  title: string | null;
-  totalAmount: Numeric | null;
-  updatedAt: Timestamp | null;
-}
-
 export interface PlanStageEvents {
   actorId: string | null;
   at: Generated<Timestamp>;
@@ -2646,7 +2625,6 @@ export interface DB {
   otpRequests: OtpRequests;
   outbox: Outbox;
   placeAliases: PlaceAliases;
-  planBoard: PlanBoard;
   planStageEvents: PlanStageEvents;
   planStagePhotos: PlanStagePhotos;
   planStages: PlanStages;

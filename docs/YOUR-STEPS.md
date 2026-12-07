@@ -1747,6 +1747,10 @@ re-filed the same untouched quote three times in a row.
 
 **Decided 11 Sep 2026:** close it; extra work is a new project. Already built.
 
+**27 Nov 2026, the owner: the payment plan is removed, and its rows are kept** («the payemnt plan remove it , but keep the
+notifcations as they are»). Gone from the app (D3), the API (D4) and the database's doors (0544, D5); every plan row and every
+notice it sent stays. What follows is the history of the decision.
+
 Today nothing stops it. Once a project is completed, the customer can still add a
 milestone to its payment plan, and the contractor can start it and be paid — the
 project stays "completed" while its plan says money is moving, and the plan's own
@@ -1765,6 +1769,10 @@ finished project quietly reopening.
 ## T · Does a contractor have to accept the payment plan before starting work?
 
 **Decided 11 Sep 2026:** require acceptance. Already built.
+
+**27 Nov 2026, the owner: the payment plan is removed, and its rows are kept** («the payemnt plan remove it , but keep the
+notifcations as they are»). Gone from the app (D3), the API (D4) and the database's doors (0544, D5); every plan row and every
+notice it sent stays. What follows is the history of the decision.
 
 The plan records the moment the contractor accepted it, and when the customer
 edits the plan that moment is cleared — "a schedule they agreed to is not the
@@ -2007,6 +2015,10 @@ barred from property content (or require the same licence)?
 ## J · A customer un-hires a contractor who has already started work
 
 **Decided 11 Sep 2026:** refuse, which is the current default.
+
+**27 Nov 2026, the owner: the payment plan is removed, and its rows are kept** («the payemnt plan remove it , but keep the
+notifcations as they are»). Gone from the app (D3), the API (D4) and the database's doors (0544, D5); every plan row and every
+notice it sent stays. Since 0544 a kept plan row holds up no un-hire, and a re-hire leaves it where it was.
 
 A customer can approve a contractor's quote and later un-approve it. Until now
 nothing stopped that after the contractor had begun the payment plan. A peer

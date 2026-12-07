@@ -45,8 +45,9 @@ several rules are comments explaining why the check is impossible. One live
 consequence: the payment schedule is writable by either party, so a contractor
 can mark their own milestone paid — and a customer can walk the whole schedule
 to paid without the contractor touching it. The new
-database makes that impossible by construction rather than by a rule nobody can
-write.
+database made that impossible by construction rather than by a rule nobody can
+write — and since 0544 it has no payment schedule at all: the owner removed the
+payment plan on 27 Nov 2026, and its rows are kept, readable by the owner role only.
 
 ---
 
@@ -100,7 +101,8 @@ no migration mentioning a phone anywhere.
 
 **What that buys.** A contractor's verified badge is not a field the app writes
 and a rule guards; it is a column `mokawlon_app` has no permission to write at
-all. A payment milestone can only move along a path stored in a table. A review
+all. A payment milestone could only move along a path stored in a table (until the
+plan was retired, 0544). A review
 can only be written by someone the database can see was actually hired for that
 job. A complaint can never be deleted — the application has no permission to, and a
 trigger refuses it for everyone else, which `0131`'s own comment puts better
@@ -127,7 +129,7 @@ Postgres, then checks the database against the files.
 
 | | Count |
 |---|---|
-| Loaders | 16 (accounts, contractors, requests, listings, properties, chats, complaints, plans, reviews, …) |
+| Loaders | 16 at that date (accounts, contractors, requests, listings, properties, chats, complaints, plans, reviews, …); `plans` was retired with the payment plan (D5a), and its rows are exported, not loaded |
 | Verifiers that can fail a run | 27 (22 against the database, 5 against the exported files) |
 | Reasons a row can be set aside | 40, each with an instruction |
 | Tests | 159 (counted on the date above) — **some are skipped without a database**; see below |
@@ -142,8 +144,10 @@ document attached and a sentence saying what to do about it — not skipped.
 
 **Some of those tests do not run unless a database is present, and they are the
 money ones** (found by `mokawlon-2f`, who would not let the headline count stand).
-They cover what happens to a payment schedule whose amount cannot be read, and
-the rules for two milestones that collide — the quantity somebody is owed. They
+They covered what happens to a payment schedule whose amount cannot be read, and
+the rules for two milestones that collide — the quantity somebody is owed; those
+went with the plans loader (D5a), and the ones left read the values the load
+writes and the strings a session may hold. They
 run in the CI database job and in the push gate's opt-in, and they are absent
 from the default `npm test`, which is what the push gate itself uses. So the
 line that reads "etl ok" on a push has not run them.

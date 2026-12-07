@@ -417,7 +417,9 @@ describe('which tables have a real security barrier, and which have none', () =>
     // is refused, because it holds the kept contact numbers.
     'contractor_service_areas', 'contractor_trades',
     'registry_decisions', 'report_reasons', 'report_targets',
-    'stage_transitions', 'view_targets',
+    // `stage_transitions` left in 0544: the payment plan is retired, and its matrix, like its four other tables,
+    // has row security on and no policy, so nobody but the owner reads it (pathwalk D5b).
+    'view_targets',
   ];
 
   const sweep = async () => (await own.query(`

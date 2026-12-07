@@ -271,7 +271,7 @@ export function remedyFor(name: string, want: string, at: SettingAt): string {
  * function's body is parsed when it is called, under the CALLER's settings, and with the setting
  * off its U&'…' constants are refused (ar_digits, ar_fold, first_name_of, parse_loose_price,
  * spec_count) and the plain '\d', '\s+' and '\.' of its patterns become 'd', 's+' and '.'
- * (complaint_register, parse_loose_price, plan_stage_move): one refuses, the other answers wrong
+ * (complaint_register, parse_loose_price; plan_stage_move too, until 0544 dropped it): one refuses, the other answers wrong
  * and says nothing. And a value spliced between quotes with its quotes doubled can end the string
  * early with a backslash and run a second statement (measured by the reviewer, through the
  * worker's literal()). Off is never right for this schema, so anything but 'on' is refused, as JIT

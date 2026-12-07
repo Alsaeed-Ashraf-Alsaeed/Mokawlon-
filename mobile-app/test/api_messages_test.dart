@@ -38,7 +38,7 @@ const List<String> _wireCodes = <String>[
   // PL4: a licence number and no expiry date.
   'licence_expiry_required',
   'unknown_project_type', 'unknown_scope', 'budget_backwards', 'duplicate_request', 'duplicate_photo',
-  'not_toggleable', 'not_in_progress', 'plan_unpaid', 'plan_unaccepted', 'toggle_limit',
+  'not_toggleable', 'not_in_progress', 'toggle_limit',
   // 0491 (A-a, owner 19 Nov): D6's refusal while the contractor can still answer a close request.
   'close_by_both',
   // E-a (owner 19 Nov): D4's refusal of an edit once the project is hired.
@@ -341,7 +341,7 @@ void main() {
         'لا يمكن إلغاء المشروع: ليس قيد التنفيذ الآن');
     expect(writeFailureText('request_cancelled', otherwise: 'x'), 'أُلغي هذا المشروع، ولا يمكن إعادة فتحه. يمكنك نشر مشروع جديد.');
     // The main table still comes first, and a token neither table names is the page's own words.
-    expect(writeFailureText('plan_unpaid', otherwise: 'x'), kApiMessages['plan_unpaid']);
+    expect(writeFailureText('not_in_progress', otherwise: 'x'), kApiMessages['not_in_progress']);
     expect(writeFailureText('blocked', otherwise: 'x'), kApiMessages['blocked']);
     expect(writeFailureText('no_such_reason', otherwise: 'تعذر إلغاء المشروع، حاول مرة أخرى'), 'تعذر إلغاء المشروع، حاول مرة أخرى');
     expect(writeFailureText(null, otherwise: 'y'), 'y');

@@ -372,7 +372,8 @@ describe('P2 — a legacy column carries a Firestore identifier, and here those 
     ['verification_requests.legacy_date_text', A_DATE],
     ['ideabook_items.legacy_saved_text', A_DATE],
     ['engagements.legacy_service_date', A_DATE],
-    ['plan_stages.legacy_updated_text', A_DATE],
+    // `plan_stages.legacy_updated_text` left with 0544: the payment plan's five tables are the owner's alone to
+    // read now (pathwalk D5b), so no role this list is about can read it, and the entry would be dead.
     // `contractor_legacy_assessments.legacy_date_text` WAS HERE FOR ONE COMMIT.
     // It was reachable by exactly one role — `mokawlon_worker`, through the
     // blanket default SELECT in `bootstrap.sql` — and removing that default took

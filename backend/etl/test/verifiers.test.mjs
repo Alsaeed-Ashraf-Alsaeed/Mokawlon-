@@ -332,9 +332,9 @@ describe('T — the live trigger list is held to the plan the loaders declare', 
     query: async () => ({ rows: rows.map(([tbl, tgname, fn, tgtype]) => ({ tbl, tgname, fn, tgtype })) }),
   });
   const without = (k) => SCHEMA.filter(([t, tg]) => `${t}.${tg}` !== k);
-  const ALL = { onUpdateNeverInsert: 71, planned: 6, excused: 65 };
+  const ALL = { onUpdateNeverInsert: 70, planned: 5, excused: 65 };
 
-  test('the schema the migrations declare passes, six planned and sixty-five excused, and what fires on INSERT is not counted', async () => {
+  test('the schema the migrations declare passes, five planned and sixty-five excused, and what fires on INSERT is not counted', async () => {
     const r = await triggersAsExpected.run({ sql: triggers([...SCHEMA, ...ON_INSERT]) });
     assert.equal(r.ok, true, (r.detail ?? []).join('; '));
     assert.deepEqual(r.counts, ALL);
@@ -392,7 +392,7 @@ describe('T — the live trigger list is held to the plan the loaders declare', 
         /^accounts\.accounts_poster_first_name is excused in transitions\.mjs, but the database has no such trigger firing on UPDATE and never on INSERT$/m,
         JSON.stringify(named));
       // What it excused is what matched, not what transitions.mjs declares (the reviewer's R1).
-      assert.deepEqual(r.counts, { onUpdateNeverInsert: ALL.onUpdateNeverInsert - 1 + named.length, planned: 6, excused: ALL.excused - 1 }, JSON.stringify(named));
+      assert.deepEqual(r.counts, { onUpdateNeverInsert: ALL.onUpdateNeverInsert - 1 + named.length, planned: ALL.planned, excused: ALL.excused - 1 }, JSON.stringify(named));
     }
   });
 
@@ -400,8 +400,9 @@ describe('T — the live trigger list is held to the plan the loaders declare', 
     // Read as a plan, it said "the database has no such trigger" of one the database holds (the
     // reviewer's T-2 F3). The plans are written out here, with `messages_immutable`, which
     // transitions.mjs excuses, planned beside `messages_withdrawn`.
+    // (`plan_stages: ['plan_stage_move']` was a third plan here until 0544 dropped that trigger with the payment plan.)
     const loaderPlans = [{ applications: ['application_approval'] }, { messages: ['messages_withdrawn', 'messages_immutable'] },
-                         { plan_stages: ['plan_stage_move'] }, { reviews: ['reviews_reply'] }];
+                         { reviews: ['reviews_reply'] }];
     const r = await triggersAsExpected.run({ sql: triggers(SCHEMA), loaderPlans });
     assert.deepEqual([r.ok, r.detail], [false,
       ['messages.messages_immutable is both planned for and excused in transitions.mjs; it is one or the other']]);

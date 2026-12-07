@@ -700,8 +700,8 @@ describe('finishing and withdrawing a project (D6, D7)', () => {
     await owner!.query(
       'INSERT INTO engagements (request_id, customer_id, contractor_id) VALUES ($1, $2, $3)',
       [id, me.id, them]);
-    // 0491: while the contractor can answer, D6 finishes nothing: 409 close_by_both — its own reason, not the switch's default
-    // (plan_unaccepted) — and nothing written. The project closes when both agree, in the hire's chat.
+    // 0491: while the contractor can answer, D6 finishes nothing: 409 close_by_both, its own reason, and nothing written. The
+    // project closes when both agree, in the hire's chat.
     const live = await app.inject({ method: 'POST', url: `/api/v1/requests/${id}/complete`,
       payload: { title: 'تجديد واجهة محل' }, headers: me.headers });
     assert.equal(live.statusCode, 409, live.body);
@@ -728,7 +728,8 @@ describe('finishing and withdrawing a project (D6, D7)', () => {
   test('THE SET IS CLOSED: every raise the door makes, core has a name for', async (t) => {
     if (needDb(t)) return;
     // `completeRequest` ends `default: throw err`, which is a 500. So its switch is a claim
-    // about a SET — these four are ALL the refusals the door can produce — and a comment
+    // about a SET — these three are ALL the refusals the door can produce (four until 0544 took the payment plan's two,
+    // and added none) — and a comment
     // cannot check that. `mokawlon-a0` measured it by hand auditing batch 29; it is a test
     // now, because a reading is true when it is made and a test is true when it is run.
     //
@@ -749,13 +750,15 @@ describe('finishing and withdrawing a project (D6, D7)', () => {
 
     // CONTROLS FIRST, both sides: an empty set compares equal to an empty set, and this would
     // then pass over nothing at all.
-    assert.ok(raised.length >= 4, `the door raises ${raised.length} named refusals; the query is wrong`);
-    assert.ok(handled.length >= 4, `core handles ${handled.length} names; the parse is wrong`);
+    assert.ok(raised.length >= 3, `the door raises ${raised.length} named refusals; the query is wrong`);
+    assert.ok(handled.length >= 3, `core handles ${handled.length} names; the parse is wrong`);
+    // And the set itself, read from the door: the plan's two are gone (0544; the owner, 27 Nov 2026).
+    assert.deepEqual(raised, ['request_close_by_both', 'request_in_progress', 'request_is_yours']);
     assert.deepEqual(raised, handled,
       'the door and core disagree about the set of refusals: a name the door raises and core '
       + 'does not handle reaches `default: throw` and becomes a 500 nobody can act on');
 
-    // AND NO RAISE IS UNNAMED. Six raises, five names — `request_is_yours` appears twice,
+    // AND NO RAISE IS UNNAMED. Four raises, three names — `request_is_yours` appears twice,
     // which IS the collapse that closed the oracle, so those two counts differ on purpose.
     const { rows: [c] } = await owner!.query(
       `SELECT count(*) FILTER (WHERE line LIKE '%RAISE EXCEPTION%') AS raises,

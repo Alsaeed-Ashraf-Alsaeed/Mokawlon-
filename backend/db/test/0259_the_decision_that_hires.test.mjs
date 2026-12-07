@@ -101,8 +101,11 @@ describe('0259 the names, the oracle, the grant', () => {
          FROM pg_proc, regexp_split_to_table(regexp_replace(prosrc, '--[^' || chr(10) || ']*', '', 'g'), chr(10)) AS line
         WHERE proname IN ('application_decide', 'trg_application_approval') GROUP BY 1 ORDER BY 1`);
     assert.equal(rows.length, 2);
+    // A floor per function, so the query is shown to read the bodies. The trigger had two raises until 0544 took
+    // `plan_started` with the payment plan (pathwalk D5b): `engagement_finished` is the one left.
+    const FLOOR = { application_decide: 2, trg_application_approval: 1 };
     for (const r of rows) {
-      assert.ok(Number(r.raises) >= 2, `${r.proname}: ${r.raises} raises; the query is wrong`);
+      assert.ok(Number(r.raises) >= FLOOR[r.proname], `${r.proname}: ${r.raises} raises; the query is wrong`);
       assert.equal(Number(r.named), Number(r.raises), `${r.proname} has an unnamed raise`);
     }
     for (const name of ['decision_required', 'quote_is_yours', 'quote_move', 'request_already_hired',

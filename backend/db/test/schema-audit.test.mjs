@@ -166,9 +166,7 @@ const APP_DEFINERS = [
   { sig: 'quote_amounts_resplit(uuid,jsonb,jsonb)', call: 'quote_amounts_resplit($1)', open: null },
   // 0514: one move in an offer's schedule talk, either side's (a quote id and a kind; a stranger, or no session, is the one refusal quote_is_yours / not_signed_in).
   { sig: 'application_schedule(uuid,text,date,date,jsonb,text,integer)', call: "application_schedule($1, 'refused')", open: null },
-  // 38 (0268): a milestone's evidence — the contractor's own `stage_evidence` uploads, the
-  // whole set replaced. Keyed by the milestone; the caller is a ROLE on the plan.
-  { sig: 'plan_stage_photos_set(uuid,uuid[])', call: 'plan_stage_photos_set($1, ARRAY[$1]::uuid[])', open: null },
+  // 38 (0268) was a milestone's evidence, `plan_stage_photos_set`, until 0544 (pathwalk D5b; the owner, 27 Nov 2026: «the payemnt plan remove it») dropped the payment plan's doors.
   // 39 (0271): a review is written and answered through doors. `not_hired` is one answer for
   // no such project / not hired there / a cancelled hire.
   { sig: 'review_write(uuid,uuid,numeric,text,jsonb)', call: "review_write($1, $1, 5, '')", open: null },
@@ -401,8 +399,7 @@ const APP_DEFINERS = [
     open: 'a view counter; writes its own row, reads none back, names nobody' },
   { sig: 'conversation_open(uuid,text,uuid,text,uuid)', call: 'conversation_open($1)',
     open: null },
-  { sig: 'plan_role_of(uuid)', call: 'plan_role_of($1)',
-    open: null },
+  // `plan_role_of(uuid)` was here until 0544 (pathwalk D5b; the owner, 27 Nov 2026: «the payemnt plan remove it») dropped the payment plan's doors and its party helper.
   // What a signed-in person does to their own inbox, thread, device and
   // project. Every one was reachable only by the worker until a reviewer asked
   // how the API would call them, and the tempting answer — the worker's
@@ -443,14 +440,7 @@ const APP_DEFINERS = [
   { sig: 'nafath_required()', call: 'nafath_required()',
     open: 'a switch, not a door: whether the platform asks for Nafath, one boolean, the same for everyone' },
   { sig: 'nafath_stops_me()', call: 'nafath_stops_me()', open: null },
-  { sig: 'plan_save_structure(uuid,jsonb)', call: "plan_save_structure($1, '[]'::jsonb)",
-    open: null },
-  // Refused with no session, and not by the check that matters, for the reason
-  // given for the quote doors above: the probe binds an ACCOUNT id, so there
-  // is no such milestone and no such project. Their party checks are proven in
-  // `as-the-app-role.test.mjs`, by message.
-  { sig: 'plan_stage_move(uuid,stage_status,text,text[])',
-    call: "plan_stage_move($1, 'inProgress'::stage_status)", open: null },
+  // `plan_save_structure` and `plan_stage_move` were here until 0544 (pathwalk D5b; the owner, 27 Nov 2026: «the payemnt plan remove it») dropped the payment plan's doors.
   { sig: 'request_complete(uuid,text)', call: 'request_complete($1)', open: null },
   // 0390 (item 14): «إلغاء المشروع», the customer's own; with no session, 42501 before the project is read.
   { sig: 'request_cancel(uuid)', call: 'request_cancel($1)', open: null },
@@ -461,13 +451,8 @@ const APP_DEFINERS = [
   // 0532 (MOD-CANCEL): the ONE answer to «may this project be replaced?»: NULL for the caller's own project they may replace, else the refusal's name. Scoped by `customer_id = app_account_id()`: a project that is not the caller's
   // and one that is not there are the one answer `unknown`, so it cannot be asked whose a project is; with no session, 42501 before the project is read, as `request_replace`'s first line (so this sweep guards it).
   { sig: 'request_replace_refusal(uuid)', call: 'request_replace_refusal($1)', open: null },
-  { sig: 'plan_open(uuid)', call: 'plan_open($1)', open: null },
-  { sig: 'plan_accept(uuid,bigint)', call: 'plan_accept($1, 0)', open: null },
-  { sig: 'plan_close(uuid)', call: 'plan_close($1)', open: null },
-  // E7 (0385): an agreed schedule's deletion, asked by the customer and answered by the contractor.
-  { sig: 'plan_close_ask(uuid)', call: 'plan_close_ask($1)', open: null },
-  { sig: 'plan_close_withdraw(uuid)', call: 'plan_close_withdraw($1)', open: null },
-  { sig: 'plan_close_answer(uuid,boolean,text)', call: 'plan_close_answer($1, false)', open: null },
+  // `plan_open`, `plan_accept`, `plan_close` and E7's three (0385: `plan_close_ask`, `plan_close_withdraw`,
+  // `plan_close_answer`) were here until 0544 (pathwalk D5b; the owner, 27 Nov 2026: «the payemnt plan remove it») dropped the payment plan's doors.
   // The moderator's doors and sign-in steps, reached through the API as the app
   // role. Every one asks `app_is_moderator()` or the `moderators` table first,
   // and `moderator_step_down` refuses a caller with no session like the other
@@ -897,6 +882,10 @@ describe('every table can be addressed and secured', () => {
         ['contractor_profiles',
          '0212, as replaced by 0214: USING (owner_visible OR app_is_moderator()) — deletion '
          + 'keeps the contact numbers (0210), so the row stops at the policy'],
+        // Closed rather than scoped: its policy is dropped, so no row reaches any role but the owner.
+        ['stage_transitions',
+         '0544: the payment plan is retired (the owner, 27 Nov 2026: «the payemnt plan remove it»), and its matrix '
+         + 'keeps its rows with row security on and no policy, like the plan\'s four other tables (pathwalk D5b)'],
       ]);
       const PUBLIC_BY_DESIGN = new Set(
         publicByDesignFromMigration().filter((t) => !SCOPED_LATER.has(t)));
@@ -1301,8 +1290,12 @@ describe('every table can be addressed and secured', () => {
     // moderator from a party, so the record is a table of its own); the other two roles read none.
     // `mokawlon_app` 115 -> 116: `schedule_rounds` (0514), the schedule talk of an offer, read under its policies (the offer's contractor, its project's
     // customer, an elevated moderator); the other two roles read none.
+    // `mokawlon_app` 116 -> 110: 0544 (pathwalk D5b) took the app's read of the payment plan's five tables (`project_plans`,
+    // `plan_stages`, `plan_stage_photos`, `plan_stage_events`, `stage_transitions`) and dropped its view (`plan_board`): the rows
+    // are kept, and only the owner reads them. `mokawlon_ro` 76 -> 74 by the same migration: analytics read `plan_board` and
+    // `stage_transitions` (measured on a database before and after 0544), and reads neither now.
     const EXPECTED_READABLE = {
-      mokawlon_app: 116, mokawlon_worker: 0, mokawlon_ro: 76,
+      mokawlon_app: 110, mokawlon_worker: 0, mokawlon_ro: 74,
     };
     const rels_total = (role) => EXPECTED_READABLE[role];
     const lastSeen = {};
@@ -1384,11 +1377,13 @@ describe('every table can be addressed and secured', () => {
     // decision G in `YOUR-STEPS.md`. What this assertion buys meanwhile is that
     // an eighteenth cannot arrive quietly. (`mokawlon-90`, who found the class
     // and did the transitive walk that showed it was views, not tables.)
+    // `plan_board` left this list when 0544 dropped the view with the payment plan (pathwalk D5b): it shrank because the
+    // view is gone, not because analytics was granted anything.
     const ANALYTICS_CANNOT_READ = [
       'chat_threads', 'chat_threads_open', 'complaint_evidence_public', 'complaint_queue',
       'complaint_timeline_public', 'complaints_public', 'contractor_directory',
       'hire_history', 'ideabook_contents', 'listings_awaiting_category', 'listings_live',
-      'plan_board', 'properties_live', 'report_queue', 'saved_all', 'sponsored_ads_live',
+      'properties_live', 'report_queue', 'saved_all', 'sponsored_ads_live',
       'verification_queue',
     ];
     // Reported, not asserted: a long list here is the correct answer under
@@ -3157,10 +3152,7 @@ describe('nothing is declared and then forgotten', () => {
       'trg_applications_block_closed_stays',              // 0525: an offer a block ended keeps its status (block_closed), outside the loader
       'trg_applications_moderator_cancelled_stays',       // 0532: an offer a moderator's cancel of the project ended keeps its status (moderator_cancelled), outside the loader
       'engagement_between',                               // asked directly by the API
-      'trg_plan_stage_move', 'trg_plan_totals',           // the matrix, and the money
-      'plan_role_of', 'plan_save_structure', 'plan_stage_move', 'plan_open', 'plan_accept', 'plan_close',
-      'plan_close_ask', 'plan_close_withdraw', 'plan_close_answer',  // E7: an agreed schedule closed by both (0385)
-      'trg_project_plans_version', 'trg_plan_stages_structure',
+      // The payment plan's fifteen (its four triggers, its party helper, its nine doors and its recount) left in 0544 (pathwalk D5b).
       'trg_reviews_gate', 'trg_reviews_reply', 'trg_reviews_aggregate',
       'trg_review_criteria_touch', 'review_delete', 'can_review',
       'trg_properties_publish', 'trg_property_photo_floor', 'trg_property_nafath',
@@ -3188,7 +3180,6 @@ describe('nothing is declared and then forgotten', () => {
       'quote_price_set', 'quote_details_set', 'quote_amounts_resplit',   // 0513: «حدد السعر», «تحديث التفاصيل», the one re-split of an agreed offer
       'application_schedule',                              // 0514: one move in an offer's schedule talk, by either side
       'notice_first_name',                                 // 0514: how a notice names the customer to a contractor: his first name, or «العميل"
-      'plan_stage_photos_set',                             // 38: a milestone's evidence (0268)
       'review_write', 'review_reply',                      // 39: a review and its reply (0271)
       'review_written_by_me',                              // and the rule the door and the button's question share (0313)
       'a_takedown_names_its_actor', 'a_cancellation_names_its_actor', // S-2: a new takedown or cancellation names who made it (0315)
@@ -3268,7 +3259,6 @@ describe('nothing is declared and then forgotten', () => {
       // 0519: W on the reports door, as the complaints' three above: the per-moderator bar, "is anybody able to act", and the deadlock permit;
       // and the identity, and the net (nobody may decide).
       'report_conflict', 'report_has_decider', 'report_undecidable', 'report_is_party', 'report_nobody_may_decide',
-      'plan_recount',                                     // called by its trigger
       'arabic_duration', 'riyadh_year', 'case_token',
       'complaint_sla_days', 'complaint_appeal_window', 'complaint_digest',
       'complaint_processing', 'complaint_stage', 'complaint_open',
@@ -3967,7 +3957,7 @@ describe('a grant cannot be talked into anything', () => {
       ['a record of a moment — who acted, which session, a fresh id or token, what a clock, a rule or a check '
        + 'said then — which a new rule must not rewrite',
        ['app_account_id', 'app_session_id', 'gen_random_uuid', 'case_token', 'add_business_days',
-        'complaint_sla_days', 'complaint_processing', 'riyadh_year', 'accounts_conflict_arms', 'plan_role_of',
+        'complaint_sla_days', 'complaint_processing', 'riyadh_year', 'accounts_conflict_arms',
         'verification_number_problem', 'parse_loose_price',
         // 0328: decides that a closing complaint registered at the loader's stand-in stores no time and no
         // verdict; what it said on the day of the close is the record.
@@ -4062,10 +4052,10 @@ describe('a grant cannot be talked into anything', () => {
         // 0519: the other half of it — the reports the caller is tied to and may decide anyway; the card draws its warning from it and nothing stores it.
         'reports_decidable_despite_tie', 'reports_party_to']],
       ['itself a writer another body or the loader calls; its own body is scanned, and what it returns is not '
-       + 'stored', ['outbox_emit', 'plan_recount', 'conversation_recount', 'complaint_stage', 'plan_accept',
+       + 'stored', ['outbox_emit', 'conversation_recount', 'complaint_stage',
         // 0447: marks an advert's chats from advert_closure (the cache, pinned above) and tells; it returns how many it marked.
         'advert_chats_sync',
-        'plan_open', 'plan_save_structure',
+        // (0544: plan_recount, plan_accept, plan_open, plan_save_structure and plan_role_of left these lists with the payment plan.)
         // 11b: the sign-in doors core/src/auth.ts calls — each writes its own rows and answers an
         // outcome, an id or an expiry that the caller returns to the client and never stores.
         'otp_issue', 'otp_verify', 'otp_bind_account', 'signup_ticket_issue', 'account_register',

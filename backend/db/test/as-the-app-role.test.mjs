@@ -116,12 +116,6 @@ async function asApp(accountId, role, body) {
   try { return await body(q); } finally { await app.query('ROLLBACK'); }
 }
 const refused = (codes) => (e) => codes.includes(e.code);
-/** 0491: the customer's door finishes alone only once the contractor can no longer answer. For a test of that door's own
- *  rules, the shared contractor is suspended for it, on the owner's connection, and back after. */
-const whileContractorSuspended = async (body) => {
-  await owner.query('UPDATE accounts SET suspended_at = now() WHERE id = $1', [fixture.contractor]);
-  try { return await body(); } finally { await owner.query('UPDATE accounts SET suspended_at = NULL WHERE id = $1', [fixture.contractor]); }
-};
 /** 0521: a SUSPENDED contractor is refused the hire (`contractor_away`, the customer's move), and the customer's door finishes alone only for a suspended one (0491). So the two tests that do
  *  both hire first, with the contractor in good standing, and suspend them AFTER, in the same transaction: which only the owner's connection can do (the app role cannot write `accounts`, and
  *  a second connection waits on the hire's row locks). Everything the customer does in them is the customer's own session, as ever (`app.role` is user, `app.account_id` the customer's); only
@@ -157,6 +151,9 @@ describe('the role the application runs as is not the owner', () => {
   });
 });
 
+// The payment plan is retired (0544, pathwalk D5b; the owner, 27 Nov 2026: «the payemnt plan remove it») and its rows are kept
+// (17 Sep: delete = mark only). The app could never write them by hand, and since 0544 it reads none of them either; the doors
+// these tests also knocked on are gone, and so are the tests of them.
 describe('the payment schedule takes no raw DML at all', () => {
   test('a milestone cannot be inserted already paid', async () => {
     await asApp(fixture.customer, 'user', async (q) => {
@@ -193,9 +190,10 @@ describe('the payment schedule takes no raw DML at all', () => {
         'UPDATE plan_stages SET plan_id = $1 WHERE plan_id = $2',
         [fixture.theirs, fixture.mine]), refused(['42501']));
     });
-    const totals = (await owner.query(
-      'SELECT request_id, total_amount FROM project_plans ORDER BY request_id')).rows;
-    assert.deepEqual(totals.map((t) => Number(t.total_amount)), [100000, 100000]);
+    // Each plan still holds its own milestone. (This read the totals `trg_plan_totals` kept, until 0544 dropped it.)
+    const held = (await owner.query(
+      'SELECT plan_id, count(*)::int AS n FROM plan_stages WHERE plan_id = ANY($1) GROUP BY 1', [[fixture.mine, fixture.theirs]])).rows;
+    assert.deepEqual(Object.fromEntries(held.map((r) => [r.plan_id, r.n])), { [fixture.mine]: 1, [fixture.theirs]: 1 });
   });
 
   test('and a stranger cannot finish somebody else’s project', async () => {
@@ -227,27 +225,7 @@ describe('the payment schedule takes no raw DML at all', () => {
       [fixture.contractor]), 0);
   });
 
-  test('the matrix still refuses a move by somebody who is not a party', async () => {
-    const stage = await one('SELECT id AS v FROM plan_stages WHERE plan_id=$1', [fixture.mine]);
-    await asApp(fixture.stranger, 'user', async (q) => {
-      await assert.rejects(() => q(`SELECT plan_stage_move($1,'inProgress')`, [stage]),
-        (e) => e.code === '42501' && e.constraint === 'plan_party');
-    });
-  });
-
-  test('and a party moving it to the status it already holds is still a party check', async () => {
-    // The matrix trigger is `WHEN (old.status IS DISTINCT FROM new.status)`, so
-    // this route never fires it — the note and the photos would otherwise be
-    // written by anyone.
-    const stage = await one('SELECT id AS v FROM plan_stages WHERE plan_id=$1', [fixture.mine]);
-    await asApp(fixture.stranger, 'user', async (q) => {
-      await assert.rejects(() => q(
-        `SELECT plan_stage_move($1,'pending','مذكرة من غريب')`, [stage]),
-        (e) => e.code === '42501' && e.constraint === 'plan_party');
-    });
-  });
-
-  test('the customer cannot finish a project whose plan still has money owed', async () => {
+  test('the customer cannot finish a hired project alone while the contractor can answer, a kept schedule or not', async () => {
     // The two completion doors disagreed. `fixture.mine` has one milestone and
     // it is unpaid; the customer's «تم إنجاز المشروع» completed the hire and
     // wrote the contractor's credit anyway, and the contractor went on moving
@@ -257,82 +235,31 @@ describe('the payment schedule takes no raw DML at all', () => {
       await assert.rejects(() => q('SELECT request_complete($1)', [fixture.mine]),
         (e) => e.code === '23514' && e.constraint === 'request_close_by_both');
     });
-    // Where it still finishes alone — the contractor suspended — the finding holds.
-    await whileContractorSuspended(() => asApp(fixture.customer, 'user', async (q) => {
-      await assert.rejects(() => q('SELECT request_complete($1)', [fixture.mine]),
-        (e) => e.code === '23514' && e.constraint === 'request_plan_unpaid');
-    }));
+    // Where it finishes alone, the contractor suspended, an unpaid milestone refused it (`request_plan_unpaid`) until 0544
+    // retired the payment plan: a kept schedule nobody can pay would have held its project open for ever. 0256's test holds
+    // the finish that follows.
   });
 
-  test('the customer drafts the schedule as the app, and a started milestone keeps its price',
-    async () => {
-      // Both halves as the role the product runs as. The grant is what put the
-      // second half a request away: the redraft rewrote the amount of any
-      // milestone it kept, a paid one included, and `paid_amount` followed.
-      // (`mokawlon-90`.)
-      const draft = (amount) => JSON.stringify([{ id: 's1', title: 'الدفعة الأولى', amount }]);
-      const stage = await one('SELECT id AS v FROM plan_stages WHERE plan_id=$1', [fixture.mine]);
-      await asApp(fixture.stranger, 'user', async (q) => {
-        await assert.rejects(() => q('SELECT plan_save_structure($1, $2::jsonb)',
-          [fixture.mine, draft(1)]),
-          // 0267: a stranger is a NON-PARTY and gets the missing-schedule answer, not the contractor's 42501.
-          (e) => e.code === '23503' && e.constraint === 'plan_missing');
-      });
-      await asApp(fixture.customer, 'user', async (q) => {
-        await q('SELECT plan_save_structure($1, $2::jsonb)', [fixture.mine, draft(90000)]);
-        await q("SELECT set_config('app.account_id',$1,true)", [fixture.contractor]);
-        await q('SELECT plan_accept($1, (SELECT structure_version FROM project_plans WHERE request_id = $1))',
-          [fixture.mine]);
-        await q(`SELECT plan_stage_move($1,'inProgress')`, [stage]);
-        await q("SELECT set_config('app.account_id',$1,true)", [fixture.customer]);
-        await assert.rejects(() => q('SELECT plan_save_structure($1, $2::jsonb)',
-          [fixture.mine, draft(1)]),
-          (e) => e.code === '23514' && e.constraint === 'stage_started_frozen');
-      });
-    });
-
-  test('the contractor’s acceptance is theirs to give, and nobody writes it for them', async () => {
-    // The customer could stamp it, with any timestamp (`mokawlon-3a`), and it
-    // now decides whether a milestone starts and whether a schedule finishes.
+  test('nobody writes the contractor’s acceptance by hand', async () => {
+    // The customer could stamp it, with any timestamp (`mokawlon-3a`). Its door, `plan_accept`, went in 0544.
     await asApp(fixture.customer, 'user', async (q) => {
       await assert.rejects(() => q(
         `UPDATE project_plans SET accepted_by_contractor_at = '2020-01-01' WHERE request_id = $1`,
         [fixture.mine]), (e) => e.code === '42501' && /permission denied/.test(e.message));
-      await assert.rejects(() => q('SELECT plan_accept($1, 0)', [fixture.mine]),
-        (e) => e.code === '42501' && e.constraint === 'plan_contractor');
-    });
-    await asApp(fixture.contractor, 'user', async (q) => {
-      assert.ok((await q(
-        'SELECT plan_accept($1, (SELECT structure_version FROM project_plans WHERE request_id = $1)) AS v',
-        [fixture.mine])).rows[0].v,
-        'the contractor could not accept their own schedule');
     });
   });
 
-  test('and a milestone’s photographs are attached by the contractor, through the evidence door — never the move (0268)', async () => {
+  test('and nobody attaches a milestone’s photographs by hand', async () => {
+    // Their door, `plan_stage_photos_set` (0268), and the move that once carried them went in 0544.
     const stage = await one('SELECT id AS v FROM plan_stages WHERE plan_id=$1', [fixture.mine]);
     const url = 'https://files.mokawlon.com/public/images/evidence.webp';
-    const evidence = async (who) => (await owner.query(
-      `INSERT INTO uploads (account_id, kind, object_key, content_type, bytes, completed_at)
-       VALUES ($1, 'stage_evidence', $2, 'image/webp', 64, now()) RETURNING id`, [who, `stages/${who}/as-the-app.webp`])).rows[0].id;
-    await asApp(fixture.customer, 'user', async (q) => {
-      await assert.rejects(() => q(
-        'INSERT INTO plan_stage_photos (stage_id, ordinal, url) VALUES ($1, 1, $2)', [stage, url]),
-        (e) => e.code === '42501' && /permission denied/.test(e.message));
-      // The move carries no photographs for the app, whoever asks (0268).
-      await assert.rejects(() => q(
-        `SELECT plan_stage_move($1, 'pending', NULL, $2::text[])`, [stage, [url]]),
-        (e) => e.code === '42501' && e.constraint === 'photos_by_door');
-      assert.equal((await q('SELECT outcome FROM plan_stage_photos_set($1, $2::uuid[])', [stage, [await evidence(fixture.customer)]])).rows[0].outcome, 'not_the_contractor');
-    });
-    await asApp(fixture.contractor, 'user', async (q) => {
-      await assert.rejects(() => q(
-        `SELECT plan_stage_move($1, 'pending', NULL, $2::text[])`, [stage, [url]]),
-        (e) => e.code === '42501' && e.constraint === 'photos_by_door');
-      assert.equal((await q('SELECT outcome FROM plan_stage_photos_set($1, $2::uuid[])', [stage, [await evidence(fixture.contractor)]])).rows[0].outcome, 'set');
-      assert.equal((await q('SELECT count(*)::int AS v FROM plan_stage_photos WHERE stage_id=$1',
-        [stage])).rows[0].v, 1);
-    });
+    for (const who of [fixture.customer, fixture.contractor]) {
+      await asApp(who, 'user', async (q) => {
+        await assert.rejects(() => q(
+          'INSERT INTO plan_stage_photos (stage_id, ordinal, url) VALUES ($1, 1, $2)', [stage, url]),
+          (e) => e.code === '42501' && /permission denied/.test(e.message));
+      });
+    }
   });
 });
 
@@ -740,8 +667,8 @@ describe('every definer door the app can reach is knocked on', () => {
     // comment that said it had been revoked.
     const internal = [
       [`SELECT complaint_stage(gen_random_uuid(),'resolved','noViolationFound','platform','مزور',NULL)`, []],
-      [`SELECT plan_recount(gen_random_uuid())`, []],
     ];
+    // `plan_recount` was the second, until 0544 dropped it with the payment plan (pathwalk D5b).
     for (const client of [app, ro]) {
       for (const [sql, params] of internal) {
         await assert.rejects(() => client.query(sql, params), refused(['42501']),

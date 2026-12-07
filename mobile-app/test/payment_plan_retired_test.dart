@@ -8,12 +8,13 @@
 // (the owner, 18 Nov 2026). Its rows stay on the server (erase nothing, 17 Sep) and its old notices still open the project page
 // (request_notice_opens_owner_page_test.dart, project_offers_page_test.dart). What this holds: no CODE in lib names the plan
 // (comments may tell its history), its files are gone, the money words it used to hold live once in data/money_format.dart,
-// and the bearer no longer goes to its photograph's address. kApiMessages keeps «plan_unpaid» and «plan_unaccepted» on
-// purpose until the server's doors go (D5): the API can still answer them.
+// and the bearer no longer goes to its photograph's address. kApiMessages kept «plan_unpaid» and «plan_unaccepted» until
+// the server's doors went (0544, pathwalk D5b): the API answers neither now, and the table no longer holds them.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/api_messages.dart';
 
 import 'dart_code_lines.dart';
 
@@ -97,5 +98,16 @@ void main() {
   test('THE BEARER no longer goes to a plan photograph\'s address; a chat photograph\'s still does (the control)', () {
     expect(ApiClient.isSignedRead('/api/v1/requests/$_u/plan/stages/$_u/photos/1'), isFalse);
     expect(ApiClient.isSignedRead('/api/v1/chats/$_u/messages/$_u/photo'), isTrue);
+  });
+
+  test('THE PLAN\'S TWO REFUSALS have no sentence: the server raises neither since 0544; the finish route\'s live ones still do', () {
+    for (final String gone in <String>['plan_unpaid', 'plan_unaccepted']) {
+      expect(kApiMessages.containsKey(gone), isFalse, reason: gone);
+      expect(kApiConflictMessages.containsKey(gone), isFalse, reason: gone);
+    }
+    // CONTROL: the table is read, and the finish route's three answers are in it.
+    for (final String live in <String>['not_in_progress', 'close_by_both', 'not_found']) {
+      expect(kApiMessages.containsKey(live), isTrue, reason: live);
+    }
   });
 }

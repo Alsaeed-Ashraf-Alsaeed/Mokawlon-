@@ -325,11 +325,11 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
 
   // D6 — «تم إنجاز المشروع». The customer says the work is done.
   //
-  // FIVE REFUSALS, EACH ITS OWN ANSWER, and two of them are other sessions' findings: a plan
-  // with an unpaid milestone does not finish here, and neither does one shrunk until none is
-  // unpaid. A customer told only "conflict" would retry the same button. And while the
-  // contractor can answer, nothing finishes here alone (0491): `close_by_both`, the close
-  // request being the door. Its case comes BEFORE the default, which answers plan_unaccepted.
+  // THREE REFUSALS, EACH ITS OWN ANSWER: a customer told only "conflict" would retry the same
+  // button. While the contractor can answer, nothing finishes here alone (0491): `close_by_both`,
+  // the close request being the door. The payment plan's two (`plan_unpaid`, `plan_unaccepted`)
+  // went with the plan (0544; the owner, 27 Nov 2026). The switch is EXHAUSTIVE, with no default
+  // that answers for an outcome: a new outcome is a type error here, not a wrong reason.
   app.post('/api/v1/requests/:id/complete', {
     schema: {
       params: { type: 'object', required: ['id'],
@@ -357,8 +357,10 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'unknown': return fail(reply, 404, 'not_found');
       case 'not_in_progress': return fail(reply, 409, 'conflict', { reason: 'not_in_progress' });
       case 'close_by_both': return fail(reply, 409, 'conflict', { reason: 'close_by_both' });
-      case 'plan_unpaid': return fail(reply, 409, 'conflict', { reason: 'plan_unpaid' });
-      default: return fail(reply, 409, 'conflict', { reason: 'plan_unaccepted' });
+      default: {
+        const never: never = out;
+        throw new Error(`no answer for ${JSON.stringify(never)}`);
+      }
     }
   });
 

@@ -169,8 +169,9 @@ its own row-level policies, so an app role that could create a table could
 create one nothing constrains. A temporary table is a table, and until 0411 the three logins could create one: `TEMPORARY` on the
 database is PUBLIC's by default, and a definer that names no `pg_temp` in its search path looks in the session's temporary schema
 *before* `public`, so an application session with raw SQL could create a `moderators` of its own and be believed by
-`app_is_moderator()`. They hold nothing now: the owner alone creates temporary tables, and the one function that does,
-`plan_save_structure`, is a definer it owns. Pinning `pg_temp` last in every definer is the second layer, not taken.
+`app_is_moderator()`. They hold nothing now: the owner alone creates temporary tables, and no function creates one since
+0544 dropped `plan_save_structure`, the one that did (a definer the owner owned). Pinning `pg_temp` last in every definer
+is the second layer, not taken.
 
 **Row-level security landed in `0190_rls`**: 74 tables, 83 policies. It
 constrains `mokawlon_app`, `mokawlon_worker` and `mokawlon_ro` — every login the
@@ -1177,8 +1178,8 @@ first ETL run.
   body reads the clock — 38 chains, none more than three calls deep, none
   through `EXECUTE` — and every clock default of a row those functions insert
   without naming it. Where the trigger function has no `app_is_etl()` in its
-  code, five functions read the clock: this one; `plan_recount`, through
-  `plan_totals` (0329); `row_arrival`, which stamps a row's arrival in this
+  code, five functions read the clock (four since 0544 dropped the plan's): this one; `plan_recount`, through
+  `plan_totals` (0329), both gone with the payment plan; `row_arrival`, which stamps a row's arrival in this
   database and has no bypass on purpose; `trg_verification_badge`, whose
   `now()` needs a verified request with no decision time, which
   `verification_requests_check` refuses; and `account_is_suspended`, which

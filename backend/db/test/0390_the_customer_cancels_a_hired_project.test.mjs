@@ -87,16 +87,19 @@ describe('0390 the customer cancels a hired project', () => {
 
   test('in any case: a milestone already paid does not stop it, and the paid one stays paid', async () => {
     const { req } = await hired();
-    await asApp(ids.customer, 'SELECT plan_open($1)', [req]);
-    await asApp(ids.customer, 'SELECT plan_save_structure($1, $2::jsonb)', [req, JSON.stringify([
-      { id: 's1', title: 'الأساسات', amount: 100000 }, { id: 's2', title: 'التشطيبات', amount: 200000 }])]);
-    await asApp(ids.contractor, 'SELECT plan_accept($1, (SELECT structure_version FROM project_plans WHERE request_id = $1))', [req]);
-    const s1 = (await db.query("SELECT id FROM plan_stages WHERE plan_id = $1 AND stage_key = 's1'", [req])).rows[0].id;
-    const move = (who, next) => asApp(who, 'SELECT plan_stage_move($1, $2::stage_status, NULL)', [s1, next]);
-    await move(ids.contractor, 'inProgress'); await move(ids.contractor, 'submitted');
-    await move(ids.customer, 'approved'); await move(ids.customer, 'paid');
+    // A KEPT schedule, agreed, its first milestone paid and its second still to pay. The doors that wrote one are gone
+    // with the payment plan (0544, pathwalk D5b) and its rows are kept (17 Sep: delete = mark only), so it is planted
+    // as the doors left it.
+    const eng = (await db.query('SELECT id FROM engagements WHERE request_id = $1', [req])).rows[0].id;
+    await db.query(
+      `INSERT INTO project_plans (request_id, contractor_id, engagement_id, accepted_by_contractor_at, accepted_total,
+                                  total_amount, paid_amount)
+       VALUES ($1, $2, $3, now(), 300000, 300000, 100000)`, [req, ids.contractor, eng]);
+    await db.query(
+      `INSERT INTO plan_stages (plan_id, ordinal, stage_key, title, amount, status)
+       VALUES ($1, 1, 's1', 'الأساسات', 100000, 'paid'), ($1, 2, 's2', 'التشطيبات', 200000, 'pending')`, [req]);
     // The stall: the customer cannot finish it alone (0491: the contractor can answer, so it closes when both agree; before
-    // 0491 the unpaid milestone refused it), and before 0390 could not end it at all.
+    // 0491 the unpaid milestone refused it, and since 0544 a kept schedule refuses nothing), and before 0390 could not end it at all.
     assert.equal((await refusalOf(() => asApp(ids.customer, 'SELECT request_complete($1)', [req]))).constraint, 'request_close_by_both');
     await forget();
 

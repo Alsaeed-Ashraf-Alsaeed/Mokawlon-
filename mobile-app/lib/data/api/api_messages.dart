@@ -86,12 +86,12 @@ const Map<String, String> kApiMessages = <String, String>{
   'not_cancellable': 'لا يمكن إلغاء المشروع: ليس قيد التنفيذ الآن',
   'request_hired': 'لا يمكن حذف مشروع قيد التنفيذ. ألغِ المشروع أولًا، ثم احذفه.',
   'request_cancelled': 'أُلغي هذا المشروع، ولا يمكن إعادة فتحه. يمكنك نشر مشروع جديد.',
-  // Not in progress is two states, and the commoner one on a hired project is the later: the
-  // server completes a project itself when its last stage is paid. «لم يبدأ تنفيذه بعد» said
-  // the earlier of a finished project (rev22, API-ONLY O-5); the page reads the project again.
+  // Not in progress is two states, and the commoner one on a hired project is the later: it was
+  // already finished (by both, through the close request). «لم يبدأ تنفيذه بعد» said the earlier
+  // of a finished project (rev22, API-ONLY O-5); the page reads the project again.
   'not_in_progress': 'لا يمكن تأكيد الإنجاز: المشروع ليس قيد التنفيذ الآن — لم يبدأ بعد، أو سُجّل منجزاً',
-  'plan_unpaid': 'ما زالت في خطة الدفع دفعات غير مسددة — يكتمل المشروع عند سداد آخر دفعة',
-  'plan_unaccepted': 'لم يوافق المقاول بعد على خطة الدفع بصيغتها الحالية',
+  // The payment plan's two refusals (plan_unpaid, plan_unaccepted) went with the plan's doors (0544; the owner,
+  // 27 Nov 2026: «the payemnt plan remove it»): the API answers neither any more.
   // 0491 (A-a, the owner, 19 Nov 2026): while the contractor can answer, the customer does not finish
   // the project alone — it closes when both agree, and the close request is sent from the card. Only a
   // card drawn before the contractor came back (a suspension lifted), or a build before A-a, reaches it.

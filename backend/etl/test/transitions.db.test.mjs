@@ -162,8 +162,9 @@ test('T: the migrated schema\'s triggers that fire on UPDATE and never on INSERT
   if (needDb(t)) return;
   const r = await triggersAsExpected.run({ sql: db });
   assert.deepEqual([r.ok, r.detail], [true, []], 'T refuses the schema the migrations build: ' + JSON.stringify(r));
-  assert.deepEqual(r.counts, { onUpdateNeverInsert: 71, planned: 6, excused: 65 },
-    'the seventy-one, six planned and sixty-five excused by name');
+  // Seventy-one and six planned until 0544 dropped the payment plan's `plan_stage_move` (pathwalk D5b).
+  assert.deepEqual(r.counts, { onUpdateNeverInsert: 70, planned: 5, excused: 65 },
+    'the seventy, five planned and sixty-five excused by name');
 });
 
 // AND THE TWO WITNESSES AGREE, run rather than written down. T's comment once said both read "applications,
@@ -179,7 +180,7 @@ test('the text witness reads the same triggers as the catalogue, each with its f
       WHERE NOT t.tgisinternal AND rel.relnamespace = 'public'::regnamespace
         AND t.tgtype & 16 <> 0 AND t.tgtype & 4 = 0`);
   const catalogue = rows.map((r) => r.k).sort();
-  assert.equal(catalogue.length, 71, 'the control: the catalogue query found the set');
+  assert.equal(catalogue.length, 70, 'the control: the catalogue query found the set');
   assert.deepEqual(text, catalogue);
 });
 

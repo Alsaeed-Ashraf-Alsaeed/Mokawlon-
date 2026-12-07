@@ -4927,3 +4927,23 @@ A budget with halalas is drawn with them on the budget chip, the chat card's pri
    hook refused the first push for it, and `etl npm test` (no database) is where it runs. `etl test:db` is a different gate: running
    only `test:db` missed it. **How to apply:** when a deletion removes a test file, grep its phone-shaped fixtures in
    `known-numbers.txt` and drop the lines no other file uses. Run `npm test` in all three backend packages, not just their `test:db`.
+
+## 2026-12-07 — Retiring a feature whose rows are kept: a kept row still gates a live door, a replaced definer loses its grant, and a `default:` that names an outcome mislabels the next one (pathwalk D5, 0544)
+
+1. **A kept row is not inert until every live body that reads its table says so.** 0544 dropped the payment plan's doors and kept its
+   five tables. Two live definers still read them: `request_complete` refused a finish while a kept plan had an unpaid or unaccepted
+   stage, and `trg_application_approval` refused an un-hire once a kept stage had started, and re-pointed a kept plan to the next
+   contractor on a re-hire (REVIEW-D S6). Nothing calls a plan door any more, and a customer would still have been stopped by a plan
+   nobody can see. **How to apply:** before keeping a table whose feature goes, grep `pg_proc.prosrc` for the table's name, with
+   comments stripped, and give every hit outside the feature its own case. 0544's guard pins the answer: only `uploads_detached`
+   (a kept photo is never swept) still names a plan table.
+2. **Replacing a definer here strips its grants** (event trigger `mokawlon_functions_not_public`). A migration that rewrites a live
+   body re-grants it in the same file, and its test pins the ACL: `request_complete` is the app's alone, and `trg_application_approval`
+   is nobody's. A grant left out is a 42501 on the finish button for every customer, and only the app role's own call shows it.
+3. **A `default:` that answers for an outcome is the wrong answer for the next one.** The finish route ended
+   `default: return … { reason: 'plan_unaccepted' }`, so a refusal added later would have been told as an unaccepted payment plan.
+   It now ends `const never: never = out`, and `plan-retired.test.ts` refuses a default that names an outcome.
+4. **A review's fix can be overtaken by another lane's migration.** REVIEW-D B2c said to keep 0376's test of the re-filed quote's door
+   and drop only its plan lines. offrw's 0534 had since dropped that door and taken its test, with its own guard that it is gone, so
+   0376 was plan-only by the time D5 reached it and went whole. **How to apply:** before following a review's "keep this part", run
+   `git log -S` on the function it names.

@@ -1,7 +1,11 @@
 // منصة مقاولون — 0387: every action tells the other side (the owner, 8 Nov: "Notifications must arrive for every
-// action"). A milestone started tells the customer; one sent back tells the contractor what is missing; the last payment
-// tells both the project is finished and asks them to rate; a report leaving the queue tells its reporter. Through the
-// doors as the clients call them, as the app login (a moderator's as the owner login with an elevated session, as 0377).
+// action"). A report leaving the queue tells its reporter. Through the doors as the clients call them, as the app login (a
+// moderator's as the owner login with an elevated session, as 0377).
+//
+// 0387 told the payment plan's sides too: a milestone started or sent back, and the last payment finishing the project. Those
+// tests went with the plan's doors (0544, pathwalk D5b; the owner, 27 Nov 2026: «the payemnt plan remove it , but keep the
+// notifcations as they are»: the notices already sent stay in every inbox, and nothing writes a new one). What 0407 hands to
+// this file, the reporter's notice, stays here (REVIEW-D B2b).
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -57,10 +61,6 @@ const notices = async (who, target = null) => (await db.query(
 const titled = async (who, title) => (await db.query(
   `SELECT type::text, title, body, target_type::text, target_id, opens::text, actor_id, by_system FROM notifications
     WHERE account_id = $1 AND title = $2 ORDER BY created_at, id`, [who, title])).rows;
-// By the time each was written: a door's transaction starts after the mark, so its notices sort after it.
-const since = async (who, mark) => (await db.query(
-  'SELECT title FROM notifications WHERE account_id = $1 AND created_at > $2 ORDER BY created_at, id', [who, mark])).rows.map((r) => r.title);
-const mark = async () => (await db.query('SELECT clock_timestamp() AS m')).rows[0].m;
 
 let n = 0;
 const hired = async (price = 300000) => {
@@ -71,153 +71,7 @@ const hired = async (price = 300000) => {
   await asApp(ids.customer, "SELECT application_decide($1, 'approved')", [q]);
   return req;
 };
-const save = (req, stages) => asApp(ids.customer, 'SELECT plan_save_structure($1, $2::jsonb)', [req, JSON.stringify(stages)]);
-const accept = (req) => asApp(ids.contractor, 'SELECT plan_accept($1, (SELECT structure_version FROM project_plans WHERE request_id = $1))', [req]);
-const stage = async (req, key) => (await db.query('SELECT id FROM plan_stages WHERE plan_id = $1 AND stage_key = $2', [req, key])).rows[0].id;
-const move = (who, id, next, note = null) => asApp(who, 'SELECT plan_stage_move($1, $2::stage_status, $3)', [id, next, note]);
-const walk = async (id) => { await move(ids.contractor, id, 'inProgress'); await move(ids.contractor, id, 'submitted');
-  await move(ids.customer, id, 'approved'); await move(ids.customer, id, 'paid'); };
-const ORIGINAL = [{ id: 's1', title: 'الأساسات', amount: 100000 }, { id: 's2', title: 'الهيكل الخرساني والأسقف للدور الأرضي والأول', amount: 200000 }];
-/** A hired project with a two-milestone schedule the contractor accepted. */
-const agreed = async () => {
-  const req = await hired();
-  await asApp(ids.customer, 'SELECT plan_open($1)', [req]);
-  await save(req, ORIGINAL);
-  await accept(req);
-  return req;
-};
 const forget = () => db.query('DELETE FROM notifications WHERE account_id = ANY($1)', [Object.values(ids)]);
-
-describe('0387 a milestone started, or sent back, tells the other side', () => {
-  test('N1: the contractor starts a milestone; the customer is told, by the contractor, opening the project', async () => {
-    const req = await agreed();
-    const s1 = await stage(req, 's1');
-    const before = await mark();
-    await move(ids.contractor, s1, 'inProgress');
-    assert.deepEqual(await titled(ids.customer, 'بدأ تنفيذ مرحلة'), [{ type: 'serviceRequested', title: 'بدأ تنفيذ مرحلة',
-      body: 'بدأ المقاول تنفيذ مرحلة "الأساسات"', target_type: 'request', target_id: req, opens: null, actor_id: ids.contractor, by_system: false }]);
-    // The contractor, who did it, is told nothing.
-    assert.deepEqual(await since(ids.contractor, before), []);
-    // A long title is cut as every other milestone notice cuts it.
-    await walk(s1);
-    await move(ids.contractor, await stage(req, 's2'), 'inProgress');
-    assert.ok(ORIGINAL[1].title.length > 40, 'CONTROL: the title is long enough to be cut');
-    // At its last whole word within forty, with «…» (0454's notice_cut): the 40th code point is inside «والأول».
-    assert.ok(ORIGINAL[1].title.startsWith('الهيكل الخرساني والأسقف للدور الأرضي والأول'), 'CONTROL: the title is the one cut below');
-    assert.equal((await titled(ids.customer, 'بدأ تنفيذ مرحلة')).at(-1).body, 'بدأ المقاول تنفيذ مرحلة "الهيكل الخرساني والأسقف للدور الأرضي…"');
-  });
-
-  test('N2: the customer sends a submitted milestone back; the contractor is told, with what is missing on one line', async () => {
-    const req = await agreed();
-    const s1 = await stage(req, 's1');
-    await move(ids.contractor, s1, 'inProgress');
-    await move(ids.contractor, s1, 'submitted', 'صببنا القواعد');
-    const before = await mark();
-    await move(ids.customer, s1, 'inProgress', '  لم تُعزل القواعد\n\nضد الرطوبة\t بعد  ');
-    assert.deepEqual(await titled(ids.contractor, 'المرحلة لم تكتمل بعد'), [{ type: 'serviceRequested', title: 'المرحلة لم تكتمل بعد',
-      body: 'أعاد العميل مرحلة "الأساسات" لاستكمالها. ما ينقص: لم تُعزل القواعد ضد الرطوبة بعد', target_type: 'request', target_id: req,
-      opens: null, actor_id: ids.customer, by_system: false }]);
-    assert.deepEqual(await since(ids.customer, before), []);
-    // The stored note is trimmed of what either client trims (0339's app_trim), the no-break space with it.
-    assert.equal((await db.query('SELECT note FROM plan_stages WHERE id = $1', [s1])).rows[0].note, 'لم تُعزل القواعد ضد الرطوبة بعد');
-  });
-
-  test('N2 without a note, or with only space: no «ما ينقص», and never the contractor\'s own «ماذا أنجزت؟» as the answer', async () => {
-    for (const note of [null, '', '  \n\t ']) {
-      const req = await agreed();
-      const s1 = await stage(req, 's1');
-      await move(ids.contractor, s1, 'inProgress');
-      await move(ids.contractor, s1, 'submitted', 'صببنا القواعد');
-      await move(ids.customer, s1, 'inProgress', note);
-      assert.deepEqual((await titled(ids.contractor, 'المرحلة لم تكتمل بعد')).filter((r) => r.target_id === req).map((r) => r.body),
-        ['أعاد العميل مرحلة "الأساسات" لاستكمالها'], JSON.stringify(note));
-    }
-  });
-
-  test('the moves that told already tell as before, and once: submit, approve, pay', async () => {
-    const req = await agreed();
-    const s1 = await stage(req, 's1');
-    const before = await mark();
-    await move(ids.contractor, s1, 'inProgress');
-    await move(ids.contractor, s1, 'submitted');
-    await move(ids.customer, s1, 'approved');
-    await move(ids.customer, s1, 'paid');
-    assert.deepEqual(await since(ids.customer, before), ['بدأ تنفيذ مرحلة', 'مرحلة بانتظار الاعتماد']);
-    assert.deepEqual(await since(ids.contractor, before), ['تم اعتماد المرحلة', 'تم تأكيد السداد']);
-  });
-});
-
-describe('0387 the last payment finishes the project and tells both', () => {
-  test('N3: both are told, once, and asked to rate; the contractor\'s says the job was recorded, which it was', async () => {
-    const req = await agreed();
-    await walk(await stage(req, 's1'));
-    assert.deepEqual(await titled(ids.contractor, 'تم إنجاز المشروع'), [], 'one milestone paid of two finishes nothing');
-    await walk(await stage(req, 's2'));
-    assert.equal((await db.query('SELECT status::text AS s FROM requests WHERE id = $1', [req])).rows[0].s, 'completed');
-    assert.deepEqual(await titled(ids.contractor, 'تم إنجاز المشروع'), [{ type: 'requestUpdate', title: 'تم إنجاز المشروع',
-      body: 'سُددت كل دفعات المشروع فاكتمل، وأضيف إلى أعمالك المنجزة. قيّم تعاملك مع العميل.', target_type: 'request', target_id: req,
-      opens: null, actor_id: ids.customer, by_system: false }]);
-    assert.equal((await db.query(`SELECT count(*)::int AS n FROM contractor_jobs_done j JOIN engagements e ON e.id = j.engagement_id
-      WHERE e.request_id = $1`, [req])).rows[0].n, 1, 'CONTROL: the job the notice speaks of is on record');
-    assert.deepEqual(await titled(ids.customer, 'اكتمل المشروع'), [{ type: 'requestUpdate', title: 'اكتمل المشروع',
-      body: 'سُددت كل دفعات المشروع فاكتمل. قيّم تعاملك مع المقاول.', target_type: 'request', target_id: req,
-      opens: null, actor_id: null, by_system: true }]);
-    // G6: an addition after the handover, walked to paid, finishes nothing again and tells nobody again.
-    await save(req, [...ORIGINAL, { id: 'x1', title: 'مظلة السيارة', amount: 15000 }]);
-    await accept(req);
-    await walk(await stage(req, 'x1'));
-    assert.equal((await titled(ids.contractor, 'تم إنجاز المشروع')).filter((r) => r.target_id === req).length, 1);
-    assert.equal((await titled(ids.customer, 'اكتمل المشروع')).filter((r) => r.target_id === req).length, 1);
-  });
-
-  test('N3 by the contractor\'s own acceptance: their notice is the system\'s, never one naming them as its actor', async () => {
-    // Paid 100,000 of an accepted 300,000; the customer drops the unpaid milestone, which clears the acceptance and
-    // leaves the schedule below the floor, so it finishes only when the contractor accepts what is left (plan_recount).
-    const req = await agreed();
-    await walk(await stage(req, 's1'));
-    await save(req, [ORIGINAL[0]]);
-    assert.equal((await db.query('SELECT status::text AS s FROM requests WHERE id = $1', [req])).rows[0].s, 'inProgress');
-    await accept(req);
-    assert.equal((await db.query('SELECT status::text AS s FROM requests WHERE id = $1', [req])).rows[0].s, 'completed');
-    assert.deepEqual((await titled(ids.contractor, 'تم إنجاز المشروع')).filter((r) => r.target_id === req).map((r) => [r.actor_id, r.by_system]),
-      [[null, true]]);
-    assert.deepEqual((await titled(ids.customer, 'اكتمل المشروع')).filter((r) => r.target_id === req).map((r) => [r.actor_id, r.by_system]),
-      [[null, true]]);
-  });
-
-  test('N3: the loader finishing a schedule it carries over tells nobody (its notices were Firebase\'s, already sent)', async () => {
-    const req = await hired();
-    await asApp(ids.customer, 'SELECT plan_open($1)', [req]);
-    await save(req, [ORIGINAL[0]]);
-    const s1 = await stage(req, 's1');
-    const before = await mark();
-    await db.query('BEGIN');
-    try {
-      await db.query("SELECT set_config('app.role','etl',true)");
-      await db.query('SELECT plan_accept($1, (SELECT structure_version FROM project_plans WHERE request_id = $1))', [req]);
-      for (const next of ['inProgress', 'submitted', 'approved', 'paid']) await db.query('SELECT plan_stage_move($1, $2::stage_status)', [s1, next]);
-      await db.query('COMMIT');
-    } catch (e) { await db.query('ROLLBACK'); throw e; }
-    assert.equal((await db.query('SELECT status::text AS s FROM requests WHERE id = $1', [req])).rows[0].s, 'completed', 'CONTROL: the load finished it');
-    assert.deepEqual([...await since(ids.customer, before), ...await since(ids.contractor, before)], []);
-  });
-
-  test('N3 says «وأضيف إلى أعمالك المنجزة» only where the job is on record', async () => {
-    const req = await agreed();
-    await walk(await stage(req, 's1'));
-    // The engagement's contractor without a profile is credited nothing (plan_recount's EXISTS): the clause goes.
-    await db.query('BEGIN');
-    try { await db.query("SELECT set_config('app.role','etl',true)"); await db.query('DELETE FROM contractor_profiles WHERE account_id = $1', [ids.contractor]); await db.query('COMMIT'); }
-    catch (e) { await db.query('ROLLBACK'); throw e; }
-    try {
-      await walk(await stage(req, 's2'));
-      assert.deepEqual((await titled(ids.contractor, 'تم إنجاز المشروع')).filter((r) => r.target_id === req).map((r) => r.body),
-        ['سُددت كل دفعات المشروع فاكتمل. قيّم تعاملك مع العميل.']);
-    } finally {
-      await db.query('INSERT INTO contractor_profiles (account_id) VALUES ($1) ON CONFLICT DO NOTHING', [ids.contractor]);
-    }
-  });
-});
 
 describe('0387 a report leaving the queue tells its reporter', () => {
   const file = async (reported, kind, content) => {
@@ -333,7 +187,7 @@ describe('0387 the reporter\'s notice and the loader', () => {
 });
 
 describe('0387 catalogue', () => {
-  test('the reporter\'s notice is a definer nobody calls but report_resolve; the three doors keep their grants', async () => {
+  test('the reporter\'s notice is a definer nobody calls but report_resolve; the doors keep their grants', async () => {
     const { rows } = await db.query(
       `SELECT p.oid::regprocedure::text AS sig, p.prosecdef AS definer, p.proconfig AS cfg,
               has_function_privilege('mokawlon_app', p.oid, 'EXECUTE') AS app,
@@ -342,7 +196,7 @@ describe('0387 catalogue', () => {
               has_function_privilege('public', p.oid, 'EXECUTE') AS anyone
          FROM pg_proc p WHERE p.proname IN ('plan_stage_move', 'plan_recount', 'report_resolve', 'report_tells_reporter') ORDER BY 1`);
     const d = (sig, app) => ({ sig, definer: true, cfg: ['search_path=public'], app, worker: false, ro: false, anyone: false });
-    assert.deepEqual(rows, [d('plan_recount(uuid)', false), d('plan_stage_move(uuid,stage_status,text,text[])', true),
-      d('report_resolve(uuid,report_status,text,boolean)', true), d('report_tells_reporter(uuid)', false)]);
+    // The plan's two (`plan_recount`, `plan_stage_move`) are read for too, and are gone (0544).
+    assert.deepEqual(rows, [d('report_resolve(uuid,report_status,text,boolean)', true), d('report_tells_reporter(uuid)', false)]);
   });
 });

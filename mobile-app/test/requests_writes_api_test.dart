@@ -185,9 +185,9 @@ void main() {
     expect(s.writes.length, before, reason: 'a project with no API address sent a byte');
 
     final _Server r = _Server((http.Request req) => http.Response(
-        jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'conflict', 'reason': 'plan_unpaid'}}), 409, headers: _json));
+        jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'conflict', 'reason': 'close_by_both'}}), 409, headers: _json));
     await expectLater(r.api().complete(_draft(apiId: _id), completedAt: 'x'),
-        throwsA(isA<ApiException>().having((ApiException e) => e.reason, 'reason', 'plan_unpaid')));
+        throwsA(isA<ApiException>().having((ApiException e) => e.reason, 'reason', 'close_by_both')));
   });
 
   test('«إلغاء المشروع» (0390): POST /requests/:id/cancel as the signed-in customer, nothing in the body; a project with no '

@@ -124,7 +124,8 @@ describe('0534 C — nothing in the catalogue names either', () => {
 describe('0534 D — the surviving writers stand as they were', () => {
   // Each: the app role alone may execute it (the same shape the dropped two had), by the signature the audit lists.
   const SURVIVORS = ['quote_filed_tells_customer(uuid)', 'application_withdraw(uuid)', 'request_withdraw_tells_applicants(uuid)', 'request_complete_tells_contractor(uuid)',
-    'quote_price_lines_set(uuid,jsonb)', 'quote_stages_set(uuid,jsonb)', 'quote_terms_check(uuid,boolean,boolean,boolean)', 'plan_close(uuid)'];
+    'quote_price_lines_set(uuid,jsonb)', 'quote_stages_set(uuid,jsonb)', 'quote_terms_check(uuid,boolean,boolean,boolean)'];
+  // `plan_close(uuid)` was an eighth, until 0544 dropped it with the payment plan (pathwalk D5b).
   test('the app role may execute each; the worker, the read-only role and everybody else may not', async () => {
     const { rows } = await db.query(
       `SELECT f, has_function_privilege('mokawlon_app', f, 'EXECUTE') AS app, has_function_privilege('mokawlon_worker', f, 'EXECUTE') AS worker,

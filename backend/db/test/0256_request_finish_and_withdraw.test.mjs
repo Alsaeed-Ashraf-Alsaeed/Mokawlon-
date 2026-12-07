@@ -76,50 +76,51 @@ describe('0256 the oracle that told a stranger which ids are real', () => {
     assert.deepEqual([r.code, r.constraint], ['23514', 'request_in_progress']);
     // COLLISION DETECTOR, as in batch 25: these name rules a function enforces, not rows in
     // `pg_constraint`. If one ever becomes real, two refusals arrive under one name.
-    for (const name of ['request_is_yours', 'request_in_progress', 'request_close_by_both', 'request_plan_unpaid',
-                        'request_plan_unaccepted']) {
+    // (`request_plan_unpaid` and `request_plan_unaccepted` left in 0544 with the payment plan: the test below.)
+    for (const name of ['request_is_yours', 'request_in_progress', 'request_close_by_both']) {
       assert.equal(Number((await db.query(
         'SELECT count(*) FROM pg_constraint WHERE conname = $1', [name])).rows[0].count), 0,
         `something created a real constraint called ${name}; it would now collide with the raise`);
     }
-    // And the trigger body still names all five (0491 added request_close_by_both; «not yours»
-    // is raised twice) — a restatement that dropped one would leave core matching a name
-    // nothing raises.
+    // And the body still names all three, four raises (0491 added request_close_by_both; «not yours»
+    // is raised twice; 0544 took the plan's two) — a restatement that dropped one would leave core
+    // matching a name nothing raises.
     const { rows: [k] } = await db.query(
       `SELECT count(*) AS n FROM regexp_split_to_table(
                 regexp_replace((SELECT prosrc FROM pg_proc WHERE proname='request_complete'),
                                '--[^' || chr(10) || ']*', '', 'g'), chr(10)) AS line
         WHERE line ~ 'CONSTRAINT ='`);
-    assert.equal(Number(k.n), 6, 'the named refusals moved; core matches names nothing raises');
+    assert.equal(Number(k.n), 4, 'the named refusals moved; core matches names nothing raises');
   });
 
-  test('THE TWO FINDINGS THIS FUNCTION CARRIES ARE STILL ENFORCED', async () => {
-    // 0256 restated a 40-line body that holds two other sessions' findings in its own
-    // comments. A restatement that lost either would undo a HIGH, so both are measured here
-    // rather than trusted to the diff.
-    const id = await project(me);
-    await db.query(
-      `INSERT INTO project_plans (request_id, contractor_id) VALUES ($1, $2)`, [id, other]);
-    await db.query(
-      `INSERT INTO plan_stages (plan_id, ordinal, stage_key, title, amount, status)
-       VALUES ($1, 1, 'first', 'الدفعة الأولى', 1000, 'pending')`, [id]);
-    // `mokawlon-e6`: a milestone still to pay.
-    const unpaid = await refusalOf(me, 'SELECT request_complete($1)', [id]);
-    assert.deepEqual([unpaid.code, unpaid.constraint], ['23514', 'request_plan_unpaid']);
-    // `mokawlon-2f`: with every milestone paid, the plan itself has STILL not finished — the
-    // arm that caught a project completed 200,000 short after the schedule was shrunk.
-    //
-    // The paid milestone is INSERTED rather than updated. `trg_plan_stage_move` guards the
-    // transition and refuses «only the two parties to this project may move a milestone» to
-    // the owner connection, and the matrix has no pending -> paid move for anybody. Fighting
-    // that guard to set up this fixture would be testing the wrong thing; the row's final
-    // state is what this arm needs.
-    await db.query('DELETE FROM plan_stages WHERE plan_id = $1', [id]);
-    await db.query(
-      `INSERT INTO plan_stages (plan_id, ordinal, stage_key, title, amount, status)
-       VALUES ($1, 1, 'first', 'الدفعة الأولى', 1000, 'paid')`, [id]);
-    const unaccepted = await refusalOf(me, 'SELECT request_complete($1)', [id]);
-    assert.deepEqual([unaccepted.code, unaccepted.constraint], ['23514', 'request_plan_unaccepted']);
+  test('0544 RETIRED THE TWO PLAN FINDINGS: a kept schedule, unpaid or never accepted, no longer stops the finish', async () => {
+    // 0256 restated a body holding two findings: `mokawlon-e6`'s (a milestone still to pay refused the finish,
+    // `request_plan_unpaid`) and `mokawlon-2f`'s (a schedule paid in full but never agreed refused it,
+    // `request_plan_unaccepted`). The payment plan is retired (the owner, 27 Nov 2026: «the payemnt plan remove
+    // it»; 0544, pathwalk D5b) and its rows are kept (17 Sep: delete = mark only), so a kept schedule nobody can
+    // pay or agree any more would have stopped its project from ever finishing. Each now finishes, by the door's
+    // ordinary rule (0491: alone once the contractor cannot answer), and the kept rows are left as they were.
+    for (const [status, accepted] of [['pending', true], ['paid', false]]) {
+      const id = await project(me);
+      await db.query('INSERT INTO engagements (request_id, customer_id, contractor_id) VALUES ($1, $2, $3)', [id, me, other]);
+      await db.query(
+        `INSERT INTO project_plans (request_id, contractor_id, accepted_by_contractor_at, accepted_total, total_amount, paid_amount)
+         VALUES ($1, $2, $3, $4, 1000, $5)`,
+        [id, other, accepted ? new Date() : null, accepted ? 1000 : null, status === 'paid' ? 1000 : 0]);
+      await db.query(
+        `INSERT INTO plan_stages (plan_id, ordinal, stage_key, title, amount, status)
+         VALUES ($1, 1, 'first', 'الدفعة الأولى', 1000, $2)`, [id, status]);
+      const kept = async () => (await db.query(
+        `SELECT p.completed_at, p.paid_amount::text, p.accepted_by_contractor_at IS NOT NULL AS accepted, s.status::text
+           FROM project_plans p JOIN plan_stages s ON s.plan_id = p.request_id WHERE p.request_id = $1`, [id])).rows;
+      const was = await kept();
+      await db.query('UPDATE accounts SET suspended_at = now() WHERE id = $1', [other]);
+      try { await asApp(me, 'SELECT request_complete($1, $2)', [id, 'بناء ملحق خارجي']); }
+      finally { await db.query('UPDATE accounts SET suspended_at = NULL WHERE id = $1', [other]); }
+      assert.equal((await db.query('SELECT status::text AS s FROM requests WHERE id = $1', [id])).rows[0].s, 'completed',
+        `a kept ${status} milestone${accepted ? '' : ' on a schedule never agreed'} stopped the finish`);
+      assert.deepEqual(await kept(), was, 'finishing rewrote a kept schedule');
+    }
   });
 
   test('and a lump-sum hire with no plan still finishes', async () => {

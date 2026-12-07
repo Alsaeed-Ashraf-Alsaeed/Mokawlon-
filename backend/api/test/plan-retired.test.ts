@@ -136,4 +136,29 @@ describe('the payment plan is gone from the API, and its rows stay in the databa
     }
     assert.ok(read > 60, `only ${read} files were read`);
   });
+
+  test('D5: finishing a project answers no plan reason, and its switch has no default that answers for an outcome', () => {
+    // 0544 took request_complete's two plan refusals; the route and core lose their answers with them (pathwalk D5b).
+    const codeLines = (src: string) => src.split('\n').filter((l) => {
+      const t = l.trimStart();
+      return !(t.startsWith('//') || t.startsWith('*') || t.startsWith('/*'));
+    });
+    const planReasons = (src: string) => codeLines(src).filter((l) => /\b(request_)?plan_(unpaid|unaccepted)\b/.test(l));
+    // CONTROL: in code it is found, in a comment it is not.
+    assert.equal(planReasons("      case 'plan_unpaid': return fail(reply, 409, 'conflict', { reason: 'plan_unpaid' });").length, 1);
+    assert.equal(planReasons("      case 'request_plan_unaccepted': return { outcome: 'plan_unaccepted' };").length, 1);
+    assert.equal(planReasons('  // the plan\'s two (`plan_unpaid`, `plan_unaccepted`) went with it').length, 0);
+    const route = readFileSync(join(BACKEND, 'api/src/request-routes.ts'), 'utf8');
+    const core = readFileSync(join(BACKEND, 'core/src/request-write.ts'), 'utf8');
+    assert.deepEqual(planReasons(route), [], 'request-routes.ts answers a plan reason');
+    assert.deepEqual(planReasons(core), [], 'request-write.ts maps a plan refusal');
+
+    const at = route.indexOf("'/api/v1/requests/:id/complete'");
+    assert.ok(at > 0, 'the finish route was not found');
+    const block = route.slice(at, route.indexOf('app.post(', at));
+    const sw = block.slice(block.indexOf('switch (out.outcome)'));
+    // CONTROL: the parse is the finish route's switch, with its four outcomes.
+    assert.deepEqual([...sw.matchAll(/case '([a-z_]+)':/g)].map((m) => m[1]), ['completed', 'unknown', 'not_in_progress', 'close_by_both']);
+    assert.match(sw, /default: \{\s*const never: never = out;/, 'the default answers for an outcome instead of proving there is none left');
+  });
 });
