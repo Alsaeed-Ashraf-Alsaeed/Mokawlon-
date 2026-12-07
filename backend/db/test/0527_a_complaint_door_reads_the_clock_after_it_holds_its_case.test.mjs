@@ -128,6 +128,9 @@ const DOORS = {
     [LOCKED, LOCKED + READ_AFTER_THE_LOCK('the clock is read after the case is locked, as complaint_decide reads it: the closure is stamped when the case is held.'), 1]] },
 };
 const NAMES = Object.keys(DOORS);
+// A door a LATER migration restates, by that migration's name: the installed text is then that one's, and the checks of the clock below
+// still run on it. Named one by one, so a restatement nobody wrote down here reads as a difference.
+const RESTATED_LATER = { complaint_withdraw: '_a_withdrawn_complaint_banks_its_open_pause.sql' };   // 0548 (pathwalk L7)
 // Writes `complaints` too, and is left as it was: see the F test that pins it, and the migration's header.
 const LEFT_ALONE = 'complaint_appeal';
 
@@ -262,7 +265,7 @@ const refusal = (out) => (out.error ? `${out.error.code} ${out.error.constraint 
 describe('0527 a complaint door reads the clock after it holds its case', { timeout: 60000 }, () => {
   describe('F: the text, the grants, the set of writers and the refusals core maps', () => {
     for (const name of NAMES) {
-      test(`${name} is the previous body with the counted changes, and the installed text is this migration's`, async () => {
+      test(`${name} is the previous body with the counted changes, and the installed text is this migration's (or the later one named)`, async () => {
         assert.ok(FILE, 'the migration is not in the migrations directory under its name');
         const previous = lastDefinition(name, BEFORE);
         assert.ok(previous, `${name} has no earlier definition`);
@@ -271,7 +274,10 @@ describe('0527 a complaint door reads the clock after it holds its case', { time
         assert.equal(mine[0], apply(previous.body, DOORS[name].subs), `${name} in ${FILE} is not ${previous.file}'s body with the counted changes`);
         const { rows } = await db.query('SELECT prosrc FROM pg_proc WHERE proname = $1', [name]);
         assert.equal(rows.length, 1);
-        assert.equal(rows[0].prosrc, mine[0], `the installed ${name} is not ${FILE}'s`);
+        const latest = lastDefinition(name, FILES);
+        assert.ok(latest.file === FILE || (RESTATED_LATER[name] && latest.file.endsWith(RESTATED_LATER[name])),
+          `${name} is restated by ${latest.file}, which RESTATED_LATER does not name`);
+        assert.equal(rows[0].prosrc, latest.body, `the installed ${name} is not ${latest.file}'s`);
         // The clock is read after the lock and nowhere before it.
         const src = rows[0].prosrc.replace(/--[^\n]*/g, '');
         assert.doesNotMatch(src, /v_now\s+timestamptz\s*:=\s*now\(\)/, `${name} still reads now() when it begins`);
