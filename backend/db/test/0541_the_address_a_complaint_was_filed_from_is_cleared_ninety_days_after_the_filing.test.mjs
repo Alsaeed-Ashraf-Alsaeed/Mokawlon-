@@ -133,7 +133,7 @@ describe('the sweep: ninety days after the filing the address goes, the complain
                                     ORDER BY c.registered_at, c.id LIMIT 500`)).rows.map((r) => r['QUERY PLAN']).join('\n');
       assert.match(plan, /Index (Only )?Scan using complaints_intake_ip_sweep\b/, plan);
       // The range must be the index's own condition, and nothing sorts: an index on a wrong key would be scanned whole with the range as a filter.
-      assert.match(plan, /Index Cond: \(.*registered_at < \(now\(\) - '90 days'::interval\)\)/, plan);
+      assert.match(plan, /Index Cond: \(.*registered_at < \(now\(\) - '[^']+'::interval\)\)/, plan);
       assert.doesNotMatch(plan, /\bSort\b/, plan);
     } finally { await db.query('RESET enable_seqscan'); await db.query('RESET enable_bitmapscan'); }
   });

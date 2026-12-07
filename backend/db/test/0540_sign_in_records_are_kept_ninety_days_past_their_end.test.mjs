@@ -394,8 +394,8 @@ describe('bounded, the worker\'s alone, and served by an index', () => {
         assert.ok(prosrc.includes(text), `${fn} no longer says «${text}»: this test's copy of its predicate has drifted`);
         const plan = (await db.query(`EXPLAIN ${query}`)).rows.map((r) => r['QUERY PLAN']).join('\n');
         assert.match(plan, new RegExp(`Index (Only )?Scan using ${index}\\b`), `${fn} does not read ${index}:\n${plan}`);
-        // Naming the index is not enough: an index on the wrong key is scanned whole, with the range as a filter and a sort on top. The RANGE must be the index's own condition, and nothing sorts.
-        assert.match(plan, /Index Cond: \(.*< \(now\(\) - '90 days'::interval\)\)/, `${fn} reads ${index} but the ninety days are not its index condition:\n${plan}`);
+        // Naming the index is not enough: an index on the wrong key is scanned whole, with the range as a filter and a sort on top. The RANGE must be the index's own condition (whatever the period is spelled as: the period has its own test), and nothing sorts.
+        assert.match(plan, /Index Cond: \(.*< \(now\(\) - '[^']+'::interval\)\)/, `${fn} reads ${index} but the ninety days are not its index condition:\n${plan}`);
         assert.doesNotMatch(plan, /\bSort\b/, `${fn} sorts what its index should hand over in order:\n${plan}`);
       }
     } finally { await db.query('RESET enable_seqscan'); await db.query('RESET enable_bitmapscan'); }
