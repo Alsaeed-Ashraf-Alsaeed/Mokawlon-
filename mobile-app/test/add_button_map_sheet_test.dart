@@ -363,6 +363,99 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
+  // L16 (the C1b re-check's N-5): on a 640-high phone with the keyboard up the map is about 340 high, and the button riding a sheet
+  // under half stood over «الفلاتر» (measured: keyboard 300, sheet 0.391, the button (190, 77)-(344, 133), «الفلاتر» (246, 70)-(351, 98));
+  // a tap there opened the composer. It now leaves while its top would pass the top controls' bottom and a gap of 8.
+  group('L16: a short map, the keyboard up: the button never stands over the search row and «الفلاتر»', () {
+    const _Face short = _Face('a 640-high phone 720x1280', 360, 640, 2, statusBar: 24);
+    final Finder mapView = _key('properties-map-view');
+    double share(WidgetTester tester) {
+      final Rect map = tester.getRect(mapView);
+      return (map.bottom - _sheetTop(tester)) / map.height;
+    }
+
+    /// The sheet walked up by one finger, 8 px a frame, until [stop] says so; [each] sees every frame. Short drags would land as taps
+    /// on a card (the touch slop), so the walk is one gesture.
+    Future<void> walkUp(WidgetTester tester, bool Function(double share) stop, [void Function(double share)? each]) async {
+      final TestGesture finger = await tester.startGesture(tester.getCenter(_sheetList.first));
+      await finger.moveBy(const Offset(0, -24)); // past the touch slop
+      await tester.pump(const Duration(milliseconds: 16));
+      for (int i = 0; i < 80 && !stop(share(tester)); i++) {
+        await finger.moveBy(const Offset(0, -8));
+        await tester.pump(const Duration(milliseconds: 16));
+        each?.call(share(tester));
+      }
+      await finger.up();
+      await _settle(tester);
+    }
+
+    Future<void> downToFoot(WidgetTester tester) async {
+      await tester.drag(_sheetList.first, const Offset(0, 300));
+      await _settle(tester);
+    }
+
+    Future<void> keyboard(WidgetTester tester, double height) async {
+      tester.view.viewInsets = FakeViewPadding(bottom: height * short.density);
+      await _settle(tester);
+    }
+
+    for (final double kb in <double>[260, 300]) {
+      testWidgets('keyboard $kb: walked up under half, the button is either clear of «الفلاتر» by 8 or gone, and it comes back',
+          (WidgetTester tester) async {
+        await _openMap(tester, short);
+        await keyboard(tester, kb);
+        expect(tester.getRect(mapView).height, closeTo(short.height - kb, 1), reason: 'CONTROL: the keyboard shortened the map');
+        final Set<String> seen = <String>{};
+        await walkUp(tester, (double at) => at > 0.48, (double at) {
+          expect(at, lessThanOrEqualTo(0.5), reason: 'CONTROL: under half, where the old rule always showed it');
+          final Rect filters = tester.getRect(_key('mapFiltersButton'));
+          final Rect button = tester.getRect(_button);
+          if (_button.hitTestable().evaluate().isNotEmpty) {
+            seen.add('shown');
+            expect(button.top, greaterThanOrEqualTo(filters.bottom + 8 - 0.5), reason: 'at $at: the button $button reaches «الفلاتر» $filters');
+          } else {
+            seen.add('gone');
+            // Laid out where it would stand: the case is real, it would have been over or against the controls.
+            expect(button.top, lessThan(filters.bottom + 8), reason: 'at $at: gone with room to stand ($button, $filters)');
+          }
+        });
+        expect(seen, <String>{'shown', 'gone'}, reason: 'CONTROL: the walk met both: shown low, gone where it would reach the controls');
+        await downToFoot(tester);
+        expect(share(tester), lessThan(0.3), reason: 'CONTROL: the sheet is low again');
+        expect(_button.hitTestable(), findsOneWidget, reason: 'it comes back once it has room');
+        expect(_opacity(tester), 1);
+      });
+    }
+
+    testWidgets('keyboard 300, the sheet under half where the button would cover «الفلاتر»: a tap on «الفلاتر» reaches it, not the composer',
+        (WidgetTester tester) async {
+      await _openMap(tester, short);
+      await keyboard(tester, 300);
+      // Up until the button, laid out where it would stand (shown or not), covers the middle of «الفلاتر»: the review's case.
+      bool covers() => tester.getRect(_button).contains(tester.getCenter(_key('mapFiltersButton')));
+      await walkUp(tester, (double at) => covers() || at > 0.48);
+      expect(covers(), isTrue, reason: 'CONTROL: the button would stand over the middle of «الفلاتر»');
+      expect(share(tester), lessThanOrEqualTo(0.5), reason: 'CONTROL: under half, where the old rule showed it');
+      // hitTestWarningShouldBeFatal (set by _openMap): a tap whose point another widget takes fails here.
+      await tester.tap(_key('mapFiltersButton'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('سجّل الدخول لنشر إعلان عقاري'), findsNothing, reason: 'the composer was asked for');
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('the keyboard closed at that same height: the map is tall again and the button stands, where it stood before',
+        (WidgetTester tester) async {
+      await _openMap(tester, short);
+      await keyboard(tester, 300);
+      await walkUp(tester, (double at) => at >= 0.385);
+      expect(_button.hitTestable(), findsNothing, reason: 'CONTROL: gone with the keyboard up');
+      await keyboard(tester, 0);
+      expect(tester.getRect(mapView).height, closeTo(short.height, 1), reason: 'CONTROL: the keyboard closed');
+      expect(_button.hitTestable(), findsOneWidget, reason: 'back on a tall map');
+      expect(tester.getRect(_button).top, greaterThan(tester.getRect(_key('mapFiltersButton')).bottom + 8));
+    });
+  });
+
   group('WRONG-PICK FIXTURE: the old layout, the Scaffold\'s own button over the map page', () {
     testWidgets('its button DOES cover the first card at rest (so the checks above can see the fault), on every face', (WidgetTester tester) async {
       for (final _Face face in _faces) {

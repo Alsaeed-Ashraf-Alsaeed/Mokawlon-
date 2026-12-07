@@ -117,6 +117,17 @@ class _PropertiesMapPageState extends State<PropertiesMapPage>
   /// «أضف عقارك» stands on the sheet's top edge while the sheet is at most this share of the map: above it the reader is reading the
   /// list, the sheet's top reaches the search row and the filters under it, and the button leaves ([_addButton]).
   static const double _addButtonHidesAbove = 0.5;
+
+  /// Where the search row and «الفلاتر» under it end, in the map's own frame, and how tall «أضف عقارك» is: both measured after
+  /// layout ([_measureClearance]), null before the first. On a 640-high phone with the keyboard up the map is about 340 high, and the
+  /// button riding a sheet under half reached «الفلاتر» (the C1b re-check's N-5, L16): it leaves before its top passes their bottom
+  /// and [_addButtonGapUnderControls].
+  final GlobalKey _topControlsKey = GlobalKey(debugLabel: 'mapTopControls');
+  final GlobalKey _addButtonBoxKey = GlobalKey(debugLabel: 'mapAddButtonBox');
+  final ValueNotifier<({double controlsBottom, double buttonHeight})?> _clearance =
+      ValueNotifier<({double controlsBottom, double buttonHeight})?>(null);
+  static const double _addButtonGapUnderControls = 8;
+  late final Listenable _addButtonFollows = Listenable.merge(<Listenable>[_sheet, _clearance]);
   double _lift = MapOrnaments.resting;
 
   MapboxMap? _map;
@@ -212,8 +223,25 @@ class _PropertiesMapPageState extends State<PropertiesMapPage>
   void dispose() {
     _search.dispose();
     _sheet.dispose();
+    _clearance.dispose();
     super.dispose();
   }
+
+  /// [_clearance] read from the laid-out page: the top controls' bottom edge in the stack's frame, and the button's height (laid out
+  /// while it is hidden too, so a button that left can come back). Written only when it changed, after the frame, never during layout.
+  void _measureClearance() {
+    if (!mounted) return;
+    final RenderObject? stack = _stackKey.currentContext?.findRenderObject();
+    final RenderObject? controls = _topControlsKey.currentContext?.findRenderObject();
+    final RenderObject? button = _addButtonBoxKey.currentContext?.findRenderObject();
+    if (stack is! RenderBox || controls is! RenderBox || button is! RenderBox) return;
+    if (!stack.hasSize || !controls.hasSize || !button.hasSize) return;
+    final double bottom = controls.localToGlobal(Offset(0, controls.size.height), ancestor: stack).dy;
+    final ({double controlsBottom, double buttonHeight}) next = (controlsBottom: bottom, buttonHeight: button.size.height);
+    if (_clearance.value != next) _clearance.value = next;
+  }
+
+  void _measureClearanceAfterLayout() => WidgetsBinding.instance.addPostFrameCallback((Duration _) => _measureClearance());
 
   @override
   MapboxMap? get labelsMap => _map;
@@ -942,7 +970,9 @@ class _PropertiesMapPageState extends State<PropertiesMapPage>
                   top: MediaQuery.paddingOf(context).top + 8.h,
                   left: 10.w,
                   right: 10.w,
+                  // Its bottom edge is where «أضف عقارك» must stay under ([_clearance]).
                   child: Column(
+                    key: _topControlsKey,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: <Widget>[
                       Row(
@@ -965,6 +995,8 @@ class _PropertiesMapPageState extends State<PropertiesMapPage>
                       BlocBuilder<PropertiesCubit, PropertiesStates>(
                         buildWhen: (PropertiesStates _, PropertiesStates next) => next is PropertiesBoardState,
                         builder: (BuildContext context, PropertiesStates _) {
+                          // The applied pills come and go, and the row's height with them: the button's clearance is read again.
+                          _measureClearanceAfterLayout();
                           final BoardFilters filters = context.read<PropertiesCubit>().boardFilters;
                           return Row(
                             children: <Widget>[
@@ -1092,20 +1124,26 @@ class _PropertiesMapPageState extends State<PropertiesMapPage>
   /// iOS has the wordmark at the leading edge and the 44 x 44 «i» at the trailing one, and leading is the RIGHT on an iPhone in Arabic
   /// ([MapOrnaments]'s note). So the button stands at [MapOrnaments.clearOfMarks]: above the tallest mark's top and a gap, wherever it is.
   /// It follows the sheet as it is dragged and leaves while the sheet is above [_addButtonHidesAbove] of the map, parked where it stood
-  /// at that half (it never rides up to the search row after it has gone). With no sheet (the pins loading or failed) it stands above the
-  /// marks at the foot. Hidden, it takes no tap and has no label for a screen reader.
+  /// at that half (it never rides up to the search row after it has gone). It also leaves while its top would stand over the search
+  /// row and «الفلاتر» under it ([_clearance], L16): on a short map, the keyboard up, that happens under half. With no sheet (the pins
+  /// loading or failed) it stands above the marks at the foot. Hidden, it takes no tap and has no label for a screen reader.
   Widget _addButton(VoidCallback onAdd) {
     return Positioned.fill(
       child: LayoutBuilder(
         builder: (BuildContext context, BoxConstraints box) {
+          // The map's height changed (the keyboard, a rotation): the button's height and the controls' edge are read again after it.
+          _measureClearanceAfterLayout();
           return ListenableBuilder(
-            listenable: _sheet,
+            listenable: _addButtonFollows,
             builder: (BuildContext context, Widget? _) {
               final bool sheet = !_loading && !_failed;
               final double fraction = sheet ? (_sheet.isAttached ? _sheet.size : _sheetInitial) : 0;
               final double standing = math.min(fraction, _addButtonHidesAbove) * box.maxHeight;
               final double bottom = MapOrnaments.clearOfMarks(standing, safeBottom: MediaQuery.paddingOf(context).bottom);
-              final bool shown = fraction <= _addButtonHidesAbove;
+              final ({double controlsBottom, double buttonHeight})? clear = _clearance.value;
+              final bool underControls =
+                  clear == null || box.maxHeight - bottom - clear.buttonHeight >= clear.controlsBottom + _addButtonGapUnderControls;
+              final bool shown = fraction <= _addButtonHidesAbove && underControls;
               return Align(
                 alignment: AlignmentDirectional.bottomStart,
                 child: Padding(
@@ -1118,10 +1156,13 @@ class _PropertiesMapPageState extends State<PropertiesMapPage>
                         opacity: shown ? 1 : 0,
                         duration: const Duration(milliseconds: 150),
                         curve: Curves.easeOut,
-                        child: AddPropertyButton(
-                          key: const ValueKey<String>('mapAddButton'),
-                          heroTag: 'addPropertyOnMap',
-                          onPressed: onAdd,
+                        child: KeyedSubtree(
+                          key: _addButtonBoxKey,
+                          child: AddPropertyButton(
+                            key: const ValueKey<String>('mapAddButton'),
+                            heroTag: 'addPropertyOnMap',
+                            onPressed: onAdd,
+                          ),
                         ),
                       ),
                     ),
