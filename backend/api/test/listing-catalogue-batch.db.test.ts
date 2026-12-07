@@ -395,7 +395,7 @@ describe('the asphalt plant, which shares its mobility with the batch plant, kee
 });
 
 /**
- * C5b: one row per renamed question, written out by hand. `unit` is the type's FIRST unit as the catalogue declares it (the sale's payload says it); `hired` is whether the
+ * C5b (and B16's rebar grade): one row per renamed question, written out by hand. `unit` is the type's FIRST unit as the catalogue declares it (the sale's payload says it); `hired` is whether the
  * type is also hired (a tyre, a curtain wall and a lift are only sold); `control` is an answer to another question of the same type that must survive beside the chip.
  */
 type Renamed = {
@@ -426,20 +426,24 @@ const RENAMED: Renamed[] = [
   { type: 'weldingMachine', key: 'weldingMachineKind', unit: 'وحدة', hired: true,
     news: ['لحام سلك (ميج)', 'لحام أرجون (تيج)'], olds: ['MIG', 'TIG'],
     wrong: ['ميج', 'MIG ', 'لحام سلك (MIG)'], control: { manufactureYear: 2018 } },
+  // B16: «Grade» says «درجة»; the mill's code (ASTM A615, the S of 60S) stays. «B500B» was never renamed.
+  { type: 'rebar', key: 'rebarGrade', unit: 'طن', hired: false,
+    news: ['درجة 40', 'درجة 60 (ASTM A615)', 'درجة 75', 'مقاوم للزلازل (درجة 60S)'], olds: ['Grade 40', 'Grade 60 (ASTM A615)', 'Grade 75', 'مقاوم للزلازل (Grade 60S)'],
+    wrong: ['درجة 60', 'Grade 60', 'درجة 60 (ASTM)'], control: { rebarDiameter: '12 مم' } },
 ];
 
-describe('C5b: the eleven Arabic chips are kept by the deployed seed, and so are the old ones (R24, F1)', () => {
+describe('C5b and B16: the fifteen Arabic chips are kept by the deployed seed, and so are the old ones (R24, F1)', () => {
   // This describe writes about a hundred listings, each with its own picture, and the upload meter (100 an hour) would refuse the tail of them: the seller's meters start empty for each test, the way `clean` leaves them. Nothing below is about a meter.
   beforeEach(async () => {
     if (owner) await owner.query('DELETE FROM rate_limits WHERE key = $1', [me.id]);
   });
 
-  test('CONTROL: eight questions of eight types, eleven new chips and eleven old ones, none the same twice', () => {
-    assert.equal(RENAMED.length, 8);
-    assert.equal(new Set(RENAMED.map((c) => c.type)).size, 8);
-    assert.equal(RENAMED.flatMap((c) => c.news).length, 11);
-    assert.equal(RENAMED.flatMap((c) => c.olds).length, 11);
-    assert.equal(new Set(RENAMED.flatMap((c) => [...c.news, ...c.olds])).size, 22);
+  test('CONTROL: nine questions of nine types, fifteen new chips and fifteen old ones, none the same twice', () => {
+    assert.equal(RENAMED.length, 9);
+    assert.equal(new Set(RENAMED.map((c) => c.type)).size, 9);
+    assert.equal(RENAMED.flatMap((c) => c.news).length, 15);
+    assert.equal(RENAMED.flatMap((c) => c.olds).length, 15);
+    assert.equal(new Set(RENAMED.flatMap((c) => [...c.news, ...c.olds])).size, 30);
     for (const c of RENAMED) {
       for (const bad of c.wrong) assert.ok(![...c.news, ...c.olds].includes(bad), `«${bad}» is meant to be no chip of ${c.key}`);
     }

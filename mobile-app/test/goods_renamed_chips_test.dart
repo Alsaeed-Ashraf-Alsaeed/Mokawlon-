@@ -10,6 +10,8 @@
 // its options, nothing chains). (1b) THE LITERAL `_c5b`, the eight questions with their options in order and their retired chips, equal to what the catalogue declares. (2) THE FOLD IS LIVE ON THE REAL CATALOGUE: every old chip, in every mode its type is offered in, opens as its new chip
 // (a probe prints the count), and the form (an edit and a draft) draws ONE chip for the meaning, the new one, selected, and sends it. (3) THE FOLD on a spec the test builds: the real type with its one question declared as `_c5b` declares it, so the guards (the exact match, the type, the
 // question, «the new chip is a declared option») are each tested alone; a plain function over the WHOLE opened map. (4) THE ORDER GUARD (R43): the first option of a required choice is never retired, in the literal and in the whole real catalogue.
+// GOODS B16 adds a ninth question, a rebar's «درجة الحديد»: four chips said the English «Grade» and now say «درجة» («Grade 40» -> «درجة 40»), keeping what the mill stamps (the standard's code «ASTM A615», the «S» of «60S»); 15 pairs in all. Its fold runs after C1's rebar
+// fold, which copies an old «الدرجة أو الرتبة» into «درجة الحديد» (a retired chip too), so that answer opens as the new chip (group 2b).
 // The Arabic words are the word check's (review-c5-words), not verified on the market. Fixtures: none phone-shaped (backend/etl/fixtures/known-numbers.txt).
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -32,7 +34,7 @@ ListingTypeSpec _t(String key) => kListingTypes[key]!;
 
 // ---------------------------------------------------------------------------------------------------------------- the literals
 
-/// THE ELEVEN PAIRS, written out by hand: type -> question -> old chip -> new chip. Never read from `kRenamedChips`.
+/// THE FIFTEEN PAIRS (C5b's eleven and B16's four), written out by hand: type -> question -> old chip -> new chip. Never read from `kRenamedChips`.
 const Map<String, Map<String, Map<String, String>>> _pairs = <String, Map<String, Map<String, String>>>{
   'excavator': <String, Map<String, String>>{
     'excavatorClass': <String, String>{'ذراع طويل (Long Reach)': 'ذراع طويل (لونج ريتش)', 'هدم عالي (High Reach)': 'هدم عالي (هاي ريتش)'},
@@ -58,12 +60,18 @@ const Map<String, Map<String, Map<String, String>>> _pairs = <String, Map<String
   'weldingMachine': <String, Map<String, String>>{
     'weldingMachineKind': <String, String>{'MIG': 'لحام سلك (ميج)', 'TIG': 'لحام أرجون (تيج)'},
   },
+  'rebar': <String, Map<String, String>>{
+    'rebarGrade': <String, String>{'Grade 40': 'درجة 40', 'Grade 60 (ASTM A615)': 'درجة 60 (ASTM A615)', 'Grade 75': 'درجة 75', 'مقاوم للزلازل (Grade 60S)': 'مقاوم للزلازل (درجة 60S)'},
+  },
 };
+
+/// The Latin a NEW chip keeps, each the code the mill stamps on the bar (goods B16): a standard's code and a grade's mark. No other new chip holds a Latin letter.
+const Map<String, String> _keptCode = <String, String>{'درجة 60 (ASTM A615)': 'ASTM A615', 'مقاوم للزلازل (درجة 60S)': '60S'};
 
 /// One question as C5b declares it: its options in order (the new chip in the old chip's place, the old chips just before «أخرى»), its retired chips and whether it is required.
 typedef _Decl = ({String type, String key, List<String> options, List<String> retired, bool required});
 
-/// THE EIGHT QUESTIONS AS C5b DECLARES THEM (PLAN-C5 v2 §B15 b.1), written out. Group 1b holds them equal to the real catalogue; the fold's guards (group 3) are tested over a spec built from them, so each guard is taken away alone.
+/// THE NINE QUESTIONS AS C5b (PLAN-C5 v2 §B15 b.1) AND B16 DECLARE THEM, written out. Group 1b holds them equal to the real catalogue; the fold's guards (group 3) are tested over a spec built from them, so each guard is taken away alone.
 const List<_Decl> _c5b = <_Decl>[
   (
     type: 'excavator',
@@ -121,10 +129,17 @@ const List<_Decl> _c5b = <_Decl>[
     retired: <String>['MIG', 'TIG'],
     required: false,
   ),
+  (
+    type: 'rebar',
+    key: 'rebarGrade',
+    options: <String>['درجة 40', 'درجة 60 (ASTM A615)', 'درجة 75', 'B500B', 'مقاوم للزلازل (درجة 60S)', 'Grade 40', 'Grade 60 (ASTM A615)', 'Grade 75', 'مقاوم للزلازل (Grade 60S)', 'أخرى'],
+    retired: <String>['Grade 40', 'Grade 60 (ASTM A615)', 'Grade 75', 'مقاوم للزلازل (Grade 60S)'],
+    required: true,
+  ),
 ];
 
-/// The modes each type is offered in, written out: five types are rentable (all four), three are only sold (a sale and a wish to buy).
-const Set<String> _soldOnly = <String>{'tyresWheels', 'curtainWall', 'elevator'};
+/// The modes each type is offered in, written out: five types are rentable (all four), four are only sold (a sale and a wish to buy).
+const Set<String> _soldOnly = <String>{'tyresWheels', 'curtainWall', 'elevator', 'rebar'};
 
 List<ListingOfferType> _modesOf(String type) => _soldOnly.contains(type) ? _buyModes : _fourModes;
 
@@ -247,13 +262,16 @@ void main() {
   tearDown(session.restore);
 
   // ------------------------------------------------------------------------------------------------------------------------------ 1. the table
-  group('1. THE TABLE: the 11 pairs the form reads are the 11 written out here, and each is sound against the real catalogue', () {
-    test('`kRenamedChips` equals the literal: 8 types, one question each, 11 chips (a pair deleted, added, crossed or reworded is a red test)', () {
+  group('1. THE TABLE: the 15 pairs the form reads are the 15 written out here, and each is sound against the real catalogue', () {
+    test('`kRenamedChips` equals the literal: 9 types, one question each, 15 chips (a pair deleted, added, crossed or reworded is a red test)', () {
       expect(kRenamedChips, _pairs);
-      expect(kRenamedChips.length, 8);
-      expect(<int>[for (final Map<String, Map<String, String>> t in kRenamedChips.values) t.length], <int>[1, 1, 1, 1, 1, 1, 1, 1]);
-      expect(<int>[for (final Map<String, Map<String, String>> t in kRenamedChips.values) for (final Map<String, String> q in t.values) q.length].fold(0, (int a, int b) => a + b), 11);
-      expect(_allPairs().length, 11, reason: 'CONTROL: the literal itself holds 11');
+      expect(kRenamedChips.length, 9);
+      expect(<int>[for (final Map<String, Map<String, String>> t in kRenamedChips.values) t.length], <int>[1, 1, 1, 1, 1, 1, 1, 1, 1]);
+      expect(<int>[for (final Map<String, Map<String, String>> t in kRenamedChips.values) for (final Map<String, String> q in t.values) q.length].fold(0, (int a, int b) => a + b), 15);
+      expect(_allPairs().length, 15, reason: 'CONTROL: the literal itself holds 15');
+      expect(kRenamedChips['rebar'], <String, Map<String, String>>{
+        'rebarGrade': <String, String>{'Grade 40': 'درجة 40', 'Grade 60 (ASTM A615)': 'درجة 60 (ASTM A615)', 'Grade 75': 'درجة 75', 'مقاوم للزلازل (Grade 60S)': 'مقاوم للزلازل (درجة 60S)'},
+      }, reason: 'B16: the rebar row, alone');
     });
 
     test('every type is a type of the catalogue and declares the question ITSELF, as a choice, and the old chip is one of its options (so a stored answer is valid)', () {
@@ -277,7 +295,7 @@ void main() {
       }
     });
 
-    test('no pair chains or says nothing: the new chip is not an old chip, differs from its own, is not «أخرى» or a written «أخرى: …», is not blank, holds no Latin letter, and two old chips never share a new one', () {
+    test('no pair chains or says nothing: the new chip is not an old chip, differs from its own, is not «أخرى» or a written «أخرى: …», is not blank, holds no Latin letter but the mill\'s code it keeps, and two old chips never share a new one', () {
       final RegExp latin = RegExp('[A-Za-z]');
       for (final MapEntry<String, Map<String, Map<String, String>>> t in _pairs.entries) {
         for (final MapEntry<String, Map<String, String>> q in t.value.entries) {
@@ -288,14 +306,18 @@ void main() {
             expect(p.value, isNot(p.key), reason: p.key);
             expect(p.value.trim(), isNotEmpty, reason: p.key);
             expect(p.value == _other || p.value.startsWith('$_other:'), isFalse, reason: p.value);
-            expect(latin.hasMatch(p.value), isFalse, reason: '«${p.value}» still holds a Latin letter');
+            final String? code = _keptCode[p.value];
+            if (code != null) expect(p.value.contains(code), isTrue, reason: '«${p.value}» keeps «$code»');
+            expect(latin.hasMatch(code == null ? p.value : p.value.replaceFirst(code, '')), isFalse, reason: '«${p.value}» still holds a Latin letter');
+            expect(p.value.contains('Grade'), isFalse, reason: '«${p.value}»: the English word is gone');
             expect(latin.hasMatch(p.key), isTrue, reason: '«${p.key}» is an old chip with an English word');
           }
         }
       }
     });
 
-    test('the modes written out here are the ones the real types offer (CONTROL for the live fold below: five types rentable, three sold only)', () {
+    test('the modes written out here are the ones the real types offer (CONTROL for the live fold below: five types rentable, four sold only)', () {
+      expect(_keptCode.keys.toSet().difference(<String>{for (final p in _allPairs()) p.neu}), isEmpty, reason: 'CONTROL: every kept code is a new chip\'s');
       for (final p in _allPairs()) {
         expect(_t(p.type).offerTypes, unorderedEquals(_modesOf(p.type)), reason: p.type);
       }
@@ -303,9 +325,9 @@ void main() {
   });
 
   // ------------------------------------------------------------------------------------------------------------------------------ 1b. the literal of C5b against the real catalogue
-  group('1b. THE LITERAL C5b DECLARES is the real catalogue, question by question (C5f\'s tombstone, flipped: it was «today\'s catalogue plus the 11 new chips»)', () {
+  group('1b. THE LITERAL C5b AND B16 DECLARE is the real catalogue, question by question (C5f\'s tombstone, flipped: it was «today\'s catalogue plus the 11 new chips»)', () {
     test('per question: the kind, the options in order, the retired chips and the required flag of the literal are the real catalogue\'s; each new chip sits where its old chip was and the old chips are retired', () {
-      expect(_c5b.length, 8);
+      expect(_c5b.length, 9);
       for (final _Decl d in _c5b) {
         final SpecField real = _field(_t(d.type), d.key);
         expect(<Object?>[real.kind, real.options, real.retired, real.required], <Object?>[SpecKind.choice, d.options, d.retired, d.required], reason: '${d.type} / ${d.key}: the literal is what the catalogue declares');
@@ -331,7 +353,7 @@ void main() {
       }
     });
 
-    test('THE PROBE: every old chip of the 11, in every mode its type is offered in, opens as its new chip with the rest of the WHOLE map unchanged: 38 openings, 38 fold', () {
+    test('THE PROBE: every old chip of the 15, in every mode its type is offered in, opens as its new chip with the rest of the WHOLE map unchanged: 46 openings, 46 fold', () {
       int openings = 0, folded = 0;
       for (final p in _allPairs()) {
         for (final ListingOfferType mode in _modesOf(p.type)) {
@@ -345,7 +367,7 @@ void main() {
       }
       // ignore: avoid_print
       print('C5b probe: $openings openings of an old chip on the real catalogue, $folded fold');
-      expect(<int>[openings, folded], <int>[38, 38]);
+      expect(<int>[openings, folded], <int>[46, 46]);
     });
 
     // The form (an edit and a draft): the old chip folds into the new one, which is drawn SELECTED, once; the old chip is not drawn; the save sends the NEW text, which the server keeps once the seed is deployed.
@@ -383,9 +405,77 @@ void main() {
     }
   });
 
+  // ------------------------------------------------------------------------------------------------------------------------------ 2b. two folds, in order
+  // A rebar published before C1 wrote its grade in «الدرجة أو الرتبة» (`gradeText`, no longer asked). C1's fold copies it into «درجة الحديد» when it is one of the options, a retired one too, and THEN the rename opens a retired
+  // «Grade …» as its «درجة …» (goods B16). Swapped, the rename would see no answer yet and the copied old chip would stay: drawn selected, and sent, as the English chip the form no longer offers.
+  group('2b. TWO FOLDS IN ORDER (B16): an old rebar\'s «الدرجة أو الرتبة» lands in «درجة الحديد» as the NEW chip, on the real catalogue', () {
+    test('each of the four old grades written in `gradeText` (and trimmed) opens as its new chip, in a sale and a wish to buy; the WHOLE map, the source kept', () {
+      const Map<String, String> written = <String, String>{
+        'Grade 40': 'درجة 40',
+        'Grade 60 (ASTM A615)': 'درجة 60 (ASTM A615)',
+        '  Grade 75 ': 'درجة 75',
+        'مقاوم للزلازل (Grade 60S)': 'مقاوم للزلازل (درجة 60S)',
+      };
+      for (final ListingOfferType mode in _buyModes) {
+        for (final MapEntry<String, String> w in written.entries) {
+          expect(_openWith(_t('rebar'), mode, <String, dynamic>{'gradeText': w.key}).specs, <String, dynamic>{'gradeText': w.key, 'rebarGrade': w.value}, reason: '${mode.name}: «${w.key}»');
+        }
+      }
+    });
+
+    test('a grade written as the NEW chip, or as the chip never renamed, opens as itself; an answer given wins over the written one and is renamed too; a near miss folds nothing', () {
+      expect(_openWith(_t('rebar'), _sale, <String, dynamic>{'gradeText': 'درجة 60 (ASTM A615)'}).specs, <String, dynamic>{'gradeText': 'درجة 60 (ASTM A615)', 'rebarGrade': 'درجة 60 (ASTM A615)'});
+      expect(_openWith(_t('rebar'), _sale, <String, dynamic>{'gradeText': 'B500B'}).specs, <String, dynamic>{'gradeText': 'B500B', 'rebarGrade': 'B500B'});
+      expect(_openWith(_t('rebar'), _sale, <String, dynamic>{'gradeText': 'Grade 40', 'rebarGrade': 'Grade 75'}).specs, <String, dynamic>{'gradeText': 'Grade 40', 'rebarGrade': 'درجة 75'}, reason: 'the answer given is kept, as its new chip');
+      for (final String near in <String>['درجة 60', 'Grade 60', 'grade 40', 'درجة40']) {
+        expect(_openWith(_t('rebar'), _sale, <String, dynamic>{'gradeText': near}).specs, <String, dynamic>{'gradeText': near}, reason: '«$near» is no chip');
+      }
+    });
+
+    testWidgets('THE EDIT DOOR: a saved rebar holding only the written «Grade 60 (ASTM A615)» draws «درجة 60 (ASTM A615)» selected alone, no «Grade» chip, and the save sends the new chip and no `gradeText`', (WidgetTester tester) async {
+      final ListingTypeSpec spec = _t('rebar');
+      final Listing old = savedListing(
+        type: 'rebar',
+        offer: _sale,
+        priceUnit: ListingPriceUnit.perUnit,
+        unit: spec.units.first,
+        quantity: 10,
+        price: 100,
+        specs: <String, dynamic>{...filledSpecs(spec, _sale)..remove('rebarGrade'), 'gradeText': 'Grade 60 (ASTM A615)'},
+      );
+      final ApiWrites api = await openGoodsForm(tester, existing: old, screen: kTallStep, openOnStep: 1);
+      expect(stepTwoTitle, findsOneWidget);
+      final Finder scope = scopeOf('rebar', _sale, 'rebarGrade');
+      expect(chipsOf(tester, scope), <String>['درجة 40', 'درجة 60 (ASTM A615)', 'درجة 75', 'B500B', 'مقاوم للزلازل (درجة 60S)', 'أخرى']);
+      expect(<String>[
+        for (final ChoiceChip c in tester.widgetList<ChoiceChip>(inside(scope, find.byType(ChoiceChip))))
+          if (c.selected) ((c.label as Text).data ?? ''),
+      ], <String>['درجة 60 (ASTM A615)']);
+      expect(inside(scope, find.textContaining('Grade')), findsNothing, reason: 'no old chip is drawn');
+      await nextStep(tester, 3);
+      await sendForm(tester, edit: true);
+      final Map<String, dynamic> sent = sentOne(api, edit: true).specs;
+      expect(sent['rebarGrade'], 'درجة 60 (ASTM A615)');
+      expect(sent, isNot(contains('gradeText')), reason: 'not asked, so not sent');
+    });
+
+    testWidgets('THE DRAFT DOOR: a draft of a rebar wish holding only the written «مقاوم للزلازل (Grade 60S)» draws «مقاوم للزلازل (درجة 60S)» selected, and the save sends it', (WidgetTester tester) async {
+      final Map<String, dynamic> draft = stepTwoDraft('rebar', _buy, extra: <String, dynamic>{'unit': 'طن', 'quantity': '5'});
+      draft['specs'] = <String, dynamic>{...filledSpecs(_t('rebar'), _buy)..remove('rebarGrade'), 'gradeText': 'مقاوم للزلازل (Grade 60S)'};
+      final ApiWrites api = await openGoodsForm(tester, draft: draft, screen: kTallStep, openOnStep: 1);
+      expect(stepTwoTitle, findsOneWidget);
+      final Finder scope = scopeOf('rebar', _buy, 'rebarGrade');
+      expect(_picked(tester, scope, 'مقاوم للزلازل (درجة 60S)'), isTrue);
+      expect(inside(scope, find.textContaining('Grade')), findsNothing);
+      await nextStep(tester, 3);
+      await sendForm(tester);
+      expect(sentOne(api).specs['rebarGrade'], 'مقاوم للزلازل (درجة 60S)');
+    });
+  });
+
   // ------------------------------------------------------------------------------------------------------------------------------ 3. live
   group('3. THE FOLD\'S GUARDS, on the real type with its question declared as `_c5b` declares it: the WHOLE opened map', () {
-    test('each of the 11 old chips opens as its new chip, in every mode its type is offered in, a hire and a wish to hire included; nothing else of the map changes and the map it was given is not touched', () {
+    test('each of the 15 old chips opens as its new chip, in every mode its type is offered in, a hire and a wish to hire included; nothing else of the map changes and the map it was given is not touched', () {
       int opened = 0;
       for (final p in _allPairs()) {
         final ListingTypeSpec spec = _asC5b(_declOf(p.type));
@@ -396,7 +486,7 @@ void main() {
           opened++;
         }
       }
-      expect(opened, 38);
+      expect(opened, 46);
     });
 
     test('the old keys of a rent and of a sale open as their mode and fold too (the edit of a row published before the modes)', () {
@@ -406,13 +496,18 @@ void main() {
       }
     });
 
-    test('THE TWO CHIPS OF A QUESTION FOLD EACH INTO ITS OWN (never crosswise): excavator, tower crane, welding machine', () {
+    test('THE TWO CHIPS OF A QUESTION FOLD EACH INTO ITS OWN (never crosswise): excavator, tower crane, welding machine, and the four of a rebar', () {
       expect(_openWith(_asC5b(_declOf('excavator')), _sale, <String, dynamic>{'excavatorClass': 'ذراع طويل (Long Reach)'}).specs['excavatorClass'], 'ذراع طويل (لونج ريتش)');
       expect(_openWith(_asC5b(_declOf('excavator')), _sale, <String, dynamic>{'excavatorClass': 'هدم عالي (High Reach)'}).specs['excavatorClass'], 'هدم عالي (هاي ريتش)');
       expect(_openWith(_asC5b(_declOf('towerCrane')), _sale, <String, dynamic>{'craneKind': 'أفقي الذراع (Hammerhead)'}).specs['craneKind'], 'أفقي الذراع (هامرهيد)');
       expect(_openWith(_asC5b(_declOf('towerCrane')), _sale, <String, dynamic>{'craneKind': 'مائل الذراع (Luffing)'}).specs['craneKind'], 'مائل الذراع (لافينج)');
       expect(_openWith(_asC5b(_declOf('weldingMachine')), _sale, <String, dynamic>{'weldingMachineKind': 'MIG'}).specs['weldingMachineKind'], 'لحام سلك (ميج)');
       expect(_openWith(_asC5b(_declOf('weldingMachine')), _sale, <String, dynamic>{'weldingMachineKind': 'TIG'}).specs['weldingMachineKind'], 'لحام أرجون (تيج)');
+      expect(_openWith(_asC5b(_declOf('rebar')), _sale, <String, dynamic>{'rebarGrade': 'Grade 40'}).specs['rebarGrade'], 'درجة 40');
+      expect(_openWith(_asC5b(_declOf('rebar')), _sale, <String, dynamic>{'rebarGrade': 'Grade 60 (ASTM A615)'}).specs['rebarGrade'], 'درجة 60 (ASTM A615)');
+      expect(_openWith(_asC5b(_declOf('rebar')), _sale, <String, dynamic>{'rebarGrade': 'Grade 75'}).specs['rebarGrade'], 'درجة 75');
+      expect(_openWith(_asC5b(_declOf('rebar')), _buy, <String, dynamic>{'rebarGrade': 'مقاوم للزلازل (Grade 60S)'}).specs['rebarGrade'], 'مقاوم للزلازل (درجة 60S)');
+      expect(_openWith(_asC5b(_declOf('rebar')), _sale, <String, dynamic>{'rebarGrade': 'B500B'}).specs['rebarGrade'], 'B500B', reason: 'the chip that was never renamed');
     });
 
     test('a NEW chip, a live chip and a chip of the question that was never renamed stay as they are', () {
@@ -525,7 +620,7 @@ void main() {
       }
     });
 
-    test('A MODE THE TYPE DOES NOT OFFER: a tyre, a curtain wall and a lift are not hired, so a row holding a hire opens with NO offer and no fold (as every fold: nothing is folded into a form that cannot draw the question)', () {
+    test('A MODE THE TYPE DOES NOT OFFER: a tyre, a curtain wall, a lift and a rebar are not hired, so a row holding a hire opens with NO offer and no fold (as every fold: nothing is folded into a form that cannot draw the question)', () {
       for (final p in _allPairs().where((p) => _soldOnly.contains(p.type))) {
         for (final ListingOfferType stored in <ListingOfferType>[_rent, _wantRent]) {
           final ListingOpening opened = _openWith(_asC5b(_declOf(p.type)), stored, <String, dynamic>{p.key: p.old});
@@ -603,8 +698,8 @@ void main() {
       final List<({String where, SpecField f})> all = _everyQuestion();
       final List<String> offenders = <String>[for (final q in all) if (_firstIsRetired(q.f)) q.where];
       expect(offenders, isEmpty);
-      // CONTROL: the walk reached what it claims to (a walk of nothing is green too): the six required choices whose first chip C5b renamed, asked in a sale, and a lower bound on the required choices met.
-      for (final String key in <String>['excavatorClass', 'craneKind', 'systemType', 'hammerKind', 'tyreKind', 'facadeSystem']) {
+      // CONTROL: the walk reached what it claims to (a walk of nothing is green too): the seven required choices whose chips C5b and B16 renamed, asked in a sale, and a lower bound on the required choices met.
+      for (final String key in <String>['excavatorClass', 'craneKind', 'systemType', 'hammerKind', 'tyreKind', 'facadeSystem', 'rebarGrade']) {
         final Iterable<({String where, SpecField f})> met = all.where((q) => q.where.startsWith('askedFor') && q.where.endsWith('/ sale / $key'));
         expect(met.length, 1, reason: key);
         expect(met.single.f.required && met.single.f.kind == SpecKind.choice, isTrue, reason: '$key is a required choice');

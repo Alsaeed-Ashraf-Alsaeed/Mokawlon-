@@ -243,21 +243,25 @@ void main() {
       expect(_open('rebar', _sale, <String, dynamic>{'diameterMm': 16, 'rebarDiameter': null}).specs, <String, dynamic>{'diameterMm': 16, 'rebarDiameter': '16 مم'}, reason: 'a null answer is none');
     });
 
-    test('REBAR «درجة الحديد»: the grade text, trimmed, is the chip when it is exactly one of the options but «أخرى»; a near miss, another case, «أخرى», a blank and an answer given are none', () {
-      expect(_open('rebar', _sale, <String, dynamic>{'gradeText': 'Grade 60 (ASTM A615)'}).specs, <String, dynamic>{'gradeText': 'Grade 60 (ASTM A615)', 'rebarGrade': 'Grade 60 (ASTM A615)'});
-      expect(_open('rebar', _sale, <String, dynamic>{'gradeText': '  Grade 75 '}).specs, <String, dynamic>{'gradeText': '  Grade 75 ', 'rebarGrade': 'Grade 75'});
+    // The grade text is copied as the option it is (a retired «Grade …» too), and the rename that runs after it (goods B16, goods_renamed_chips_test.dart) opens a retired one as its «درجة …»: the opening holds the new chip.
+    test('REBAR «درجة الحديد»: the grade text, trimmed, is the chip when it is exactly one of the options but «أخرى» (an old «Grade …» opens as its «درجة …», B16); a near miss, another case, «أخرى», a blank and an answer given are none', () {
+      expect(_open('rebar', _sale, <String, dynamic>{'gradeText': 'Grade 60 (ASTM A615)'}).specs, <String, dynamic>{'gradeText': 'Grade 60 (ASTM A615)', 'rebarGrade': 'درجة 60 (ASTM A615)'});
+      expect(_open('rebar', _sale, <String, dynamic>{'gradeText': '  Grade 75 '}).specs, <String, dynamic>{'gradeText': '  Grade 75 ', 'rebarGrade': 'درجة 75'});
       expect(_open('rebar', _buy, <String, dynamic>{'gradeText': 'B500B'}).specs, <String, dynamic>{'gradeText': 'B500B', 'rebarGrade': 'B500B'});
-      expect(_open('rebar', _sale, <String, dynamic>{'gradeText': 'مقاوم للزلازل (Grade 60S)'}).specs, <String, dynamic>{'gradeText': 'مقاوم للزلازل (Grade 60S)', 'rebarGrade': 'مقاوم للزلازل (Grade 60S)'});
+      expect(_open('rebar', _sale, <String, dynamic>{'gradeText': 'مقاوم للزلازل (Grade 60S)'}).specs, <String, dynamic>{'gradeText': 'مقاوم للزلازل (Grade 60S)', 'rebarGrade': 'مقاوم للزلازل (درجة 60S)'});
+      expect(_open('rebar', _sale, <String, dynamic>{'gradeText': 'درجة 40'}).specs, <String, dynamic>{'gradeText': 'درجة 40', 'rebarGrade': 'درجة 40'}, reason: 'the new chip, written');
       expect(_open('rebar', _sale, <String, dynamic>{'gradeText': 'Grade 60'}).specs, <String, dynamic>{'gradeText': 'Grade 60'}, reason: 'a near miss');
+      expect(_open('rebar', _sale, <String, dynamic>{'gradeText': 'درجة 60'}).specs, <String, dynamic>{'gradeText': 'درجة 60'}, reason: 'a near miss of the new chip');
       expect(_open('rebar', _sale, <String, dynamic>{'gradeText': 'grade 40'}).specs, <String, dynamic>{'gradeText': 'grade 40'}, reason: 'another case');
       expect(_open('rebar', _sale, <String, dynamic>{'gradeText': 'أخرى'}).specs, <String, dynamic>{'gradeText': 'أخرى'}, reason: 'never «أخرى»');
       expect(_open('rebar', _sale, <String, dynamic>{'gradeText': '   '}).specs, <String, dynamic>{'gradeText': '   '});
-      expect(_open('rebar', _sale, <String, dynamic>{'gradeText': 'Grade 40', 'rebarGrade': 'Grade 60 (ASTM A615)'}).specs, <String, dynamic>{'gradeText': 'Grade 40', 'rebarGrade': 'Grade 60 (ASTM A615)'}, reason: 'the answer given wins');
+      expect(_open('rebar', _sale, <String, dynamic>{'gradeText': 'Grade 40', 'rebarGrade': 'Grade 60 (ASTM A615)'}).specs, <String, dynamic>{'gradeText': 'Grade 40', 'rebarGrade': 'درجة 60 (ASTM A615)'}, reason: 'the answer given wins (and opens as its new chip)');
+      expect(_open('rebar', _sale, <String, dynamic>{'gradeText': 'Grade 40', 'rebarGrade': 'B500B'}).specs, <String, dynamic>{'gradeText': 'Grade 40', 'rebarGrade': 'B500B'}, reason: 'the answer given wins');
       expect(_open('rebar', _sale, <String, dynamic>{'gradeText': 40}).specs, <String, dynamic>{'gradeText': 40}, reason: 'a number is not a grade text');
     });
 
     test('REBAR, both at once, and ONLY a rebar: a wire mesh holding the same two keys is opened as it was, and a rebar a hire does not offer opens with no offer and no fold', () {
-      expect(_open('rebar', _sale, <String, dynamic>{'diameterMm': 12, 'gradeText': 'Grade 40', 'thicknessMm': 3, 'coating': 'أسود'}).specs, <String, dynamic>{'diameterMm': 12, 'gradeText': 'Grade 40', 'thicknessMm': 3, 'coating': 'أسود', 'rebarDiameter': '12 مم', 'rebarGrade': 'Grade 40'});
+      expect(_open('rebar', _sale, <String, dynamic>{'diameterMm': 12, 'gradeText': 'Grade 40', 'thicknessMm': 3, 'coating': 'أسود'}).specs, <String, dynamic>{'diameterMm': 12, 'gradeText': 'Grade 40', 'thicknessMm': 3, 'coating': 'أسود', 'rebarDiameter': '12 مم', 'rebarGrade': 'درجة 40'});
       expect(_open('wireMesh', _sale, <String, dynamic>{'diameterMm': 16, 'gradeText': 'Grade 40'}).specs, <String, dynamic>{'diameterMm': 16, 'gradeText': 'Grade 40'});
       expect(_open('weldingConsumables', _sale, <String, dynamic>{'diameterMm': 16, 'gradeText': 'Grade 40'}).specs, <String, dynamic>{'diameterMm': 16, 'gradeText': 'Grade 40'});
       final ListingOpening hire = _open('rebar', ListingOfferType.dailyRent, <String, dynamic>{'diameterMm': 16});
@@ -303,12 +307,13 @@ void main() {
       expect(stepTwoTitle, findsOneWidget);
       expect(_picked(tester, scopeOf('rebar', _sale, 'rebarDiameter'), '16 مم'), isTrue, reason: 'the old number is the chip');
       expect(_picked(tester, scopeOf('rebar', _sale, 'rebarDiameter'), '8 مم'), isFalse);
-      expect(_picked(tester, scopeOf('rebar', _sale, 'rebarGrade'), 'Grade 75'), isTrue, reason: 'the old grade text is the chip');
+      expect(_picked(tester, scopeOf('rebar', _sale, 'rebarGrade'), 'درجة 75'), isTrue, reason: 'the old grade text is the chip, as its new name (B16)');
+      expect(inside(scopeOf('rebar', _sale, 'rebarGrade'), find.widgetWithText(ChoiceChip, 'Grade 75')), findsNothing, reason: 'the old chip is not drawn');
       await nextStep(tester, 3);
       await sendForm(tester, edit: true);
       final Map<String, dynamic> specs = sentOne(api, edit: true).specs;
       expect(specs['rebarDiameter'], '16 مم');
-      expect(specs['rebarGrade'], 'Grade 75');
+      expect(specs['rebarGrade'], 'درجة 75');
       for (final String old in <String>['diameterMm', 'gradeText', 'thicknessMm']) {
         expect(specs, isNot(contains(old)), reason: '$old is not asked, so it is not sent (F4)');
       }
@@ -337,7 +342,8 @@ void main() {
       for (final String word in <String>['8 مم', '16 مم', '40 مم', 'أخرى']) {
         expect(_picked(tester, diameter, word), isFalse, reason: word);
       }
-      for (final String word in <String>['Grade 40', 'Grade 60 (ASTM A615)', 'أخرى']) {
+      expect(inside(grade, find.widgetWithText(ChoiceChip, 'درجة 60 (ASTM A615)')), findsOneWidget, reason: 'CONTROL: the grade chips are drawn');
+      for (final String word in <String>['درجة 40', 'درجة 60 (ASTM A615)', 'B500B', 'أخرى']) {
         expect(_picked(tester, grade, word), isFalse, reason: word);
       }
     });

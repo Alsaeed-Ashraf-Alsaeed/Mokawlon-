@@ -1228,7 +1228,8 @@ SpecField? _declaredOf(ListingTypeSpec spec, String key) {
 /// FOLDS on open (goods catalogue C1): a question the form no longer asks ([kNeverAskedOfType]) whose old answer MEANS exactly what an asked question answers is copied into it, so a save does not lose it. Only for the named type,
 /// only into a question with no answer yet, and never an invented one: where the meaning does not map exactly, nothing is copied. The source key stays in the opened answers and is dropped on save (an edit sends only what [askedFor] asks).
 ///
-/// A rebar's «القطر» in millimetres, a whole number, is its «القطر» chip when that exact chip exists (never «أخرى»); its «الدرجة أو الرتبة» is its «درجة الحديد» when, trimmed, it is exactly one of that question's options other than «أخرى».
+/// A rebar's «القطر» in millimetres, a whole number, is its «القطر» chip when that exact chip exists (never «أخرى»); its «الدرجة أو الرتبة» is its «درجة الحديد» when, trimmed, it is exactly one of that question's options other than «أخرى»
+/// (a retired one too: an old «Grade 40» is copied as it is, and [_foldRenamedChipsOnOpen], which runs after, opens it as «درجة 40»; goods B16).
 void _foldRebarOnOpen(ListingTypeSpec spec, Map<String, dynamic> specs) {
   if (spec.key != 'rebar') return;
   final SpecField? diameter = _declaredOf(spec, 'rebarDiameter');
@@ -1305,10 +1306,12 @@ void _foldHammerOnOpen(ListingTypeSpec spec, Map<String, dynamic> specs) {
 }
 
 /// The chips a question RENAMED, old chip -> new chip (goods catalogue C5f): type -> question -> old chip -> new chip. A chip that carried an English word in parentheses («ذراع طويل (Long Reach)») is given its Arabic trade term («ذراع طويل (لونج ريتش)»): the catalogue keeps
-/// the old chip as an option and retires it (so a stored answer is valid and an old app is never refused) and puts the new chip in its place. 8 types, 8 questions, 11 chips; every question is the type's OWN, and each key is declared by one type only. The table is read only by
+/// the old chip as an option and retires it (so a stored answer is valid and an old app is never refused) and puts the new chip in its place. 9 types, 9 questions, 15 chips; every question is the type's OWN, and each key is declared by one type only.
+/// A rebar's «درجة الحديد» (goods B16) says «درجة» for the English «Grade» and keeps what the mill stamps: the standard's code «ASTM A615» and the «S» of «60S».
+/// Its fold runs AFTER [_foldRebarOnOpen], which copies an old «الدرجة أو الرتبة» that is one of the options (a retired one too), so an old «Grade 40» written there opens as «درجة 40». The table is read only by
 /// [_foldRenamedChipsOnOpen], which opens a row (or a draft) holding an old chip with the new one picked, so a question never draws two chips for one meaning. A rename has no second key to copy from, so the fold has no «empty target»: it replaces the answer it was given.
 ///
-/// LIVE since goods catalogue C5b renamed the catalogue and the seed (it shipped inert in C5f, while no declaration listed a new chip): the fold writes a chip only where the type's declaration lists it, and every declaration of these eight questions does now. The seed is deployed before the app
+/// LIVE since goods catalogue C5b renamed the catalogue and the seed (it shipped inert in C5f, while no declaration listed a new chip): the fold writes a chip only where the type's declaration lists it, and every declaration of these nine questions does now. The seed is deployed before the app
 /// that holds the new chips, because the server drops a choice that is not among its options. Reversible by deleting a row. The Arabic words are the word check's (review-c5-words), not verified on the market.
 const Map<String, Map<String, Map<String, String>>> kRenamedChips = <String, Map<String, Map<String, String>>>{
   'excavator': <String, Map<String, String>>{
@@ -1334,6 +1337,14 @@ const Map<String, Map<String, Map<String, String>>> kRenamedChips = <String, Map
   },
   'weldingMachine': <String, Map<String, String>>{
     'weldingMachineKind': <String, String>{'MIG': 'لحام سلك (ميج)', 'TIG': 'لحام أرجون (تيج)'},
+  },
+  'rebar': <String, Map<String, String>>{
+    'rebarGrade': <String, String>{
+      'Grade 40': 'درجة 40',
+      'Grade 60 (ASTM A615)': 'درجة 60 (ASTM A615)',
+      'Grade 75': 'درجة 75',
+      'مقاوم للزلازل (Grade 60S)': 'مقاوم للزلازل (درجة 60S)',
+    },
   },
 };
 
@@ -1409,6 +1420,7 @@ ListingOpening openListingInForm({
   // Before the hired-mode return below: a hire of a hammer folds as a sale does.
   if (offered && spec != null) _foldHammerOnOpen(spec, folded);
   // A chip the catalogue renamed (an English word made Arabic) opens as the new chip, in every mode, so a hire and a wish fold as a sale does. Live since goods catalogue C5b (C5f shipped it inert, until a declaration listed the new chip).
+  // After the rebar fold above, so an old rebar's «الدرجة أو الرتبة» copied into «درجة الحديد» as a retired «Grade …» opens as its «درجة …» (goods B16).
   if (offered && spec != null) _foldRenamedChipsOnOpen(spec, folded);
   // The model is the one thing a fold moves OUT of the answers (an old part's number), so it goes in and comes out of the opening, and BOTH doors of the form (an edit and a draft) take it from here: a model read after the opening would overwrite it.
   ({String model, Set<String> held}) part = (model: model, held: const <String>{});

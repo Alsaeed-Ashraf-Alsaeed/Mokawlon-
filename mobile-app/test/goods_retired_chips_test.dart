@@ -298,11 +298,13 @@ void main() {
         'facadeSystem': <String>{'ستيك (Stick)'},
         'driveSystem': <String>{'جر بتروس (Traction)'},
         'weldingMachineKind': <String>{'MIG', 'TIG'},
+        // Goods B16: a rebar's four «Grade» chips, the same way («درجة …» in their place).
+        'rebarGrade': <String>{'Grade 40', 'Grade 60 (ASTM A615)', 'Grade 75', 'مقاوم للزلازل (Grade 60S)'},
       });
       expect(typesOf['powerSource'], <String>{'generatorSet'}, reason: 'only the generator set DECLARES a retirement of fuel chips; the machine block, a water pump and a power tool declare all six, and the form retires «يدوي» (and «كهرباء» of seven) per type in askedFor, `kRetiredChipsOfType` (C5a)');
       expect(typesOf['partGrade'], _partTypes.toSet(), reason: 'the spare-part block is one declaration spread under the eight types');
       expect(typesOf['hammerKind'], <String>{'demolitionHammer'}, reason: 'C4: the hammer alone');
-      expect(<String, Set<String>>{for (final String k in <String>['excavatorClass', 'craneKind', 'systemType', 'tyreKind', 'facadeSystem', 'driveSystem', 'weldingMachineKind']) k: typesOf[k]!}, <String, Set<String>>{
+      expect(<String, Set<String>>{for (final String k in <String>['excavatorClass', 'craneKind', 'systemType', 'tyreKind', 'facadeSystem', 'driveSystem', 'weldingMachineKind', 'rebarGrade']) k: typesOf[k]!}, <String, Set<String>>{
         'excavatorClass': <String>{'excavator'},
         'craneKind': <String>{'towerCrane'},
         'systemType': <String>{'scaffoldFrame'},
@@ -310,7 +312,8 @@ void main() {
         'facadeSystem': <String>{'curtainWall'},
         'driveSystem': <String>{'elevator'},
         'weldingMachineKind': <String>{'weldingMachine'},
-      }, reason: 'C5b: each renamed question is declared by one type alone');
+        'rebarGrade': <String>{'rebar'},
+      }, reason: 'C5b and B16: each renamed question is declared by one type alone');
     });
 
     test('the two retirements a MODE makes: «تحتاج صيانة» in a sale and a hire, «كمية محدودة» in a sale (a hire retires it and «دفعة قادمة» already) are not in the catalogue\'s declarations', () {
