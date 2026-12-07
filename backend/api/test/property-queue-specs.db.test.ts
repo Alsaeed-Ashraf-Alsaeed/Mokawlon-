@@ -309,7 +309,8 @@ describe('P2: the keys the page has that the row does not are a literal set, wit
       assert.equal(page.extraLicensed, row.extraLicenseNumber !== '', 'extraLicensed is true exactly when the number is not empty');
       assert.equal(page.extraLicensed, true, 'the arm is not vacuous: the advert holds an extra licence');
 
-      // EVERY OTHER SHARED KEY HAS THE SAME VALUE, but for the declared differences: the page serves '' for the two numbers (0484), and
+      // EVERY OTHER SHARED KEY HAS THE SAME VALUE, but for the declared differences: the page serves '' for the extra number (0484) and
+      // for this owner's advert's FAL (a broker's or an agent's is served since 7 Dec 2026: property-licence-strip.db.test.ts, E), and
       // `specs` is the row's minus the licence numbers, which the page names as badges.
       const DECLARED = new Set(['falLicenseNumber', 'extraLicenseNumber', 'specs']);
       for (const key of Object.keys(page).filter((k) => k in row && !DECLARED.has(k))) assert.deepEqual(page[key], row[key], `«${key}» differs between the page and the row`);

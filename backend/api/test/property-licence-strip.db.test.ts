@@ -365,6 +365,10 @@ describe('THE BROKER\'S FAL NUMBER: a broker\'s advert shows it to every reader;
         'FAL-OWNER-32', 'PRECONDITION: the owner\'s row holds the number, so an empty page is the page\'s own rule');
       await approveVia(app, agentId);
       await approveVia(app, ownerId);
+      // Read back AFTER the approval, so an approval that emptied the column could not make the owner's '' below pass by itself.
+      assert.deepEqual((await owner!.query('SELECT id::text, fal_license_number, advertiser_role::text AS role FROM properties WHERE id = ANY($1::uuid[]) ORDER BY fal_license_number',
+        [[agentId, ownerId]])).rows.map((r) => [r.fal_license_number, r.role]),
+        [['FAL-AGENT-31', 'agent'], ['FAL-OWNER-32', 'owner']], 'PRECONDITION: both rows still hold their numbers, approved');
       for (const [who, headers] of READERS()) {
         const agent = await read(app, agentId, headers);
         assert.equal(agent.statusCode, 200, `${who}: ${agent.body}`);
@@ -388,6 +392,8 @@ describe('THE BROKER\'S FAL NUMBER: a broker\'s advert shows it to every reader;
       const id = made.json().id as string;
       await owner!.query("UPDATE properties SET fal_license_number = 'FAL-WANTED-33' WHERE id = $1", [id]);
       await approveVia(app, id);
+      assert.equal((await owner!.query('SELECT fal_license_number FROM properties WHERE id = $1', [id])).rows[0].fal_license_number,
+        'FAL-WANTED-33', 'PRECONDITION: the approved «مطلوب» row still holds the number, so an empty page is the page\'s own rule');
       for (const [who, headers] of READERS()) {
         const res = await read(app, id, headers);
         assert.equal(res.statusCode, 200, `${who}: ${res.body}`);

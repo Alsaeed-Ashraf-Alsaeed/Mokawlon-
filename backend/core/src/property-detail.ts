@@ -5,12 +5,12 @@
 // comment sets out the split and this is the other half of it: the detail page
 // is where `national_address`, `location_url` and the REGA ad licence's number
 // are for. A buyer deciding on a property needs the licence to check; a card in
-// a grid needs neither. So does the broker's FAL number (the owner, 7 Dec 2026, on
-// the legal audit's issue 4: «the broker licence number should be displayed», for
-// Brokerage Law م١٠/٧: a broker names their licence in any advert). EVERY OTHER
-// LICENCE is a badge here, never its number (the owner, 13 and 18 Nov 2026): the
-// extra licence since 0484, and the seven licence answers of `specs` since pwR5-PQ
-// (`withoutLicenceNumbers`).
+// a grid needs neither. The broker's FAL number is published here as well (the
+// owner, 7 Dec 2026, on the legal audit's issue 4: «the broker licence number should
+// be displayed», for Brokerage Law م١٠/٧: a broker names their licence in any
+// advert). EVERY OTHER LICENCE is a badge here, never its number (the owner, 13 and
+// 18 Nov 2026): the extra licence since 0484, and the seven licence answers of
+// `specs` since pwR5-PQ (`withoutLicenceNumbers`).
 //
 // ## THIS PAGE PUBLISHES NO PHONE NUMBER (owner, 10 November 2026)
 //
@@ -548,11 +548,13 @@ export async function propertyById(
             p.ad_license_expiry::text AS ad_license_expiry,
             -- 0484 (the owner, 18 Nov 2026): the ad licence NUMBER is on the advert (REGA م٨/١١); the extra licence is a
             -- BADGE, its number the moderators' only. So what is read of it is whether it is there, not what it is.
-            -- The FAL NUMBER is on the advert too (the owner, 7 Dec 2026), the one the advert was posted under (the account's
-            -- checked FAL, for a broker: property-write's licenceOf), beside its badge. Only a broker's or an agent's, the two
-            -- roles a FAL is asked of, and never a «مطلوب» advert's, which carries no licence: an owner's advert never
-            -- publishes a number a loaded row happens to hold.
-            CASE WHEN p.advertiser_role <> 'owner' AND p.offer_group <> 'wanted' THEN p.fal_license_number ELSE '' END
+            -- The FAL NUMBER is on the advert too (the owner, 7 Dec 2026), the one the advert was posted under, beside its
+            -- badge: for a broker who posted here, the account's checked FAL (property-write's licenceOf); for an old «مفوّض»
+            -- advert, the number typed then; for one moved over from Firebase, the number it held there. Only a broker's or
+            -- an agent's, the two roles a FAL is asked of, named (a role added later publishes nothing until it is named
+            -- here), and never a «مطلوب» advert's, which carries no licence: an owner's advert never publishes a number a
+            -- loaded row happens to hold.
+            CASE WHEN p.advertiser_role IN ('broker', 'agent') AND p.offer_group <> 'wanted' THEN p.fal_license_number ELSE '' END
               AS fal_license_number,
             (p.advertiser_role = 'broker' AND account_fal_current(p.owner_id)) AS fal_verified,
             p.extra_license_number <> '' AS extra_licensed,
