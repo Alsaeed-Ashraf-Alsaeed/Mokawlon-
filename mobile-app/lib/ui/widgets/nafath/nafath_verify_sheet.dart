@@ -267,6 +267,27 @@ class _NafathVerifySheetState extends State<NafathVerifySheet> with WidgetsBindi
   List<Widget> _number() {
     final NafathAttempt a = _attempt!;
     final bool binding = a.status == 'binding';
+    // Approved: the person is done in تطبيق نفاذ, so the number and «فتح تطبيق نفاذ» go and only the finishing line stays
+    // while the server binds. A tester id on the test server lands here straight from «إرسال الطلب إلى نفاذ», never on a
+    // number nobody can pick (the owner, 7 Dec 2026: «the test nafath sheets should not apear for test codes»).
+    if (binding) {
+      return <Widget>[
+        SizedBox(height: 8.h),
+        Center(
+          child: SizedBox(
+            key: const ValueKey<String>('nafathBinding'),
+            width: 40.r,
+            height: 40.r,
+            child: CircularProgressIndicator(color: AppTheme.accent),
+          ),
+        ),
+        SizedBox(height: 16.h),
+        Text('تمت الموافقة، جارٍ إكمال التوثيق…',
+            key: const ValueKey<String>('nafathWaiting'), textAlign: TextAlign.center, style: AppTheme.body),
+        SizedBox(height: 18.h),
+        _secondary('nafathLater', 'إغلاق', _close),
+      ];
+    }
     return <Widget>[
       Text('افتح تطبيق نفاذ واختر الرقم', style: AppTheme.title, textAlign: TextAlign.center),
       SizedBox(height: 16.h),
@@ -288,7 +309,7 @@ class _NafathVerifySheetState extends State<NafathVerifySheet> with WidgetsBindi
       ),
       SizedBox(height: 14.h),
       Text(
-        binding ? 'تمت الموافقة، جارٍ إكمال التوثيق…' : 'ينتهي الطلب خلال ${_left()}',
+        'ينتهي الطلب خلال ${_left()}',
         key: const ValueKey<String>('nafathWaiting'),
         textAlign: TextAlign.center,
         style: AppTheme.caption,

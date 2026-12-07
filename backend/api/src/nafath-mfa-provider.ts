@@ -15,6 +15,10 @@
 //   10…99 -> COMPLETED after 8 s, each a different person (one identity, one account: a second account on the same
 //            id is told it is taken) · 01 -> REJECTED after 4 s · 02 -> WAITING until the number's time is up, then
 //            EXPIRED · 03 -> Elm does not answer (unavailable) · 00, 04…09 and every other id -> Elm refuses it.
+// The server runs it AT ONCE (the owner, 7 Dec 2026: «the test nafath sheets should not apear for test codes»): every
+// answer above is ready the moment the request is made, and the start route asks it then (`answersAtOnce`), so a tester
+// id comes back approved, refused or expired from «إرسال الطلب إلى نفاذ» itself and the app never shows a number
+// nobody can pick. The delays stay for the tests that walk the polls a real Elm needs (`mockMfaProvider()`).
 // Its tries are higher than real Nafath's (the owner, 4 Dec 2026: «2-raise it»): NAFATH_MOCK_METERS, 20 an hour and
 // 60 a day per account, 30 an hour and 200 a day per identity, where Rabet's are 5 and 20, 3 and 10. The identity
 // meter counts across accounts, and the failure ids (01, 02, 03) are shared by every tester. The mock carries them as
@@ -35,6 +39,8 @@ export interface NafathMfaProvider {
   readonly name: 'mock-mfa' | 'rabet';
   /** The tries a fresh request is held to. None: real Nafath's (NAFATH_REAL_METERS). Only the mock sets them. */
   readonly meters?: NafathMeters;
+  /** Its word is ready the moment a request is made, so the start route asks it then. Only the server's mock sets it. */
+  readonly answersAtOnce?: true;
   request(a: { requestId: string; nationalId: string }): Promise<{ transId: string; random: string }>;
   status(a: { nationalId: string; transId: string; random: string }): Promise<MfaElmStatus>;
 }
@@ -100,7 +106,11 @@ export function rabetMfaProvider(cfg: RabetConfig, fetchImpl: typeof fetch = fet
   };
 }
 
-export interface MockMfaTimes { completeAfterMs?: number; rejectAfterMs?: number; expireAfterMs?: number; now?: () => number }
+export interface MockMfaTimes {
+  completeAfterMs?: number; rejectAfterMs?: number; expireAfterMs?: number; now?: () => number;
+  /** Every answer at 0 ms, and `answersAtOnce`: the mock the server runs (the header). The times above are then ignored. */
+  atOnce?: boolean;
+}
 
 /** The mock's transId: a uuid whose first 48 bits are the request's time in ms, as a uuidv7's are. */
 const stamp = (ms: number) => ms.toString(16).padStart(12, '0');
@@ -115,7 +125,9 @@ function mockFate(nationalId: string): MockFate {
 }
 export function mockMfaProvider(times: MockMfaTimes = {}): NafathMfaProvider {
   const now = times.now ?? Date.now;
-  const complete = times.completeAfterMs ?? 8_000, reject = times.rejectAfterMs ?? 4_000, expire = times.expireAfterMs ?? 180_000;
+  const atOnce = times.atOnce === true;
+  const complete = atOnce ? 0 : times.completeAfterMs ?? 8_000, reject = atOnce ? 0 : times.rejectAfterMs ?? 4_000,
+    expire = atOnce ? 0 : times.expireAfterMs ?? 180_000;
   const failFor = (fate: MockFate) => {
     if (fate === 'down') throw new MfaProviderError('unavailable', 'the mock answers as Elm down');
     if (fate === 'refuse') throw new MfaProviderError('refused', 'the mock knows only the tester ids');
@@ -123,6 +135,7 @@ export function mockMfaProvider(times: MockMfaTimes = {}): NafathMfaProvider {
   return {
     name: 'mock-mfa',
     meters: NAFATH_MOCK_METERS,
+    ...(atOnce ? { answersAtOnce: true as const } : {}),
     async request({ nationalId }) {
       failFor(mockFate(nationalId));
       const u = randomUUID().replace(/-/g, '');
@@ -157,7 +170,7 @@ export function mfaProviderFromEnv(env: Record<string, string | undefined>): { p
     if (!MOCK_OPT_IN.has(optIn)) {
       return { provider: null, reason: `NAFATH_MFA=mock with NAFATH_ALLOW_MOCK=${JSON.stringify(env.NAFATH_ALLOW_MOCK ?? '')}: refused — only 1|true|yes turns the mock on` };
     }
-    return { provider: mockMfaProvider(), notice: 'نفاذ in the app is the MOCK (NAFATH_ALLOW_MOCK): every number is answered by this process — a staging-only condition, never production' };
+    return { provider: mockMfaProvider({ atOnce: true }), notice: 'نفاذ in the app is the MOCK (NAFATH_ALLOW_MOCK): every number is answered by this process — a staging-only condition, never production' };
   }
   if (which === 'rabet') {
     const need = ['NAFATH_RABET_BASE', 'NAFATH_RABET_APP_ID', 'NAFATH_RABET_APP_KEY', 'NAFATH_SERVICE'] as const;

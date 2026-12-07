@@ -9,7 +9,7 @@ import { buildServer } from '../src/server.ts';
 import { makeSigner, makeVerifier } from '../src/tokens.ts';
 import { jwkSet } from '../src/jwks.ts';
 import type { AuthDeps } from '../src/auth-config.ts';
-import { MfaProviderError, mockMfaProvider, type MfaElmStatus, type MfaProblem, type NafathMfaProvider } from '../src/nafath-mfa-provider.ts';
+import { MfaProviderError, mfaProviderFromEnv, mockMfaProvider, type MfaElmStatus, type MfaProblem, type NafathMfaProvider } from '../src/nafath-mfa-provider.ts';
 import { NAFATH_AAD } from '../src/nafath-routes.ts';
 import { openSecret } from '../src/totp.ts';
 import { bindIdentities, runSweeps } from '../src/worker.ts';
@@ -371,6 +371,59 @@ describe('نفاذ in the app: the number flow', () => {
       }
       assert.equal(await count(), n, 'a request the mock did not take was written');
     } finally { await app.close(); }
+  });
+
+  test('the mock the server runs answers a tester id in the start itself, so the app is never left on a number nobody can pick (the owner, 7 Dec 2026: «the test nafath sheets should not apear for test codes»)', async (t) => {
+    if (needDb(t)) return; await freshMeters(); await closeAll(a); await closeAll(b); await unverify(a); await unverify(b);
+    const served = mfaProviderFromEnv({ NAFATH_MFA: 'mock', NAFATH_ALLOW_MOCK: '1' }).provider;
+    assert.equal(served?.answersAtOnce, true);
+    const app = serve(served);
+    const ok = '4000000016', no = '4000000001', late = '4000000002';
+    ALL_IDS.push(ok, no, late, '4000000017');
+    try {
+      // 10…99: approved in the start's own answer, closed as ok; the worker binds it and the next poll says verified.
+      const v = (await start(app, b, ok)).json();
+      assert.equal(v.status, 'binding');
+      const r = await row(v.id);
+      assert.equal(r.outcome, 'ok'); assert.notEqual(r.consumed_at, null);
+      await bindIdentities(worker!);
+      assert.equal((await poll(app, b, v.id)).json().status, 'verified');
+      // 01 and 02: refused and expired in the start's answer; nothing is left open to show a number for.
+      assert.equal((await start(app, a, no)).json().status, 'rejected');
+      assert.equal((await start(app, a, late)).json().status, 'expired');
+      assert.equal((await call(app, a, 'GET', '/api/v1/nafath/mfa/current')).json().attempt, null, 'an attempt was left open');
+      // 03 and an id that is not a tester id are still said at the start.
+      assert.deepEqual(errorOf(await start(app, a, '4000000003')), { status: 503, code: 'provider_unavailable' });
+      assert.deepEqual(errorOf(await start(app, a, '4000000000')), { status: 400, code: 'nafath_refused' });
+    } finally { await app.close(); await unverify(b); }
+    // CONTROL: the mock the tests walk the polls with (its delays) still starts on the number.
+    const slow = serve(mockMfaProvider());
+    try { assert.equal((await start(slow, a, '4000000017')).json().status, 'waiting'); } finally { await slow.close(); await closeAll(a); }
+  });
+
+  test('the start asks Elm its word only when the provider says it is ready; a word that does not come leaves the number up, polled as before', async (t) => {
+    if (needDb(t)) return; await freshMeters(); await closeAll(a); await unverify(a);
+    const elm = fakeElm(); elm.state.next = 'COMPLETED';
+    const [x, y, z] = spare(3);
+    const real = serve(elm.provider), quick = serve({ ...elm.provider, answersAtOnce: true });
+    try {
+      // CONTROL: real Nafath's provider is not asked in the start, whatever it would say.
+      assert.equal((await start(real, a, x!)).json().status, 'waiting');
+      assert.equal(elm.statuses.length, 0, 'real Nafath was asked its word in the start');
+      await closeAll(a);
+      const v = (await start(quick, a, y!)).json();
+      assert.equal(v.status, 'binding');
+      assert.equal(elm.statuses.length, 1);
+      assert.equal(elm.statuses[0]!.nationalId, y, 'asked about another id');
+      assert.equal(elm.statuses[0]!.transId, (await row(v.id)).trans_id);
+      await bindIdentities(worker!); await unverify(a);
+      // Elm does not answer: the start still stands, on the number, and the poll asks again.
+      elm.state.statusFails = true;
+      const w = await start(quick, a, z!);
+      assert.equal(w.statusCode, 200, w.body);
+      assert.equal(w.json().status, 'waiting');
+      assert.equal((await row(w.json().id)).consumed_at, null);
+    } finally { await real.close(); await quick.close(); await closeAll(a); await unverify(a); }
   });
 
   test("the provider's own meters are the ones taken: 7 an hour let 7 fresh requests through, the 8th is a 429 and counted nowhere", async (t) => {

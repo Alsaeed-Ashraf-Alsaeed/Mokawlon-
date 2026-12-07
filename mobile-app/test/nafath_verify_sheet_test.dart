@@ -29,8 +29,11 @@ String _withCheck(String nine) {
 final String _id = _withCheck('100000012');
 
 class _Fake extends NafathMfa {
-  _Fake({this.startFails, this.pastDue = false});
+  _Fake({this.startFails, this.pastDue = false, this.startWord = 'waiting'});
   final String? startFails;
+
+  /// What the start answers: `waiting` from real Nafath; the test server's mock answers a tester id at once.
+  final String startWord;
 
   /// The attempt's time ran out five minutes ago (Nafath approved late, or the server's binding was slow).
   final bool pastDue;
@@ -47,7 +50,7 @@ class _Fake extends NafathMfa {
   Future<NafathAttempt> start(String nationalId) async {
     started.add(nationalId);
     if (startFails != null) throw NafathMfaFailure(startFails!);
-    return _a('waiting');
+    return _a(startWord);
   }
 
   @override
@@ -128,6 +131,12 @@ void main() {
     expect(fake.polled.length, 1);
     await tester.pump(const Duration(seconds: 3));
     expect(find.text('تمت الموافقة، جارٍ إكمال التوثيق…'), findsOneWidget);
+    // Approved: the number and «فتح تطبيق نفاذ» are gone, only the finishing line and «إغلاق» stay.
+    expect(find.text('47'), findsNothing, reason: 'the number stayed after Nafath approved');
+    expect(_key('nafathOpenApp'), findsNothing);
+    expect(find.text('افتح تطبيق نفاذ واختر الرقم'), findsNothing);
+    expect(_key('nafathBinding'), findsOneWidget);
+    expect(_key('nafathLater'), findsOneWidget);
     await tester.pump(const Duration(seconds: 3));
     expect(_key('nafathDone'), findsOneWidget);
     expect(verified, 1, reason: 'the account is read again once, so the badge shows');
@@ -135,6 +144,45 @@ void main() {
     await tester.pump(const Duration(seconds: 9));
     expect(fake.polled.length, asked, reason: 'a closed attempt was asked again');
   });
+
+  // The owner, 7 Dec 2026: «the test nafath sheets should not apear for test codes». The test server's mock answers a
+  // tester id in the start itself, so the sheet goes from «إرسال الطلب إلى نفاذ» to the finishing line, or to its word.
+  testWidgets('a start answered «binding» never shows the number or «فتح تطبيق نفاذ»: the finishing line, then verified',
+      (WidgetTester tester) async {
+    final _Fake fake = _Fake(startWord: 'binding');
+    NafathMfa.debugOverride = fake;
+    int verified = 0;
+    await tester.pumpWidget(_host(NafathVerifySheet(onVerified: () async => verified++, pollEvery: const Duration(seconds: 3))));
+    await tester.enterText(_key('nafathId'), _id);
+    await tester.tap(_key('nafathSend'));
+    await tester.pump();
+    expect(find.text('تمت الموافقة، جارٍ إكمال التوثيق…'), findsOneWidget);
+    expect(_key('nafathBinding'), findsOneWidget);
+    expect(find.text('47'), findsNothing, reason: 'a number nobody can pick');
+    expect(find.text('فتح تطبيق نفاذ'), findsNothing);
+    expect(find.text('افتح تطبيق نفاذ واختر الرقم'), findsNothing);
+    expect(find.textContaining('ينتهي الطلب خلال'), findsNothing);
+    fake.answers.add('verified');
+    await tester.pump(const Duration(seconds: 3));
+    expect(_key('nafathDone'), findsOneWidget);
+    expect(verified, 1);
+  });
+
+  for (final String word in <String>['rejected', 'expired']) {
+    testWidgets('a start answered «$word» says it at once, with no number and no poll', (WidgetTester tester) async {
+      final _Fake fake = _Fake(startWord: word);
+      NafathMfa.debugOverride = fake;
+      await tester.pumpWidget(_host(const NafathVerifySheet(pollEvery: Duration(seconds: 3))));
+      await tester.enterText(_key('nafathId'), _id);
+      await tester.tap(_key('nafathSend'));
+      await tester.pump();
+      expect(find.text(nafathMfaMessage(word)), findsOneWidget);
+      expect(find.text('47'), findsNothing);
+      expect(find.text('فتح تطبيق نفاذ'), findsNothing);
+      await tester.pump(const Duration(seconds: 9));
+      expect(fake.polled, isEmpty, reason: 'a closed attempt was asked about');
+    });
+  }
 
   testWidgets('approved («binding») past the attempt\'s time is never told it expired: it waits for the server, then verifies '
       '(the owner, 19 Nov 2026: «the sheet does not go»)', (WidgetTester tester) async {

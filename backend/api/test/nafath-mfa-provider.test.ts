@@ -152,6 +152,31 @@ describe('the mock', () => {
   });
 });
 
+describe('the mock the server runs answers at once (the owner, 7 Dec 2026: «the test nafath sheets should not apear for test codes»)', () => {
+  test('every tester id has its word the moment its request is made, and only that mock says so', async () => {
+    const served = mfaProviderFromEnv({ NAFATH_MFA: 'mock', NAFATH_ALLOW_MOCK: '1' }).provider!;
+    assert.equal(served.answersAtOnce, true);
+    const word = async (nationalId: string) => {
+      const r = await served.request({ requestId: 'x', nationalId });
+      return served.status({ nationalId, ...r });
+    };
+    assert.deepEqual([await word('4000000010'), await word('4000000099'), await word('4000000001'), await word('4000000002')],
+      ['COMPLETED', 'COMPLETED', 'REJECTED', 'EXPIRED']);
+    await assert.rejects(served.request({ requestId: 'x', nationalId: '4000000003' }), (e: unknown) => e instanceof MfaProviderError && e.problem === 'unavailable');
+    await assert.rejects(served.request({ requestId: 'x', nationalId: '4000000000' }), (e: unknown) => e instanceof MfaProviderError && e.problem === 'refused');
+    // At once is the whole of it: the times a test passes cannot slow it down.
+    const pinned = mockMfaProvider({ atOnce: true, completeAfterMs: 60_000, rejectAfterMs: 60_000, expireAfterMs: 60_000 });
+    const t = await pinned.request({ requestId: 'x', nationalId: '4000000011' });
+    assert.equal(await pinned.status({ nationalId: '4000000011', ...t }), 'COMPLETED');
+    // CONTROL: the mock the tests walk the polls with, and real Nafath, carry no such word.
+    const slow = mockMfaProvider();
+    assert.ok(!('answersAtOnce' in slow));
+    const s = await slow.request({ requestId: 'x', nationalId: '4000000010' });
+    assert.equal(await slow.status({ nationalId: '4000000010', ...s }), 'WAITING');
+    assert.ok(!('answersAtOnce' in rabet(fakeFetch(() => json(200, {})).f)));
+  });
+});
+
 describe('the environment', () => {
   test('none, a mock only by its opt-in, and rabet only whole and over https', () => {
     assert.equal(mfaProviderFromEnv({}).provider, null);

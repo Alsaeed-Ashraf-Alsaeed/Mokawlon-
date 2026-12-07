@@ -75,7 +75,14 @@ export function registerNafathMfaRoutes(app: FastifyInstance, deps: NafathMfaRou
     const enc = sealSecret(ok.nidKey, NAFATH_AAD(r.actor.accountId), nationalId);
     const view = await withActor(r.tx, r.actor, (tx) => recordNafathMfa(tx, {
       id: reserved.id, provider: ok.provider.name, transId: asked.transId, random: asked.random, hmac, enc, ip: req.ip }));
-    return send(reply, view);
+    if (!ok.provider.answersAtOnce) return send(reply, view);
+    // The server's mock has its word already (a tester id: the owner, 7 Dec 2026, «the test nafath sheets should not
+    // apear for test codes»): asked now, the answer is the start's own, and no number is shown that nobody can pick.
+    let elm;
+    try { elm = await ok.provider.status({ nationalId, transId: asked.transId, random: asked.random }); }
+    catch { return send(reply, view); }
+    const settled = await withActor(r.tx, r.actor, (tx) => settleNafathMfa(tx, view.id, elm));
+    return send(reply, settled ?? view);
   });
 
   app.get('/api/v1/nafath/mfa/current', {
