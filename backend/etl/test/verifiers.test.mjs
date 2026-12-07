@@ -318,7 +318,7 @@ describe('T — the live trigger list is held to the plan the loaders declare', 
   // THE STUB IS THE SCHEMA, NOT THE DECLARATION T CHECKS. It was a list drawn from the code it checks,
   // which left `accounts` out, so T refused every full load and stayed green here (LB-6f). It is the
   // migrations' own triggers now, read by the text witness, whose set `loaders.test.mjs` pins written out;
-  // `load-plans.test.mjs` runs T on the database they build.
+  // `transitions.db.test.mjs` runs T on the database they build.
   // `src/include/catalog/pg_trigger.h`: ROW 1, BEFORE 2, INSERT 4, DELETE 8, UPDATE 16.
   const AFTER_UPDATE = 1 | 16, BEFORE_UPDATE = 1 | 2 | 16, BEFORE_DELETE_OR_UPDATE = 1 | 2 | 8 | 16;
   const AFTER_INSERT = 1 | 4, AFTER_INSERT_OR_UPDATE = 1 | 4 | 16;

@@ -123,10 +123,12 @@ try {
   // the end of the file. Anything that later gives a loader its own transaction
   // — a per-collection commit for resumability, a retry that reopens, a dry-run
   // arm that commits early — takes the role away from every `SECURITY DEFINER`
-  // door without touching this line, and the first symptom is
+  // door without touching this line. The first symptom was to be
   // `42501 drafting the schedule belongs to the customer` on the first plan
-  // loaded, at cutover. `plans.mjs` is the only loader that calls such a door;
-  // every other one does plain owner INSERTs and would not notice.
+  // loaded, at cutover: `plans.mjs` was the only loader that called such a door,
+  // and it went with the payment plan (pathwalk D5a). Every loader left does
+  // plain owner INSERTs and would not notice, so the trap is unarmed, not gone:
+  // the next loader that calls a door re-arms it.
   //
   // The same trap is already recorded one level down in this migration: a
   // `SET LOCAL` outside a transaction meant a test about the ETL ran as an

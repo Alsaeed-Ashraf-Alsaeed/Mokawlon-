@@ -519,7 +519,7 @@ describe('a verifier that passes over zero rows must still be able to fail', () 
     const r = await engagementsWellFormed.run({
       sql: stub([["FROM applications WHERE status = 'approved'", [{ engagements: 0, approved: 0 }]],
                  ['FROM reviews WHERE NOT legacy', [{ n: 0 }]],
-                 ['SELECT (SELECT count(*)::int FROM engagements) AS engagements,\n', [{ engagements: 0, reviews: 0, plans: 0 }]]]),
+                 ['SELECT (SELECT count(*)::int FROM engagements) AS engagements,\n', [{ engagements: 0, reviews: 0 }]]]),
     });
     assert.equal(r.ok, true);
   });

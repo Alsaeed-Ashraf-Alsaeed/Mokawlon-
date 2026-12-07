@@ -12,7 +12,8 @@
 // is 0 either way, so the verifier could not see it. See `src/price.mjs`.
 //
 // Driven end to end over a fabricated export, in one rolled-back transaction as the
-// pipeline, the way `load-plans.test.mjs` does — whose header argues the harness, and
+// pipeline. The harness is the one `test/transitions.db.test.mjs` carries — moved there from
+// the plans loader's test, retired with it (pathwalk D5a) — whose header argues it, and
 // why no database is a failure unless `MK_DB_OPTIONAL=1` says otherwise.
 
 import { test, before, after } from 'node:test';
@@ -42,7 +43,6 @@ import {
   verificationMatchSource, jobsMatchSource,
 } from '../src/verifiers.mjs';
 import { FLAGS } from '../src/quarantine.mjs';
-import { dateOnly } from '../src/load/plans.mjs';
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
@@ -56,7 +56,7 @@ before(async () => {
     return;
   }
   db = new pg.Client({ connectionString: CONN });
-  // An unreachable database that was NAMED fails whatever MK_DB_OPTIONAL says (load-plans.test.mjs).
+  // An unreachable database that was NAMED fails whatever MK_DB_OPTIONAL says (transitions.db.test.mjs).
   await db.connect();
 });
 after(async () => {
@@ -2938,12 +2938,12 @@ test('moderation: a verification request with no readable submission time — a 
 
 // ## Every time a loader reads is one its column takes (mokawlon-2a's reviewer, LB-6c R1)
 //
-// `parseDate` is the one reading of a time for every loader, and `dateOnly` the schedule's due day built on it.
+// `parseDate` is the one reading of a time for every loader (the schedule's due day, `dateOnly`, went with the plans loader: pathwalk D5a).
 // Each shape could yield an instant Postgres refused — a year 0000, a year past 9999, a negative year — and an
 // epoch past the Date's own range threw: one such document stopped the whole load, in any loader. So every output
 // is held to the column types themselves, not to a list of what the function should say. Outside a transaction,
 // so one refusal does not hide the rest.
-test('every time a loader reads is one its column takes: parseDate gives a timestamptz Postgres accepts or nothing, and dateOnly a date — from the year 0 to past 9999, a day the calendar lacks, and an epoch past the Date (mokawlon-2a\'s reviewer, LB-6c R1)', async (t) => {
+test('every time a loader reads is one its column takes: parseDate gives a timestamptz Postgres accepts or nothing — from the year 0 to past 9999, a day the calendar lacks, and an epoch past the Date (mokawlon-2a\'s reviewer, LB-6c R1)', async (t) => {
   if (needDb(t)) return;
   const RAW = ['0000-06-01', '0000-06-01 00:00:00', '0001-01-01 02:59:59', '+010000-01-01T00:00:00Z',
                '-000001-01-01T00:00:00Z', '10000-01-01', '2026-02-30 10:00:00', '2026-02-30T10:00:00Z',
@@ -2956,15 +2956,15 @@ test('every time a loader reads is one its column takes: parseDate gives a times
   const refused = [];
   let sent = 0;
   for (const v of RAW) {
-    for (const [type, out] of [['timestamptz', accounts.parseDate(v)], ['date', dateOnly(v)]]) {
-      if (out === null) continue;
-      sent += 1;
-      try { await db.query(`SELECT $1::${type}`, [out]); }
-      catch (e) { refused.push(`${JSON.stringify(v)} -> ${out} as ${type}: ${e.code} ${e.message}`); }
-    }
+    const out = accounts.parseDate(v);
+    if (out === null) continue;
+    sent += 1;
+    try { await db.query('SELECT $1::timestamptz', [out]); }
+    catch (e) { refused.push(`${JSON.stringify(v)} -> ${out} as timestamptz: ${e.code} ${e.message}`); }
   }
   assert.deepEqual(refused, [], 'Postgres refused a time a loader would send');
-  assert.ok(sent >= 18, `only ${sent} values reached Postgres, so the loop proved little`);
+  // 12 of RAW read, measured; the floor was 18 while `dateOnly`'s outputs were sent beside them (pathwalk D5a).
+  assert.ok(sent >= 12, `only ${sent} values reached Postgres, so the loop proved little`);
 });
 
 // ## A contractor's completed jobs move over without the customer's phone (LB-6e; the owner's answer, 13 October)
@@ -3079,19 +3079,23 @@ test('jobs: a contractor\'s completed jobs load without the customer\'s phone �
     const agreed = await l18();
     assert.deepEqual([agreed.ok, agreed.counts?.lists, agreed.counts?.checked, agreed.detail], [true, 1, 7,
       ['1 completed-jobs list(s) in the export, 7 row(s) checked']], 'L18 disagreed: ' + JSON.stringify(agreed));
-    // Each check fires: a title and a time not the record's, a project and an unlinked record with no row, and a
-    // row on a contractor with no list. Then a list that did not load. Each arm is undone before the next.
+    // Each check fires: a title and a time not the record's, a project and an unlinked record with no row, a row its
+    // contractor's list does not explain, and a row on a contractor with no list. Then a list that did not load. Each
+    // arm is undone before the next. (The row a list does not explain was held only in the plans loader's test, beside
+    // the schedule that could explain it; it moved here when that loader was retired: pathwalk D5a.)
     await db.query('SAVEPOINT arm');
     await db.query("UPDATE contractor_jobs_done SET title = 'غيره' WHERE legacy_job_id = $1", [`request:${hired}`]);
     await db.query("UPDATE contractor_jobs_done SET completed_at = completed_at + interval '1 hour' WHERE account_id = $1 AND legacy_job_id = 'legacy:1'", [co]);
     await db.query('DELETE FROM contractor_jobs_done WHERE legacy_job_id = $1', [`request:${unhired}`]);
     await db.query("DELETE FROM contractor_jobs_done WHERE account_id = $1 AND legacy_job_id = 'legacy:2'", [co]);
     await db.query("INSERT INTO contractor_jobs_done (account_id, legacy_job_id) VALUES ($1, 'legacy:1')", [ot]);
+    await db.query("INSERT INTO contractor_jobs_done (account_id, legacy_job_id) VALUES ($1, 'legacy:9')", [co]);
     const faults = await l18();
     const said = (re) => faults.detail.some((l) => re.test(l));
     assert.deepEqual([faults.ok, said(/title is not its record's/), said(/time is not its record's/),
       said(/a project its list names has no row/), said(/unlinked record 2 has no row/),
-      said(/neither a list nor a finished schedule explains/)], [false, true, true, true, true, true], JSON.stringify(faults));
+      said(/a row its list does not explain/), said(/a job no list explains/)], [false, true, true, true, true, true, true],
+    JSON.stringify(faults));
     await db.query('ROLLBACK TO SAVEPOINT arm');
     await db.query('DELETE FROM migration_id_map WHERE entity = $1 AND source_path = $2', ['contractor_jobs_done', `users/${contractor}`]);
     const unbooked = await l18();
@@ -3105,7 +3109,7 @@ test('jobs: a contractor\'s completed jobs load without the customer\'s phone �
     assert.ok(kept.detail.some((l) => /with a bar/.test(l)), JSON.stringify(kept.detail));
     assert.ok(!JSON.stringify(kept.detail).includes(national), 'L18 printed the number it refuses');
     // Whichever door wrote it: a run in which `jobs` did not run still has its keys checked.
-    const keysOnly = await jobsMatchSource.run({ sql: db, dir, ran: new Set(['plans']) });
+    const keysOnly = await jobsMatchSource.run({ sql: db, dir, ran: new Set(['requests']) });
     assert.ok(!keysOnly.ok && keysOnly.detail.some((l) => /with a bar/.test(l)), JSON.stringify(keysOnly));
     // A title that kept the number, and an empty one's that is not its project's first trade: each is not its
     // record's, and neither is printed.

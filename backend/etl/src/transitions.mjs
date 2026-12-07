@@ -44,8 +44,11 @@
 // per trigger too. Keyed by table alone, a second such trigger on a planned
 // table passed both witnesses (LB-6f F1). The list shrinks by itself — a table
 // cannot stay on it once a loader targets it.
-// `plan_stages` and `reviews` were on this list and have loaders now, so they
-// are gone from it — the list shrinks by itself and a test enforces that.
+// `reviews` was on this list and has a loader now, so it is gone from it — the
+// list shrinks by itself and a test enforces that. `plan_stages` left it the
+// same way and is back on it: its loader was retired with the payment plan (the
+// owner, 27 Nov 2026: «the payemnt plan remove it»; pathwalk D5a), and 0544
+// (D5b) drops `plan_stage_move`, when its entry below goes too.
 //
 // ONE THING THE PLAN_STAGES NOTE GOT WRONG, recorded because the loader was
 // written against it: it said to move each milestone through the matrix "so
@@ -55,8 +58,8 @@
 // function — so the bypass that lets the loader keep its own timestamps also
 // costs it the history. `0060_plans.sql` says the true thing at the table
 // itself: "the ETL synthesises one row per non-pending stage", and
-// `from_status` is nullable "for a synthesised opening row". `plans.mjs` does
-// that. The rest of the note held: insert every milestone first, then stamp the
+// `from_status` is nullable "for a synthesised opening row". `plans.mjs` did
+// that, until it was retired (pathwalk D5a). The rest of the note held: insert every milestone first, then stamp the
 // acceptance, then the statuses, because every insert clears the acceptance and
 // `status`/`note` do not.
 // UPDATE-ONLY TRIGGERS WITH NO TRANSITION TO PRESENT, each with the reason — keyed by table AND
@@ -67,7 +70,7 @@
 // A planned trigger names no function: a loader that presents the change runs whatever it runs.
 //
 // Thirty of them are five things a function does, each read from its body at 0333. Each body is
-// pinned, with what an excuse rests on outside this set, by `test/load-plans.test.mjs`: an edit to one
+// pinned, with what an excuse rests on outside this set, by `test/transitions.db.test.mjs`: an edit to one
 // sends its editor back here (T-2 F2).
 const STAMPS = 'it sets `updated_at` to now() when a row changes. A loaded row carries the time its '
   + 'source gives it, which is the time the load wants, so a row inserted at its final state skips '
@@ -150,8 +153,7 @@ const MARKS_CHATS = 'it marks the chats about an advert whose deal status or del
   + 'and fires it.';
 const MARKS_PROJECT_CHATS = 'it marks the chats about a project whose status or deletion moved, at COMMIT, and tells their people '
   + '(0447, `advert_chats_sync`). Every thread the load writes is a general one, about no project (`chats.mjs`), so a project '
-  + 'inserted at its final state has no chat about it to mark. It does fire in the load when a presented plan completes a '
-  + 'project (`plan_recount`, `plans.mjs`), and finds no chat; and in ETL mode the sync tells nobody.';
+  + 'inserted at its final state has no chat about it to mark; and in ETL mode the sync tells nobody.';
 const REOPENS_LISTING_DEAL = 'it marks the confirmed deal that sold a good as reopened when the good leaves deal_status sold '
   + '(0447, the twin of 0424). A deal is made only in the app after cutover and no loader writes `listing_deals`, so a listing '
   + 'inserted at its final state, sold or not, has no confirmed deal for it to mark.';
@@ -168,9 +170,7 @@ const TELLS_ADVERT_SAVERS = 'it tells the people who saved a property or a listi
   + 'fires it.';
 const TELLS_PROJECT_SAVERS = 'it tells the contractors who saved a project when it leaves the board or comes back (0472). It '
   + 'writes only notices, and returns at once in ETL mode (`app_is_etl()`), so the load writes nothing through it; a project '
-  + 'inserted at its final state has no crossing of the board to tell. It does fire in the load when a presented plan '
-  + 'completes a project (`plan_recount`, `plans.mjs`), and returns there before a word. A change after cutover is an UPDATE, '
-  + 'and fires it.';
+  + 'inserted at its final state has no crossing of the board to tell. A change after cutover is an UPDATE, and fires it.';
 // 0476: a contractor someone saved leaving the directory, or coming back, tells the savers; the same shape as the three above.
 const TELLS_CONTRACTOR_SAVERS = 'it tells the people who saved a contractor when the contractor leaves the directory or comes back '
   + '(0476). It writes only notices, and returns at once in ETL mode (`app_is_etl()`), so the load writes nothing through it; '
@@ -180,8 +180,7 @@ const TELLS_CONTRACTOR_SAVERS = 'it tells the people who saved a contractor when
 // and no loader writes `project_asks`.
 const ENDS_OPEN_ASKS = 'it ends the requests still open on a hire when the hire ends, completed or cancelled (0487), answered at '
   + 'that moment. A request is born only in the app after cutover, by its door (0481), and no loader writes `project_asks`, so a '
-  + 'hire the load ends has none open to end. It does fire in the load when a presented plan completes a hire (`plan_recount`, '
-  + '`plans.mjs`), and finds no request; it writes no notice and no card. A hire ended after cutover is an UPDATE, and fires it.';
+  + 'hire the load ends has none open to end. A hire ended after cutover is an UPDATE, and fires it.';
 // 0498 (the owner, 20 Nov 2026: «no one can publish a project or a good or contacting anyone without nafath verficatIon»):
 // the owner's own put-back of a project, a good, an advert, an ad or a quote, and a site visit proposed or confirmed, is
 // refused to an account Nafath has not verified while the platform asks. A guard: it raises or lets the row through, and
@@ -307,6 +306,12 @@ export const NO_TRANSITION = {
 
 // Per trigger, like the rest: the reason is what a loader of that table will have to do for THAT trigger.
 export const NOT_YET_LOADED = {
+  plan_stages: {
+    plan_stage_move: 'never loaded again: the payment plan is retired (the owner, 27 Nov 2026: «the payemnt plan remove it») and '
+      + 'its loader went with it (pathwalk D5a). Its five tables keep every row, and nothing loads into them. Migration 0544 '
+      + '(D5b) drops this trigger, and this entry goes in the same push: `test/loaders.test.mjs` refuses an entry the migrations '
+      + 'no longer declare.',
+  },
   sessions: {
     sessions_revoke_elevations: 'never loaded, by decision: every account signs in afresh at cutover, so '
       + '`sessions` starts empty and `sessions_revoke_elevations` has nothing to replay. If sessions are ever '
@@ -335,12 +340,6 @@ export const NOT_YET_LOADED = {
 // one is neither covered nor listed here, and fails again if one is listed
 // here after gaining a verifier — so the list shrinks by itself.
 export const NO_FIDELITY_VERIFIER = {
-  plans: 'it loads nothing, because a payment schedule belongs to a hire and there are no '
-    + 'hires — the same zero `engagements` reports, one step further down. There are no rows to '
-    + 'compare. What a verifier would have to check the day a plan loads is not row-for-row '
-    + 'fidelity but the two things the doors do on the loader\'s behalf: that `total_amount` and '
-    + '`paid_amount` equal a recompute off the milestones, and that every non-pending milestone '
-    + 'has exactly one synthesised opening event.',
   reviews: 'it loads nothing: no application has ever been approved, so the review gate has '
     + 'never opened and the collection is empty. Verifier H already states the relation that '
     + 'matters here — the rating aggregates equal a from-scratch recompute — and it begins '

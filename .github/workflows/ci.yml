@@ -111,14 +111,14 @@ jobs:
       # THE LOADER TESTS THAT NEED A SCHEMA RUN HERE, in the database job,
       # because this is the only job in the workflow that has one.
       #
-      # `load-plans.test.mjs` drives the plans loader over a fabricated source
-      # and is the only thing that can kill the acceptance-ordering mutant —
-      # every milestone in, then the acceptance, then the statuses, with
-      # `trg_plan_stages_structure` silently nulling the acceptance if that
-      # order is wrong. The collection is empty in production, so nothing else
-      # exercises it and the first real run would be at cutover.
+      # `transitions.db.test.mjs` runs verifier T and the text witness on the
+      # migrated schema and pins the function bodies its excuses rest on;
+      # `load-values.test.mjs` and `load-refuses-nonstandard-strings.test.mjs`
+      # drive the loaders over a fabricated source. (`load-plans.test.mjs`, which
+      # drove the plans loader and first held the three schema checks, went with
+      # that loader when the payment plan was retired: pathwalk D5a.)
       #
-      # With no `DATABASE_URL` it skips, loudly. For one commit that meant it
+      # With no `DATABASE_URL` they skip, loudly. For one commit that meant it
       # skipped EVERYWHERE: the etl job below has no postgres, and nothing set
       # the variable in `pre-push` either — six tests written to make a mutant
       # killable, running nowhere at all. Precisely the condition the etl job's
@@ -184,8 +184,8 @@ jobs:
     # fixture check below is worth saying twice.
     #
     # THIS USED TO SAY "82 tests, none of which need a database or a network."
-    # Neither half survives. The count has moved, and `load-plans.test.mjs`
-    # needs a migrated schema — it skips here, loudly, and runs in the `db` job
+    # Neither half survives. The count has moved, and the `test:db` files
+    # need a migrated schema — they skip here, loudly, and runs in the `db` job
     # above, which has one. The sentence was true when written and became false
     # the moment a database-backed test joined the package, which is the failure
     # mode every count written beside the thing it counts has in this

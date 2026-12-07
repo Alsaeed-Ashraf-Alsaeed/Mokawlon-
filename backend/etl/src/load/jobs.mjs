@@ -10,9 +10,9 @@
 // `contractor_jobs_done` is readable by every role the API connects as (`USING (true)`), so a phone
 // loaded into `legacy_job_id` would sit where any route could serve it. None is: the id is rewritten.
 //
-// - A record whose project loaded is keyed `job_key(request)`, the key both live doors write
-//   (`plan_recount`, `request_complete`), with the contractor's hire on it, where one loaded, as
-//   `engagement_id`. 0040's header says the ETL rewrites the legacy ids through `job_key` wherever it
+// - A record whose project loaded is keyed `job_key(request)`, the key the live door writes
+//   (`request_complete`; `plan_recount` wrote it too, until the payment plan was retired), with the
+//   contractor's hire on it, where one loaded, as `engagement_id`. 0040's header says the ETL rewrites the legacy ids through `job_key` wherever it
 //   can resolve the request; until LB-6e nothing did.
 // - One whose project did not load is `legacy:N`, its place among that contractor's unlinked records:
 //   a number, so nothing of the old id survives. Flagged `job_unlinked`.
@@ -29,20 +29,21 @@
 //   title that is empty takes what D6 gives a completion with none: the project's first trade, else «مشروع»
 //   (0306).
 //
-// AFTER `plans`. A schedule the load finished has written its row by then, dated by its last readable
-// payment (0329), and a record of the same project adds no row: `ON CONFLICT DO NOTHING` keeps the
-// schedule's, whose time the server stamped, where `completedAt` is the device's clock. Counted `merged`.
-// The record's title, where it may move, then replaces the trade that row took, since the owner chose the
-// old title; one holding a number leaves the schedule's own, and is registered as withheld all the same.
+// THIS LOADER IS THE LOAD'S ONLY WRITER OF `contractor_jobs_done`. It ran after `plans`, whose finished
+// schedules wrote a project's row first (0329) and which a record of the same project then joined, counted
+// `merged`. The payment plan is retired (the owner, 27 Nov 2026: «the payemnt plan remove it»), and its
+// loader with it (pathwalk D5a): no loader calls a door that writes a job, and no trigger does. So the
+// INSERT has no `ON CONFLICT`: a row already there for this contractor and project is not a case this load
+// can reach, and if it ever were, the unique key refuses it and the load stops, rather than one record
+// passing in silence. A repeat within one list is caught before the INSERT (`job_deduped`), and a
+// resumed run skips the lists already mapped.
 //
 // WHAT FIREBASE SHOWED was a count and nothing of any one record, and the two front ends counted
 // differently. The app counted the list's length, every element — a repeat appended before the transaction
 // made `recordCompletedJob` idempotent, a null. The site counted only the strings in it (`asStringList`,
 // user.ts; contractorDetail.ts), so for a list of records it showed 0. So the count here can be lower
 // than the app's: a repeated id, or two ids naming one project, is one job (`job_deduped`), and an element
-// that is not a record is parked (`job_not_a_record`). It is higher than the site's, and it can be higher
-// than the app's too, by a project the load finishes through its schedule that the list never named
-// (LB-6d).
+// that is not a record is parked (`job_not_a_record`). It is higher than the site's.
 //
 // EVERY `users` DOCUMENT IS COUNTED, as the runner requires of a loader that reads a collection: one with
 // no list, an empty one, or something else both apps read as none, is `no_jobs_done`, expected. The
@@ -63,7 +64,7 @@ export const id = 'jobs';
 export const source = 'users';
 export const entities = ['contractor_jobs_done'];
 export const targets = ['contractor_jobs_done'];
-export const after = ['contractors', 'requests', 'engagements', 'plans'];
+export const after = ['contractors', 'requests', 'engagements'];
 export const REASONS_HERE = ['jobs_without_profile', 'job_not_a_record', 'job_title_withheld', 'no_jobs_done'];
 export const FLAGS_HERE = ['field_truncated', 'job_deduped', 'job_time_assumed', 'job_unlinked',
                            'partial_document'];
@@ -104,7 +105,7 @@ export async function run({ sql, dir, runId, log }) {
   const { rows: profiles } = await sql.query('SELECT account_id FROM contractor_profiles');
   const isContractor = new Set(profiles.map((r) => r.account_id));
 
-  const counts = { lists: 0, jobs: 0, linked: 0, merged: 0 };
+  const counts = { lists: 0, jobs: 0, linked: 0 };
   for (const d of docs) {
     const list = d.data?.jobsDone;
     if (!Array.isArray(list) || list.length === 0) {
@@ -155,7 +156,7 @@ export async function run({ sql, dir, runId, log }) {
       const when = parseDate(job.completedAt);
       // An empty title is D6's: the project's first trade, else «مشروع» — which is also what a record whose
       // project did not load gets, $2 being null. Cut once, here, in characters as `left` counts them.
-      const { rows: [row] } = await sql.query(
+      await sql.query(
         `INSERT INTO contractor_jobs_done
            (account_id, legacy_job_id, title, completed_at, legacy_date_text, engagement_id)
          VALUES ($1, coalesce(job_key($2::uuid), $3),
@@ -163,26 +164,10 @@ export async function run({ sql, dir, runId, log }) {
                                (SELECT t.label FROM request_trades rt JOIN trades t ON t.id = rt.trade_id
                                  WHERE rt.request_id = $2::uuid ORDER BY rt.ordinal LIMIT 1),
                                'مشروع'), ${TITLE_MAX}),
-                 $5, $6, $7)
-         ON CONFLICT (account_id, legacy_job_id) DO NOTHING
-         RETURNING id`,
+                 $5, $6, $7)`,
         [account, project?.request ?? null, project ? null : `legacy:${unlinked + 1}`,
          withheld ? 'مشروع' : written, when ?? UNDATED_PHOTO_AT,
          writtenText(job.completedAt), project?.engagement ?? null]);
-      if (!row) {   // the schedule the load finished wrote this project's row; it takes the record's title
-        counts.merged++;
-        if (written !== '' && !withheld) {
-          await sql.query(
-            `UPDATE contractor_jobs_done SET title = left($3, ${TITLE_MAX})
-              WHERE account_id = $1 AND legacy_job_id = job_key($2::uuid)`, [account, project.request, written]);
-          if ([...written].length > TITLE_MAX) q.flag('field_truncated');
-        } else if (withheld) {
-          await q.addPart(source, `${at}.title`, 'job_title_withheld',
-                          "a title holding a phone or an identity number; the finished schedule's row kept its own",
-                          JSON.stringify({ field: 'title', length: written.length }));
-        }
-        continue;
-      }
       counts.jobs++;
       if (project) counts.linked++;
       else { unlinked++; q.flag('job_unlinked'); }

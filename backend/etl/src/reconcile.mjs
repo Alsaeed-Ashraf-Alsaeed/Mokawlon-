@@ -27,7 +27,6 @@ const MAP = {
   sponsoredAds: ['sponsored_ads', 'sponsored_ad_images', 'sponsored_ad_trades'],
   '*/askedServices': ['requests', 'request_trades', 'request_photos'],
   '*/applications': ['applications', 'negotiation_rounds', 'proposed_stages'],
-  '*/plan': ['project_plans', 'plan_stages', 'plan_stage_photos', 'plan_stage_events'],
   '*/reviews': ['reviews', 'review_criteria_scores'],
   '*/hires': ['engagements', 'engagement_parties'],
   chats: ['conversations'],
@@ -52,10 +51,18 @@ const MAP = {
   serverConfig: ['moderators', 'app_config'],
 };
 
-let unmapped = [], unmatched = 0;
+// Exported, and loaded nowhere: a feature the owner retired. Its tables keep every row (the owner, 17 Sep 2026:
+// delete = mark only) and no loader writes them, so a document here has nowhere to land. Named apart, rather
+// than mapped to tables nothing loads into, which would report it as landing.
+const RETIRED = {
+  '*/plan': 'the payment plan (the owner, 27 Nov 2026: «the payemnt plan remove it»); its loader went in pathwalk D5a',
+};
+
+let unmapped = [], retired = [], unmatched = 0;
 for (const [col, data] of Object.entries(prof)) {
   if (col === '__meta') continue;
   if (!data.docs) continue;                      // nothing to land, nothing to check
+  if (RETIRED[col]) { retired.push(`${col} (${data.docs} docs): ${RETIRED[col]}`); continue; }
   const targets = MAP[col];
   if (!targets) { unmapped.push(`${col} (${data.docs} docs)`); continue; }
   const columns = new Set(targets.flatMap((t) => Object.keys(tables[t] ?? {})));
@@ -80,3 +87,4 @@ for (const [col, data] of Object.entries(prof)) {
 }
 console.log(`\n${unmatched} field paths with no obvious column.`);
 if (unmapped.length) console.log(`Collections with no target table declared: ${unmapped.join(', ')}`);
+if (retired.length) console.log(`Exported and loaded nowhere, a retired feature: ${retired.join('; ')}`);

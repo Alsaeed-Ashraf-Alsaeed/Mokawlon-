@@ -877,8 +877,7 @@ export const engagementsWellFormed = {
 
     const { rows: [n] } = await sql.query(
       `SELECT (SELECT count(*)::int FROM engagements) AS engagements,
-              (SELECT count(*)::int FROM reviews) AS reviews,
-              (SELECT count(*)::int FROM project_plans) AS plans`);
+              (SELECT count(*)::int FROM reviews) AS reviews`);
     return { ok: bad.length === 0, counts: n, detail: bad };
   },
 };
@@ -1216,9 +1215,7 @@ export const requestsMatchSource = fidelity({
   covers: ['requests'], entity: 'requests', sourceCollection: '*/askedServices',
   sql: `SELECT m.source_path, r.legacy_key, r.details, r.status::text AS status,
                r.is_urgent, r.budget_min, r.budget_max, r.slug,
-               EXISTS (SELECT 1 FROM applications a WHERE a.request_id = r.id AND a.status = 'approved') AS hired,
-               EXISTS (SELECT 1 FROM project_plans p WHERE p.request_id = r.id AND p.completed_at IS NOT NULL)
-                 AS finished_by_schedule
+               EXISTS (SELECT 1 FROM applications a WHERE a.request_id = r.id AND a.status = 'approved') AS hired
           FROM requests r
           JOIN migration_id_map m ON m.entity_id = r.id AND m.entity = 'requests'`,
   compare: (r, d) => [
@@ -1227,14 +1224,15 @@ export const requestsMatchSource = fidelity({
     // loader's `statusOf`: a string the readers knew, trimmed, else what `isOpen` says, read as both apps
     // read it (absent as open). The boards filtered on `isOpen`, so a status of open beside an explicit
     // `isOpen` that says not loads closed (rev, LB-1b). A hire then moves an open project under way,
-    // which `application_approval` does on the ETL path too; and a schedule the load finds paid in full
-    // finishes a project under way, which `plan_recount` does on it too (`completed_by_schedule`, LB-6d).
+    // which `application_approval` does on the ETL path too. (A schedule the load found paid in full also
+    // finished a project under way, through `plan_recount`, until the payment plan and its loader were retired:
+    // pathwalk D5a. Nothing in the load finishes a project now, so its status is the document's.)
     ['status', r.status, ((written, open) => {
       const known = ['pending', 'open', 'inProgress', 'completed', 'closed', 'rejected'].includes(written);
       let want = known ? written : open ? 'open' : 'closed';
       if (known && want === 'open' && d.isOpen !== undefined && d.isOpen !== null && !open) want = 'closed';
       if (r.hired === true && want === 'open') want = 'inProgress';
-      return r.finished_by_schedule === true && want === 'inProgress' ? 'completed' : want;
+      return want;
     })(enumText(d.status), asBoolRule(d.isOpen, true))],
     ['details', r.details, String(d.serviceDetails ?? '').slice(0, 4000)],
     ['is_urgent', r.is_urgent, d.isUrgent === true],
@@ -2800,17 +2798,17 @@ export function jobCustomerNumber(jobId) {
  * any kind or an identity number however it is written, or the record's own customer's — so no customer's
  * phone moves over in one
  * (the owner's answer of 13 October 2026); and where it is empty, what D6 gives a completion with none, the
- * project's first trade, else «مشروع». A `request:` row is the schedule's where the load finished that
- * schedule at that row's time (0329, LB-6d): it keeps its time, and takes the record's title where that may
- * move, else keeps its own. A `request:` row nothing in the list names must be such a schedule's, and so
- * must every row of a contractor with no list. And BY VALUE, apart from the rule: no title a record explains
+ * project's first trade, else «مشروع». No row is explained by anything but a list: a `request:` row nothing
+ * in the list names fails, and so does every row of a contractor with no list. (A schedule the load finished
+ * wrote a project's row too, 0329, LB-6d, until the payment plan and its loader were retired: pathwalk D5a.)
+ * And BY VALUE, apart from the rule: no title a record explains
  * holds that record's customer's number among its digits. A failing title is not printed. And every user
  * document with a non-empty list on a contractor maps: the runner's arithmetic accepts a list wrongly
  * booked as none, and this does not.
  */
 export const jobsMatchSource = {
   id: 'L18', entity: 'contractor_jobs_done',
-  name: "every completed job is one its contractor's list or a finished schedule explains, and none keeps the old id",
+  name: "every completed job is one its contractor's list explains, and none keeps the old id",
   covers: ['jobs'],
   async run({ sql, dir, ran }) {
     if (!sql) return { skipped: true, detail: ['no database: this check did not run'] };
@@ -2828,15 +2826,6 @@ export const jobsMatchSource = {
                detail: bad.length ? bad.slice(0, 8) : ['jobs did not run: only the keys were checked'] };
     }
 
-    // A finished schedule's row, as 0329 writes it: its project's key, its contractor, its time.
-    const schedule = new Map((await sql.query(
-      `SELECT job_key(p.request_id) AS key, e.contractor_id, p.completed_at
-         FROM project_plans p JOIN engagements e ON e.request_id = p.request_id AND e.cancelled_at IS NULL
-        WHERE p.completed_at IS NOT NULL`)).rows.map((r) => [`${r.contractor_id} ${r.key}`, r.completed_at]));
-    const bySchedule = (account, row) => {
-      const at = schedule.get(`${account} ${row.legacy_job_id}`);
-      return at !== undefined && at.getTime() === row.completed_at?.getTime();
-    };
     const textOf = (v) => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v)
       : typeof v === 'boolean' ? String(v) : '');
     // A project's first trade, by its key: what D6 titles a completion with no title (0306).
@@ -2890,21 +2879,17 @@ export const jobsMatchSource = {
         const n = row.legacy_job_id.startsWith('legacy:') ? Number(row.legacy_job_id.slice(7)) : 0;
         const job = n ? unlinked[n - 1] : want.get(row.legacy_job_id);
         if (!job) {
-          if (!bySchedule(account, row)) bad.push(`${shape(d.path)}: a row its list does not explain`);
+          bad.push(`${shape(d.path)}: a row its list does not explain`);
           continue;
         }
-        // The finished schedule's row, which the record joined: its time is the schedule's, and its title the
-        // record's where that may move, else its own.
-        const schedules = !n && bySchedule(account, row);
         const written = textOf(job.title).trim();
         const own = jobCustomerNumber(textOf(job.id).trim());
         const usable = written !== '' && !titleCarriesNumber(written, own);
         const fallback = (n ? null : firstTrade.get(row.legacy_job_id)) ?? 'مشروع';
-        const title = [...(usable ? written : written !== '' && !schedules ? 'مشروع' : fallback)]
+        const title = [...(usable ? written : written !== '' ? 'مشروع' : fallback)]
           .slice(0, 200).join('');
         if (row.title !== title) bad.push(`${shape(d.path)}: a job's title is not its record's`);
         if (own && digitsOf(row.title).includes(own)) bad.push(`${shape(d.path)}: a job's title holds its customer's number`);
-        if (schedules) continue;
         const at = new Date(parseDate(job.completedAt) ?? UNDATED_PHOTO_AT).getTime();
         if (row.completed_at?.getTime() !== at) bad.push(`${shape(d.path)}: a job's time is not its record's`);
       }
@@ -2914,16 +2899,13 @@ export const jobsMatchSource = {
       }
     }
 
-    // A contractor with no list loaded holds only finished schedules' rows.
+    // A contractor with no list loaded holds no row: nothing else in the load writes one.
     const listed = new Set(mapped.values());
-    const { rows: others } = await sql.query(
-      'SELECT account_id, legacy_job_id, completed_at FROM contractor_jobs_done');
+    const { rows: others } = await sql.query('SELECT account_id FROM contractor_jobs_done');
     for (const row of others) {
       if (listed.has(row.account_id)) continue;
       checked++;
-      if (!bySchedule(row.account_id, row)) {
-        bad.push(`contractor ${row.account_id.slice(0, 8)}: a job neither a list nor a finished schedule explains`);
-      }
+      bad.push(`contractor ${row.account_id.slice(0, 8)}: a job no list explains`);
     }
     return { ok: bad.length === 0, counts: { lists, mapped: mapped.size, checked, stray: stray.length },
              detail: bad.length ? bad.slice(0, 8) : [`${lists} completed-jobs list(s) in the export, ${checked} row(s) checked`] };
