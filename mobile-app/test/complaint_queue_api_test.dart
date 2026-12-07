@@ -18,6 +18,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:real_state/data.dart';
 import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/data/api/complaint_queue_api.dart';
 import 'package:real_state/data/api/contractor_reviews.dart';
 import 'package:real_state/data/api/contractors_reads.dart' show ReviewsPage;
@@ -892,6 +893,13 @@ void main() {
       s.decision = (_) => throw http.ClientException('offline');
       await tapButton(tester, 'بدء المعالجة');
       expect(<int>[find.text(_c1).evaluate().length, find.text(kComplaintQueueRouted).evaluate().length, find.text(_offline).evaluate().length], <int>[1, 0, 1]);
+      // L3: too many tries and a refused field say so, not «sign in as a moderator»; the buttons come back after each.
+      s.decision = (_) => _refusal(429, 'rate_limited');
+      await tapButton(tester, 'بدء المعالجة');
+      expect(<int>[find.text(kApiMessages['rate_limited']!).evaluate().length, find.text(_failed).evaluate().length], <int>[1, 0]);
+      s.decision = (_) => _refusal(400, 'validation_failed');
+      await tapButton(tester, 'بدء المعالجة');
+      expect(<int>[find.text(kApiMessages['validation_failed']!).evaluate().length, find.text(_failed).evaluate().length], <int>[1, 0]);
       s.decision = (_) => _refusal(500, 'internal');
       await tapButton(tester, 'بدء المعالجة');
       expect(find.text(_failed), findsOneWidget);

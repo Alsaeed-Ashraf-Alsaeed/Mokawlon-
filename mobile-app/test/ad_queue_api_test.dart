@@ -15,6 +15,7 @@ import 'package:http/testing.dart';
 import 'package:real_state/data.dart';
 import 'package:real_state/data/api/ad_queue_api.dart';
 import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/data/api/places_api.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/api/trades_api.dart';
@@ -374,6 +375,10 @@ void main() {
       expect(<Object>[ModeratorSession.instance.isElevated, find.byType(AdQueueApiPage).evaluate().length], <Object>[false, 0]);
       await pump(tester, _Server(() => throw http.ClientException('offline')));
       expect(find.text('تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت'), findsOneWidget);
+      // L3: a rate limit on the read says so, not «sign in as a moderator».
+      await pump(tester, _Server(() => _refusal(429, 'rate_limited')));
+      expect(<int>[find.text(kApiMessages['rate_limited']!).evaluate().length,
+          find.text('تعذر تحميل الإعلانات — تأكد أنك مسجل بحساب مشرف').evaluate().length], <int>[1, 0]);
       final _Server s = _Server(() => _refusal(500, 'internal'));
       await pump(tester, s);
       expect(find.text('تعذر تحميل الإعلانات — تأكد أنك مسجل بحساب مشرف'), findsOneWidget);

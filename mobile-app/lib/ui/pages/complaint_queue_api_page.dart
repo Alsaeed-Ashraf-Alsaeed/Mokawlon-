@@ -301,7 +301,7 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
       if (quiet) return;
       setState(() {
         _loading = false;
-        _error = e is ApiException && e.isNetwork ? apiMessage(e) : 'تعذر تحميل الشكاوى — تأكد أنك مسجل بحساب مشرف';
+        _error = moderatorFailureText(e, page: 'تعذر تحميل الشكاوى — تأكد أنك مسجل بحساب مشرف');
       });
     } finally {
       if (read == _read) {
@@ -505,7 +505,7 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
         _load(quiet: true);
         return;
       }
-      return _say(n, e is ApiException && e.isNetwork ? apiMessage(e) : 'تعذر حفظ القرار — تأكد أنك مسجل الدخول بحساب مشرف.');
+      return _say(n, moderatorFailureText(e, page: 'تعذر حفظ القرار — تأكد أنك مسجل الدخول بحساب مشرف.'));
     }
     if (!mounted) return;
     // The case as the door now holds it: closing takes it out of the open

@@ -2,6 +2,8 @@
 // never by status; a conflict by its reason; a cooldown says how long; a
 // code this table does not know is the generic line — and adding a code to the
 // API means adding a sentence here, which this test is the reminder of.
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/api_messages.dart';
@@ -88,6 +90,66 @@ void main() {
       expect(kApiMessages[code]!.trim(), isNotEmpty);
       expect(RegExp(r'[؀-ۿ]').hasMatch(kApiMessages[code]!), isTrue, reason: '$code is not Arabic');
     }
+  });
+
+  test('L3: a moderator queue says a rate limit, a refused field and no connection in their own words; the page\'s «sign in» sentence keeps the rest', () {
+    const String page = 'تعذر حفظ القرار — تأكد أنك مسجل الدخول بحساب مشرف.';
+    String say(Object e) => moderatorFailureText(e, page: page);
+    // Something to act on that is not a sign-in: each its own sentence, never the page's.
+    expect(say(const ApiException(429, 'rate_limited')), kApiMessages['rate_limited']);
+    expect(say(const ApiException(429, 'daily_limit')), apiMessage(const ApiException(429, 'daily_limit')));
+    expect(say(const ApiException(400, 'validation_failed')), kApiMessages['validation_failed']);
+    expect(say(const ApiException(0, 'network')), kApiMessages['network']);
+    for (final ApiException e in const <ApiException>[
+      ApiException(429, 'rate_limited'), ApiException(400, 'validation_failed'), ApiException(0, 'network')]) {
+      expect(say(e), isNot(page), reason: '${e.status} ${e.code} said «sign in as a moderator»');
+    }
+    // CONTROL: what has no words of its own keeps the page's (the owner's sentence, whole).
+    expect(say(const ApiException(500, 'internal')), page);
+    expect(say(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'no_sentence_for_this'})), page);
+    expect(say(const ApiException(503, 'not_configured')), page);
+    expect(say(StateError('not a refusal')), page);
+  });
+
+  test('L3, the set: every page that carries a «… بحساب مشرف» sentence says it only through moderatorFailureText', () {
+    // The pages are found by the sentence, not listed from memory: a new queue that copies it joins this test by itself.
+    final List<File> pages = Directory('lib').listSync(recursive: true).whereType<File>()
+        .where((File f) => f.path.endsWith('.dart') && f.readAsStringSync().contains('بحساب مشرف'))
+        // The helper's own file quotes the sentence in its documentation.
+        .where((File f) => !f.path.endsWith('lib/data/api/api_messages.dart')).toList()
+      ..sort((File a, File b) => a.path.compareTo(b.path));
+    expect(pages.map((File f) => f.path.split('/').last).toList(), <String>[
+      'ad_queue_api_page.dart', 'complaint_queue_api_page.dart', 'report_queue_api_page.dart', 'verification_queue_api_page.dart',
+    ]);
+    /// Whether the sentence at [at] is said through the helper: its call opens within the statement before it, or it is the one
+    /// constant's own declaration (whose every use is checked the same way below).
+    bool through(String src, int at) {
+      final String before = src.substring(at < 200 ? 0 : at - 200, at);
+      final int call = before.lastIndexOf('moderatorFailureText(');
+      if (src.startsWith('kQueueVerifiedLoadFailed =', at) || before.contains('const String kQueueVerifiedLoadFailed =')) return true;
+      return call >= 0 && !before.substring(call).contains(';');
+    }
+    // CONTROL: the old fallback, on one line and across three, is not through it; the new call is.
+    const String oldOne = "_error = e is ApiException && e.isNetwork ? apiMessage(e) : 'تعذر — تأكد أنك مسجل بحساب مشرف';";
+    const String oldTwo = "_error = moderatorFailureText(e, page: 'x');\n_error = e is ApiException && e.isNetwork\n  ? apiMessage(e)\n  : 'تعذر — بحساب مشرف';";
+    const String now = "_error = moderatorFailureText(e,\n    page: tab ? kX : 'تعذر — تأكد أنك مسجل بحساب مشرف');";
+    expect(<bool>[through(oldOne, oldOne.indexOf('بحساب مشرف')), through(oldTwo, oldTwo.indexOf('بحساب مشرف')), through(now, now.indexOf('بحساب مشرف'))],
+        <bool>[false, false, true]);
+    const Map<String, int> calls = <String, int>{
+      'ad_queue_api_page.dart': 1, 'complaint_queue_api_page.dart': 2, 'report_queue_api_page.dart': 1, 'verification_queue_api_page.dart': 1,
+    };
+    int sentences = 0;
+    for (final File f in pages) {
+      final String name = f.path.split('/').last;
+      final String src = f.readAsStringSync();
+      for (final Match m in RegExp('بحساب مشرف|\\bkQueueVerifiedLoadFailed\\b').allMatches(src)) {
+        sentences++;
+        expect(through(src, m.start), isTrue, reason: '$name says «${m[0]}» outside moderatorFailureText, at ${m.start}');
+      }
+      expect('moderatorFailureText('.allMatches(src).length, calls[name], reason: '$name: a failure is said another way');
+    }
+    // FLOOR: the six sentences, the constant's declaration and its one use.
+    expect(sentences, 8);
   });
 
   test('the sixth waiting property advert, refused by the server, reads as the form\'s own sentence: five, not the market\'s ten', () {

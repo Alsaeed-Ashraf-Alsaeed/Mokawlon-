@@ -165,7 +165,7 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> with ReadsAgain
       if (quiet) return;
       setState(() {
         _loading = false;
-        _error = e is ApiException && e.isNetwork ? apiMessage(e) : 'تعذر تحميل البلاغات — تأكد أنك مسجل بحساب مشرف';
+        _error = moderatorFailureText(e, page: 'تعذر تحميل البلاغات — تأكد أنك مسجل بحساب مشرف');
       });
     } finally {
       if (read == _read) _readingAgain = false;

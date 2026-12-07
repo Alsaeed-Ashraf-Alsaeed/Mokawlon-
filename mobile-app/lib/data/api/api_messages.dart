@@ -468,3 +468,11 @@ String apiMessage(ApiException e) {
 /// the code's own in [kApiMessages], the one the site says.
 String writeFailureText(String? error, {required String otherwise}) =>
     kApiMessages[error] ?? otherwise;
+
+/// What a moderator's queue says when its read or a move failed (L3). The page's own sentence, «تعذر … — تأكد أنك مسجل
+/// بحساب مشرف» (the owner's words), stays for what has no words of its own: the server's fault, a refusal no sentence names,
+/// an error that is no refusal. A refusal a moderator can act on otherwise says that instead, in its own words: no connection,
+/// too many tries (a 429: wait), a refused field (a 400). It said «sign in as a moderator» for a rate limit. A `forbidden` never
+/// reaches here: each queue sends it to step up first.
+String moderatorFailureText(Object e, {required String page}) =>
+    e is ApiException && (e.isNetwork || e.status == 429 || e.status == 400) ? apiMessage(e) : page;

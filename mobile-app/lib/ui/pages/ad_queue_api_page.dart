@@ -147,9 +147,7 @@ class _AdQueueApiPageState extends State<AdQueueApiPage> with ReadsAgainWhenShow
       if (quiet) return;
       setState(() {
         _loading = false;
-        _error = e is ApiException && e.isNetwork
-            ? apiMessage(e)
-            : 'تعذر تحميل الإعلانات — تأكد أنك مسجل بحساب مشرف';
+        _error = moderatorFailureText(e, page: 'تعذر تحميل الإعلانات — تأكد أنك مسجل بحساب مشرف');
       });
     }
   }

@@ -213,11 +213,8 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
       if (quiet) return;
       setState(() {
         _loading = false;
-        _error = e is ApiException && e.isNetwork
-            ? apiMessage(e)
-            : tab == VerificationTab.verified
-                ? kQueueVerifiedLoadFailed
-                : 'تعذر تحميل طلبات التوثيق — تأكد أنك مسجل بحساب مشرف';
+        _error = moderatorFailureText(e,
+            page: tab == VerificationTab.verified ? kQueueVerifiedLoadFailed : 'تعذر تحميل طلبات التوثيق — تأكد أنك مسجل بحساب مشرف');
       });
     }
   }
