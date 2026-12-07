@@ -4907,3 +4907,23 @@ A budget with halalas is drawn with them on the budget chip, the chat card's pri
 
 1. **`--set-exit-if-changed` changes the exit code, not what the tool does.** Run as a «does this need formatting?» check on a hand-wrapped test file, it rewrapped about 55 existing lines and exited 1. A check that writes nothing is `dart format --output=none --set-exit-if-changed <file>`. This adds to the 25 Nov and earlier entries (`dart format` is not this repo's formatter): even its check flag rewrites. Recovery that kept the work: rebuild the file as origin's text plus only the new blocks, by line range from the hunks, and check that `git diff -U0` shows only those hunks.
 2. **Split at the top-level commas, `FormNumberFormatter({required this.places, this.keepsMarks = false})` is ONE part**, `{required this.places, ...}`, because the braces sit inside the parentheses. A rule that asks whether a part STARTS with `required` or `this.` missed the declaration, and the guard first reported the constructor's own declaration as a build without `keepsMarks: true`. The rule now looks for `required`, `this.` or `super.` at the start of the list, after a comma, or after a `{` or `[`, with strings blanked first. The grid has a cell for each shape: `this.` first, inside the braces, `super.`, and the two that must stay builds (`this.` inside a nested call, and inside a string).
+
+## 2026-12-07 — The server half of a removal is a database-suite change too: the schema audit reads `api/src` and `core/src` for who calls a door (pathwalk D4)
+
+1. **Deleting a door's only caller turns the audit red while the door still exists.** D4 deleted `backend/core/src/plan.ts` and left the
+   database's plan doors for D5. `schema-audit.test.mjs`'s «every function whose result the database keeps is declared here» walks
+   `backend/db/seeds`, `backend/etl/src`, `backend/core/src` and `backend/api/src` for the writers that call each function, and it refuses a
+   name declared in its lists that no writer calls any more. Six plan doors (`plan_stage_move`, `plan_close`, `plan_close_ask`,
+   `plan_close_withdraw`, `plan_close_answer`, `plan_stage_photos_set`) were declared there because core called them. Once core stopped,
+   the audit said «these are declared, and no writer calls them any more». The three doors the plan's loader still calls stayed green.
+2. **The pin list for each layer comes from that layer's run, not from the plan's grep.** The plan said that D4 needed no `backend/db`
+   change, and the review simulated D4 with the API's `tsc` and `core-coverage` only. Neither runs the database suite, which is the one that
+   reads the server's files. **How to apply:** for a batch that deletes `api/src` or `core/src` code, run `backend/db`'s full `npm test`
+   on its tree before writing the pin list. Then drop the audit's entries for names the deletion leaves uncalled, in the same commit as
+   the deletion.
+3. **A deleted test file can leave a declared fixture number used by nothing, and the loader's ratchet refuses that.**
+   `backend/etl/test/known-numbers.test.mjs` holds `backend/etl/fixtures/known-numbers.txt` to the numbers the tracked files still use
+   («the list has not outlived the fixtures it describes»). The two plan API tests were the only users of six declared numbers. The
+   hook refused the first push for it, and `etl npm test` (no database) is where it runs. `etl test:db` is a different gate: running
+   only `test:db` missed it. **How to apply:** when a deletion removes a test file, grep its phone-shaped fixtures in
+   `known-numbers.txt` and drop the lines no other file uses. Run `npm test` in all three backend packages, not just their `test:db`.
