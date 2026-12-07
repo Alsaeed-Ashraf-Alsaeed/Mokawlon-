@@ -925,7 +925,8 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   // The gallery of finished work, and one photograph of it.
   //
   // `trade` and `city` select the photograph's own where it names them, else its
-  // contractor's (0203's override); the city is stored for its index (0335). The
+  // contractor's (0203's override); the city is stored for its index (0335), and
+  // `region` reads that city's region, stored beside it for its own index (0546). The
   // header of `ideas.ts` has the measurements, and why the photo row's columns
   // were once not read and are now.
   app.get('/api/v1/ideas', {
@@ -934,8 +935,11 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         type: 'object',
         additionalProperties: false,
         properties: {
-          trade: { type: 'integer', minimum: 1 },
-          city: { type: 'integer', minimum: 1 },
+          // The columns' own range (smallint): a number past it is the database's 22003, which would be a 500.
+          trade: { type: 'integer', minimum: 1, maximum: 32767 },
+          city: { type: 'integer', minimum: 1, maximum: 32767 },
+          // A whole region, as C1's `region` (0546): a region's own entry is filtered as its region (0334).
+          region: { type: 'integer', minimum: 1, maximum: 32767 },
           limit: { type: 'integer', minimum: 1, maximum: IDEA_MAX_LIMIT },
           cursor: { type: 'string', minLength: 1, maxLength: 400 },
         },

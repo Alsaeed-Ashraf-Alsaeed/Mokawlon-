@@ -356,7 +356,7 @@ describe('AP: a photograph may disagree with its contractor', () => {
     }
   });
 
-  test('C7 FILTERS BY THE STORED CITY, not by the live coalesce — the index serves the stored one (0335)', async (t) => {
+  test('C7 FILTERS BY THE STORED CITY AND REGION, not by the live coalesce — the indexes serve the stored ones (0335, 0546)', async (t) => {
     if (needDb(t)) return;
     // The two agree while the triggers work, so only a row where they DISAGREE can tell which one the
     // query reads: the stored value moved behind the trigger's back, the trigger off for one statement.
@@ -365,15 +365,60 @@ describe('AP: a photograph may disagree with its contractor', () => {
     const victim = photosA[0];
     await client!.query('ALTER TABLE contractor_portfolio DISABLE TRIGGER contractor_portfolio_effective_city');
     try {
-      await client!.query('UPDATE contractor_portfolio SET effective_city_id = 7 WHERE id = $1', [victim]);
+      // The PAIR, a city in its region: 0546 holds the two together (a foreign key and a CHECK), trigger or no trigger.
+      await client!.query('UPDATE contractor_portfolio SET effective_city_id = 7, effective_region_id = 7 WHERE id = $1', [victim]);
     } finally {
       await client!.query('ALTER TABLE contractor_portfolio ENABLE TRIGGER contractor_portfolio_effective_city');
     }
     try {
       assert.ok((await walk({ city: 7 })).includes(victim), 'the stored city 7 did not find it: the query reads something else');
       assert.ok(!(await walk({ city: 3 })).includes(victim), 'found by the live city 3: the query reads the coalesce, which no index serves');
+      assert.ok((await walk({ region: 7 })).includes(victim), 'the stored region 7 did not find it: the query reads something else');
+      assert.ok(!(await walk({ region: 3 })).includes(victim), 'found by the live region 3: the query does not read the stored region');
     } finally {
       await client!.query('UPDATE contractor_portfolio SET effective_city_id = NULL WHERE id = $1', [victim]);
+    }
+  });
+
+  test('REGION (0546): a region\'s own entry widens to its whole region; the photograph\'s own city still decides; it composes, and follows a move', async (t) => {
+    if (needDb(t)) return;
+    // A is filed under 3, a region's own entry; the tagged photograph names 5, another region's.
+    const { rows: [p] } = await client!.query(
+      `SELECT id FROM contractor_portfolio WHERE account_id = $1 AND ordinal = 20`, [A]);
+    const tagged = p.id as string;
+    const { rows: [c] } = await client!.query(
+      'SELECT id FROM cities WHERE region_id = 3 AND NOT is_region ORDER BY id LIMIT 1');
+    // B (region 5, trade 9) shows work in a city of region 3 that is not its entry: what `city=3` never found.
+    const { rows: [w] } = await client!.query(
+      `INSERT INTO contractor_portfolio (account_id, ordinal, title, image_url, created_at, city_id)
+       VALUES ($1, 21, 'عمل في مدينة من المنطقة', 'https://files.mokawlon.com/public/images/region-1.webp', now(), $2)
+       RETURNING id`, [B, c.id]);
+    const widened = w.id as string;
+    try {
+      const three = await walk({ region: 3 });
+      assert.ok(photosA.every((id) => three.includes(id)), 'the region dropped a photograph filed under its own entry');
+      assert.ok(three.includes(widened), 'the region did not reach its other cities');
+      assert.ok(!three.includes(photoB), 'a photograph of another region was served');
+      assert.ok(!three.includes(tagged), 'the photograph names city 5 and was served under its contractor s region');
+      assert.ok((await walk({ region: 5 })).includes(tagged), 'the photograph is not found by the region of the city it names');
+      // CONTROL: the city alone does not widen, which is the defect this fixes.
+      assert.ok(!(await walk({ city: 3 })).includes(widened), 'city=3 found a photograph of another city');
+      // AND, with a trade and with a city.
+      const sevens = await walk({ region: 3, trade: 7 });
+      assert.ok(photosA.every((id) => sevens.includes(id)) && !sevens.includes(widened), 'region and trade do not intersect');
+      assert.deepEqual(await walk({ region: 3, city: c.id }), [widened]);
+      assert.deepEqual(await walk({ region: 3, city: 5 }), [], 'a city of another region is not in the region');
+      // A contractor who moves to another region takes the photographs that name no city with them.
+      await client!.query('UPDATE accounts SET city_id = 7 WHERE id = $1', [A]);
+      try {
+        const seven = await walk({ region: 7 });
+        assert.ok(photosA.every((id) => seven.includes(id)), 'a moved contractor s photographs are not in the new region');
+        assert.ok(!(await walk({ region: 3 })).some((id) => photosA.includes(id)), 'the old region still serves them');
+      } finally {
+        await client!.query('UPDATE accounts SET city_id = 3 WHERE id = $1', [A]);
+      }
+    } finally {
+      await client!.query('DELETE FROM contractor_portfolio WHERE id = $1', [widened]);
     }
   });
 

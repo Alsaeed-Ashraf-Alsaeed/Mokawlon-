@@ -315,6 +315,30 @@ describe('the routes serve the schema and nothing else', () => {
     await app.close();
   });
 
+  test('REGION (0546) reaches the SQL as the stored region; every id is held to the smallint it is compared with', async () => {
+    const { db, seen } = spy([]);
+    const app = await buildServer({ probes: [], keys: [], db });
+    try {
+      const ok = await app.inject({ method: 'GET', url: '/api/v1/ideas?region=3&trade=9' });
+      assert.equal(ok.statusCode, 200, ok.body);
+      const sql = seen.map((s) => s.sql).find((q) => q.includes('FROM contractor_portfolio p'));
+      assert.ok(sql, 'the gallery query was not issued');
+      assert.match(sql!, /p\.effective_region_id = \$\d+::smallint/, 'the region is not filtered on its stored column');
+      assert.doesNotMatch(sql!, /effective_city_id = /, 'a region filtered as a city');
+      // A number past smallint is the database's 22003, a 500: the schema refuses it first, and asks nothing.
+      for (const q of ['region=0', 'region=x', 'region=32768', 'city=32768', 'trade=32768']) {
+        const before = seen.length;
+        const res = await app.inject({ method: 'GET', url: `/api/v1/ideas?${q}` });
+        assert.deepEqual([res.statusCode, res.json().error?.code], [400, 'validation_failed'], q);
+        assert.equal(seen.length, before, `${q} reached the database`);
+      }
+      // CONTROL: the top of the range passes the schema.
+      for (const q of ['region=32767', 'city=32767', 'trade=32767']) {
+        assert.equal((await app.inject({ method: 'GET', url: `/api/v1/ideas?${q}` })).statusCode, 200, q);
+      }
+    } finally { await app.close(); }
+  });
+
   test('a mangled cursor is 400 and names itself', async () => {
     const app = await boot([]);
     const res = await app.inject({ method: 'GET', url: '/api/v1/ideas?cursor=nonsense' });

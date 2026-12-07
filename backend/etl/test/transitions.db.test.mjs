@@ -261,12 +261,14 @@ const BODIES = {
   advert_chats_sync: 'ea0187bcda4a8b6da5b9fa65c1b2bbe6', // 0450: a notice opens the chat it changed; 0454: its label cut at a word, with «…» (the 0447 excuses re-read each time: in ETL mode it still tells nobody)
   trg_conversation_born_closed: '3b99d1fff6c06693a4721831840d2cde',
   app_is_etl: '5441f5219aa8dff7c3e1a3d44ce67fe0',
-  trg_portfolio_effective_city: '40e3bf53f7ff92b85c173454bab97ba0',
+  // 0546: it stores the effective city's region beside it (C7's `region=`); the excuse re-read: the photograph's own insert
+  // still reads the city already loaded, and the region comes from that city.
+  trg_portfolio_effective_city: '1c188ceaa8d81fd6ede21db564d3778d',
   trg_set_poster_first_name: '4de1e48fa758bc0e30a1196780aa4faa',
   trg_verification_badge: '8f38382325b557af525bcb6026c14fb2',
 };
 const RESTS_ON = [
-  'CREATE TRIGGER contractor_portfolio_effective_city BEFORE INSERT OR UPDATE OF city_id, account_id, effective_city_id ON public.contractor_portfolio FOR EACH ROW EXECUTE FUNCTION trg_portfolio_effective_city()',
+  'CREATE TRIGGER contractor_portfolio_effective_city BEFORE INSERT OR UPDATE OF city_id, account_id, effective_city_id, effective_region_id ON public.contractor_portfolio FOR EACH ROW EXECUTE FUNCTION trg_portfolio_effective_city()',
   'CREATE TRIGGER conversations_born_closed BEFORE INSERT ON public.conversations FOR EACH ROW WHEN ((new.advert_kind = ANY (ARRAY[\'property\'::text, \'listing\'::text, \'request\'::text]))) EXECUTE FUNCTION trg_conversation_born_closed()',
   'CREATE TRIGGER listings_tell_moderators AFTER INSERT ON public.listings FOR EACH ROW WHEN (((new.status = \'pending\'::moderation_status) AND (new.deleted_at IS NULL))) EXECUTE FUNCTION trg_submission_tells_moderators()',
   'CREATE TRIGGER properties_tell_moderators AFTER INSERT ON public.properties FOR EACH ROW WHEN (((new.status = \'pending\'::moderation_status) AND (new.deleted_at IS NULL))) EXECUTE FUNCTION trg_submission_tells_moderators()',

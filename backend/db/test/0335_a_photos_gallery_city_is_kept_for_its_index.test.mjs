@@ -135,6 +135,9 @@ describe('0335 a photograph\'s gallery city is kept for its index', () => {
       // Stale, as a database upgraded to 0335 holds them: NULL where the ADD COLUMN met a row, and one
       // wrong outright. The trigger would derive them again, so it is off while they are written — as
       // the table's owner, inside this transaction, which the ROLLBACK undoes with everything else.
+      // 0546's pair (the city and its region, held together) did not exist when 0335 ran: it is off too.
+      await db.query(`ALTER TABLE contractor_portfolio DROP CONSTRAINT contractor_portfolio_effective_city_in_region,
+                                                       DROP CONSTRAINT contractor_portfolio_effective_region_with_city`);
       await db.query('ALTER TABLE contractor_portfolio DISABLE TRIGGER contractor_portfolio_effective_city');
       await db.query('UPDATE contractor_portfolio SET effective_city_id = NULL WHERE id = ANY($1::uuid[])', [[photo.says, photo.own]]);
       await db.query('UPDATE contractor_portfolio SET effective_city_id = $1 WHERE id = $2', [dammam, photo.other]);

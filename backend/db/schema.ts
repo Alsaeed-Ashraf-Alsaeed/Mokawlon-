@@ -916,6 +916,10 @@ export interface ContractorPortfolio {
    * The city C7 filters this photograph by: its own city_id, else its contractor's (accounts.city_id). Kept by triggers, never written by a door. See 0335.
    */
   effectiveCityId: number | null;
+  /**
+   * The region C7 filters this photograph by: the region of effective_city_id (NULL when it is NULL). Kept by the same trigger, never written by a door. See 0546.
+   */
+  effectiveRegionId: number | null;
   id: Generated<string>;
   imageUrl: string;
   isHidden: Generated<boolean>;

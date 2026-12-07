@@ -207,7 +207,8 @@ export const NO_TRANSITION = {
       + 'contractor\'s city onto the portfolio photographs that name none of their own (0335). The loader '
       + 'inserts every account before any photograph (`contractors` runs `after` `accounts`), so an account '
       + 'inserted at its final city has no photographs to carry it to, and each photograph\'s own insert '
-      + 'trigger, `contractor_portfolio_effective_city`, reads the city already loaded. A later move — a delta '
+      + 'trigger, `contractor_portfolio_effective_city`, reads the city already loaded (and stores its region '
+      + 'beside it, 0546). A later move — a delta '
       + 'load, a repair — is an UPDATE, and fires it.'),
     accounts_email_unverified: by('trg_accounts_email_unverified', EMAIL_UNVERIFIES),
     accounts_poster_first_name: by('trg_poster_first_name', 'it copies a renamed account\'s first name '

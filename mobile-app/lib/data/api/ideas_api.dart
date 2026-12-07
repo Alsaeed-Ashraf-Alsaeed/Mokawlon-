@@ -47,13 +47,16 @@ class IdeasApi implements IdeasReads {
     final String place = AllCities.placeOrNull(city ?? '') ?? '';
     final int? cityId = place.isEmpty ? null : names.cityId(place);
     if (place.isNotEmpty && cityId == null) { position.end(); return IdeasPage.end; }
+    // A region's own entry («الرياض» names the province and its seat) is filtered as its region, as the directory
+    // filters it (`ContractorsApi`): the whole province's photographs, not only the ones filed under the entry (0546).
+    final bool region = cityId != null && names.isRegion(cityId);
     final String label = (trade ?? '').trim();
     final int? tradeId = label.isEmpty ? null : trades.idOf(label);
     if (label.isNotEmpty && tradeId == null) { position.end(); return IdeasPage.end; }
 
     final Map<String, dynamic> json = await _client.getJson('/ideas', authIfSignedIn: true, query: <String, Object?>{
       if (tradeId != null) 'trade': '$tradeId',
-      if (cityId != null) 'city': '$cityId',
+      if (cityId != null) region ? 'region' : 'city': '$cityId',
       if (cursor != null) 'cursor': cursor,
       'limit': '${(limit ?? IdeasReads.pageSize).clamp(1, IdeasReads.maxPageSize)}',
     });

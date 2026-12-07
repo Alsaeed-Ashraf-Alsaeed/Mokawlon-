@@ -107,6 +107,23 @@
 //   a city of the forty small ones         before  7,336 buffers 14.5 ms (Seq Scan, then sort)
 //                                          after     233 buffers  0.34 ms (Index Scan, effective_city)
 //
+// THE REGION FILTER (0546, pathwalk, 7 December 2026) is the same move one level up. A region's own
+// entry («الرياض») names the province and its seat (0334), and every other board filters it as its
+// region, so C7 takes `region=`, and the region of the effective city is stored beside it, by the
+// same trigger, and served by `contractor_portfolio_effective_region`. Measured on 0546: 1,000
+// contractors and 20,000 photographs (region 1 holding 9,323, region 13 holding 73), as
+// `mokawlon_app` with RLS active, EXPLAIN (ANALYZE, BUFFERS), a page of 25, against the unstored
+// alternative, `effective_city_id = ANY(the region's cities)`:
+//
+//   the big region, page 1 and row 4,600   stored   288 / 278 buffers  1.5 / 1.8 ms (Index Scan, effective_region)
+//                                          any-of   325 / 309 buffers  0.8 / 0.8 ms (Index Scan, gallery, filtered)
+//   the smallest region, page 1            stored   278 buffers        1.3 ms       (Index Scan, effective_region)
+//                                          any-of 7,201 buffers        7.5 ms       (the whole gallery walked)
+//
+// The any-of plan walks the gallery's order until a page matches, so its cost is the gallery's size
+// over the region's share of it: fine for the big region, and unbounded for a small one as the
+// gallery grows. The stored region is one index range for every region.
+//
 // The last line is the finding, and it is a correctness one before it is a cost
 // one: the draft's filter walked all 20,000 rows, removed all 20,000, and
 // answered an empty gallery for a trade that 186 photos match. A filter over a
@@ -259,7 +276,12 @@ export interface IdeaPhoto {
   contractorVerified: boolean;
 }
 
-export interface IdeaQuery { trade?: number; city?: number; limit?: number; cursor?: string }
+/**
+ * `region` is a whole region: the photograph's city, else its contractor's, in that region (0546). The app
+ * sends it for a region's own entry («الرياض» names the province and its seat: 0334), as it does to the
+ * directory. It composes with `city` and `trade` (AND), as C1's does.
+ */
+export interface IdeaQuery { trade?: number; city?: number; region?: number; limit?: number; cursor?: string }
 export interface IdeaPage { items: IdeaPhoto[]; nextCursor: string | null }
 
 const iso = (v: unknown): string =>
@@ -359,6 +381,10 @@ export async function listIdeas(db: Queryer, q: IdeaQuery = {}): Promise<IdeaPag
   if (q.city !== undefined) {
     // The photograph's city, else its contractor's — stored, so the city's own index serves it (0335).
     where.push(`p.effective_city_id = ${push(q.city)}::smallint`);
+  }
+  if (q.region !== undefined) {
+    // The region of that same city, stored beside it, so the region's own index serves it (0546).
+    where.push(`p.effective_region_id = ${push(q.region)}::smallint`);
   }
   if (q.trade !== undefined) {
     // Two branches because the override has two cases, not because the SQL

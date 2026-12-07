@@ -87,7 +87,7 @@ IdeaPhoto _photo(String id, {String phone = ''}) => IdeaPhoto(
 
 void main() {
   group('the gallery request', () {
-    test('a trade label becomes trade=, a city city= — a region\'s own entry too, which C7 does not widen; the cursor walks per filter shape', () async {
+    test('a trade label becomes trade=, a city city=, a region\'s own entry region= (as the directory sends it); the cursor walks per filter shape', () async {
       int calls = 0;
       final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{'items': <dynamic>[_item('p${calls++}')], 'nextCursor': 'cur-$calls'}));
       final IdeasApi api = s.api();
@@ -96,9 +96,16 @@ void main() {
       expect(first.exhausted, isFalse);
       await api.paginateIdeas(trade: 'سباكة', city: 'الخرج');
       expect(s.gallery.last.url.queryParameters['cursor'], 'cur-1');
-      // «الرياض» is a region's own entry: the directory sends region=, the gallery the entry itself.
+      // «الرياض» is a region's own entry: the gallery sends region=, as the directory does, so the whole province
+      // answers and not only the photographs filed under the entry (0546).
       await api.paginateIdeas(reset: true, city: 'الرياض');
-      expect(s.gallery.last.url.queryParameters, <String, String>{'city': '10', 'limit': '24'});
+      expect(s.gallery.last.url.queryParameters, <String, String>{'region': '10', 'limit': '24'});
+      // CONTROL: a city of that region is still the city alone.
+      await api.paginateIdeas(reset: true, city: 'الخرج');
+      expect(s.gallery.last.url.queryParameters, <String, String>{'city': '11', 'limit': '24'});
+      // With a trade, the region composes with it.
+      await api.paginateIdeas(reset: true, trade: 'سباكة', city: 'الرياض');
+      expect(s.gallery.last.url.queryParameters, <String, String>{'trade': '3', 'region': '10', 'limit': '24'});
       await api.paginateIdeas(reset: true, trade: 'سباكة', city: 'الخرج');
       expect(s.gallery.last.url.queryParameters.containsKey('cursor'), isFalse, reason: 'reset starts the shape over');
       expect(s.requests.where((http.Request r) => r.url.path.endsWith('/places')).length, 1);
