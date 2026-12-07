@@ -51,7 +51,7 @@
 //     in every browser and cache that fetched it. The move is the one step every public
 //     object passes through, so it is where nothing the uploader chose survives.
 //   * `settle` MUST do the same for an object that is NEVER moved (59d): a document, a
-//     milestone's evidence, a chat picture and a complaint's attachment are completed at the
+//     chat picture and a complaint's attachment are completed at the
 //     key they were signed for, so the move never reaches them. Replace their metadata IN PLACE
 //     with the checked type alone — measured: a verification document's PUT carrying an unsigned
 //     `Content-Disposition: attachment; filename="x.html"` was kept, and a signed GET — the
@@ -107,8 +107,8 @@ export interface ObjectStore {
    */
   settle(key: string, contentType: string): Promise<void>;
   /**
-   * A GET for exactly this key, for a short while (E5: a milestone's evidence, which lives
-   * under the private `stages/` prefix and is served only to the two parties). Optional
+   * A GET for exactly this key, for a short while (a chat's photograph to its two parties, a
+   * verification document or a complaint's file to a moderator: private objects). Optional
    * because the seam predates it: a store without it answers 503 `not_configured` on the
    * routes that need one, never a public address for a private object.
    */

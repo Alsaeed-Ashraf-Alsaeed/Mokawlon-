@@ -272,7 +272,7 @@ describe('uploading a file (19a)', () => {
     const objects = new Map<string, StoredObject>();
     const { store } = fakeStore(objects, 'settle');
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, store });
-    const { id } = (await app.inject({ method: 'POST', url: '/api/v1/uploads/sign', payload: { kind: 'stage_evidence', contentType: 'image/webp', bytes: 64 }, headers: me.headers })).json();
+    const { id } = (await app.inject({ method: 'POST', url: '/api/v1/uploads/sign', payload: { kind: 'chat_image', contentType: 'image/webp', bytes: 64 }, headers: me.headers })).json();
     const key = (await owner!.query('SELECT object_key FROM uploads WHERE id = $1', [id])).rows[0].object_key;
     objects.set(key, { bytes: 64, contentType: 'image/webp' });
     const r = await app.inject({ method: 'POST', url: `/api/v1/uploads/${id}/complete`, headers: me.headers });

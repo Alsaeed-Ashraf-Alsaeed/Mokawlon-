@@ -197,7 +197,7 @@ policy — so no header the uploader sent reaches the public address (59c-1: a C
 uploader's `immutable, max-age=31536000`, which a takedown cannot reach), that is safe to call
 twice, and that FAILS rather than reporting success while the source object is still there; give
 `settle` the same replacement IN PLACE for the uploads that are never moved — a document, a
-milestone's evidence, a chat picture, a complaint's attachment — which U2 and the evidence
+chat picture, a complaint's attachment — which U2 and the evidence
 completion call once the store's numbers match and before the row completes (59d: a moderator's
 signed GET served a `Content-Disposition` the uploader chose) —
 a half-move reported as done completes the row, and the leftover source is then outside the

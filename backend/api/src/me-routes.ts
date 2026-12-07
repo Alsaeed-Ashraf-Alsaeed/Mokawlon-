@@ -533,7 +533,7 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
       body: {
         type: 'object', additionalProperties: false, required: ['kind', 'contentType', 'bytes'],
         properties: {
-          kind: { type: 'string', enum: ['public_image', 'verification_doc', 'stage_evidence', 'chat_image'] },
+          kind: { type: 'string', enum: ['public_image', 'verification_doc', 'chat_image'] },
           contentType: { type: 'string', maxLength: 100 },
           bytes: { type: 'integer', minimum: 1, maximum: 8388608 },
           // A photo's two smaller sizes, in the full size's type (0295): both or neither.

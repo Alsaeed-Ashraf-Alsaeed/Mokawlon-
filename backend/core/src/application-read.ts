@@ -200,7 +200,7 @@ export async function listQuotes(
 
 /**
  * The approved quote on one of the caller's projects, with its negotiation, or `null` — none approved, or not the
- * caller's project. The plan's first draft is seeded from it; it was looked for in D11's first page, which a quote
+ * caller's project. It was looked for in D11's first page, which a quote
  * approved past the fiftieth is not on (D11-PAGE). At most one: `applications_one_approved` (0040).
  */
 export async function approvedQuote(tx: Queryer, requestId: string): Promise<ListedQuote | null> {

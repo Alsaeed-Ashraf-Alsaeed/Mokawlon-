@@ -4181,9 +4181,6 @@ describe('a grant cannot be talked into anything', () => {
         // 0514: one move in an offer's schedule talk: it writes the talk's own row and the offer's dates and answers the row's ordinal, which core reads once to read
         // the rows back; nothing keeps the answer. (Declared once core calls it: the scan reads core's files, and an earlier run without the call said the opposite.)
         'application_schedule',
-        // 38: a milestone's evidence, on the same terms — its own rows, an outcome and a count
-        // the caller acts on once (0268).
-        'plan_stage_photos_set',
         // 22: withdrawal writes its own rows and answers an outcome the caller acts on once.
         'listing_withdraw',
         // 25: the property advertisement's withdrawal, on the same terms (0248).
@@ -4285,15 +4282,10 @@ describe('a grant cannot be talked into anything', () => {
         // rows in one transaction, and answers how many were announced — a count nothing keeps
         // (0264). `content_view` writes its own dedup row and answers whether it counted (0224).
         'request_review', 'content_view',
-        // 37: the schedule's moves and its closing, reached by core for the first time (0267).
-        // A move writes the milestone's status and note, its event row and the other side's
-        // notice, and answers the status it was handed; closing deletes the schedule and
-        // answers nothing.
-        'plan_stage_move', 'plan_close',
-        // E7 (0385): the ask writes its moment and the contractor's notice and answers the moment; the
-        // withdrawal clears it and answers whether there was one; the answer deletes the schedule or
-        // clears the ask, writes the customer's notice, and answers which. Nothing keeps any answer.
-        'plan_close_ask', 'plan_close_withdraw', 'plan_close_answer',
+        // (The payment plan's six doors only core called — plan_stage_move, plan_close, plan_close_ask, plan_close_withdraw,
+        // plan_close_answer, plan_stage_photos_set — left this list with core/src/plan.ts: pwD4, the owner, 27 Nov 2026, «the
+        // payemnt plan remove it». No writer calls them now, and the half below refuses a declared name nobody calls. The
+        // doors themselves go in D5; the three the plan's loader still calls stay above until then.)
         // 39: a review is written with its scores and the subject's notice in one transaction
         // and answers its id; the reply writes the text, its moment and the rater's notice and
         // answers the moment. The aggregate that follows is the trigger's (0271).

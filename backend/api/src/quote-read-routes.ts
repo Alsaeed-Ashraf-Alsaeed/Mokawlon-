@@ -138,7 +138,7 @@ export function registerQuoteReadRoutes(app: FastifyInstance, deps: AuthRouteDep
   // D11 pages (D11-PAGE; rev11's FR14-a): `cursor` is the one the last page answered, `nextCursor` null after the last;
   // a cursor this list did not mint is 400 `bad_cursor`, never a first page. A caller that sends no cursor reads the
   // first page as before, `items` unchanged in shape. `approved` is the accepted quote wherever it sits in the pages,
-  // or null (core's approvedQuote): the app draws the hire's cards — the plan, the completion, the review — from it,
+  // or null (core's approvedQuote): the app draws the hire's cards — the completion, the review — from it,
   // and a quote accepted past the fiftieth is on no first page. It may also be among `items`; it is the same row.
   app.get('/api/v1/requests/:id/applications', {
     schema: {

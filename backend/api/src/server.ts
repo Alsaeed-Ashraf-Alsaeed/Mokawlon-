@@ -86,7 +86,6 @@ import { registerPropertyRoutes } from './property-routes.ts';
 import { registerAdRoutes } from './ad-routes.ts';
 import { registerRequestRoutes } from './request-routes.ts';
 import { registerQuoteReadRoutes } from './quote-read-routes.ts';
-import { registerPlanRoutes } from './plan-routes.ts';
 import { registerReviewRoutes } from './review-routes.ts';
 import { registerChatRoutes } from './chat-routes.ts';
 import { registerDealRoutes } from './deal-routes.ts';
@@ -483,7 +482,6 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   registerAdRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerRequestRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerQuoteReadRoutes(app, { auth: deps.auth, tx: deps.tx });
-  registerPlanRoutes(app, { auth: deps.auth, tx: deps.tx, store: deps.store });
   registerReviewRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerChatRoutes(app, { auth: deps.auth, tx: deps.tx, store: deps.store });
   registerDealRoutes(app, { auth: deps.auth, tx: deps.tx });

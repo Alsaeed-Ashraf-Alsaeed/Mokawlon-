@@ -646,7 +646,7 @@ export async function deleteMe(tx: Tx, codeHash: Buffer): Promise<DeleteOutcome>
 // U1, U2 — uploading a file
 // ---------------------------------------------------------------------------------------
 
-export type UploadKind = 'public_image' | 'verification_doc' | 'stage_evidence' | 'chat_image';
+export type UploadKind = 'public_image' | 'verification_doc' | 'chat_image';
 
 /**
  * A photo's two smaller sizes (0295): the app's ladder (`image_variants.dart`), by the app's own

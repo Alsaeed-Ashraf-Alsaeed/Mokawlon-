@@ -90,7 +90,7 @@ export function registerReviewRoutes(app: FastifyInstance, deps: AuthRouteDeps):
 
   // F4 — the caller reviews the OTHER PARTY of their hire on this project, unnamed: the subject
   // is read from the caller's own party row, so a contractor rates the customer they worked for
-  // without that customer's account id ever reaching them (E-4, the payment schedule's close).
+  // without that customer's account id ever reaching them (E-4).
   // Nothing on the wire names anybody: the answer is the review's id, and every refusal is F1's.
   app.post('/api/v1/requests/:id/reviews', {
     schema: {

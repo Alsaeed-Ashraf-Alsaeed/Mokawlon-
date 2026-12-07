@@ -338,7 +338,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
   });
 
   // A message's photograph, to a party of an open thread, as a short-lived signed address on the
-  // store: a private object is never at a public address (E5's photo route, the same answers). A
+  // store: a private object is never at a public address. A
   // store that cannot sign a GET is 503 `not_configured`, never a guess. A migrated picture is
   // never at this address (404): the reads answer the address the loader kept (REVIEW-CP).
   app.get('/api/v1/chats/:id/messages/:messageId/photo', {
