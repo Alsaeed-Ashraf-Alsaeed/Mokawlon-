@@ -206,6 +206,8 @@ Map<String, dynamic> listingJsonFromApi(Map<String, dynamic> a, PlaceNames names
     'deliveryAvailable': a['deliveryAvailable'] == true,
     'images': images,
     'specs': a['specs'] is Map ? Map<String, dynamic>.from(a['specs'] as Map) : <String, dynamic>{},
+    // A card's operator answer (goods B3c: CARD_COLUMNS' `rent_operator`): a card has no specs, and its «مع مشغّل» comes from here.
+    'operatorAnswer': a['rentOperator'] ?? '',
     'date': a['postedAt'] ?? '',
     'expiresAt': '',
     'status': 'approved',

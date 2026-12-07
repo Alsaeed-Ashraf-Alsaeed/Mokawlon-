@@ -158,7 +158,7 @@ Map<String, dynamic> _mineItem(String id, String offerType, String offerGroup, n
       'postedAt': '2026-11-01T10:00:00.000Z', 'expiresAt': '2099-01-01T00:00:00.000Z', 'takenDown': false,
       // Goods B3a: the board's card keys, as the API sends a good that states none of them.
       'description': '', 'condition': null, 'brand': null, 'model': null, 'quantity': null, 'minOrder': null, 'priceNegotiable': false,
-      'vatIncluded': false, 'cityId': null, 'regionId': null, 'districtId': null, 'districtRaw': null, 'deliveryScope': null, 'deliveryAvailable': false,
+      'vatIncluded': false, 'cityId': null, 'regionId': null, 'districtId': null, 'districtRaw': null, 'deliveryScope': null, 'deliveryAvailable': false, 'rentOperator': null,
     };
 
 void main() {
@@ -204,12 +204,12 @@ void main() {
     });
   });
 
-  test("THE SELLER'S CARD ON THE WIRE has the keys the API sends: the same thirty-six as the API's own test writes out (listing-write.db.test.ts; goods B3a added the board's card)", () {
+  test("THE SELLER'S CARD ON THE WIRE has the keys the API sends: the same thirty-seven as the API's own test writes out (listing-write.db.test.ts; goods B3a added the board's card, B3c its operator answer)", () {
     expect(_mineItem('x', 'sale', 'sale', 1).keys.toList()..sort(), <String>[
       'brand', 'categoryKey', 'cityId', 'condition', 'coverImage', 'dealStatus', 'deliveryAvailable', 'deliveryScope', 'description', 'districtId',
       'districtRaw', 'expiresAt', 'id', 'isActive', 'minOrder', 'model', 'offerGroup', 'offerType', 'ownerVisible', 'photos', 'postedAt',
-      'price', 'priceNegotiable', 'priceText', 'priceUnit', 'quantity', 'regionId', 'reviewNote', 'slug', 'status', 'takenDown', 'title',
-      'unitKey', 'unitRaw', 'vatIncluded', 'views',
+      'price', 'priceNegotiable', 'priceText', 'priceUnit', 'quantity', 'regionId', 'rentOperator', 'reviewNote', 'slug', 'status', 'takenDown',
+      'title', 'unitKey', 'unitRaw', 'vatIncluded', 'views',
     ]);
   });
 

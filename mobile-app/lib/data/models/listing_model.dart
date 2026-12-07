@@ -311,6 +311,7 @@ class Listing {
     this.ownerRatings,
     required this.contactPhone,
     this.isCard = false,
+    this.operatorAnswer = '',
     required this.title,
     required this.description,
     required this.category,
@@ -368,6 +369,11 @@ class Listing {
   /// O-2). Set only by the API's board reader, never read from a document (the
   /// reader's argument to [Listing.fromJson]), never written.
   final bool isCard;
+
+  /// A CARD's operator answer as stored (goods B3c: the board's `rentOperator`): a hire's «التأجير مع مشغّل», a wish to rent's «نطاق
+  /// الطلب». A card carries no [specs], so [operatorWord] reads this where the specs say nothing. '' on a whole good and in a write: it is
+  /// never sent (not in [toJson]).
+  final String operatorAnswer;
 
 
   final String title;
@@ -578,12 +584,14 @@ class Listing {
   String get operatorWord {
     switch (mode) {
       case ListingMode.rent:
-        final String answer = '${specs['withOperator'] ?? ''}'.trim();
+        final String asked = '${specs['withOperator'] ?? ''}'.trim();
+        final String answer = asked.isNotEmpty ? asked : operatorAnswer.trim();
         if (answer == 'مع مشغل') return 'مع مشغّل';
         if (answer.isEmpty && offerType == ListingOfferType.withOperator) return 'مع مشغّل';
         return '';
       case ListingMode.wantedRent:
-        final String scope = '${specs['requestScope'] ?? ''}';
+        final String asked = '${specs['requestScope'] ?? ''}';
+        final String scope = asked.trim().isNotEmpty ? asked : operatorAnswer;
         if (scope.contains('بدون مشغل')) return 'بدون مشغّل';
         if (scope.contains('مع مشغل')) return 'مع مشغّل';
         return '';
@@ -697,6 +705,7 @@ class Listing {
     }
     return Listing(
       isCard: isCard,
+      operatorAnswer: asString(e['operatorAnswer']),
       id: id,
       ownerPhone: asString(e['ownerPhone']),
       ownerName: asString(e['ownerName']),

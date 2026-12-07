@@ -96,6 +96,11 @@ export interface ListingCard {
   dealStatus: string | null;
   coverImage: string | null;
   postedAt: string;
+  /** The operator answer as stored (goods B3c): a hire's `withOperator`, a wish to rent's `requestScope`; null for a sale, a wish to buy,
+   *  or none given. The app says it as «مع مشغّل» / «بدون مشغّل» (`Listing.operatorWord`), the words in one place. OPTIONAL in the type
+   *  only: `card()` always sets it (card-operator.db.test.ts holds the wire), and the paused site builds cards of its own by hand
+   *  (queueTile.ts, listingDetail.ts), which a required key would break while nobody may edit them (CATCH-UP, goods B3c). */
+  rentOperator?: string | null;
 }
 
 /**
@@ -207,6 +212,10 @@ export const CARD_COLUMNS = `l.id, l.slug, l.title, l.description, l.category_ke
             l.price_text, l.price_unit, l.price_negotiable, l.vat_included,
             l.city_id, l.region_id, l.district_id, l.district_raw,
             l.delivery_scope, l.delivery_available, l.deal_status, l.posted_at,
+            -- The operator answer as stored (goods B3c), for the card's «مع مشغّل» / «بدون مشغّل»: a hire's «التأجير مع مشغّل», a wish
+            -- to rent's «نطاق الطلب»; NULL for a sale and a wish to buy. A column of the row already read: no subquery, no index.
+            CASE WHEN l.offer_group = 'rent' THEN l.specs->>'withOperator'
+                 WHEN l.offer_type = 'wantedRent' THEN l.specs->>'requestScope' END AS rent_operator,
             -- LATERAL, not a JOIN: a listing has many photos and a join would
             -- return the row once per photo, so a page would carry duplicates
             -- and the keyset would step over rows it had already shown.
@@ -250,6 +259,7 @@ export function card(r: Record<string, unknown>): ListingCard {
     dealStatus: str(r.deal_status),
     coverImage: str(r.cover_image),
     postedAt: iso(r.posted_at),
+    rentOperator: str(r.rent_operator),
   };
 }
 
@@ -557,6 +567,7 @@ export const LISTING_CARD_SCHEMA = {
       dealStatus: { type: ['string', 'null'] },
       coverImage: { type: ['string', 'null'] },
       postedAt: { type: 'string' },
+      rentOperator: { type: ['string', 'null'] },
     },
   required: ['id', 'title', 'postedAt'],
 } as const;
