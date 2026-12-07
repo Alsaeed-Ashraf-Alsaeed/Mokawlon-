@@ -26,6 +26,10 @@
 //   * view_digest_sweep        — each person whose property, listing, announcement or project others
 //                                viewed the day before is told once, between 09:00 and 21:00 Riyadh, how
 //                                many viewed it (owner, 16 Nov 2026: «tell everyone about evevrything»; 0473).
+//   * the seven privacy sweeps — sign-in records are kept ninety days past their end (owner, 7 Dec 2026, the policy's «٩٠ يومًا»; 0540, 0541):
+//                                `otp_requests_prune`, `signup_tickets_prune` and `rate_limits_prune` DELETE the rows; `session_traces_clear`,
+//                                `moderator_elevation_ips_clear`, `nafath_transaction_ips_clear` and `complaint_intake_ips_clear` keep the row and clear
+//                                its address (a session's user agent with it). They notify nobody: a record leaving is not news to anyone.
 //   * complaints_undecided_alert — an open complaint no unlinked moderator may decide is raised,
 //                                once a day per case (0165); and
 //     owner_alerts_sweep       — that, a complaint decided by a linked moderator because nobody
@@ -96,6 +100,16 @@ export const SWEEPS: readonly Sweep[] = [
   { name: 'uploads_let_go', sql: 'SELECT uploads_let_go(200) AS n' },
   // Yesterday's views, told once per person between 09:00 and 21:00 Riyadh (0473); outside those hours it answers 0 at once.
   { name: 'view_digest_sweep', sql: 'SELECT view_digest_sweep(200) AS n' },
+  // The privacy sweeps (0540, 0541): what a sign-in leaves behind is deleted, or loses its address, ninety days after it ended. After everything that
+  // notifies, so the first round on a database with years of history (up to 500,000 rows a round, 500 a statement) never holds a notice back; before the
+  // alerts, which the test below pins last. Each answers 0 at once when nothing is due: one probe of an index built for it.
+  { name: 'otp_requests_prune', sql: 'SELECT otp_requests_prune(500) AS n' },
+  { name: 'signup_tickets_prune', sql: 'SELECT signup_tickets_prune(500) AS n' },
+  { name: 'rate_limits_prune', sql: 'SELECT rate_limits_prune(500) AS n' },
+  { name: 'session_traces_clear', sql: 'SELECT session_traces_clear(500) AS n' },
+  { name: 'moderator_elevation_ips_clear', sql: 'SELECT moderator_elevation_ips_clear(500) AS n' },
+  { name: 'nafath_transaction_ips_clear', sql: 'SELECT nafath_transaction_ips_clear(500) AS n' },
+  { name: 'complaint_intake_ips_clear', sql: 'SELECT complaint_intake_ips_clear(500) AS n' },
   // Last, because it reads every open complaint and must not hold up the sweeps above; and the owner's
   // alerts right after it, so a case it raises reaches the owner in the same round (0431).
   { name: 'complaints_undecided_alert', sql: 'SELECT complaints_undecided_alert() AS n' },

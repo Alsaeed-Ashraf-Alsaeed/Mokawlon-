@@ -67,6 +67,9 @@ describe('the worker loop', () => {
       ended_runs_tell_owners: [4, 0], rating_reminders_sweep: [6, 0], suspension_end_sweep: [0], session_expire_due: [0], nafath_mfa_expire_sweep: [1, 0], uploads_let_go: [2, 0],
       view_digest_sweep: [200, 7, 0], complaints_undecided_alert: [1, 0], reports_undecided_alert: [2, 0], verifications_undecided_alert: [4, 0], owner_alerts_sweep: [3, 0],
       conversation_opened_sweep: [200, 9, 0],
+      // The privacy sweeps (0540, 0541): each runs until it answers 0, and each is its own sweep, so one failing stops no other.
+      otp_requests_prune: [500, 4, 0], signup_tickets_prune: [0], rate_limits_prune: [500, 500, 1, 0], session_traces_clear: [500, 2, 0],
+      moderator_elevation_ips_clear: [0], nafath_transaction_ips_clear: [1, 0], complaint_intake_ips_clear: [3, 0],
     };
     const calls: string[] = [];
     const db = {
@@ -85,6 +88,8 @@ describe('the worker loop', () => {
       ended_runs_tell_owners: 4, rating_reminders_sweep: 6, suspension_end_sweep: 0, session_expire_due: 0, nafath_mfa_expire_sweep: 1, uploads_let_go: 2,
       view_digest_sweep: 207, complaints_undecided_alert: 1, reports_undecided_alert: 2, verifications_undecided_alert: 4, owner_alerts_sweep: 3,
       conversation_opened_sweep: 209,
+      otp_requests_prune: 504, signup_tickets_prune: 0, rate_limits_prune: 1001, session_traces_clear: 502,
+      moderator_elevation_ips_clear: 0, nafath_transaction_ips_clear: 1, complaint_intake_ips_clear: 3,
     });
     assert.equal(calls.filter((c) => c === 'property_licence_sweep').length, 3);
     assert.equal(calls.filter((c) => c === 'conversation_opened_sweep').length, 3, 'the opened-chat sweep did not run to 0');
@@ -92,6 +97,19 @@ describe('the worker loop', () => {
     assert.equal(heard.length, 1);
     assert.match(heard[0], /retire_expired_ads failed \(57014\)/);
     assert.ok(!heard[0].includes('966500000000'));
+  });
+
+  test('the seven privacy sweeps are scheduled, each calling its own function with a batch of 500 (0540, 0541)', () => {
+    const NAMES = ['otp_requests_prune', 'signup_tickets_prune', 'rate_limits_prune', 'session_traces_clear',
+      'moderator_elevation_ips_clear', 'nafath_transaction_ips_clear', 'complaint_intake_ips_clear'];
+    for (const name of NAMES) {
+      const sweep = SWEEPS.find((s) => s.name === name);
+      assert.ok(sweep, `${name} is not scheduled: a sweep nothing calls never runs`);
+      // The function it calls is the sweep's own name, with a batch of 500: the database clamps to 500 whatever is asked, so a bigger number here would only be a lie.
+      assert.equal(sweep.sql, `SELECT ${name}(500) AS n`);
+    }
+    assert.equal(new Set(SWEEPS.map((s) => s.name)).size, SWEEPS.length, 'a sweep is named twice');
+    assert.equal(new Set(SWEEPS.map((s) => s.sql)).size, SWEEPS.length, 'two sweeps run one statement');
   });
 
   test('the owner\'s alerts run last, right after the sweep that raises one of them, so a stuck case is told in the same round (0431)', () => {

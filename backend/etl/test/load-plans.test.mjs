@@ -291,7 +291,9 @@ const BODIES = {
   trg_needs_nafath: '1831e83ad63eed4bcaccff37c01b40cb',
   complaint_counter_guard: 'dd35b7c853fce3321d48802a5d90a629',
   complaint_evidence_change_guard: 'b29bbac9db432e2745c0cf7abff8f32a',
-  complaints_guard: 'ef5951cb98e7e22151667d55311aed22',
+  // 0541: re-pinned after re-reading REFUSES against it. The body gained one exemption, inside its refusal of an edit of a frozen column: an address (`intake_ip`) may be CLEARED to NULL by the
+  // worker or the owner once the complaint is ninety days old. It still writes nothing, still opens with the load's bypass, and still refuses an update or a delete it judges wrong; an insert is neither.
+  complaints_guard: '55efef725f3e7f9660a9049868aac6cc',
   deny_change: '00fd4cf2cb266eef069870b212416f03',
   touch_updated_at: 'f234abd95efe1212814d1dec2d25c4ce',
   trg_advert_chats_follow: 'fabe10fffcd697eeaea953461c3605db', // 0447: the chats that close with their advert, at COMMIT
