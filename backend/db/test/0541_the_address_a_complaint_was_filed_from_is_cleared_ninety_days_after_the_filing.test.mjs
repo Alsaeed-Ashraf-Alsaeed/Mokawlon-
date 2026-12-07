@@ -99,6 +99,19 @@ describe('the sweep: ninety days after the filing the address goes, the complain
     assert.equal(await sweep(100000), 0);
   });
 
+  test('it skips a complaint somebody else holds instead of waiting for it', async () => {
+    for (let i = 0; i < 3; i++) await file({ registered: PAST });
+    const holder = await connect(OWNER_URL);
+    try {
+      await holder.query('BEGIN');
+      assert.equal((await holder.query("SELECT 1 FROM complaints WHERE intake_ip IS NOT NULL AND registered_at < now() - interval '90 days' FOR UPDATE")).rowCount, 3, 'the holder did not lock the three due rows');
+      await worker.query("SET lock_timeout = '1500ms'");
+      try { assert.equal(await sweep(), 0, 'a sweep handled a complaint another transaction held'); } finally { await worker.query('RESET lock_timeout'); }
+      await holder.query('COMMIT');
+      assert.equal(await sweep(), 3, 'the rows were not left for the next round');
+    } finally { await holder.query('ROLLBACK').catch(() => {}); await holder.end(); }
+  });
+
   test('it refuses no batch size and a batch of nothing, and it is the worker\'s alone: not the application, not analytics, not PUBLIC', async () => {
     for (const bad of ['NULL', '0', '-3']) await assert.rejects(() => worker.query(`SELECT complaint_intake_ips_clear(${bad})`), (e) => e.code === '22023', bad);
     const { rows: [p] } = await db.query(

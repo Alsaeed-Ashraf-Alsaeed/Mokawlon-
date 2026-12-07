@@ -73,10 +73,10 @@ async function ticket(expires, { spent = false } = {}) {
 }
 const ticketRow = async (t) => (await db.query('SELECT * FROM signup_tickets WHERE token_hash = $1', [t])).rows[0];
 /** A meter row last counted at `updated` (a SQL expression); its key is an address, as the per-address scopes' are. */
-async function meter(updated, { key = `${TAG}-${++n}`, scope = 'privret_probe', blocked = null } = {}) {
+async function meter(updated, { key = `${TAG}-${++n}`, scope = 'privret_probe', blocked = null, windowStart = null } = {}) {
   await db.query(
     `INSERT INTO rate_limits (scope, key, window_start, window_count, day_stamp, day_count, blocked_until, updated_at)
-     VALUES ($1, $2, ${updated}, 3, ((${updated}) AT TIME ZONE 'Asia/Riyadh')::date, 3, ${blocked ?? 'NULL'}, ${updated})`, [scope, key]);
+     VALUES ($1, $2, ${windowStart ?? updated}, 3, ((${updated}) AT TIME ZONE 'Asia/Riyadh')::date, 3, ${blocked ?? 'NULL'}, ${updated})`, [scope, key]);
   return { scope, key };
 }
 const meterRow = async ({ scope, key }) => (await db.query('SELECT * FROM rate_limits WHERE scope = $1 AND key = $2', [scope, key])).rows[0];
@@ -168,11 +168,13 @@ describe('deleted ninety days after their end: the code, the ticket, the counter
     const oldBlockedOver = await meter(PAST, { blocked: "now() - interval '1 day'" });
     const oldBlockedStill = await meter(PAST, { blocked: "now() + interval '1 day'" });
     const young = await meter(INSIDE);
-    const keptBefore = [await meterRow(oldBlockedStill), await meterRow(young)];
+    // A day-only meter never moves its window_start (0020), so a counter used yesterday can carry a window_start a year old: its age is its LAST COUNT.
+    const youngByUpdate = await meter(INSIDE, { windowStart: "now() - interval '200 days'" });
+    const keptBefore = [await meterRow(oldBlockedStill), await meterRow(young), await meterRow(youngByUpdate)];
     assert.equal(await sweep('rate_limits_prune'), 2, 'the sweep did not handle exactly the old counter and the old one whose block is over');
     assert.equal(await meterRow(old), undefined, 'an address counter ninety days old was kept');
     assert.equal(await meterRow(oldBlockedOver), undefined);
-    assert.deepEqual([await meterRow(oldBlockedStill), await meterRow(young)], keptBefore, 'a row still blocked, or inside its ninety days, was touched');
+    assert.deepEqual([await meterRow(oldBlockedStill), await meterRow(young), await meterRow(youngByUpdate)], keptBefore, 'a row still blocked, or counted inside its ninety days, was touched');
     assert.equal(await sweep('rate_limits_prune'), 0);
   });
 
@@ -271,18 +273,19 @@ describe('cleared ninety days after the process ended: the row stays, its addres
     const expiredYoung = await handshake(a, { created: "now() - interval '100 days'", expires: INSIDE });
     // claimed a minute past the ninety days, its own expiry still 89 days gone: the CLAIM is the end.
     const claimedOld = await handshake(a, { created: "now() - interval '100 days'", expires: "now() - interval '89 days'", consumed: PAST });
-    // claimed late, after it expired inside the ninety days: the EXPIRY is the end, and it is young.
-    const claimedLate = await handshake(a, { created: "now() - interval '100 days'", expires: INSIDE, consumed: "now() - interval '1 day'" });
+    // claimed late, a day ago, after its expiry: the EXPIRY is the end when it is the earlier. Expired a minute past the ninety days, so it is OLD; expired a minute inside them, so it is young.
+    const claimedLateOld = await handshake(a, { created: "now() - interval '100 days'", expires: PAST, consumed: "now() - interval '1 day'" });
+    const claimedLateYoung = await handshake(a, { created: "now() - interval '100 days'", expires: INSIDE, consumed: "now() - interval '1 day'" });
     const open = await handshake(a, { created: 'now()', expires: "now() + interval '3 minutes'" });
     const noAddress = await handshake(a, { created: "now() - interval '100 days'", expires: PAST, ip: null });
-    const ids = [expiredOld, expiredYoung, claimedOld, claimedLate, open, noAddress];
+    const ids = [expiredOld, expiredYoung, claimedOld, claimedLateOld, claimedLateYoung, open, noAddress];
     const before = await handshakeRows(ids);
-    assert.equal(before.filter((r) => r.ip).length, 5);
-    assert.equal(await sweep('nafath_transaction_ips_clear'), 2, 'the sweep did not clear exactly the two ended handshakes that held an address');
+    assert.equal(before.filter((r) => r.ip).length, 6);
+    assert.equal(await sweep('nafath_transaction_ips_clear'), 3, 'the sweep did not clear exactly the three ended handshakes that held an address');
     const after = await handshakeRows(ids);
     assert.deepEqual(after.map(({ ip, ...r }) => r), before.map(({ ip, ...r }) => r), 'a handshake row changed in something other than its address');
     assert.deepEqual(ipsOf(after), {
-      [expiredOld]: null, [expiredYoung]: ipsOf(before)[expiredYoung], [claimedOld]: null, [claimedLate]: ipsOf(before)[claimedLate], [open]: ipsOf(before)[open], [noAddress]: null,
+      [expiredOld]: null, [expiredYoung]: ipsOf(before)[expiredYoung], [claimedOld]: null, [claimedLateOld]: null, [claimedLateYoung]: ipsOf(before)[claimedLateYoung], [open]: ipsOf(before)[open], [noAddress]: null,
     });
     assert.equal(await sweep('nafath_transaction_ips_clear'), 0);
     assert.deepEqual(await handshakeRows(ids), after);
@@ -310,12 +313,40 @@ describe('bounded, the worker\'s alone, and served by an index', () => {
     });
   }
 
-  test('a batch beyond the ceiling is clamped to 500 whatever the caller asks', async () => {
-    await PLANT.rate_limits_prune(510);
-    assert.equal(await sweep('rate_limits_prune', 100000), 500, 'a caller asking for a hundred thousand handled more (or fewer) than the 500 ceiling');
-    assert.equal(await sweep('rate_limits_prune', 100000), 10);
-    assert.equal(await sweep('rate_limits_prune', 100000), 0);
-  });
+  for (const fn of SIX) {
+    test(`${fn}: a batch beyond the ceiling is clamped to 500 whatever the caller asks`, async () => {
+      await PLANT[fn](510);
+      assert.equal(await sweep(fn, 100000), 500, 'a caller asking for a hundred thousand handled more (or fewer) than the 500 ceiling');
+      assert.equal(await sweep(fn, 100000), 10);
+      assert.equal(await sweep(fn, 100000), 0);
+    });
+  }
+
+  // «A refresh or a login is never made to wait»: a due row another transaction holds is SKIPPED, left for the next round, and the sweep goes on with the rest.
+  const DUE = {
+    otp_requests_prune: "SELECT 1 FROM otp_requests WHERE expires_at < now() - interval '90 days' FOR UPDATE",
+    signup_tickets_prune: "SELECT 1 FROM signup_tickets WHERE expires_at < now() - interval '90 days' FOR UPDATE",
+    rate_limits_prune: "SELECT 1 FROM rate_limits WHERE updated_at < now() - interval '90 days' AND (blocked_until IS NULL OR blocked_until <= now()) FOR UPDATE",
+    session_traces_clear: "SELECT 1 FROM sessions WHERE LEAST(expires_at, COALESCE(revoked_at, expires_at)) < now() - interval '90 days' AND (ip IS NOT NULL OR user_agent IS NOT NULL) FOR UPDATE",
+    moderator_elevation_ips_clear: "SELECT 1 FROM moderator_elevations WHERE LEAST(expires_at, COALESCE(revoked_at, expires_at)) < now() - interval '90 days' AND ip IS NOT NULL FOR UPDATE",
+    nafath_transaction_ips_clear: "SELECT 1 FROM nafath_transactions WHERE LEAST(expires_at, COALESCE(consumed_at, expires_at)) < now() - interval '90 days' AND ip IS NOT NULL FOR UPDATE",
+  };
+  for (const fn of SIX) {
+    test(`${fn} skips a row somebody else holds instead of waiting for it`, async () => {
+      await PLANT[fn](3);
+      const holder = await connect(OWNER_URL);
+      try {
+        await holder.query('BEGIN');
+        assert.equal((await holder.query(DUE[fn])).rowCount, 3, 'the holder did not lock the three due rows');
+        await worker.query("SET lock_timeout = '1500ms'");
+        try {
+          assert.equal(await sweep(fn), 0, 'a sweep handled a row another transaction held');
+        } finally { await worker.query('RESET lock_timeout'); }
+        await holder.query('COMMIT');
+        assert.equal(await sweep(fn), 3, 'the rows were not left for the next round');
+      } finally { await holder.query('ROLLBACK').catch(() => {}); await holder.end(); }
+    });
+  }
 
   test('every sweep refuses no batch size and a batch of nothing, before it writes', async () => {
     for (const fn of SIX) {

@@ -298,11 +298,20 @@ describe('0527 a complaint door reads the clock after it holds its case', { time
       });
     }
 
-    test('the functions that UPDATE the register are these three and complaint_appeal, which is left alone on purpose', async () => {
+    // 0541: the worker's sweep that clears the address a complaint was filed from ninety days after the filing. It is not a door: it answers to no caller, it never WAITS for a case
+    // (FOR NO KEY UPDATE SKIP LOCKED, so a case another transaction holds is left for the next round), and it stamps no time of its own, so there is no clock to read after a lock.
+    const SWEEPS = ['complaint_intake_ips_clear'];
+    test('the functions that UPDATE the register are these three and complaint_appeal, which is left alone on purpose, and the worker\'s sweep that never waits for a case', async () => {
       const { rows } = await db.query(
         `SELECT proname FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prokind = 'f' AND prosrc ~* 'update\\s+(public\\.)?complaints\\M' ORDER BY 1`);
-      assert.deepEqual(rows.map((r) => r.proname), [...NAMES, LEFT_ALONE].sort(),
+      assert.deepEqual(rows.map((r) => r.proname), [...NAMES, LEFT_ALONE, ...SWEEPS].sort(),
         'a new function writes the register: it reads its clock after the case is locked too, and joins this list, or is named as left alone with the reason');
+      for (const name of SWEEPS) {
+        const { rows: [{ prosrc }] } = await db.query('SELECT prosrc FROM pg_proc WHERE proname = $1', [name]);
+        const src = prosrc.replace(/--[^\n]*/g, '');
+        assert.match(src, /FOR NO KEY UPDATE SKIP LOCKED/, `${name} writes the register and can wait for a case another transaction holds`);
+        assert.doesNotMatch(src, /clock_timestamp\(\)|\bv_now\b|sla_paused|status\s*=/, `${name} stamps a time or a state of its own: it is a door now, and reads its clock after the case is locked`);
+      }
       // The function that names the pause is one of them, or the pure arithmetic that is handed a time to measure against.
       const { rows: named } = await db.query(
         `SELECT DISTINCT proname FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prosrc ~* 'sla_paused' ORDER BY 1`);
