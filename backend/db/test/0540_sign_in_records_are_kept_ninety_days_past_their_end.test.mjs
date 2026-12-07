@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 //
 // The owner, 7 Dec 2026; the published policy's retention sentence (mobile-app/lib/data/privacy_policy.dart), whose ninety days test/retention_policy_is_the_function.test.mjs ties to `identity_record_retention()`:
-// «نحذف سجلات طلبات رمز الدخول وطلبات التسجيل بعد ٩٠ يومًا من انتهاء صلاحيتها، ونمسح عنوان IP ونوع الجهاز المحفوظين مع كل جلسة دخول، وعنوان IP المحفوظ مع كل عملية تحقق عبر النفاذ الوطني، بعد ٩٠ يومًا من انتهائهما، ونمسح عنوان IP المحفوظ مع الشكوى بعد ٩٠ يومًا من تقديمها، ونحذف عدّادات الحدّ من تكرار الطلبات بعد ٩٠ يومًا من آخر استخدام لها.»
+// «نحذف سجلات طلبات رمز الدخول وطلبات التسجيل بعد ٩٠ يومًا من انتهاء صلاحيتها، ونمسح عنوان IP ونوع الجهاز المحفوظين مع كل جلسة دخول، وعنوان IP المحفوظ مع كل عملية تحقق عبر النفاذ الوطني، بعد ٩٠ يومًا من انتهائهما، ونمسح عنوان IP المحفوظ مع الشكوى بعد ٩٠ يومًا من تقديمها، ونحذف عدّادات الحدّ من تكرار الطلبات بعد ٩٠ يومًا من آخر استخدام لها، وسجل المشاهدات بعد ٩٠ يومًا من يوم المشاهدة.»
 // What this file holds, per table, with rows planted ONE MINUTE either side of the ninety days (the sweep runs milliseconds after the planting, so a minute is wide
 // enough to be stable and narrow enough that a retention of 89 or 91 days is a different answer):
 //   * otp_requests, signup_tickets, rate_limits: the row older than ninety days past its end is DELETED; a younger one, and a live one, is untouched;

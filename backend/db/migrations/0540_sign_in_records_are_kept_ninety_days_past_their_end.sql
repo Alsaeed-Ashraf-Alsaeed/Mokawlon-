@@ -4,7 +4,7 @@
 -- المؤلف: السيد بدير
 --
 -- THE OWNER, 7 Dec 2026, first-hand: sign-in records were kept for ever, and the period is NINETY DAYS. The published privacy policy says it in one sentence (its retention paragraph, mobile-app/lib/data/privacy_policy.dart):
--- «نحذف سجلات طلبات رمز الدخول وطلبات التسجيل بعد ٩٠ يومًا من انتهاء صلاحيتها، ونمسح عنوان IP ونوع الجهاز المحفوظين مع كل جلسة دخول، وعنوان IP المحفوظ مع كل عملية تحقق عبر النفاذ الوطني، بعد ٩٠ يومًا من انتهائهما، ونمسح عنوان IP المحفوظ مع الشكوى بعد ٩٠ يومًا من تقديمها، ونحذف عدّادات الحدّ من تكرار الطلبات بعد ٩٠ يومًا من آخر استخدام لها.»
+-- «نحذف سجلات طلبات رمز الدخول وطلبات التسجيل بعد ٩٠ يومًا من انتهاء صلاحيتها، ونمسح عنوان IP ونوع الجهاز المحفوظين مع كل جلسة دخول، وعنوان IP المحفوظ مع كل عملية تحقق عبر النفاذ الوطني، بعد ٩٠ يومًا من انتهائهما، ونمسح عنوان IP المحفوظ مع الشكوى بعد ٩٠ يومًا من تقديمها، ونحذف عدّادات الحدّ من تكرار الطلبات بعد ٩٠ يومًا من آخر استخدام لها، وسجل المشاهدات بعد ٩٠ يومًا من يوم المشاهدة.»
 -- This migration, and the worker entries that call it, are what make each clause of that sentence true except the complaint's, which is 0541's: the requests and the tickets are deleted, the address and the user agent of a session and the address of a Nafath handshake are cleared, and the counters are deleted.
 --
 -- WHAT WAS KEPT, AND WHERE. Nothing in this schema deleted a row of `otp_requests` (0020's own comment on `otp_bind_account` says so), `signup_tickets`

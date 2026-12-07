@@ -22,5 +22,5 @@
 -- webapp/src/lib/generated/legal.ts, which the website's drift test holds to the app's text (the owner's yes
 -- of 7 Dec 2026 to updating that copy while the site is paused).
 UPDATE app_config
-   SET value = jsonb_set(jsonb_set(value, '{terms}', '"terms-7c7085a518b4"'), '{privacy}', '"privacy-0935f4c46f28"')
+   SET value = jsonb_set(jsonb_set(value, '{terms}', '"terms-6bf1d1220b25"'), '{privacy}', '"privacy-f79c4d4cf2c8"')
  WHERE key = 'legal';

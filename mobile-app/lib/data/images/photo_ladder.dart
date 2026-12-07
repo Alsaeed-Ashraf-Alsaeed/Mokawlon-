@@ -270,8 +270,8 @@ class PlatformPhotoCompressor implements PhotoCompressor {
 
 /// A picked image re-encoded as JPEG with everything the camera wrote into it
 /// dropped (`keepExif: false` — the GPS coordinates included), turned upright
-/// first (the plugin applies the orientation the metadata carried), and bounded
-/// at 2000 pixels on its long edge as the picker already bounds it. `null` when
+/// first (the plugin applies the orientation the metadata carried), and scaled down
+/// only when both sides exceed 2000 pixels (the picker already bounds the width at 2000). `null` when
 /// the platform could not re-encode it: the caller refuses the file then,
 /// because the original still carries the coordinates.
 ///
