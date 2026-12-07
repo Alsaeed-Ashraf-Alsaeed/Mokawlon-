@@ -11,6 +11,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/listings_owner.dart';
 import 'package:real_state/data/api/listings_writes.dart';
 import 'package:real_state/data/api/places_api.dart';
 import 'package:real_state/data/marketplace/listing_form_plan.dart';
@@ -55,20 +56,34 @@ Map<String, dynamic> filledSpecs(ListingTypeSpec spec, ListingOfferType offer) =
 
 /// The API's writes: what was sent, and a refusal when there is one.
 class ApiWrites implements ListingsWrites {
-  ApiWrites({this.refuse});
-  final Object? refuse;
+  /// [refuseOnce]: the first write is refused with [refuse] and every later one is taken (a refusal the form answers, then a save).
+  ApiWrites({Object? refuse, this.refuseOnce = false}) : _refuse = refuse;
+  Object? _refuse;
+  Object? get refuse => _refuse;
+  final bool refuseOnce;
   final List<Listing> published = <Listing>[];
   final List<Listing> updated = <Listing>[];
+  /// Every good handed to a write, a refused one included.
+  final List<Listing> tried = <Listing>[];
+
+  void _maybeRefuse(Listing listing) {
+    tried.add(listing);
+    final Object? r = _refuse;
+    if (r == null) return;
+    if (refuseOnce) _refuse = null;
+    throw r;
+  }
+
   @override
   Future<String> publish(Listing listing) async {
-    if (refuse != null) throw refuse!;
+    _maybeRefuse(listing);
     published.add(listing);
     return 'L${published.length}';
   }
 
   @override
   Future<ListingStatus> updateContent(Listing listing) async {
-    if (refuse != null) throw refuse!;
+    _maybeRefuse(listing);
     updated.add(listing);
     return ListingStatus.pending;
   }
@@ -100,7 +115,10 @@ class GoodsFormSession {
 /// [screen] is the view in logical pixels (800 x 2600 by default, tall, so nothing needs a scroll). A test of what the form scrolls to gives a SHORT one, which
 /// is also the design size, so nothing is scaled and a pixel is a pixel. [openOnStep] opens the form on a later step than the first (a send's problem in a step
 /// already passed cannot be made by tapping). [localized]: the Material words of Arabic are loaded, for a test that opens a Material date picker.
-Future<ApiWrites> openGoodsForm(WidgetTester tester, {Map<String, dynamic>? draft, Listing? existing, Object? refuse, Map<String, Object>? prefs, Size screen = const Size(800, 2600), int openOnStep = 0, bool localized = false}) async {
+///
+/// [refuseOnce]: [refuse] answers the first write only. [owner]: the seller's own reads (the edit's read again after `taken_since`).
+Future<ApiWrites> openGoodsForm(WidgetTester tester, {Map<String, dynamic>? draft, Listing? existing, Object? refuse, bool refuseOnce = false,
+    ListingsOwnerReads? owner, Map<String, Object>? prefs, Size screen = const Size(800, 2600), int openOnStep = 0, bool localized = false}) async {
   tester.view.physicalSize = screen * 2;
   tester.view.devicePixelRatio = 2;
   addTearDown(tester.view.reset);
@@ -110,8 +128,8 @@ Future<ApiWrites> openGoodsForm(WidgetTester tester, {Map<String, dynamic>? draf
     if (draft != null) 'listingDraft|$kSeller': jsonEncode(draft),
     ...?prefs,
   });
-  final ApiWrites api = ApiWrites(refuse: refuse);
-  final ListingsCubit cubit = ListingsCubit(listingsWrites: api);
+  final ApiWrites api = ApiWrites(refuse: refuse, refuseOnce: refuseOnce);
+  final ListingsCubit cubit = ListingsCubit(listingsWrites: api, listingsOwner: owner);
   cubit.bind(kSeller);
   final UsersCubit users = UsersCubit();
   addTearDown(cubit.close);
@@ -363,6 +381,7 @@ Listing savedListing({
   String city = 'الرياض',
   String brand = '',
   String model = '',
+  num? soldQuantity,
 }) {
   return Listing.fromJson(<String, dynamic>{
     'ownerPhone': kSeller, 'ownerName': 'مورد', 'title': 'عرض محفوظ للتعديل', 'description': 'وصف كافٍ للاختبار', 'category': type,
@@ -370,5 +389,6 @@ Listing savedListing({
     'price': price, 'priceUnit': priceUnit == null ? '' : priceUnitToJson(priceUnit), 'priceText': priceText, 'priceNegotiable': priceNegotiable, 'unit': unit,
     'quantity': quantity, 'minOrder': minOrder, 'specs': specs ?? filledSpecs(kListingTypes[type]!, offer),
     'date': '2026-09-01 10:00:00.000000', 'expiresAt': '', 'status': 'approved', 'isActive': true,
+    if (soldQuantity != null) 'soldQuantity': soldQuantity,
   }, id: 'M1', uploadIds: <String?>[for (int i = 0; i < images.length; i++) '01a0c1d2-0000-7000-8000-00000000000${i + 1}']);
 }

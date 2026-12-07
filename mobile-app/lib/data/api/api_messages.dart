@@ -45,6 +45,11 @@ const Map<String, String> kApiMessages = <String, String>{
   'rent_period_required': 'اختر مدة الإيجار',
   'rent_has_no_quantity': 'الإيجار لا يحتاج كمية ولا وحدة',
   'min_order_above_quantity': 'أقل كمية للطلب أكبر من الكمية المتوفرة',
+  // B10 PT1c-d (goods/partial plan §2.6, §2.7): a good sold in parts that deals emptied waits for a new quantity from «تعديل» before
+  // «متاح» or «محجوز» (`409 conflict`, reason `restate_quantity`), and an edit saved after a deal took some is refused rather than
+  // written over it (`409 conflict`, reason `taken_since`, field `quantity`). Conflict reasons, so in BOTH tables, word for word.
+  'restate_quantity': 'بيعت الكمية كلها. لعرض الإعلان من جديد اكتب الكمية المتوفرة الآن من «تعديل»',
+  'taken_since': 'تغيّرت الكمية المتوفرة أثناء تعديلك، راجعها ثم احفظ',
   // Goods E1 (goods DECISIONS R72 (lead), plan §10b, 4 Dec 2026): the words an old listing carried («٥٠٠٠», «من ٥٠٠ إلى ١٠٠٠») describe another price than the one sent, so the
   // server refuses the write by name instead of answering 500 (`409 conflict`, reason `price_text_disagrees`, field `price`). A conflict reason, so
   // in BOTH tables, word for word. The form clears the old words itself when it empties the price, so this build never sends such a pair: the sentence is
@@ -343,6 +348,11 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   'rent_period_required': 'اختر مدة الإيجار',
   'rent_has_no_quantity': 'الإيجار لا يحتاج كمية ولا وحدة',
   'min_order_above_quantity': 'أقل كمية للطلب أكبر من الكمية المتوفرة',
+  // B10 PT1c-d (goods/partial plan §2.6, §2.7): a good sold in parts that deals emptied waits for a new quantity from «تعديل» before
+  // «متاح» or «محجوز» (`409 conflict`, reason `restate_quantity`), and an edit saved after a deal took some is refused rather than
+  // written over it (`409 conflict`, reason `taken_since`, field `quantity`). Conflict reasons, so in BOTH tables, word for word.
+  'restate_quantity': 'بيعت الكمية كلها. لعرض الإعلان من جديد اكتب الكمية المتوفرة الآن من «تعديل»',
+  'taken_since': 'تغيّرت الكمية المتوفرة أثناء تعديلك، راجعها ثم احفظ',
   // Goods E1 (goods DECISIONS R72 (lead), plan §10b, 4 Dec 2026): the words an old listing carried («٥٠٠٠», «من ٥٠٠ إلى ١٠٠٠») describe another price than the one sent, so the
   // server refuses the write by name instead of answering 500 (`409 conflict`, reason `price_text_disagrees`, field `price`). A conflict reason, so
   // in BOTH tables, word for word. The form clears the old words itself when it empties the price, so this build never sends such a pair: the sentence is

@@ -79,6 +79,10 @@ const List<String> _wireCodes = <String>[
   'spec_not_whole',
   // Goods E1 (goods DECISIONS R72 (lead), plan §10b, 4 Dec 2026): the old words of a price that disagree with the price sent, 409 with the reason and `field: 'price'`. A conflict reason: in BOTH tables.
   'price_text_disagrees',
+  // B10 PT1c-d (goods/partial plan §2.6, §2.7): a good a deal emptied waits for a new quantity, and an edit a deal overtook is refused. Conflict
+  // reasons: in BOTH tables (goods_sold_in_parts_owner_test.dart holds the words).
+  'restate_quantity',
+  'taken_since',
   // NOT HERE, by design: `not_a_contractor`, `nothing_uploaded`, `not_what_was_signed` and BG's `no_number` are CONFLICT
   // reasons, and their sentences live in kApiConflictMessages, which apiMessage() reads for a 409.
 ];

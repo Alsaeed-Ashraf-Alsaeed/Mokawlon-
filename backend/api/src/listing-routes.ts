@@ -61,6 +61,9 @@ const MY_LISTING = {
     expiresAt: { type: ['string', 'null'] },
     // TAKEDOWN-RO (0384): a row a report's takedown hid stays in its owner's list, read-only (its detail stays 404).
     takenDown: { type: 'boolean' },
+    // B10 PT1c-d: what deals have taken of a good sold in parts, whether it is sold in parts at all, and whether the last
+    // deal emptied it, so «متاح» waits for a new quantity from «تعديل» (`mustRestate`; the availability door refuses it too).
+    soldQuantity: { type: 'number' }, takesInPart: { type: 'boolean' }, mustRestate: { type: 'boolean' },
   },
   required: ['id', 'slug', 'title', 'status', 'dealStatus', 'isActive', 'photos', 'views', 'postedAt', 'takenDown'],
 } as const;
@@ -89,6 +92,8 @@ const MY_LISTING_DETAIL = {
       items: { type: 'object', properties: { uploadId: { type: ['string', 'null'] }, url: { type: 'string' } }, required: ['uploadId', 'url'] },
     },
     views: { type: 'integer' },
+    // B10 PT1c-d: the edit sends it back, so a save made while a deal took some is refused (`taken_since`) rather than written over it.
+    soldQuantity: { type: 'number' },
   },
   required: ['id', 'slug', 'status', 'dealStatus', 'isActive', 'postedAt', 'title', 'categoryKey', 'offerType', 'specs', 'photos', 'views'],
 } as const;
@@ -309,6 +314,14 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     },
   } as const;
 
+  // THE EDIT'S BODY: the draft, and what deals had taken of the good when the form was read (B10 PT1c-d). A deal that takes some while the
+  // seller edits lowers `quantity` under the form, and the form's save would put the old amount back; with it, that save is refused
+  // (`taken_since`) and nothing is written. Optional, so a client from before it saves as it did. Not on the create: there is nothing sold yet.
+  const EDIT_BODY = {
+    ...DRAFT_BODY,
+    properties: { ...DRAFT_BODY.properties, soldQuantity: { type: 'number', minimum: 0, maximum: 99999999999 } },
+  } as const;
+
   /** Which way the draft named its gallery, so a refusal names the field the client sent. */
   const galleryOf = (body: unknown): string =>
     (body !== null && typeof body === 'object' && 'photos' in body ? 'photos' : 'uploadIds');
@@ -348,6 +361,8 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'duplicate_photo': return fail(reply, 422, 'duplicate_photo', { field: gallery });
       // Named, not left to the default below — which would call a full queue a bad photograph.
       case 'too_many_pending': return fail(reply, 409, 'conflict', { reason: 'too_many_pending' });
+      // An edit only (B10 PT1c-d): a deal took some of the good after the form was read. The box to look at again is the quantity's.
+      case 'taken_since': return fail(reply, 409, 'conflict', { reason: 'taken_since', field: 'quantity' });
       default: return fail(reply, 409, 'conflict', { reason: 'unknown_photo', field: gallery });
     }
   };
@@ -359,7 +374,7 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
         type: 'object', required: ['id'],
         properties: { id: { type: 'string', pattern: UUID_PATTERN } },
       },
-      body: DRAFT_BODY,
+      body: EDIT_BODY,
       response: {
         200: {
           type: 'object',
@@ -401,7 +416,7 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
           properties: { isActive: { type: 'boolean' }, dealStatus: { type: 'string' } },
           required: ['isActive', 'dealStatus'],
         },
-        ...errorResponses, 404: ERROR_WITH_FIELD, 422: ERROR_WITH_FIELD,
+        ...errorResponses, 404: ERROR_WITH_FIELD, 409: ERROR_WITH_FIELD, 422: ERROR_WITH_FIELD,
       },
     },
   }, async (req, reply) => {
@@ -411,7 +426,10 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     const out = await withActor(r.tx, r.actor, (tx) => setAvailability(tx, id, body));
     // Narrowed on `saved`, as G9's route is: a refusal added later cannot fall through into the 200. Switched on over a
     // run that has ended (rev22's N1), an edit sent for review brings it back, a switch cannot.
+    // A good sold in parts that a deal emptied waits for a new quantity from the edit (B10 PT1c-d): a conflict by reason, like the
+    // draft's, because the answer is a sentence and a form to open, not a field to fix here.
     if (out.outcome !== 'saved') {
+      if (out.outcome === 'restate_quantity') return fail(reply, 409, 'conflict', { reason: 'restate_quantity' });
       return out.outcome === 'run_ended' ? fail(reply, 422, 'run_ended') : fail(reply, 404, 'not_found');
     }
     return reply.code(200).send({ isActive: out.isActive, dealStatus: out.dealStatus });

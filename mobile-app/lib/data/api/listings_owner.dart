@@ -85,7 +85,8 @@ class ListingsOwnerApi implements ListingsOwnerReads {
 /// document shape. `listingJsonFromApi` is the public reader and says a row is
 /// approved and active because a public row is; the owner's rows are in every
 /// state, so the four the seller's page decides by are taken from the wire:
-/// status · isActive · reviewNote · dealStatus · expiresAt.
+/// status · isActive · reviewNote · dealStatus · expiresAt; and, for a good sold in parts (B10 PT1c-d),
+/// soldQuantity · takesInPart · mustRestate.
 ///
 /// AND THE OWNER IS THE BEARER (rev, H4h-1 H1): the public reader leaves
 /// `ownerPhone` empty because the API withholds it, and every page decides "is
@@ -104,5 +105,10 @@ Map<String, dynamic> listingJsonFromMine(Map<String, dynamic> a, PlaceNames name
   doc['expiresAt'] = a['expiresAt'] ?? '';
   // TAKEDOWN READ-ONLY (0384): only a true is one; a list from before it names none.
   doc['takenDown'] = a['takenDown'] == true;
+  // B10 PT1c-d: what deals have taken (the edit sends it back), sold in parts, and emptied by the last deal. The public reader
+  // carries none of the three: they are the owner's.
+  if (a['soldQuantity'] is num) doc['soldQuantity'] = a['soldQuantity'];
+  doc['takesInPart'] = a['takesInPart'] == true;
+  doc['mustRestate'] = a['mustRestate'] == true;
   return doc;
 }

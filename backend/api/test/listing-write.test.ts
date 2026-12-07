@@ -32,6 +32,7 @@ function fakeDb(known: {
   const cities = known.cities ?? { 7: 3 };
   const sql: string[] = [];
   const writes: unknown[][] = [];
+  const updates: unknown[][] = [];
   /** The parameters of every question about the seller's words (E1): the raw words, then the price as sent. */
   const asked: unknown[][] = [];
   const db = {
@@ -39,6 +40,7 @@ function fakeDb(known: {
       sql.push(text.trim().split('\n')[0].trim());
       if (/parse_loose_price/.test(text)) { asked.push(values); return { rows: [{ disagrees: known.disagrees ?? false }] }; }
       if (/^(INSERT INTO listings|UPDATE listings)/.test(text.trim())) writes.push(values);
+      if (/^UPDATE listings/.test(text.trim())) updates.push(values);
       if (known.catalogue !== undefined) {
         if (/FROM spec_fields/.test(text)) return { rows: known.catalogue.fields };
         if (/^SELECT key, group_key FROM listing_types/.test(text.trim())) return { rows: known.catalogue.typeGroups };
@@ -74,8 +76,13 @@ function fakeDb(known: {
   };
   return {
     db, sql, asked, wrote: () => sql.some((s) => /^INSERT INTO listings/.test(s)),
-    /** The `specs` the last INSERT or UPDATE of a listing carried (its last parameter, a JSON text), or null when nothing was written. */
-    specsWritten: (): unknown => (writes.length === 0 ? null : JSON.parse(String(writes[writes.length - 1].at(-1)))),
+    /** The `specs` the last INSERT or UPDATE of a listing carried (a JSON text: the INSERT's last parameter, the UPDATE's $25, which the
+     *  amount the form read follows since goods PT1c-d), or null when nothing was written. */
+    specsWritten: (): unknown => {
+      if (writes.length === 0) return null;
+      const last = writes[writes.length - 1];
+      return JSON.parse(String(updates.includes(last) ? last[24] : last.at(-1)));
+    },
   };
 }
 

@@ -177,6 +177,10 @@ class _ListingFormPageState extends State<ListingFormPage> {
 
   // Step 3 — how much, and for how much.
   late final TextEditingController _quantity;
+
+  /// What deals had taken of the good when the form read it (B10 PT1c-d), sent back with the edit: the server refuses the save
+  /// (`taken_since`) when a deal took more since. Read again after that refusal, so the next save carries what is true now.
+  num? _soldQuantity;
   late final TextEditingController _minOrder;
   late final TextEditingController _price;
   String _unit = '';
@@ -350,6 +354,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
       if (_typeKey != null && opened.model.trim().isNotEmpty) _modelHeldFor = _typeKey;
     }
     _images = PickedPhoto.paired(existing?.images, existing?.uploadIds);
+    _soldQuantity = existing?.soldQuantity;
     _wishPhotosHeld = existing != null && _isWanted && _images.isNotEmpty;
     // The STORED offer, not the folded one: a wish its type no longer offers (a cement wishing to rent) is folded to another offer above, and the title still says «تعديل الطلب».
     _openedWanted = existing != null && listingModeOf(existing.offerType).isWanted;
@@ -1035,6 +1040,9 @@ class _ListingFormPageState extends State<ListingFormPage> {
       isActive: true,
       views: existing?.views ?? 0,
       legacySlug: existing?.legacySlug ?? '',
+      // What deals had taken when the form was read (B10 PT1c-d): the save sends it back, and the server refuses it
+      // (`taken_since`) when a deal took more meanwhile, so the form never writes the old amount over the new one.
+      soldQuantity: _soldQuantity,
     );
   }
 
@@ -1109,6 +1117,16 @@ class _ListingFormPageState extends State<ListingFormPage> {
       // A refusal that names a field the form draws is marked on that field, like a problem found here (§8.1.6); one that names none, or one the form does not
       // show for this offer, is the banner alone.
       final String? field = code == 'unknown_district' ? ListingFieldIds.place : _formFieldOf(named);
+      // A DEAL TOOK SOME WHILE THIS FORM WAS OPEN (B10 PT1c-d, `taken_since`): the good is read again, so the quantity box shows what
+      // is there now and the next save carries what deals have taken since. Without it the same save is refused again, every time.
+      if (code == 'taken_since' && _isEditing) {
+        final Listing? fresh = await cubit.mineDetail(widget.existing!.id);
+        if (!mounted) return;
+        if (fresh != null && fresh.soldQuantity != null) {
+          _soldQuantity = fresh.soldQuantity;
+          _quantity.text = fresh.quantity <= 0 ? '' : _plain(fresh.quantity);
+        }
+      }
       if (field != null && _fieldShown(field)) {
         await _showProblems(_stepOf(field), <ListingProblem>[(field: field, message: said)]);
         return;

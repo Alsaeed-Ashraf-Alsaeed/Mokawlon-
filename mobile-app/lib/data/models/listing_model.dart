@@ -348,6 +348,9 @@ class Listing {
     required this.legacySlug,
     this.uploadIds = const <String?>[],
     this.takenDown = false,
+    this.soldQuantity,
+    this.takesInPart = false,
+    this.mustRestate = false,
     this.nafathVerified,
     this.publisherVerified = false,
   });
@@ -430,6 +433,18 @@ class Listing {
   /// TAKEDOWN READ-ONLY: hidden after a report's review and served only to its owner, on their own
   /// list (0384). Read-only there: its detail answers 404 and every write on it is refused.
   final bool takenDown;
+
+  /// What deals have taken of this good so far (B10 PT1c-d): the owner's reads carry it (`soldQuantity` on «عروضي» and on the
+  /// edit's read), and the edit sends it back, so a save made while a deal took some is refused (`taken_since`) rather than written
+  /// over the lower amount. Null when the read did not say (the board, an older server): the edit then sends nothing and is not checked.
+  final num? soldQuantity;
+
+  /// Sold in parts (B10 PT1c-d): a sale good counted in a unit that splits, with more than one. Only the owner's list says it.
+  final bool takesInPart;
+
+  /// A deal took the last of this good sold in parts (B10 PT1c-d): «متاح» and «محجوز» wait until «تعديل» states how much is
+  /// there now and it is approved again; the availability door answers `restate_quantity` until then. Only the owner's list says it.
+  final bool mustRestate;
 
   /// The seller verified through نفاذ (the moderators' queue's `sellerNafathVerified`): read by that queue only, as
   /// [Property.nafathVerified] is for the property queue. The goods page reads the same fact from the seller's profile. NULL when the server did not say
@@ -692,6 +707,9 @@ class Listing {
         'dealStatus': dealStatus.name,
         'isActive': isActive,
         'legacySlug': legacySlug,
+        if (soldQuantity != null) 'soldQuantity': soldQuantity,
+        'takesInPart': takesInPart,
+        'mustRestate': mustRestate,
       };
 
   factory Listing.fromJson(Map<dynamic, dynamic> e,
@@ -756,6 +774,10 @@ class Listing {
       legacySlug: asString(e['legacySlug']),
       uploadIds: uploadIds,
       takenDown: e['takenDown'] == true,
+      // Only a number is one (B10 PT1c-d): a missing or odd value is «not told», and the edit then sends nothing to check against.
+      soldQuantity: e['soldQuantity'] is num ? e['soldQuantity'] as num : null,
+      takesInPart: e['takesInPart'] == true,
+      mustRestate: e['mustRestate'] == true,
       nafathVerified: e['nafathVerified'] is bool ? e['nafathVerified'] as bool : null,
       publisherVerified: e['publisherVerified'] == true,
     );

@@ -132,6 +132,9 @@ Map<String, dynamic> listingDraftToApi(Listing l, PlaceNames names, {bool edit =
     'deliveryScope': l.deliveryScope == ListingDeliveryScope.unstated ? null : l.deliveryScope.name,
     'specs': Map<String, dynamic>.from(l.specs),
     ...gallery,
+    // An edit only, and only when the read said it (B10 PT1c-d): what deals had taken when the form was read. The server
+    // refuses the save (`taken_since`) when a deal took more since; a create has nothing sold, and the route refuses the key there.
+    if (edit && l.soldQuantity != null) 'soldQuantity': l.soldQuantity,
   };
 }
 

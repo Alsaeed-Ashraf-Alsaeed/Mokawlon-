@@ -1091,6 +1091,147 @@ describe('S-G2: a good\'s deal and rating, through the routes a property\'s use'
     } finally { await app.close(); }
   });
 
+  // goods PT1c-d (partial plan §2.6, §2.7; P17, P23). The seller's side of a good taken in parts: «عروضي» says what deals took, that it is taken in
+  // parts, and that the last deal emptied it; «متاح» and «محجوز» wait for «تعديل» and its approval (`restate_quantity`); an edit made against
+  // a stock a deal has moved since is refused (`taken_since`), and nothing is written.
+  test('goods PT1c-d: a good deals sold out waits for a new quantity before «متاح» or «محجوز»; a hand sale and a switch do not; «عروضي» says so', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const { good, thread } = await goodContacted(app);
+      await inEtl("UPDATE listings SET quantity = 500, unit_key = 'كيس', price_unit = 'perUnit' WHERE id = $1", [good]);
+      const sThread = (await open(app, s, { listingId: good })).json().id as string;
+      const take = async (th: string, who: Who, quantity: number) => {
+        await inEtl("DELETE FROM rate_limits WHERE scope IN ('deal_propose', 'deal_propose_pair')");
+        const r = await app.inject({ method: 'POST', url: `/api/v1/goods/${good}/deal`, headers: o.headers, payload: { threadId: th, quantity } });
+        assert.equal(r.statusCode, 200, r.body);
+        assert.equal((await answer(app, who, r.json().deal.id as string, true)).statusCode, 200);
+      };
+      const mine = async () => {
+        const items = (await get(app, o, '/api/v1/me/listings')).json().items as Record<string, unknown>[];
+        const r = items.find((x) => x.id === good)!;
+        return [r.dealStatus, r.soldQuantity, r.takesInPart, r.mustRestate];
+      };
+      const detail = async () => (await get(app, o, `/api/v1/me/listings/${good}`)).json().soldQuantity;
+      const avail = (payload: object, who: Who = o) =>
+        app.inject({ method: 'PATCH', url: `/api/v1/listings/${good}/availability`, headers: who.headers, payload });
+      const RESTATE = { status: 409, code: 'conflict', reason: 'restate_quantity' };
+      const row = async () => (await owner!.query('SELECT deal_status::text AS d, is_active, sold_quantity::float8 AS sold, quantity::float8 AS q FROM listings WHERE id = $1', [good])).rows[0];
+
+      assert.deepEqual(await mine(), ['available', 0, true, false], 'nothing taken yet');
+      assert.equal(await detail(), 0);
+      await take(thread, t, 120);
+      assert.deepEqual(await mine(), ['available', 120, true, false], 'a part taken: 120 sold, 380 left, still on sale');
+      assert.equal(await detail(), 120);
+      await take(sThread, s, 380);
+      assert.deepEqual(await mine(), ['sold', 500, true, true], 'the rest taken: sold out by deals');
+      // «متاح» and «محجوز» are refused, and nothing is written; so are both with a switch beside them.
+      assert.deepEqual(refusal(await avail({ dealStatus: 'available' })), RESTATE);
+      assert.deepEqual(refusal(await avail({ dealStatus: 'reserved' })), RESTATE);
+      assert.deepEqual(refusal(await avail({ dealStatus: 'available', isActive: true })), RESTATE);
+      assert.deepEqual(await row(), { d: 'sold', is_active: true, sold: 500, q: 380 });
+      // a stranger is told nothing of it: 404, as for any good not theirs.
+      assert.deepEqual(refusal(await avail({ dealStatus: 'available' }, s)), { status: 404, code: 'not_found' });
+      // the switch alone, and «تم البيع» again, are free.
+      assert.equal((await avail({ isActive: false })).statusCode, 200);
+      assert.equal((await avail({ isActive: true })).statusCode, 200);
+      assert.equal((await avail({ dealStatus: 'sold' })).statusCode, 200);
+      // «تعديل» with what it has now: still waiting while the edit is reviewed.
+      const edit = await app.inject({ method: 'PUT', url: `/api/v1/listings/${good}`, headers: o.headers, payload: {
+        title: GOOD, categoryKey: 'cement', offerType: 'sale', quantity: 200, unitKey: 'كيس', price: 22, priceUnit: 'perUnit',
+        photos: [{ keep: 'https://x/g.webp' }], soldQuantity: 500 } });
+      assert.equal(edit.statusCode, 200, edit.body);
+      assert.equal(edit.json().status, 'pending');
+      assert.deepEqual(await mine(), ['sold', 500, true, true], 'pending: still waiting');
+      assert.deepEqual(refusal(await avail({ dealStatus: 'available' })), RESTATE);
+      // approved: back on sale, a new round (0553 resets what was sold).
+      await inEtl("UPDATE listings SET status = 'approved', reviewed_at = now() WHERE id = $1", [good]);
+      assert.deepEqual(await mine(), ['sold', 500, true, false]);
+      const back = await avail({ dealStatus: 'available' });
+      assert.equal(back.statusCode, 200, back.body);
+      assert.deepEqual(await row(), { d: 'available', is_active: true, sold: 0, q: 200 });
+      assert.deepEqual(await mine(), ['available', 0, true, false]);
+
+      // CONTROL, a hand sale: no deal sold it, its quantity is still the seller's word. Marked sold and back on sale freely.
+      const hand = await listing(o, 'أسمنت بورتلاندي');
+      await inEtl("UPDATE listings SET quantity = 500, unit_key = 'كيس', price_unit = 'perUnit' WHERE id = $1", [hand]);
+      const handAvail = (payload: object) => app.inject({ method: 'PATCH', url: `/api/v1/listings/${hand}/availability`, headers: o.headers, payload });
+      assert.equal((await handAvail({ dealStatus: 'sold' })).statusCode, 200);
+      const handRow = ((await get(app, o, '/api/v1/me/listings')).json().items as Record<string, unknown>[]).find((x) => x.id === hand)!;
+      assert.deepEqual([handRow.dealStatus, handRow.soldQuantity, handRow.takesInPart, handRow.mustRestate], ['sold', 0, true, false]);
+      assert.equal((await handAvail({ dealStatus: 'reserved' })).statusCode, 200);
+
+      // CONTROL, a hand sale after a part take: the deal left stock (380), so no deal sold it out and the quantity is the seller's word.
+      const part = await goodContacted(app, 'أسمنت مقاوم للرطوبة');
+      await inEtl("UPDATE listings SET quantity = 500, unit_key = 'كيس', price_unit = 'perUnit' WHERE id = $1", [part.good]);
+      const sendPart = async (quantity: number) => {
+        await inEtl("DELETE FROM rate_limits WHERE scope IN ('deal_propose', 'deal_propose_pair')");
+        const r = await app.inject({ method: 'POST', url: `/api/v1/goods/${part.good}/deal`, headers: o.headers, payload: { threadId: part.thread, quantity } });
+        assert.equal(r.statusCode, 200, r.body);
+        assert.equal((await answer(app, t, r.json().deal.id as string, true)).statusCode, 200);
+      };
+      const partAvail = (payload: object) => app.inject({ method: 'PATCH', url: `/api/v1/listings/${part.good}/availability`, headers: o.headers, payload });
+      const partRow = async () => ((await get(app, o, '/api/v1/me/listings')).json().items as Record<string, unknown>[]).find((x) => x.id === part.good)!;
+      await sendPart(120);
+      assert.equal((await partAvail({ dealStatus: 'sold' })).statusCode, 200);
+      assert.deepEqual([(await partRow()).dealStatus, (await partRow()).mustRestate], ['sold', false]);
+      assert.equal((await partAvail({ dealStatus: 'available' })).statusCode, 200);
+      // CONTROL, a good put back on sale by another way than the seller's (here the loader): the deal that sold it out is no longer
+      // what keeps it sold (0447 marks it reopened), so a hand sale after it waits for nothing.
+      await sendPart(380);
+      assert.deepEqual([(await partRow()).dealStatus, (await partRow()).mustRestate], ['sold', true], 'CONTROL: sold out by deals');
+      await inEtl("UPDATE listings SET deal_status = 'available' WHERE id = $1", [part.good]);
+      assert.equal((await partAvail({ dealStatus: 'sold' })).statusCode, 200);
+      assert.deepEqual([(await partRow()).dealStatus, (await partRow()).mustRestate], ['sold', false]);
+      assert.equal((await partAvail({ dealStatus: 'available' })).statusCode, 200);
+
+      // CONTROL, a good taken whole (no quantity, no unit): its deal closes it and nothing waits for a new quantity.
+      const whole = await goodContacted(app, 'أسمنت أبيض');
+      const p = (await proposeGood(app, o, whole.good, whole.thread)).json().deal.id as string;
+      assert.equal((await answer(app, t, p, true)).statusCode, 200);
+      const wholeRow = ((await get(app, o, '/api/v1/me/listings')).json().items as Record<string, unknown>[]).find((x) => x.id === whole.good)!;
+      assert.deepEqual([wholeRow.dealStatus, wholeRow.takesInPart, wholeRow.mustRestate], ['sold', false, false]);
+      assert.equal((await app.inject({ method: 'PATCH', url: `/api/v1/listings/${whole.good}/availability`, headers: o.headers,
+        payload: { dealStatus: 'available' } })).statusCode, 200);
+    } finally { await app.close(); }
+  });
+
+  test('goods PT1c-d: an edit made against a stock a deal has moved since is refused (taken_since) and writes nothing; without the amount it is not checked', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const { good, thread } = await goodContacted(app);
+      await inEtl("UPDATE listings SET quantity = 500, unit_key = 'كيس', price_unit = 'perUnit' WHERE id = $1", [good]);
+      const read = (await get(app, o, `/api/v1/me/listings/${good}`)).json().soldQuantity as number;
+      assert.equal(read, 0, 'the form opens on nothing sold');
+      // a deal takes 120 while the form is open.
+      const r = await app.inject({ method: 'POST', url: `/api/v1/goods/${good}/deal`, headers: o.headers, payload: { threadId: thread, quantity: 120 } });
+      assert.equal(r.statusCode, 200, r.body);
+      assert.equal((await answer(app, t, r.json().deal.id as string, true)).statusCode, 200);
+      const body = (extra: object) => ({ title: 'أسمنت مقاوم محدّث', categoryKey: 'cement', offerType: 'sale', quantity: 600, unitKey: 'كيس', price: 22,
+        priceUnit: 'perUnit', photos: [{ keep: 'https://x/g.webp' }], ...extra });
+      const put = (payload: object, who: Who = o) => app.inject({ method: 'PUT', url: `/api/v1/listings/${good}`, headers: who.headers, payload });
+      const state = async () => (await owner!.query('SELECT title, quantity::float8 AS q, sold_quantity::float8 AS sold, status::text AS status FROM listings WHERE id = $1', [good])).rows[0];
+      const before = await state();
+      assert.deepEqual(before, { title: GOOD, q: 380, sold: 120, status: 'approved' });
+      assert.deepEqual(refusal(await put(body({ soldQuantity: read }))), { status: 409, code: 'conflict', reason: 'taken_since', field: 'quantity' });
+      assert.deepEqual(await state(), before, 'nothing written');
+      // a stranger is told nothing of it: 404, whatever amount it sends.
+      assert.deepEqual(refusal(await put(body({ soldQuantity: 0 }), s)), { status: 404, code: 'not_found' });
+      assert.deepEqual(refusal(await put(body({ soldQuantity: 120 }), s)), { status: 404, code: 'not_found' });
+      // read again: the edit goes.
+      const again = (await get(app, o, `/api/v1/me/listings/${good}`)).json().soldQuantity as number;
+      assert.equal(again, 120);
+      assert.equal((await put(body({ soldQuantity: again }))).statusCode, 200);
+      assert.deepEqual(await state(), { title: 'أسمنت مقاوم محدّث', q: 600, sold: 120, status: 'pending' });
+      // an app from before PT1c-d sends no amount, and is not checked.
+      assert.equal((await put(body({ title: 'أسمنت مقاوم مرة ثالثة' }))).statusCode, 200);
+      assert.equal((await state()).title, 'أسمنت مقاوم مرة ثالثة');
+      // a negative amount is no amount; a create takes none.
+      assert.equal((await put(body({ soldQuantity: -1 }))).statusCode, 400);
+      const create = await app.inject({ method: 'POST', url: '/api/v1/listings', headers: o.headers, payload: { ...body({}), soldQuantity: 0 } });
+      assert.equal(create.statusCode, 400, create.body);
+    } finally { await app.close(); }
+  });
+
   test('the strip: the open proposal comes first whatever its kind, and the offer mixes both kinds, newest contact first, in a conversation from before 0436; since then a property and a good each offer themselves alone, in their own threads', async (c) => {
     if (needDb(c)) return; const app = serve();
     try {

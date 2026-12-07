@@ -1160,9 +1160,9 @@ describe('a price per hour, day, week, month, six months or year is a hire\'s (p
       // the card's operator answer (`rentOperator`, card-operator.db.test.ts).
       assert.deepEqual(Object.keys(of(sold)).sort(), [
         'brand', 'categoryKey', 'cityId', 'condition', 'coverImage', 'dealStatus', 'deliveryAvailable', 'deliveryScope', 'description', 'districtId',
-        'districtRaw', 'expiresAt', 'id', 'isActive', 'minOrder', 'model', 'offerGroup', 'offerType', 'ownerVisible', 'photos', 'postedAt',
-        'price', 'priceNegotiable', 'priceText', 'priceUnit', 'quantity', 'regionId', 'rentOperator', 'reviewNote', 'slug', 'status', 'takenDown',
-        'title', 'unitKey', 'unitRaw', 'vatIncluded', 'views']);
+        'districtRaw', 'expiresAt', 'id', 'isActive', 'minOrder', 'model', 'mustRestate', 'offerGroup', 'offerType', 'ownerVisible', 'photos',
+        'postedAt', 'price', 'priceNegotiable', 'priceText', 'priceUnit', 'quantity', 'regionId', 'rentOperator', 'reviewNote', 'slug',
+        'soldQuantity', 'status', 'takenDown', 'takesInPart', 'title', 'unitKey', 'unitRaw', 'vatIncluded', 'views']);
     } finally {
       await owner!.query('DELETE FROM listings WHERE owner_id = $1', [me.id]);
       await app.close();

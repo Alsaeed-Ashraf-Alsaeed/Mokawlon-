@@ -52,6 +52,9 @@ export interface ListingDraft {
   unitKey?: string | null;
   unitRaw?: string | null;
   minOrder?: number;
+  /** An edit only (goods PT1c-d): how much of the good had been sold when the form was read (`soldQuantity` of the owner's read).
+   *  Sent, the edit is refused `taken_since` if a deal has moved the stock since; left out (an app before PT1c-d), it is not checked. */
+  soldQuantity?: number;
   price?: number | null;
   priceUnit?: string | null;
   priceNegotiable?: boolean;
@@ -346,7 +349,8 @@ export async function createListing(
 export type EditOutcome =
   | { outcome: 'saved'; status: string }
   | { outcome: 'unknown' | 'unknown_category' | 'unknown_offer' | 'offer_not_for_category'
-      | 'unknown_unit' | 'unknown_city' | 'unknown_photo' | 'needs_a_photo' | 'price_unit_not_for_offer' | 'price_text_disagrees' | KeepRefusal }
+      | 'unknown_unit' | 'unknown_city' | 'unknown_photo' | 'needs_a_photo' | 'price_unit_not_for_offer' | 'price_text_disagrees'
+      | 'taken_since' | KeepRefusal }
   | PriceRefusal;
 
 /**
@@ -452,6 +456,7 @@ export async function editListing(
             vat_included = $19, city_id = $20, region_id = $21, district_id = $22,
             location_url = $23, delivery_scope = $24::delivery_scope, specs = $25
       WHERE id = $1 AND owner_id = app_account_id() AND deleted_at IS NULL
+        AND ($26::numeric IS NULL OR sold_quantity = $26::numeric)
       RETURNING id`,
     [id, draft.title, draft.description ?? '', draft.categoryKey, draft.offerType, offerGroup,
      draft.contactPhone ?? null, draft.condition ?? null, draft.brand ?? '', draft.model ?? '',
@@ -459,9 +464,17 @@ export async function editListing(
      draft.price ?? null, draft.priceUnit ?? null, draft.priceNegotiable ?? false,
      draft.priceText ?? '', draft.vatIncluded ?? false, cityId, regionId,
      draft.districtId ?? null, draft.locationUrl ?? '', draft.deliveryScope ?? null,
-     JSON.stringify(specs)]);
+     JSON.stringify(specs), draft.soldQuantity ?? null]);
   if (!row) {
     await tx.query('ROLLBACK TO SAVEPOINT listing_edit');
+    // goods PT1c-d (partial plan §2.7): the form read the good when `soldQuantity` had been sold, and a deal has taken some since
+    // (the answer door moves sold_quantity under the row's lock, and the WHERE above is read under the same lock). The seller's
+    // quantity was typed against a stock that is gone: nothing is written, and they are told to look again.
+    if (draft.soldQuantity !== undefined && draft.soldQuantity !== null) {
+      const { rows: [moved] } = await tx.query(
+        'SELECT 1 FROM listings WHERE id = $1 AND owner_id = app_account_id() AND deleted_at IS NULL', [id]);
+      if (moved) return { outcome: 'taken_since' };
+    }
     return { outcome: 'unknown' };
   }
 
@@ -481,7 +494,7 @@ export async function editListing(
 }
 
 export type AvailabilityOutcome = { outcome: 'saved'; isActive: boolean; dealStatus: string }
-  | { outcome: 'unknown' | 'run_ended' };
+  | { outcome: 'unknown' | 'run_ended' | 'restate_quantity' };
 
 /**
  * An approved listing whose run is over: `retire_expired_listings`' own predicate, so the door refuses exactly what the
@@ -490,6 +503,24 @@ export type AvailabilityOutcome = { outcome: 'saved'; isActive: boolean; dealSta
  * Held to both sweeps and to `properties_live` by value, over a grid of states (run-ended-pin.db.test.ts).
  */
 export const RUN_ENDED_SQL = `status = 'approved' AND expires_at IS NOT NULL AND expires_at <= now()`;
+
+/**
+ * goods PT1c-d (partial plan §2.6): a good taken in parts whose stock DEALS sold out must say what it has now before it goes back on
+ * sale, as SQL over the listing row aliased `a`. While ALL hold:
+ *   - it is «تم البيع» (`deal_status = 'sold'`);
+ *   - it is taken in parts (listing_takes_in_part, 0556: a sale with a stated quantity and a unit);
+ *   - a confirmed deal of this round sold the rest (`left_after = 0`, 0555; not reopened, 0447), a whole take included: at the
+ *     close the answer door counts what it sold (`sold_quantity`) and leaves `quantity` as it was, so the quantity no longer says
+ *     what is for sale. A sale marked by hand has no such deal, and its quantity is still the seller's own word: no refusal;
+ *   - no approval since that deal (`reviewed_at` before it was answered; an edit waiting for review has none).
+ * One definition: setAvailability's refusal (`restate_quantity`) and the seller's own list (`mustRestate`) read it.
+ */
+export const mustRestateSql = (a: string): string =>
+  `(${a}.deal_status = 'sold'
+    AND listing_takes_in_part(${a}.offer_group, ${a}.quantity, ${a}.unit_key, ${a}.unit_raw)
+    AND EXISTS (SELECT 1 FROM listing_deals d
+                 WHERE d.listing_id = ${a}.id AND d.state = 'confirmed' AND d.reopened_at IS NULL AND d.left_after = 0
+                   AND coalesce(${a}.reviewed_at, '-infinity'::timestamptz) < d.answered_at))`;
 
 /**
  * H6. Pausing a listing, and marking it reserved or sold.
@@ -503,6 +534,10 @@ export const RUN_ENDED_SQL = `status = 'approved' AND expires_at IS NOT NULL AND
  * sweep switched the listing off again within the interval: a dead action, guarded only by each front end hiding its
  * switch on the device's clock. Switching off and the deal status stay free. The refusal is in the UPDATE's own
  * WHERE, so nothing is written; which of the two a row-less answer was is asked of the same row after it.
+ *
+ * TAKING A GOOD OUT OF «تم البيع» THAT DEALS SOLD OUT IS REFUSED (`restate_quantity`, goods PT1c-d) while `mustRestateSql`
+ * holds: to «متاح» or to «محجوز» (both live). The way back is «تعديل» with the quantity it has now, and its approval. In the
+ * same WHERE, under the same row lock as the answer door's close.
  */
 export async function setAvailability(
   tx: Queryer, id: string, patch: { isActive?: boolean; dealStatus?: string },
@@ -516,6 +551,7 @@ export async function setAvailability(
             deal_status = coalesce($3::listing_deal_status, deal_status)
       WHERE id = $1 AND owner_id = app_account_id() AND deleted_at IS NULL
         AND NOT ($2::boolean IS TRUE AND ${RUN_ENDED_SQL})
+        AND NOT ($3::listing_deal_status IS NOT NULL AND $3::listing_deal_status <> 'sold' AND ${mustRestateSql('listings')})
       RETURNING is_active, deal_status::text AS deal_status`,
     [id, patch.isActive ?? null, patch.dealStatus ?? null]);
   if (row) return { outcome: 'saved', isActive: row.is_active === true, dealStatus: String(row.deal_status) };
@@ -523,6 +559,11 @@ export async function setAvailability(
     const { rows: [ended] } = await tx.query(
       `SELECT 1 FROM listings WHERE id = $1 AND owner_id = app_account_id() AND deleted_at IS NULL AND ${RUN_ENDED_SQL}`, [id]);
     if (ended) return { outcome: 'run_ended' };
+  }
+  if (patch.dealStatus !== undefined && patch.dealStatus !== 'sold') {
+    const { rows: [held] } = await tx.query(
+      `SELECT 1 FROM listings l WHERE l.id = $1 AND l.owner_id = app_account_id() AND l.deleted_at IS NULL AND ${mustRestateSql('l')}`, [id]);
+    if (held) return { outcome: 'restate_quantity' };
   }
   return { outcome: 'unknown' };
 }
@@ -571,6 +612,12 @@ export interface MyListing extends ListingCard {
   expiresAt: string | null;
   /** TAKEDOWN-RO (0384): hidden by a report's takedown — kept in its owner's list, read-only («أُخفي بعد مراجعة بلاغ»). */
   takenDown: boolean;
+  /** goods PT1c-d: how much of it deals have sold this round (0553's `sold_quantity`; 0 again once it leaves «تم البيع»). */
+  soldQuantity: number;
+  /** goods PT1c-d: it is taken in parts (listing_takes_in_part, 0556: a sale with a stated quantity and a unit). */
+  takesInPart: boolean;
+  /** goods PT1c-d: deals sold it out, and it goes back on sale only through «تعديل» with what it has now (mustRestateSql). */
+  mustRestate: boolean;
 }
 
 /**
@@ -600,6 +647,8 @@ export async function myListings(
             (SELECT count(*) FROM listing_images i WHERE i.listing_id = l.id) AS photos,
             COALESCE((SELECT v.views FROM content_view_counts v WHERE v.target = 'listing' AND v.content_id = l.id), 0) AS views,
             l.deleted_at IS NOT NULL AS taken_down,
+            l.sold_quantity, listing_takes_in_part(l.offer_group, l.quantity, l.unit_key, l.unit_raw) AS takes_in_part,
+            ${mustRestateSql('l')} AS must_restate,
             l.posted_at::text AS sort_key
        FROM listings l
       WHERE l.owner_id = app_account_id()
@@ -635,6 +684,9 @@ export async function myListings(
     expiresAt: r.expires_at === null || r.expires_at === undefined
       ? null : new Date(r.expires_at as string).toISOString(),
     takenDown: r.taken_down === true,
+    soldQuantity: Number(r.sold_quantity ?? 0),
+    takesInPart: r.takes_in_part === true,
+    mustRestate: r.must_restate === true,
   }));
   return { items, nextCursor: rows.length > limit && last ? cursorFor(last, 'H9') : null };
 }
@@ -655,6 +707,9 @@ export interface MyListingDetail {
   deliveryScope: string | null; specs: Record<string, unknown>; photos: MyListingPhoto[];
   /** VIEW-COUNTS: as H9's card. */
   views: number;
+  /** goods PT1c-d: how much of it deals have sold this round, which the edit sends back (`soldQuantity`) so a take made while the
+   *  form was open is not overwritten (`taken_since`). */
+  soldQuantity: number;
 }
 
 const orNull = <T>(v: unknown, f: (x: unknown) => T): T | null => (v === null || v === undefined ? null : f(v));
@@ -680,7 +735,8 @@ export async function myListing(tx: Queryer, id: string): Promise<MyListingDetai
             l.city_id, l.district_id, l.location_url, l.delivery_scope::text AS delivery_scope, l.specs,
             coalesce((SELECT json_agg(json_build_object('uploadId', i.upload_id, 'url', i.url) ORDER BY i.ordinal)
                         FROM listing_images i WHERE i.listing_id = l.id), '[]'::json) AS photos,
-            COALESCE((SELECT v.views FROM content_view_counts v WHERE v.target = 'listing' AND v.content_id = l.id), 0) AS views
+            COALESCE((SELECT v.views FROM content_view_counts v WHERE v.target = 'listing' AND v.content_id = l.id), 0) AS views,
+            l.sold_quantity
        FROM listings l
       WHERE l.id = $1 AND l.owner_id = app_account_id() AND l.deleted_at IS NULL`, [id]);
   if (!r) return null;
@@ -704,6 +760,7 @@ export async function myListing(tx: Queryer, id: string): Promise<MyListingDetai
     photos: (r.photos as { uploadId: string | null; url: string }[])
       .map((p) => ({ uploadId: p.uploadId === null ? null : String(p.uploadId), url: String(p.url) })),
     views: Number(r.views ?? 0),
+    soldQuantity: Number(r.sold_quantity ?? 0),
   };
 }
 
