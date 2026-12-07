@@ -31,9 +31,9 @@ const key = () => `${TAG}-v${String(++n).padStart(5, '0')}`;
 /** One view, written as the owner (the way the loader and a test may): `day` is a SQL date expression. The AFTER INSERT trigger counts it, as it counts every view. */
 async function view({ target = 'property', id = thing(), viewer = key(), day }) {
   await db.query(`INSERT INTO content_views (target, content_id, viewer_key, day) VALUES ($1::notification_target, $2, $3, ${day})`, [target, id, viewer]);
-  return { target, id, viewer };
+  return { target, id, viewer, day };
 }
-const held = async (v) => Number((await db.query('SELECT count(*) AS n FROM content_views WHERE target = $1::notification_target AND content_id = $2 AND viewer_key = $3', [v.target, v.id, v.viewer])).rows[0].n) === 1;
+const held = async (v) => Number((await db.query(`SELECT count(*) AS n FROM content_views WHERE target = $1::notification_target AND content_id = $2 AND viewer_key = $3 AND day = ${v.day}`, [v.target, v.id, v.viewer])).rows[0].n) === 1;
 const total = async (id) => Number((await db.query('SELECT coalesce(max(views), 0) AS n FROM content_view_counts WHERE content_id = $1', [id])).rows[0].n);
 async function cleanup() {
   await db.query('DELETE FROM content_views WHERE viewer_key LIKE $1', [`${TAG}%`]);
@@ -60,9 +60,13 @@ describe('deleted ninety days after the day: a view is a record of what somebody
     const yesterday = await view({ day: "((now() AT TIME ZONE 'Asia/Riyadh')::date - 1)" });
     const today = await view({ day: "((now() AT TIME ZONE 'Asia/Riyadh')::date)" });
     const later = await view({ day: "((now() AT TIME ZONE 'Asia/Riyadh')::date + 3)" });
-    const olds = [guestOld, accountOld, ancient, propertyOld], keeps = [cutDay, young, yesterday, today, later];
+    // One viewer, one thing, two days: the old row goes and the young one stays, so a delete that matched on less than the whole key would take both.
+    const sameViewer = key(), sameThing = thing();
+    const sameKeyOld = await view({ id: sameThing, viewer: sameViewer, day: `${CUT} - 3` });
+    const sameKeyYoung = await view({ id: sameThing, viewer: sameViewer, day: `${CUT} + 3` });
+    const olds = [guestOld, accountOld, ancient, propertyOld, sameKeyOld], keeps = [cutDay, young, yesterday, today, later, sameKeyYoung];
     assert.deepEqual(await Promise.all([...olds, ...keeps].map(held)), [...olds, ...keeps].map(() => true), 'the fixtures do not hold what they should');
-    assert.equal(await sweep(), 4, 'the sweep did not handle exactly the four views from before the cut');
+    assert.equal(await sweep(), 5, 'the sweep did not handle exactly the five views from before the cut');
     assert.deepEqual(await Promise.all(olds.map(held)), olds.map(() => false), 'a view from before the cut was kept');
     assert.deepEqual(await Promise.all(keeps.map(held)), keeps.map(() => true), 'a view on or after the cut\'s day was touched');
     assert.equal(await sweep(), 0, 'a second run found something to do');
