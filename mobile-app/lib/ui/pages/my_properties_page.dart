@@ -32,6 +32,10 @@ import 'property_form_page.dart';
 import '../widgets/reads_again_when_shown.dart';
 import '../widgets/nafath/nafath_guard.dart';
 
+/// What «تعديل» says when the advert could not be read whole, and the form is not opened: goods' sentence for the same case
+/// (`kListingEditUnreadable`, goods plan §6), word for word.
+const String kPropertyEditUnreadable = 'تعذّر فتح الإعلان للتعديل، تحقق من الاتصال وحاول مرة أخرى';
+
 /// «عقاراتي»: the signed-in user's listings in every status — including the
 /// refused ones, because this is the only place the rejection reason is
 /// shown, and a refusal the author cannot find reads as the app having eaten
@@ -477,7 +481,14 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhen
         final Property? whole = await cubit.mineDetail(property.id);
         if (!mounted) return;
         setState(() => _busyIds.remove(property.id));
-        _openComposer(existing: whole ?? property);
+        // Never from the card (goods' F18, found here by goods): it has no description, no specs and no uploads, and the save
+        // REPLACES the advert, so a form opened from it wiped them. An advert deleted meanwhile leaves the list when it is read again.
+        if (whole == null) {
+          showAlertToast(kPropertyEditUnreadable, context);
+          unawaited(cubit.readMineAgain());
+          return;
+        }
+        _openComposer(existing: whole);
         return;
       case 'toggleActive':
         // Switched back on, it is shown again: Nafath first (0498). Switching off is never asked.

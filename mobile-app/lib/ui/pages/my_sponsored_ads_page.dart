@@ -37,6 +37,10 @@ import '../widgets/nafath/nafath_guard.dart';
 /// An author whose ad stopped running wants to know *why* it stopped — the
 /// three reasons (an admin refused it, they paused it, its thirty days ran out)
 /// look identical on the boards (the advert is simply not there), and only this list can tell them apart.
+/// What «تعديل» says when the announcement could not be read whole, and the form is not opened: goods' sentence for the same
+/// case (`kListingEditUnreadable`, goods plan §6), word for word.
+const String kSponsoredEditUnreadable = 'تعذّر فتح الإعلان للتعديل، تحقق من الاتصال وحاول مرة أخرى';
+
 class MySponsoredAdsPage extends StatefulWidget {
   const MySponsoredAdsPage({super.key, required this.user});
 
@@ -91,9 +95,16 @@ class _MySponsoredAdsPageState extends State<MySponsoredAdsPage> with ReadsAgain
     SponsoredAd? whole = existing;
     if (existing != null) {
       setState(() => _busyIds.add(existing.id));
-      whole = await sponsored.mineDetail(existing.id) ?? existing;
+      whole = await sponsored.mineDetail(existing.id);
       if (!mounted) return;
       setState(() => _busyIds.remove(existing.id));
+      // Never from the card (goods' F18, the same shape): it carries no uploads, and the save puts the announcement back as the
+      // form holds it, so a form opened from it dropped the pictures. One deleted meanwhile leaves the list when it is read again.
+      if (whole == null) {
+        showAlertToast(kSponsoredEditUnreadable, context);
+        unawaited(sponsored.readMineAgain());
+        return;
+      }
     }
     final UsersCubit users = context.read<UsersCubit>();
     await Navigator.of(context).push(

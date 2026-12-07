@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/properties_owner.dart';
 import 'package:real_state/data/api/properties_reads.dart';
 import 'package:real_state/data/api/properties_writes.dart';
@@ -26,6 +27,7 @@ import 'package:real_state/data/rega/rega_checks.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show userPhone, isGuestUser;
+import 'package:real_state/ui/pages/my_listings_page.dart' show kListingEditUnreadable;
 import 'package:real_state/ui/pages/my_properties_page.dart';
 import 'package:real_state/ui/pages/property_form_page.dart';
 import 'package:real_state/ui/widgets/properties/deal_hint.dart';
@@ -63,14 +65,20 @@ Property _ad({
 /// The owner's own door: «عقاراتي»'s list (cards, no specs) and one of mine whole, with the numbers.
 class _Owner implements PropertiesOwnerReads {
   final List<String> details = <String>[];
+  int pages = 0;
+  /// The owner's door cannot be reached (no network, a timeout): the cubit answers null.
+  bool fails = false;
 
   @override
-  Future<PropertiesPage> fetchByOwner(String phone, {startAfter, int? limit, String? deal}) async =>
-      PropertiesPage(properties: <Property>[_ad(specs: const <String, dynamic>{}, card: true)], cursor: null, exhausted: true);
+  Future<PropertiesPage> fetchByOwner(String phone, {startAfter, int? limit, String? deal}) async {
+    pages++;
+    return PropertiesPage(properties: <Property>[_ad(specs: const <String, dynamic>{}, card: true)], cursor: null, exhausted: true);
+  }
 
   @override
   Future<Property?> fetchMineDetail(String id, {required String phone}) async {
     details.add(id);
+    if (fails) throw const ApiException(0, 'network');
     return _ad(specs: <String, dynamic>{..._plain, 'buildingPermit': _permit}, extra: _extra);
   }
 
@@ -200,6 +208,23 @@ void main() {
     expect(fed?.specs['buildingPermit'], _permit, reason: 'the form holds the building permit the owner wrote');
     expect(fed?.extraLicenseNumber, _extra, reason: 'and the extra licence');
     expect(fed?.isCard, isFalse, reason: 'the whole advert, not the list\'s card (a card has no specs at all)');
+  });
+
+  testWidgets('the advert could not be read whole: the sentence word for word, NO form (a save from the card wiped the description, '
+      'the specs and the pictures: goods\' F18), and the list read again', (WidgetTester tester) async {
+    final env = await open(tester);
+    env.owner.fails = true;
+    final int before = env.owner.pages;
+    await tester.tap(find.byKey(const ValueKey<String>('myPropertyEdit-$_id')));
+    await _frames(tester);
+    expect(env.owner.details, <String>[_id], reason: 'CONTROL: the owner\'s door was asked, and failed');
+    expect(find.byType(PropertyFormPage), findsNothing, reason: 'the form opened from the card');
+    expect(find.text('تعذّر فتح الإعلان للتعديل، تحقق من الاتصال وحاول مرة أخرى'), findsOneWidget);
+    expect(kPropertyEditUnreadable, kListingEditUnreadable, reason: 'one sentence for the same case, the goods\' word for word');
+    expect(env.owner.pages, greaterThan(before), reason: 'the list was not read again');
+    expect(env.writes.edited, isEmpty);
+    // The toast's own timer, run out before the test ends.
+    await tester.pump(const Duration(seconds: 5));
   });
 
   testWidgets('and the save sends the licence answers: an edit that touches neither does not erase the building permit or the extra licence',

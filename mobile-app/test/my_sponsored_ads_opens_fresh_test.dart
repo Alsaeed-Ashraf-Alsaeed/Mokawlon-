@@ -24,7 +24,9 @@ import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_states.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
+import 'package:real_state/ui/pages/my_listings_page.dart' show kListingEditUnreadable;
 import 'package:real_state/ui/pages/my_sponsored_ads_page.dart';
+import 'package:real_state/ui/pages/sponsored_ad_form_page.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -105,8 +107,15 @@ class _Owner implements SponsoredAdsOwnerReads {
     );
   }
 
+  /// The announcement whole, as the owner's door answers it; null is a door that could not be read (no network, a timeout).
+  SponsoredAd? whole;
+  final List<String> details = <String>[];
+
   @override
-  Future<SponsoredAd?> fetchMineDetail(String id, {required String phone}) async => null;
+  Future<SponsoredAd?> fetchMineDetail(String id, {required String phone}) async {
+    details.add(id);
+    return whole;
+  }
 }
 
 class _Writes implements SponsoredAdsWrites {
@@ -959,6 +968,40 @@ void main() {
       expect(cubit.mineFailed, isTrue, reason: 'CONTROL: the next page failed, and the cubit says so');
       expect(_pill('قيد المراجعة'), isTrue, reason: 'the rows read are still drawn');
       expect(find.text(failed), findsNothing);
+    });
+  });
+
+  group('«تعديل» NEVER OPENS FROM THE CARD (goods\' F18, the same shape: the card carries no uploads, and the save puts the announcement back as the form holds it)', () {
+    testWidgets('the announcement could not be read whole: the sentence word for word, NO form, and the list read again', (WidgetTester tester) async {
+      final _Owner owner = _Owner();
+      final SponsoredCubit cubit = _mineCubit(owner);
+      final UsersCubit users = UsersCubit();
+      addTearDown(cubit.close);
+      addTearDown(users.close);
+      await _openMine(tester, cubit, users);
+      final int before = owner.firstPages;
+      await tester.tap(find.text('تعديل'));
+      await _settle(tester);
+      expect(owner.details, <String>['a0'], reason: 'CONTROL: the owner\'s door was asked');
+      expect(find.byType(SponsoredAdFormPage), findsNothing, reason: 'the form opened from the card');
+      expect(find.text('تعذّر فتح الإعلان للتعديل، تحقق من الاتصال وحاول مرة أخرى'), findsOneWidget);
+      expect(kSponsoredEditUnreadable, kListingEditUnreadable, reason: 'one sentence for the same case, goods\' word for word');
+      expect(owner.firstPages, greaterThan(before), reason: 'the list was not read again');
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('CONTROL: read whole, the form opens with the announcement the owner\'s door answered, and no sentence', (WidgetTester tester) async {
+      final _Owner owner = _Owner()..whole = _ad(title: 'الإعلان كاملًا من باب المالك');
+      final SponsoredCubit cubit = _mineCubit(owner);
+      final UsersCubit users = UsersCubit();
+      addTearDown(cubit.close);
+      addTearDown(users.close);
+      await _openMine(tester, cubit, users);
+      await tester.tap(find.text('تعديل'));
+      await _settle(tester);
+      expect(find.byType(SponsoredAdFormPage), findsOneWidget);
+      expect(tester.widget<SponsoredAdFormPage>(find.byType(SponsoredAdFormPage)).existing?.title, 'الإعلان كاملًا من باب المالك');
+      expect(find.text(kSponsoredEditUnreadable), findsNothing);
     });
   });
 }

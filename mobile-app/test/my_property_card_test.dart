@@ -70,6 +70,10 @@ class _Owner implements PropertiesOwnerReads {
   final List<String> details = <String>[];
   Completer<Property?>? hold;
 
+  /// The advert whole, as the owner's door answers it: the one of [mine] with that id. A door that answers nothing opens no form
+  /// (my_property_edit_door_test.dart holds that case).
+  Property? whole(String id) => mine.where((Property p) => p.id == id).firstOrNull;
+
   @override
   Future<PropertiesPage> fetchByOwner(String phone, {startAfter, int? limit, String? deal}) async =>
       PropertiesPage(properties: <Property>[...mine], cursor: null, exhausted: true);
@@ -77,7 +81,7 @@ class _Owner implements PropertiesOwnerReads {
   @override
   Future<Property?> fetchMineDetail(String id, {required String phone}) {
     details.add(id);
-    return hold?.future ?? Future<Property?>.value(null);
+    return hold?.future ?? Future<Property?>.value(whole(id));
   }
 
   @override
@@ -363,7 +367,7 @@ void main() {
       _in('a', find.byType(CircularProgressIndicator)).evaluate().length,
       _in('a', _menu).evaluate().length,
     ], <Object?>[null, 1, 0]);
-    owner.hold!.complete(null);
+    owner.hold!.complete(owner.whole('a'));
     for (int i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
