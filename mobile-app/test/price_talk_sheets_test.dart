@@ -24,7 +24,7 @@ import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/widgets/applications_section.dart';
-import 'package:real_state/ui/widgets/quotes/price_talk_sheets.dart' show acceptNeedsResplit, priceJumpsFar;
+import 'package:real_state/ui/widgets/quotes/price_talk_sheets.dart' show acceptAsksAmounts, acceptNeedsResplit, priceJumpsFar;
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _contractor = '+966552160050', _customer = '+966552160053';
@@ -226,6 +226,20 @@ void main() {
       expect(acceptNeedsResplit(offer(lines: _parts(23000, 15000), mode: 'parts')), isFalse);
       expect(acceptNeedsResplit(offer(lines: _parts(25000, 15000))), isFalse, reason: '«سعر إجمالي»: the parts may differ');
       expect(acceptNeedsResplit(offer(lines: _parts(25000, 15000, legacy: true), mode: 'parts')), isFalse, reason: 'legacy lines are read only');
+    });
+
+    test('the contractor\'s acceptance ASKS the amounts also where a TOTAL\'s parts no longer add up to it (the owner, 7 Dec 2026: «why the app '
+        'did not ask the contractor to edit the milestones and the parts»); the re-split rule is unchanged for them', () {
+      ServiceApplication offer({List<Map<String, dynamic>>? stages, List<Map<String, dynamic>>? lines, String mode = 'total'}) =>
+          _quote(rounds: <Map<String, dynamic>>[_r('customer', 'counter', price: 38000)], stages: stages, lines: lines, mode: mode);
+      expect(acceptAsksAmounts(offer(lines: _parts(25000, 15000))), isTrue, reason: '«سعر إجمالي», parts of 40,000 under 38,000: asked');
+      expect(acceptNeedsResplit(offer(lines: _parts(25000, 15000))), isFalse, reason: 'but no re-split is owed: the door holds a total\'s parts to nothing');
+      expect(acceptAsksAmounts(offer(lines: _parts(23000, 15000))), isFalse, reason: 'CONTROL: a total\'s parts that add up: the compact sheet');
+      expect(acceptAsksAmounts(offer(lines: _parts(23000, 15001))), isFalse, reason: 'a riyal apart is the breakdown\'s own tolerance');
+      expect(acceptAsksAmounts(offer(lines: _parts(25000, 15000, legacy: true))), isFalse, reason: 'legacy lines are read only');
+      expect(acceptAsksAmounts(offer()), isFalse, reason: 'no lists');
+      expect(acceptAsksAmounts(offer(stages: _stages(20000, 20000))), isTrue, reason: 'CONTROL: every case the re-split rule holds');
+      expect(acceptAsksAmounts(offer(lines: _parts(25000, 15000), mode: 'parts')), isTrue, reason: 'CONTROL');
     });
   });
 

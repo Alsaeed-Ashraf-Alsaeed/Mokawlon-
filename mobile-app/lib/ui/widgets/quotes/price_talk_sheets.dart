@@ -38,6 +38,7 @@ import '../../../data/models/service_application_model.dart';
 import '../../../data/text_cut.dart' show codePointCount;
 import '../../../logic/users_cubit/user_cubit.dart';
 import '../../../styles/my_style.dart';
+import '../home/home_dialogs.dart' show showConfirmDialog;
 import '../home/profile_section.dart';
 import '../../../data/money_format.dart' show formatAmount, formatRiyals;
 import 'offer_door_run.dart';
@@ -173,6 +174,16 @@ bool acceptNeedsResplit(ServiceApplication a) {
   return a.priceMode == QuotePriceMode.parts && editableParts(a).isNotEmpty && _partsSum(a) != price;
 }
 
+/// Whether the contractor accepting the price on the table is shown the amounts first, to edit them in the same write: every case
+/// [acceptNeedsResplit] holds, AND a total («سعر إجمالي») whose parts no longer add up to that price. The owner, 7 Dec 2026, first-hand:
+/// «when the contractor accepts a new offer why the app did not ask the contractor to edit the milestones and the parts» (a total of
+/// 100,000 in three parts was accepted at the customer's 95,000, and the parts still said 100,000). The door holds a total's parts to
+/// nothing (0515 1a), so there the gap is asked once and may be sent as it is, as the first send asks it. The re-split after an agreement
+/// keeps [acceptNeedsResplit]'s rule: its door takes no total's parts (0521's `quote_amounts_resplit`).
+bool acceptAsksAmounts(ServiceApplication a) =>
+    acceptNeedsResplit(a) ||
+    (a.priceMode != QuotePriceMode.parts && editableParts(a).isNotEmpty && breakdownDisagrees(_partsSum(a), a.standingPrice));
+
 /// Whether the contractor's page offers the re-split: the offer is pending, its price is AGREED (the latest round is an acceptance),
 /// its milestones (or, in «سعر بالبنود», its parts) do not add up to that price, and it has not been re-split before (the door
 /// answers `already_resplit` to a second). The server's rules, asked first.
@@ -229,7 +240,7 @@ Future<bool> showNewPriceSheet(
 }
 
 /// «قبول السعر X ريال»: the other side's latest price accepted, with an optional message. The contractor whose milestones or
-/// parts do not add up to it re-splits first, in the amounts sheet; everyone else gets the compact one.
+/// parts do not add up to it edits them first, in the amounts sheet ([acceptAsksAmounts]); everyone else gets the compact one.
 Future<bool> showAcceptPriceSheet(
   BuildContext context, {
   required UsersCubit usersCubit,
@@ -241,7 +252,7 @@ Future<bool> showAcceptPriceSheet(
 }) async =>
     await showOfferSheet<bool>(
           context,
-          (BuildContext _) => asContractor && acceptNeedsResplit(application)
+          (BuildContext _) => asContractor && acceptAsksAmounts(application)
               ? _AmountsSheet(
                   usersCubit: usersCubit,
                   askedService: askedService,
@@ -996,6 +1007,18 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
     if (!widget.accepting) {
       setState(() => _error = null);
       if (!await _confirm(price) || !mounted) return;
+    } else if (_partsGap case final ({num sum, num price}) gap) {
+      // A total's parts that do not add up to the price accepted are asked about once, not refused, as the first send asks it (W4).
+      setState(() => _error = null);
+      final bool send = await showConfirmDialog(
+        context,
+        title: kBreakdownMismatchTitle,
+        message: breakdownMismatchText(gap.sum, gap.price),
+        confirmText: kBreakdownSendAnyway,
+        cancelText: kBreakdownEdit,
+        confirmColor: MyStyles.c2,
+      );
+      if (!send || !mounted) return;
     }
     setState(() {
       _sending = true;

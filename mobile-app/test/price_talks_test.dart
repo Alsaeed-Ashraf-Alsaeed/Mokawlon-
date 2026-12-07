@@ -49,6 +49,9 @@ class _Store implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
   final List<String> notes = <String>[];
   final List<String?> stages = <String?>[];
 
+  /// The parts' amounts each round was filed with, by place (null: none sent).
+  final List<String?> lines = <String?>[];
+
   /// The rounds the sending page had read, as each round was filed (0512's `seenRounds`).
   final List<int?> seen = <int?>[];
   final List<String> approved = <String>[];
@@ -64,6 +67,7 @@ class _Store implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
     notes.add(round.note);
     // A milestone's end date, where it has one, after «@»: a round moves none (0501).
     this.stages.add(stages?.map((ProposedStage s) => '${s.id}=${s.amount}${s.hasEnd ? '@${s.endsOn}' : ''}').join(','));
+    lines.add(lineAmounts?.join(','));
     lastStages = stages;
   }
 
@@ -139,11 +143,16 @@ List<Map<String, dynamic>> _stages(num a, num b) => <Map<String, dynamic>>[
 
 /// The contractor's own quote at 40,000 (D12).
 ServiceApplication _mine(
-        {List<Map<String, dynamic>> rounds = const <Map<String, dynamic>>[], List<Map<String, dynamic>>? stages, num price = 40000}) =>
+        {List<Map<String, dynamic>> rounds = const <Map<String, dynamic>>[],
+        List<Map<String, dynamic>>? stages,
+        List<Map<String, dynamic>>? lines,
+        String mode = 'total',
+        num price = 40000}) =>
     ServiceApplication.fromJson(<String, dynamic>{
       'apiId': 'q-mine', 'contractorPhone': _contractor, 'status': 'pending', 'price': price, 'message': 'عرض',
-      'date': _hoursAgo(5), 'negotiation': rounds.isEmpty ? 'none' : 'countered', 'rounds': rounds,
+      'date': _hoursAgo(5), 'negotiation': rounds.isEmpty ? 'none' : 'countered', 'rounds': rounds, 'priceMode': mode,
       if (stages != null) 'proposedStages': stages,
+      if (lines != null) 'priceLines': lines,
     });
 
 Future<void> _frames(WidgetTester tester, [int n = 6]) async {
@@ -599,6 +608,71 @@ void main() {
       await _tap(tester, _send);
       expect(fits.rounds, <String>['api:q-mine|contractor|accepted|38000|0']);
       expect(fits.stages, <String?>[null]);
+    });
+  });
+
+  group('the contractor accepts a price a TOTAL\'s parts do not add up to (the owner, 7 Dec 2026)', () {
+    // The owner's own case on the shared server: «سعر إجمالي» 100,000 in three parts adding up to it, no milestones, accepted at the
+    // customer's 95,000; the compact sheet rose and the parts still said 100,000.
+    List<Map<String, dynamic>> three() => <Map<String, dynamic>>[
+          <String, dynamic>{'label': 'المصنعية', 'amount': 50000},
+          <String, dynamic>{'label': 'المواد', 'amount': 30000},
+          <String, dynamic>{'label': 'النقل', 'amount': 20000},
+        ];
+    ServiceApplication offer({List<Map<String, dynamic>>? lines}) => _mine(price: 100000, lines: lines ?? three(), rounds: <Map<String, dynamic>>[
+          _r('customer', 'counter', price: 95000, note: 'ميزانيتي'),
+        ]);
+    final Finder save = find.byKey(const ValueKey<String>('priceSheetSend'));
+
+    testWidgets('the parts open first, with their sum against the price; edited to add up, the acceptance is filed WITH them, and nothing more is asked',
+        (WidgetTester tester) async {
+      userPhone = _contractor;
+      final _Store store = _Store(mine: offer());
+      await _pump(tester, _publicApiRow(), _Cubit(store, _contractor));
+      await _tap(tester, find.text('قبول السعر 95,000 ريال'));
+      expect(find.byKey(const ValueKey<String>('priceSheetPartsHeading')), findsOneWidget, reason: 'the parts are asked');
+      expect(find.text('مبالغ البنود'), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('priceSheetPartsDiffer')), findsOneWidget, reason: 'their sum is said against the price');
+      expect(find.descendant(of: save, matching: find.text('حفظ وقبول السعر')), findsOneWidget);
+      expect(store.rounds, isEmpty);
+      await tester.enterText(find.byKey(const ValueKey<String>('priceSheetPart-3')), '15000');
+      await tester.pump();
+      expect(find.byKey(const ValueKey<String>('priceSheetPartsDiffer')), findsNothing, reason: '95,000 now');
+      await _tap(tester, save);
+      expect(find.text('مجموع البنود لا يساوي المبلغ المعلن'), findsNothing, reason: 'they add up: no question');
+      expect(store.rounds, <String>['api:q-mine|contractor|accepted|95000|0']);
+      expect(store.lines, <String?>['50000,30000,15000'], reason: 'filed with the new amounts, by place');
+    });
+
+    testWidgets('left as they are, the gap is asked ONCE: «تعديل» files nothing, «إرسال كما هو» files the acceptance with the parts unchanged',
+        (WidgetTester tester) async {
+      userPhone = _contractor;
+      final _Store store = _Store(mine: offer());
+      await _pump(tester, _publicApiRow(), _Cubit(store, _contractor));
+      await _tap(tester, find.text('قبول السعر 95,000 ريال'));
+      await _tap(tester, save);
+      expect(find.text('مجموع البنود لا يساوي المبلغ المعلن'), findsOneWidget, reason: 'asked, not refused');
+      await _tap(tester, find.text('تعديل'));
+      expect(store.rounds, isEmpty, reason: '«تعديل» files nothing');
+      expect(find.byKey(const ValueKey<String>('priceSheetPartsHeading')), findsOneWidget, reason: 'and the sheet stays');
+      await _tap(tester, save);
+      await _tap(tester, find.text('إرسال كما هو'));
+      expect(store.rounds, <String>['api:q-mine|contractor|accepted|95000|0']);
+      expect(store.lines, <String?>['50000,30000,20000']);
+    });
+
+    testWidgets('CONTROL: a total\'s parts that already add up to the price: the compact sheet, filed with no parts', (WidgetTester tester) async {
+      userPhone = _contractor;
+      final _Store store = _Store(mine: offer(lines: <Map<String, dynamic>>[
+        <String, dynamic>{'label': 'المصنعية', 'amount': 50000},
+        <String, dynamic>{'label': 'المواد', 'amount': 45000},
+      ]));
+      await _pump(tester, _publicApiRow(), _Cubit(store, _contractor));
+      await _tap(tester, find.text('قبول السعر 95,000 ريال'));
+      expect(find.byKey(const ValueKey<String>('priceSheetPartsHeading')), findsNothing);
+      await _tap(tester, _send);
+      expect(store.rounds, <String>['api:q-mine|contractor|accepted|95000|0']);
+      expect(store.lines, <String?>[null]);
     });
   });
 
