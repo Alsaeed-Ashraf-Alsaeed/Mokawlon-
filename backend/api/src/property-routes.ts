@@ -129,8 +129,8 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
       case 'licence_required': return fail(reply, 422, 'licence_required', { field: 'adLicenseNumber' });
       case 'licence_expiry_required': return fail(reply, 422, 'licence_expiry_required', { field: 'adLicenseExpiry' });
       case 'licence_expired': return fail(reply, 422, 'licence_expired', { field: 'adLicenseExpiry' });
-      // G9's alone: switched on over a run that has ended (rev22's N1). No field: no correction to the form cures it,
-      // an edit sent for review does.
+      // G9's alone: switched on over a run that has ended (rev22's N1). No field: no correction to the form cures it. A published
+      // advertisement is not edited (legal issue 6), so its owner deletes it and adds a new one.
       case 'run_ended': return fail(reply, 422, 'run_ended');
       case 'fal_licence_required': return fail(reply, 422, 'fal_licence_required', { field: 'falLicenseNumber' });
       // 0484 (the owner, 18 Nov 2026): the ad licence not checked at REGA for this advertisement, or the check is over a
@@ -158,6 +158,10 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
       case 'too_many_pending_properties': return fail(reply, 409, 'conflict', { reason: 'too_many_pending_properties' });
       // An edit of a CLOSED advertisement (the owner, 25 Nov 2026): nothing to correct in the form; reopen the advertisement first.
       case 'property_closed': return fail(reply, 409, 'conflict', { reason: 'property_closed' });
+      // An edit of a PUBLISHED advertisement (legal issue 6; the owner, 7 Dec 2026: no edit after publishing, by REGA's Art. 8(9)):
+      // nothing to correct in the form; the owner deletes it and adds a new one. Named, not left to the default below, which would
+      // call it a bad photograph.
+      case 'property_published': return fail(reply, 409, 'conflict', { reason: 'property_published' });
       default: return fail(reply, 409, 'conflict', { reason: 'unknown_photo', field: gallery });
     }
   };
@@ -214,10 +218,9 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
     const { id } = req.params as { id: string };
     const out = await withActor(r.tx, r.actor, (tx) => editProperty(tx, id, req.body as PropertyDraft));
     if (out.outcome !== 'saved') return draftRefusal(reply, out.outcome, req.body);
-    // THE NEW STATUS, said out loud. An edit to an approved advertisement sends it back for
-    // review (`trg_properties_publish` for the row, the gallery's door for its photographs —
-    // 0347), and an owner who is not told will think it is still on the board and wonder why
-    // nobody is calling.
+    // THE NEW STATUS, said out loud: `pending`, the review it goes back to (`trg_properties_publish` for the row, the
+    // gallery's door for its photographs — 0347). Only a pending or refused advertisement is edited: a published one is
+    // refused above (`property_published`, legal issue 6).
     return reply.code(200).send({ id, status: out.status });
   });
 

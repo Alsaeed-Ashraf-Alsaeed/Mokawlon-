@@ -7,6 +7,11 @@
 // that would reach the owner as a 500. Both arms of the check, then the owner's own path through core,
 // each step through its own door: completing the licence is an edit, an edit goes back for review, and
 // the advertisement returns to the board when a moderator approves it (PL3, rev).
+//
+// LEGAL ISSUE 6 (the owner, 7 Dec 2026: «the add can't be edited after publsihg», «but they can delete and make a new one»): a
+// moved-over advertisement is published, so its owner's own edit is now refused (`property_published`), and its notices say to delete it
+// and add a new one. The path below asserts that refusal first; the same advertisement then comes back only after a moderator takes it
+// down (`rejected`), which is the one way an owner's edit of it is allowed, and the rest of the path is as it was.
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
@@ -132,6 +137,14 @@ describe('0322 an incomplete licence moves over switched off', () => {
       { outcome: 'licence_required' });
     assert.equal((await db.query('SELECT is_active FROM properties WHERE id = $1', [id])).rows[0].is_active, false);
 
+    // A moderator with a live elevation, for the takedown (2) and the approval (4).
+    const session = (await db.query(
+      `INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
+       VALUES ($1, gen_random_uuid(), sha256(gen_random_bytes(8)), now() + interval '1 day') RETURNING id`,
+      [moderator])).rows[0].id;
+    await db.query(`INSERT INTO moderator_elevations (account_id, session_id, expires_at)
+                    VALUES ($1, $2, now() + interval '1 hour')`, [moderator, session]);
+
     // 2. The owner completes it through G8, as the edit form sends it: the advertisement as
     //    myProperty gives it, with the number filled in and the three photographs the migration
     //    carried over kept by address. NOT as the loader, which skips the publish trigger and so
@@ -149,6 +162,12 @@ describe('0322 an incomplete licence moves over switched off', () => {
       adLicenseExpiry: mine.adLicenseExpiry, falLicenseNumber: mine.falLicenseNumber, adLicenceCheckId,
       photos: mine.photos.map((p) => ({ keep: p.url })),
     };
+    // Published (it moved over approved): the owner's own edit is refused, and the licence stays as it was (legal issue 6).
+    assert.deepEqual(await as(owner, 'user', () => editProperty(app, id, edit)), { outcome: 'property_published' });
+    assert.equal((await db.query('SELECT ad_license_number FROM properties WHERE id = $1', [id])).rows[0].ad_license_number, '',
+      'a refused edit completed the licence of a published advertisement');
+    // Taken down by a moderator, it is no longer published, and its owner's edit goes through.
+    assert.equal(await as(moderator, 'moderator', () => decideProperty(app, id, 'rejected', 'أكمل بيانات الترخيص', 30), session), 'decided');
     assert.deepEqual(await as(owner, 'user', () => editProperty(app, id, edit)), { outcome: 'saved', status: 'pending' });
 
     // 3. Switched on, it is ON, and on no board: the edit sent it back for review.
@@ -157,12 +176,6 @@ describe('0322 an incomplete licence moves over switched off', () => {
     assert.equal(await shown(), 0, 'a completed licence went on the board without a moderator seeing it');
 
     // 4. A moderator approves it through their own door, with a live elevation, and it returns.
-    const session = (await db.query(
-      `INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
-       VALUES ($1, gen_random_uuid(), sha256(gen_random_bytes(8)), now() + interval '1 day') RETURNING id`,
-      [moderator])).rows[0].id;
-    await db.query(`INSERT INTO moderator_elevations (account_id, session_id, expires_at)
-                    VALUES ($1, $2, now() + interval '1 hour')`, [moderator, session]);
     assert.equal(await as(moderator, 'moderator', () => decideProperty(app, id, 'approved', null, 30), session), 'decided');
     assert.equal(await shown(), 1, 'approved and switched on, the advertisement is still not on the board');
   });

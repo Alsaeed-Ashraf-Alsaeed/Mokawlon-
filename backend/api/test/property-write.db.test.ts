@@ -338,17 +338,120 @@ describe('advertising a property (G7)', () => {
 });
 
 describe('editing an advertisement (G8)', () => {
-  test('an edit sends an approved advertisement back for review, and replaces its pictures', async (t) => {
+  // LEGAL ISSUE 6 (the owner, 7 Dec 2026, first-hand: «tell the user that the add can't be edited after publsihg as an alert dialog and
+  // editing is not allowed due to regulations», «but they can delete and make a new one»; REGA's advertising rules, Art. 8(9)).
+  test('a PUBLISHED advertisement is not edited: 409 property_published, the row, its photographs and the board as they were, nobody told; a «مطلوب» one too, and a paused one', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const pics = await three(app);
+    const { id } = (await post(app, await draft(pics))).json();
+    const wanted = (await post(app, await draft([], { offerType: 'wantedBuy', title: 'مطلوب فيلا في حي النرجس' }))).json().id as string;
+    await owner!.query(
+      `UPDATE properties SET status = 'approved', reviewed_at = now(), review_note = 'تم', expires_at = now() + interval '60 days'
+        WHERE id = ANY($1::uuid[])`, [[id, wanted]]);
+    const before = async () => (await owner!.query(
+      `SELECT title, price::text AS price, status::text AS status, review_note, is_active,
+              (SELECT array_agg(upload_id::text ORDER BY ordinal) FROM property_images WHERE property_id = p.id) AS photos
+         FROM properties p WHERE id = $1`, [id])).rows[0];
+    const notices = async () => Number((await owner!.query('SELECT count(*) FROM notifications WHERE account_id = $1', [me.id])).rows[0].count);
+    const was = await before();
+    assert.equal(was.status, 'approved', 'CONTROL: it really is published before the edit');
+    assert.equal((await app.inject({ method: 'GET', url: `/api/v1/properties/${id}`, headers: APP })).statusCode, 200,
+      'CONTROL: on the board');
+
+    const next = await three(app);
+    // Built BEFORE the count: the draft's own REGA check tells its owner «تم التحقق من ترخيص الإعلان» (the fixture's, not the edit's).
+    const edit = await draft(next, { title: 'فيلا واسعة في حي الياسمين', price: 1750000 });
+    const told = await notices();
+    const tried = await app.inject({ method: 'PUT', url: `/api/v1/properties/${id}`, headers: me.headers, payload: edit });
+    assert.deepEqual(refusal(tried), { status: 409, code: 'conflict', reason: 'property_published' });
+    assert.deepEqual(await before(), was, 'the title, the price, the status, the note and the photographs as they were');
+    assert.equal(Number((await owner!.query('SELECT count(*) FROM uploads WHERE id = ANY($1) AND detached_at IS NOT NULL', [pics])).rows[0].count), 0,
+      'no photograph of the published advertisement was let go');
+    assert.equal((await app.inject({ method: 'GET', url: `/api/v1/properties/${id}`, headers: APP })).statusCode, 200, 'still on the board');
+    assert.equal(await notices(), told, 'nobody told: nothing changed');
+    // The refusal comes BEFORE the draft is checked: an owner whose draft would be refused anyway (no ad licence here) is told the
+    // one thing that matters, that this advertisement is not edited at all, not how to repair a draft nothing will accept.
+    const unlicensed = await app.inject({ method: 'PUT', url: `/api/v1/properties/${id}`, headers: me.headers,
+      payload: await draft(next, { adLicenseNumber: '' }) });
+    assert.deepEqual(refusal(unlicensed), { status: 409, code: 'conflict', reason: 'property_published' });
+    // CONTROL: the same draft on an advertisement that is not published meets the draft's own refusal.
+    const waiting = (await post(app, await draft(await three(app)))).json().id as string;
+    assert.deepEqual(refusal(await app.inject({ method: 'PUT', url: `/api/v1/properties/${waiting}`, headers: me.headers,
+      payload: await draft(next, { adLicenseNumber: '' }) })), { status: 422, code: 'licence_required', field: 'adLicenseNumber' });
+
+    // Paused (the owner's own switch, which is no edit and keeps the approval): still published, still not edited.
+    assert.equal((await app.inject({ method: 'PATCH', url: `/api/v1/properties/${id}/flags`, headers: me.headers,
+      payload: { isActive: false } })).statusCode, 200, 'CONTROL: the pause is allowed on a published advertisement');
+    const paused = await app.inject({ method: 'PUT', url: `/api/v1/properties/${id}`, headers: me.headers, payload: await draft(pics) });
+    assert.deepEqual(refusal(paused), { status: 409, code: 'conflict', reason: 'property_published' });
+
+    // «مطلوب» carries no licence, and a published one is not edited either: one rule for every property advertisement.
+    const wantedTried = await app.inject({ method: 'PUT', url: `/api/v1/properties/${wanted}`, headers: me.headers,
+      payload: await draft([], { offerType: 'wantedBuy', title: 'مطلوب فيلا في حي الياسمين' }) });
+    assert.deepEqual(refusal(wantedTried), { status: 409, code: 'conflict', reason: 'property_published' });
+    assert.equal((await owner!.query('SELECT title FROM properties WHERE id = $1', [wanted])).rows[0].title, 'مطلوب فيلا في حي النرجس');
+
+    // What the owner CAN do, as the dialog says: delete it.
+    assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/properties/${id}`, headers: me.headers })).statusCode, 204,
+      'a published advertisement is deleted');
+    await app.close();
+  });
+
+  // THE RACE (legal issue 6, review): the edit reads the status with no lock, so an approval can commit between that read and the
+  // write. Built, not assumed: the approval is held open on its own connection with the row locked, the edit is sent and SEEN to wait
+  // on that lock (the null probe: a test where the edit never waited would prove nothing), the approval commits, and the edit answers
+  // `property_published` with the published content untouched. Without the status in the UPDATE's own WHERE it answered 200 and wrote.
+  test('an approval that commits while an edit is on its way: the edit is refused as published, and the published content stands', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const approver = new pg.Client({ connectionString: CONN });
+    await approver.connect();
+    try {
+      const pics = await three(app);
+      const { id } = (await post(app, await draft(pics))).json();
+      const edit = await draft(pics, { title: 'فيلا بعد الاعتماد' });
+      const title = async () => (await owner!.query('SELECT title, status::text AS status FROM properties WHERE id = $1', [id])).rows[0];
+      const was = await title();
+      assert.equal(was.status, 'pending', 'CONTROL: waiting, so the edit\'s first read lets it through');
+      const approverPid = Number((await approver.query('SELECT pg_backend_pid() AS pid')).rows[0].pid);
+      await approver.query('BEGIN');
+      await approver.query("UPDATE properties SET status = 'approved', reviewed_at = now(), expires_at = now() + interval '60 days' WHERE id = $1", [id]);
+      const put = app.inject({ method: 'PUT', url: `/api/v1/properties/${id}`, headers: me.headers, payload: edit });
+      // Seen by who it waits on, not by its query text: the edit runs as mokawlon_app, whose query pg_stat_activity hides from
+      // this connection. Only a WRITE waits on the approval's row lock (a read sees the committed row and goes on), and the
+      // edit's one write to the row is its UPDATE; the PUT still unanswered is the other half.
+      let answered = false;
+      void put.then(() => { answered = true; });
+      let waited = false;
+      for (let i = 0; i < 100 && !waited && !answered; i++) {
+        waited = Number((await owner!.query(
+          'SELECT count(*) FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))', [approverPid],
+        )).rows[0].count) > 0;
+        if (!waited) await new Promise((r) => setTimeout(r, 50));
+      }
+      assert.ok(waited && !answered, 'the edit never waited on the approval\'s lock, so this test would measure nothing');
+      await approver.query('COMMIT');
+      assert.deepEqual(refusal(await put), { status: 409, code: 'conflict', reason: 'property_published' });
+      assert.deepEqual(await title(), { title: was.title, status: 'approved' }, 'the published advertisement\'s content was changed after it was published');
+    } finally {
+      await approver.query('ROLLBACK').catch(() => {});
+      await approver.end();
+      await app.close();
+    }
+  });
+
+  test('an edit sends a REFUSED advertisement back for review, and replaces its pictures (a published one is not edited, above)', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     const pics = await three(app);
     const { id } = (await post(app, await draft(pics))).json();
     await owner!.query(
-      `UPDATE properties SET status = 'approved', reviewed_at = now(), review_note = 'تم'
+      `UPDATE properties SET status = 'rejected', reviewed_at = now(), review_note = 'تم'
         WHERE id = $1`, [id]);
-    // CONTROL: it really is approved before the edit.
+    // CONTROL: it really is refused before the edit.
     assert.equal((await owner!.query('SELECT status FROM properties WHERE id = $1', [id])).rows[0].status,
-      'approved');
+      'rejected');
 
     const next = await three(app);
     const saved = await app.inject({
@@ -422,7 +525,7 @@ describe('editing an advertisement (G8)', () => {
     } finally { await app.close(); }
   });
 
-  test('A CLOSED advertisement is not edited (pwJ review N2, the owner\'s «27-fix it»): the server refuses it with its own reason, the owner\'s row is looked up first, and a reopened one edits as any other', async (t) => {
+  test('A CLOSED advertisement is not edited (pwJ review N2, the owner\'s «27-fix it»): the server refuses it with its own reason, the owner\'s row is looked up first; reopened or reserved it is published, and not edited either (legal issue 6)', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool! , store });
     try {
@@ -432,19 +535,24 @@ describe('editing an advertisement (G8)', () => {
       await approveInDb(id);
       const put = () => app.inject({ method: 'PUT', url: `/api/v1/properties/${id}`, headers: me.headers, payload: body });
       const flag = (dealStatus: string) => app.inject({ method: 'PATCH', url: `/api/v1/properties/${id}/flags`, headers: me.headers, payload: { dealStatus } });
-      assert.equal((await put()).statusCode, 200, 'CONTROL: an approved, open advertisement edits');
+      // Published, open: not edited (legal issue 6, 7 Dec 2026), by its own reason.
+      const published = { error: { code: 'conflict', reason: 'property_published' } };
+      const open = await put();
+      assert.deepEqual([open.statusCode, open.json()], [409, published], 'CONTROL: a published, open advertisement is refused for being published');
       assert.equal((await flag('closed')).statusCode, 200);
       const refused = await put();
       assert.deepEqual([refused.statusCode, refused.json()], [409, { error: { code: 'conflict', reason: 'property_closed' } }],
         'a sold advertisement was edited');
       assert.equal((await owner!.query('SELECT deal_status::text AS d, status::text AS s FROM properties WHERE id = $1', [id])).rows[0].s, 'approved',
         'the refused edit still sent a sold advertisement back to the moderators');
-      // «تحديث حالة الصفقة» reopens it, and an edit after that is as any other.
+      // «تحديث حالة الصفقة» reopens it: published again, so the answer is the published one's, not the closed one's.
       assert.equal((await flag('available')).statusCode, 200);
-      assert.equal((await put()).statusCode, 200, 'a reopened advertisement could not be edited');
-      // Only CLOSED is refused: a reserved advertisement is still on the board and edits.
+      const reopened = await put();
+      assert.deepEqual([reopened.statusCode, reopened.json()], [409, published], 'a reopened advertisement was answered as sold');
+      // Only CLOSED says «closed»: a reserved advertisement is still on the board, and published.
       assert.equal((await flag('reserved')).statusCode, 200);
-      assert.equal((await put()).statusCode, 200, 'a reserved advertisement was refused as if it were sold');
+      const reserved = await put();
+      assert.deepEqual([reserved.statusCode, reserved.json()], [409, published], 'a reserved advertisement was answered as sold');
       // THE OWNER\'S ROW IS FOUND BEFORE «CLOSED» IS ASKED (pwJ recheck Q1): a stranger\'s PUT on a closed advertisement is byte for byte the
       // 404 of an id that never existed. Asked the other way round it would be a 409 `property_closed`, which tells whoever sent it that the
       // advertisement exists and is sold. The taker, a moderator and a person who only wrote to it are the same branch: none of them is the
@@ -464,35 +572,41 @@ describe('editing an advertisement (G8)', () => {
       const closedOne = await asStranger(`/api/v1/properties/${id}`);
       assert.deepEqual([closedOne.statusCode, closedOne.body], [never.statusCode, never.body],
         'a stranger learnt from the answer that the advertisement exists and is sold');
+      // And PUBLISHED is asked after the owner's row is found too (legal issue 6): a stranger's PUT on a published, open advertisement is
+      // the same 404, never the 409 `property_published` that would tell them it exists and is live.
+      assert.equal((await flag('available')).statusCode, 200);
+      const openOne = await asStranger(`/api/v1/properties/${id}`);
+      assert.deepEqual([openOne.statusCode, openOne.body], [never.statusCode, never.body],
+        'a stranger learnt from the answer that the advertisement exists and is published');
       assert.equal((await owner!.query('SELECT title FROM properties WHERE id = $1', [id])).rows[0].title, body.title, 'and it was left alone');
     } finally { await app.close(); }
   });
 
-  test('a photograph alone is an edit: changed, an approved advertisement goes back and off the board, and the owner is told; saved as it is, it keeps its approval (W-13c)', async (t) => {
+  // On a REFUSED advertisement: a published one is not edited at all (legal issue 6, 7 Dec 2026; the first test of this group).
+  test('a photograph alone is an edit: changed, a refused advertisement goes back for review, and the owner is told; saved as it is, it keeps its status (W-13c)', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     const pics = await three(app);
     const { id } = (await post(app, await draft(pics))).json();
-    const approve = () => owner!.query(
-      "UPDATE properties SET status = 'approved', reviewed_at = now(), review_note = 'تم' WHERE id = $1", [id]);
-    await approve();
-    assert.equal((await app.inject({ method: 'GET', url: `/api/v1/properties/${id}`, headers: APP })).statusCode, 200);
+    const refuse = () => owner!.query(
+      "UPDATE properties SET status = 'rejected', reviewed_at = now(), review_note = 'تم' WHERE id = $1", [id]);
+    await refuse();
     // The same draft, its photographs in a new order: the first is the card's.
     const reordered = [pics[1], pics[0], pics[2]];
     const first = await draft(reordered);
     const edited = await app.inject({ method: 'PUT', url: `/api/v1/properties/${id}`, headers: me.headers, payload: first });
     assert.equal(edited.statusCode, 200, edited.body);
-    assert.equal(edited.json().status, 'pending', 'the owner was told an advertisement with a changed gallery is still approved');
+    assert.equal(edited.json().status, 'pending', 'the owner was told an advertisement with a changed gallery is still refused');
     assert.deepEqual((await owner!.query('SELECT status, review_note FROM properties WHERE id = $1', [id])).rows[0],
       { status: 'pending', review_note: '' });
     assert.equal((await app.inject({ method: 'GET', url: `/api/v1/properties/${id}`, headers: APP })).statusCode, 404,
       'a gallery no moderator saw is on the board');
-    await approve();
+    await refuse();
     // The same licence, sent with no new check: the check the advertisement holds stands (0484).
     const same = await app.inject({ method: 'PUT', url: `/api/v1/properties/${id}`, headers: me.headers,
       payload: { ...first, adLicenceCheckId: null } });
     assert.equal(same.statusCode, 200, same.body);
-    assert.equal(same.json().status, 'approved', 'an unchanged save lost its approval');
+    assert.equal(same.json().status, 'rejected', 'an unchanged save changed its status');
     // A3: another number under the check the advertisement holds does not stand: it needs a check of its own.
     const renumbered = await app.inject({ method: 'PUT', url: `/api/v1/properties/${id}`, headers: me.headers,
       payload: { ...first, adLicenseNumber: freshLicence(), adLicenceCheckId: null } });
@@ -1087,10 +1201,10 @@ describe("a publisher's sixth waiting advert waits (the app's cap of five, 0388)
       assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/properties/${ids[4]}`, headers: me.headers })).statusCode, 204);
       assert.equal((await post(app, await wanted(6))).statusCode, 200, 'a withdrawn advert still counted as waiting');
       assert.equal((await post(app, await wanted(7))).statusCode, 409, 'five waiting again, and the next was taken');
-      // So does a decision.
-      await approveInDb(ids[0]);
+      // So does a decision. A refusal: the edit below needs an advert that is not published (legal issue 6, 7 Dec 2026).
+      await owner!.query("UPDATE properties SET status = 'rejected', reviewed_at = now(), review_note = 'تم' WHERE id = $1", [ids[0]]);
       assert.equal((await post(app, await wanted(7))).statusCode, 200, 'a decided advert still counted as waiting');
-      // Five waiting again — and editing the approved one sends it back to wait as the sixth, which is allowed: an
+      // Five waiting again — and editing the refused one sends it back to wait as the sixth, which is allowed: an
       // edit puts back an advert the publisher already had (the app's `!_isEditing`).
       const edited = await app.inject({ method: 'PUT', url: `/api/v1/properties/${ids[0]}`, headers: me.headers,
         payload: await wanted(8) });
@@ -1305,14 +1419,16 @@ describe('a fraction in a whole-number question of a property (pwR5-PROPNUM, ser
     } finally { await app.close(); }
   });
 
-  test('EDIT of an approved property: refused by name, the row byte for byte as it was, nobody told; then a whole-number edit writes and sends it back for review, told once', async (t) => {
+  // A REFUSED property: a published one is not edited at all (legal issue 6, 7 Dec 2026), so the edit this holds is a refused one's.
+  test('EDIT of a refused property: refused by name, the row byte for byte as it was, nobody told; then a whole-number edit writes and sends it back for review, told once', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     try {
       const prop = await madeProperty(app, { rooms: 4, bathrooms: 2 });
+      await owner!.query("UPDATE properties SET status = 'rejected', review_note = 'الصور لا تطابق العقار' WHERE id = $1", [prop.id]);
       await clearMod();
       const was = await snapshot(prop.id);
-      assert.equal(was.row.status, 'approved');
+      assert.equal(was.row.status, 'rejected');
       assert.equal(was.photos.length, 3, 'the fixture has no photographs, so the byte-for-byte comparison would leave them out');
       for (const [specs, field] of [
         [{ rooms: 4, bathrooms: 2.5 }, 'bathrooms'],
@@ -1326,13 +1442,13 @@ describe('a fraction in a whole-number question of a property (pwR5-PROPNUM, ser
       }
       assert.deepEqual(await snapshot(prop.id), was, 'a refused edit changed the row or its photographs');
       assert.deepEqual(await told(), [], 'a refused edit told the moderator');
-      // THE POSITIVE CONTROL: the same edit, whole. An approved property that changes goes back to the queue and says so, never deduped.
+      // THE POSITIVE CONTROL: the same edit, whole. A refused property that changes goes back to the queue and says so, never deduped.
       const ok = await put(app, prop.id, await draft(prop.pics, { title: 'فيلا واسعة بعد التعديل', price: 1750000, specs: { rooms: 4, bathrooms: 3 } }));
       assert.equal(ok.statusCode, 200, ok.body);
       assert.equal(ok.json().status, 'pending');
       const now = await snapshot(prop.id);
       assert.deepEqual([now.row.title, now.row.status, now.row.specs], ['فيلا واسعة بعد التعديل', 'pending', { rooms: 4, bathrooms: 3 }]);
-      assert.deepEqual(await told(), [BACK], 'CONTROL: an edit that sends an approved property back must tell the moderator exactly once, or «told nobody» above proves nothing');
+      assert.deepEqual(await told(), [BACK], 'CONTROL: an edit that sends a refused property back must tell the moderator exactly once, or «told nobody» above proves nothing');
     } finally { await app.close(); }
   });
 
@@ -1423,6 +1539,8 @@ describe('the price floor of a property is a halala (pwR5-PROPNUM, server)', () 
       // The floor's own words, and nothing more than the floor: a smaller number is refused, 0.01 is not.
       assert.deepEqual((await post(app, await draft(pics, { price: 0.004 }))).json(), { error: { code: 'validation_failed', issues: ['/price must be >= 0.01'] } });
       const prop = await madeProperty(app, { rooms: 4 }, { price: 1800000 });
+      // Refused: a published property is not edited (legal issue 6, 7 Dec 2026), so the edits below are a refused one's.
+      await owner!.query("UPDATE properties SET status = 'rejected', review_note = 'السعر غير صحيح' WHERE id = $1", [prop.id]);
       const was = await snapshot(prop.id);
       const edit = await put(app, prop.id, await draft(prop.pics, { title: 'فيلا واسعة بعد التعديل', price: 0.004 }));
       assert.equal(edit.statusCode, 400, edit.body);

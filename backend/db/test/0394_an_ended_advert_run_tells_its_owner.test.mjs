@@ -104,7 +104,8 @@ describe('0394 an ended run tells its owner, once per run', () => {
     const s = await advert('sponsoredAd', { title: 'عزل أسطح بالرياض' });
     await drain();
     assert.deepEqual(await told(ids.owner, p), [{ type: 'propertyUpdate', title: 'انتهت مدة عرض عقارك',
-      body: 'انتهت مدة عرض «عمارة سكنية في حي الملقا» فتوقف ظهوره — عدّله وأعد إرساله ليُعرض من جديد.',
+      // 0549 (legal issue 6): a published property advertisement is not edited, so its owner deletes it and adds a new one.
+      body: 'انتهت مدة عرض «عمارة سكنية في حي الملقا» فتوقف ظهوره — الإعلان العقاري لا يُعدَّل بعد نشره، فاحذفه وأضف إعلانًا جديدًا ليُعرض من جديد.',
       target_type: 'property', target_id: p, actor_id: null, by_system: true }]);
     assert.deepEqual(await told(ids.owner, l), [{ type: 'listingUpdate', title: 'انتهت مدة عرض إعلانك في السوق',
       body: 'انتهت مدة عرض «أسمنت أبيض» فتوقف ظهوره — عدّله وأعد إرساله ليُعرض من جديد.',

@@ -109,8 +109,15 @@ export const PROPERTY_PENDING_CAP_SQL =
      WHERE owner_id = app_account_id() AND status = 'pending' AND deleted_at IS NULL
      LIMIT $1) w`;
 
-/** `property_closed`: the advertisement is CLOSED (sold or rented: «تم البيع» or «تم التأجير» by its offer), history; reopen it first (G9) to edit it (pwJ review N2, the owner's «27-fix it»). */
-export type EditOutcome = { outcome: 'saved'; status: string } | { outcome: Refusal | 'unknown' | 'property_closed' };
+/**
+ * `property_closed`: the advertisement is CLOSED (sold or rented: «تم البيع» or «تم التأجير» by its offer), history (pwJ review N2, the
+ * owner's «27-fix it»). `property_published`: the advertisement is PUBLISHED (`approved`), and a published advertisement is not edited
+ * (legal issue 6; the owner, 7 Dec 2026: «the add can't be edited after publsihg … editing is not allowed due to regulations», «but
+ * they can delete and make a new one»; REGA advertising rules, Art. 8(9)).
+ */
+export type EditOutcome =
+  | { outcome: 'saved'; status: string }
+  | { outcome: Refusal | 'unknown' | 'property_closed' | 'property_published' };
 
 const SLUG_ATTEMPTS = 3;
 /** `property_photo_floor` (0080): «an advertisement needs at least three photos». */
@@ -412,9 +419,10 @@ export async function createProperty(
  * AN EDIT SENDS IT BACK FOR REVIEW, and that is the database's doing, not this function's:
  * `trg_properties_publish` resets `status` to pending on any change outside its exemption list;
  * the photographs are not in the row, so the gallery's door does the same when the gallery
- * changes (0347, W-13c). The caller is TOLD the new status — read once both have run — rather
- * than left to assume the advertisement is still on the board, which is the one thing an owner
- * editing an approved advertisement needs to know.
+ * changes (0347, W-13c). The caller is TOLD the new status — read once both have run.
+ *
+ * ONLY WHAT IS NOT PUBLISHED IS EDITED (legal issue 6, 7 Dec 2026): a pending or refused advertisement. A published one
+ * (`approved`) is refused, `property_published`: its owner deletes it and adds a new one (REGA's Art. 8(9)).
  */
 export async function editProperty(
   tx: Queryer, id: string, draft: PropertyDraft,
@@ -426,13 +434,21 @@ export async function editProperty(
   const { rows: [was] } = await tx.query(
     `SELECT id, advertiser_role::text AS role, ad_license_number AS number, property_type AS type, city_id,
             ad_licence_check_id AS check_id, to_char(ad_license_expiry, 'YYYY-MM-DD') AS expiry,
-            fal_license_number AS fal, specs, deal_status::text AS deal
+            fal_license_number AS fal, specs, deal_status::text AS deal, status::text AS status
        FROM properties WHERE id = $1 AND owner_id = app_account_id() AND deleted_at IS NULL`, [id]);
   if (!was) return { outcome: 'unknown' };
   // A CLOSED advertisement is not edited (the owner, 25 Nov 2026, «27-fix it»: «عقاراتي» offers no «تعديل» on it): an edit would send
   // a sold advertisement back to the moderators. The server says so too, not only the button. «تحديث حالة الصفقة» reopens it (G9), after
   // which an edit is as any other. After the owner's own row is found, so a stranger still learns nothing.
   if (was.deal === 'closed') return { outcome: 'property_closed' };
+  // A PUBLISHED advertisement is not edited (legal issue 6; the owner, 7 Dec 2026, first-hand: «the add can't be edited after
+  // publsihg … editing is not allowed due to regulations», and «but they can delete and make a new one»). REGA's advertising rules,
+  // Art. 8(9): nobody, the advertiser or the platform, changes the content of a published advertisement. Published is `approved`,
+  // whatever else holds of it — on the board, paused, reserved, its run over, its licence lapsed, hidden for its broker's FAL — the
+  // owner's «منشور». Named as an ALLOWLIST of what may still be edited, so a status added later is locked until it is named here:
+  // `pending` (waiting for its first review) and `rejected` (refused, or taken down by a moderator, and so off the board). After the
+  // owner's own row is found, so a stranger still learns nothing, and before anything is checked, metered or written.
+  if (was.status !== 'pending' && was.status !== 'rejected') return { outcome: 'property_published' };
   const prior: Prior = {
     id: String(was.id), role: String(was.role), number: String(was.number ?? ''), type: String(was.type),
     cityId: was.city_id === null ? null : Number(was.city_id),
@@ -466,14 +482,21 @@ export async function editProperty(
   // later batch closes: the day `properties_own` gains the arm `properties_board` already has,
   // this clause is the only thing left stopping an elevated moderator using the OWNER's door
   // to edit somebody else's advertisement. Do not simplify it away.
+  // NOT PUBLISHED IN THE MEANTIME (legal issue 6, review): the status read above holds no lock, so a moderator can approve the
+  // advertisement between that read and this write. The WHERE asks again, at the write: an UPDATE waits for the approval's row lock
+  // and then re-reads the row, so a row approved in between matches nothing, rather than having its content changed after
+  // publishing (`trg_properties_publish` would quietly send it back to pending, and the owner's «تم نشر إعلانك» would be false).
   const { rows: [row] } = await tx.query(
     `UPDATE properties SET ${WRITTEN}
-      WHERE id = $1 AND owner_id = app_account_id() AND deleted_at IS NULL
+      WHERE id = $1 AND owner_id = app_account_id() AND deleted_at IS NULL AND status IN ('pending', 'rejected')
       RETURNING id`,
     [id, ...values(draft, c)]);
   if (!row) {
     await tx.query('ROLLBACK TO SAVEPOINT property_edit');
-    return { outcome: 'unknown' };
+    // Which miss: published in between, or gone (withdrawn in between). The owner's own row either way, so nothing is disclosed.
+    const { rows: [now] } = await tx.query(
+      `SELECT status::text AS status FROM properties WHERE id = $1 AND owner_id = app_account_id() AND deleted_at IS NULL`, [id]);
+    return { outcome: now && now.status !== 'pending' && now.status !== 'rejected' ? 'property_published' : 'unknown' };
   }
 
   const refusal = await setPhotos(tx, id, photoList(draft));
@@ -580,15 +603,16 @@ export type FlagsOutcome =
  * the statement, so the call sits inside a SAVEPOINT: without one, the transaction is poisoned
  * and the route cannot answer 422, it can only fail.
  *
- * SWITCHED ON IS NOT ON THE BOARD. An owner completing the licence of an advertisement the
- * migration moved over does it through G8, and an edit goes back for review: switched on, it
- * reaches the board when a moderator approves it, not before.
+ * SWITCHED ON IS NOT ON THE BOARD. An advertisement the migration moved over with an incomplete
+ * licence is published, so it is not edited (legal issue 6): its owner deletes it and adds a new
+ * one, which reaches the board when a moderator approves it, not before.
  *
  * AND NOT OVER AN ENDED RUN (`run_ended`, rev22's N1 on PILL-SIBLINGS): an approved ad whose run is over is off the
  * board whatever its switch says (`properties_live`), and no sweep turns its switch off, so switching it on answered
  * 200 and changed nothing anyone could see. Read as a listing's run is (`RUN_ENDED_SQL`), in the UPDATE's own WHERE,
  * so it answers before the licence rule's trigger can: an ad whose licence has lapsed AND whose run is over is
- * `run_ended`, the cause an edit sent for review cures, where a renewed licence alone would not.
+ * `run_ended`, which a renewed licence alone would not cure: a published advertisement is not edited (legal issue 6), so its
+ * owner deletes it and adds a new one.
  */
 export async function setPropertyFlags(
   tx: Queryer, id: string, patch: { isActive?: boolean; dealStatus?: string },

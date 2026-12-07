@@ -106,8 +106,10 @@ describe('the worker, as the worker role', () => {
     assert.equal(told.length, 1);
     assert.deepEqual(told[0], {
       type: 'system', title: 'انتهى ترخيص إعلانك العقاري',
-      // 0484 (the owner, 18 Nov 2026): hidden until the licence is renewed, and the remedy is a check, not a typed date.
-      body: 'إعلان «فيلا للبيع بحي الملقا» مخفي حتى تجديد ترخيص الإعلان. جدّد الترخيص لدى الهيئة العامة للعقار، ثم عدّل الإعلان وتحقق من الترخيص ليعود للنشر.',
+      // 0484 (the owner, 18 Nov 2026), 0549 (legal issue 6, 7 Dec 2026): hidden for its licence; a published advertisement is not
+      // edited, so the remedy is a new licence on a new advertisement.
+      body: 'إعلان «فيلا للبيع بحي الملقا» مخفي لانتهاء ترخيص الإعلان. الإعلان العقاري لا يُعدَّل بعد نشره، فأصدر ترخيصًا جديدًا من منصة '
+        + 'الهيئة العامة للعقار، ثم احذف هذا الإعلان وأضف إعلانًا جديدًا به.',
       target_type: 'property', target_id: id, by_system: true,
     });
     // A second round retires nothing and tells nobody again.

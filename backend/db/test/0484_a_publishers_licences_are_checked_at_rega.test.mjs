@@ -345,7 +345,7 @@ describe('0484 FAL, once per account', () => {
 });
 
 describe('0484 the ad licence\'s end', () => {
-  test('reminded once, 7 days before; on the day hidden «مخفي حتى تجديد ترخيص الإعلان» (A6, A8)', async () => {
+  test('reminded once, 7 days before, with a new advertisement as the remedy; on the day hidden «مخفي لانتهاء ترخيص الإعلان» (A6, A8; the words since 0549)', async () => {
     const number = nextLicence();
     const id = await advert(owner, { number, check: await record(owner, 'ad', number, 'valid', { days: 6 }) });
     await approve(id);
@@ -355,6 +355,10 @@ describe('0484 the ad licence\'s end', () => {
     let got = await notices(owner);
     assert.equal(got.length, 1, 'once per end date');
     assert.equal(got[0].title, 'ترخيص إعلانك العقاري ينتهي قريبًا');
+    // 0549 (legal issue 6): the renewal cannot be written onto the live advertisement, so the reminder says what happens and the remedy.
+    assert.match(got[0].body, /^ينتهي ترخيص إعلان «[^»]+» في \d{4}-\d{2}-\d{2}\. بعد هذا التاريخ يُخفى الإعلان، والإعلان العقاري لا يُعدَّل بعد نشره، /);
+    assert.match(got[0].body, /فلعرضه من جديد أصدر ترخيصًا جديدًا من منصة الهيئة العامة للعقار وأضف إعلانًا جديدًا به\.$/);
+    assert.doesNotMatch(got[0].body, /حدّث الإعلان|عدّل/, 'no edit is named');
     assert.equal((await row(id)).status, 'approved', 'the reminder is not an edit');
 
     await db.query("SELECT set_config('app.role', 'etl', false)");
@@ -364,7 +368,8 @@ describe('0484 the ad licence\'s end', () => {
     await sweep('property_licence_sweep');
     got = await notices(owner);
     assert.equal(got.length, 1);
-    assert.match(got[0].body, /مخفي حتى تجديد ترخيص الإعلان/);
-    assert.match(got[0].body, /تحقق من الترخيص/);
+    // 0549 (legal issue 6): a published advertisement is not edited, so the remedy is a new licence and a new advertisement.
+    assert.match(got[0].body, /مخفي لانتهاء ترخيص الإعلان/);
+    assert.match(got[0].body, /ثم احذف هذا الإعلان وأضف إعلانًا جديدًا به\./);
   });
 });
