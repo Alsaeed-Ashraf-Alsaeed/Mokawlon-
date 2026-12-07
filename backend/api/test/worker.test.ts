@@ -67,9 +67,9 @@ describe('the worker loop', () => {
       ended_runs_tell_owners: [4, 0], rating_reminders_sweep: [6, 0], suspension_end_sweep: [0], session_expire_due: [0], nafath_mfa_expire_sweep: [1, 0], uploads_let_go: [2, 0],
       view_digest_sweep: [200, 7, 0], complaints_undecided_alert: [1, 0], reports_undecided_alert: [2, 0], verifications_undecided_alert: [4, 0], owner_alerts_sweep: [3, 0],
       conversation_opened_sweep: [200, 9, 0],
-      // The privacy sweeps (0540, 0541): each runs until it answers 0, and each is its own sweep, so one failing stops no other.
+      // The privacy sweeps (0540, 0541, 0543): each runs until it answers 0, and each is its own sweep, so one failing stops no other.
       otp_requests_prune: [500, 4, 0], signup_tickets_prune: [0], rate_limits_prune: [500, 500, 1, 0], session_traces_clear: [500, 2, 0],
-      moderator_elevation_ips_clear: [0], nafath_transaction_ips_clear: [1, 0], complaint_intake_ips_clear: [3, 0],
+      moderator_elevation_ips_clear: [0], nafath_transaction_ips_clear: [1, 0], complaint_intake_ips_clear: [3, 0], content_views_prune: [500, 500, 12, 0],
     };
     const calls: string[] = [];
     const db = {
@@ -89,7 +89,7 @@ describe('the worker loop', () => {
       view_digest_sweep: 207, complaints_undecided_alert: 1, reports_undecided_alert: 2, verifications_undecided_alert: 4, owner_alerts_sweep: 3,
       conversation_opened_sweep: 209,
       otp_requests_prune: 504, signup_tickets_prune: 0, rate_limits_prune: 1001, session_traces_clear: 502,
-      moderator_elevation_ips_clear: 0, nafath_transaction_ips_clear: 1, complaint_intake_ips_clear: 3,
+      moderator_elevation_ips_clear: 0, nafath_transaction_ips_clear: 1, complaint_intake_ips_clear: 3, content_views_prune: 1012,
     });
     assert.equal(calls.filter((c) => c === 'property_licence_sweep').length, 3);
     assert.equal(calls.filter((c) => c === 'conversation_opened_sweep').length, 3, 'the opened-chat sweep did not run to 0');
@@ -99,9 +99,9 @@ describe('the worker loop', () => {
     assert.ok(!heard[0].includes('966500000000'));
   });
 
-  test('the seven privacy sweeps are scheduled, each calling its own function with a batch of 500 (0540, 0541)', () => {
+  test('the eight privacy sweeps are scheduled, each calling its own function with a batch of 500 (0540, 0541, 0543)', () => {
     const NAMES = ['otp_requests_prune', 'signup_tickets_prune', 'rate_limits_prune', 'session_traces_clear',
-      'moderator_elevation_ips_clear', 'nafath_transaction_ips_clear', 'complaint_intake_ips_clear'];
+      'moderator_elevation_ips_clear', 'nafath_transaction_ips_clear', 'complaint_intake_ips_clear', 'content_views_prune'];
     for (const name of NAMES) {
       const sweep = SWEEPS.find((s) => s.name === name);
       assert.ok(sweep, `${name} is not scheduled: a sweep nothing calls never runs`);

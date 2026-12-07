@@ -2533,6 +2533,8 @@ describe('every table can be addressed and secured', () => {
       // 0540, 0541: what a sign-in leaves behind is deleted, or loses its address, ninety days past its end (the privacy policy's «٩٠ يومًا»).
       'otp_requests_prune(integer)', 'signup_tickets_prune(integer)', 'rate_limits_prune(integer)', 'session_traces_clear(integer)',
       'moderator_elevation_ips_clear(integer)', 'nafath_transaction_ips_clear(integer)', 'complaint_intake_ips_clear(integer)',
+      // 0543: the log of who viewed what is deleted ninety days after its day (the policy: «ونحذف سجل المشاهدات بعد ٩٠ يومًا من يوم المشاهدة»).
+      'content_views_prune(integer)',
       'ended_runs_tell_owners(integer)',                 // NOTIFY-ALL B1: an ended run tells its owner (0394)
       'rating_reminders_sweep(integer)',                 // 0453: a rating not given is asked for once (owner, 14 Nov)
       'view_digest_sweep(integer,timestampwithtimezone)',    // 0473: yesterday's views, told once a person (owner, 16 Nov)
@@ -3118,7 +3120,7 @@ describe('nothing is declared and then forgotten', () => {
       'session_start', 'session_rotate', 'session_logout', 'session_logout_all', 'session_expire_due',
       // 0540, 0541: the worker's privacy sweeps, and the one number they read (the policy's ninety days).
       'otp_requests_prune', 'signup_tickets_prune', 'rate_limits_prune', 'session_traces_clear',
-      'moderator_elevation_ips_clear', 'nafath_transaction_ips_clear', 'complaint_intake_ips_clear', 'identity_record_retention',
+      'moderator_elevation_ips_clear', 'nafath_transaction_ips_clear', 'complaint_intake_ips_clear', 'identity_record_retention', 'content_views_prune',
       'account_record_consent',
       'trg_accounts_email_unverified',
       'request_review', 'request_complete', 'job_key',
@@ -4104,7 +4106,7 @@ describe('a grant cannot be talked into anything', () => {
         // stores; what they removed is gone, and a new rule (a different period) applies to the next sweep, never to what an earlier one did. The period
         // is read at the moment, like `complaint_sla_days`: nothing stores it.
         'otp_requests_prune', 'signup_tickets_prune', 'rate_limits_prune', 'session_traces_clear',
-        'moderator_elevation_ips_clear', 'nafath_transaction_ips_clear', 'complaint_intake_ips_clear', 'identity_record_retention',
+        'moderator_elevation_ips_clear', 'nafath_transaction_ips_clear', 'complaint_intake_ips_clear', 'identity_record_retention', 'content_views_prune',
         // NOTIFY-ALL B1 (0394): writes run_end_notices and the notices; answers a count the worker logs and never stores.
         'ended_runs_tell_owners',
         // 0453: writes rating_reminders and the notices; answers a count the worker logs and never stores.
