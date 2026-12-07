@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:real_state/data.dart';
+import 'package:real_state/data/listings/market_filters.dart' show MarketFilters;
 import 'package:real_state/data/listings/market_ranges.dart';
 import 'package:real_state/data/marketplace/listing_schema.dart';
 import 'package:real_state/data/marketplace/listing_words.dart';
@@ -388,6 +389,22 @@ class ListingsCubit extends Cubit<ListingsStates> {
     if (sort != null) boardSort = sort;
     // The whole set, replaced: a field emptied in the sheet is no filter, not the old value kept.
     if (ranges != null) boardRanges = ranges;
+    // Fitted to the tab (goods B9, MarketFilters.fitted): the board's own tab chips land here without the drawer, so a quantity floor,
+    // a price order with no period or a unit would otherwise ride onto a tab that has none of them, and H1 refuses a period or a unit
+    // off its tab.
+    final MarketFilters fit = MarketFilters(
+      offerGroup: boardOfferGroup,
+      city: boardCity,
+      district: boardDistrict,
+      category: boardCategory,
+      condition: boardCondition,
+      since: boardSince,
+      sort: boardSort,
+      ranges: boardRanges,
+    ).fitted();
+    boardCategory = fit.category;
+    boardSort = fit.sort;
+    boardRanges = fit.ranges;
 
     if (_loadingBoard) {
       if (filterChanged) {

@@ -225,7 +225,8 @@ void main() {
       final _Market server = _Market()..serve(40, 'قبل');
       final ListingsCubit cubit = _cubit(server);
       addTearDown(cubit.close);
-      const MarketRanges ranges = MarketRanges(priceMax: 5000, deliveryOnly: true);
+      // The wanted tab's own (goods B9): a quantity floor, not delivery, which a wish has none of and the tab drops.
+      const MarketRanges ranges = MarketRanges(priceMax: 5000, qtyMin: 3);
       await cubit.loadBoard(
         offerGroup: ListingOfferGroup.wanted,
         city: 'الرياض',

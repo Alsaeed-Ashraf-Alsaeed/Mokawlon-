@@ -1,6 +1,7 @@
 // منصة مقاولون
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import '../models/listing_model.dart' show ListingPriceUnit, ListingPriceUnitTimed;
 import '../properties/board_ranges.dart';
 
 /// The market board's «المزيد» set — the price window, a quantity floor, the brand and «التوصيل
@@ -17,8 +18,21 @@ import '../properties/board_ranges.dart';
 /// hid every listing «السعر عند الطلب», and narrowed each fetched page itself for the rest, so a
 /// rare match showed an empty board until every page was in. The server has answered every one
 /// since the board moved to it. The property board's twin is [BoardRanges].
+///
+/// The period and the unit joined it in goods B9 (goods/PLAN.md §7.5; owner GO 25 Nov 2026): «مدة الإيجار» on the rent tab and
+/// «وحدة البيع» on the sale tab with ONE type, so a price order or a price range compares prices of one period, or of one unit. They
+/// ride here, inside the set H1 is sent whole (`...ranges.query`), and not as new arguments of `fetchBoard`. Which tab offers each is
+/// `MarketFilters`' to decide: it drops them off their tab, and H1 refuses them there.
 class MarketRanges {
-  const MarketRanges({this.priceMin, this.priceMax, this.qtyMin, this.brand = '', this.deliveryOnly = false});
+  const MarketRanges({
+    this.priceMin,
+    this.priceMax,
+    this.qtyMin,
+    this.brand = '',
+    this.deliveryOnly = false,
+    this.period,
+    this.unit = '',
+  });
 
   /// What the sheet's fields held, read by the site's rule ([boardWholeNumber]).
   factory MarketRanges.typed({
@@ -60,7 +74,14 @@ class MarketRanges {
   final String brand;
   final bool deliveryOnly;
 
-  bool get any => priceMin != null || priceMax != null || qtyMin != null || brand.isNotEmpty || deliveryOnly;
+  /// A hire's period, one of the six time units (`kListingPeriods`), null for every period. H1's `period`.
+  final ListingPriceUnit? period;
+
+  /// A sale's unit, a stored unit key of the chosen type («طن»), '' for every unit. H1's `unit`.
+  final String unit;
+
+  bool get any =>
+      priceMin != null || priceMax != null || qtyMin != null || brand.isNotEmpty || deliveryOnly || period != null || unit.isNotEmpty;
 
   /// H1's querystring: only what is set.
   Map<String, String> get query => <String, String>{
@@ -69,6 +90,9 @@ class MarketRanges {
         if (qtyMin != null) 'qtyMin': '$qtyMin',
         if (brand.isNotEmpty) 'brand': brand,
         if (deliveryOnly) 'deliveryOnly': 'true',
+        // Only a time unit is a period: anything else would be a 400 from H1's enum, a board that never loads.
+        if (period != null && period!.isTimed) 'period': period!.name,
+        if (unit.isNotEmpty) 'unit': unit,
       };
 
   @override
@@ -78,10 +102,12 @@ class MarketRanges {
       other.priceMax == priceMax &&
       other.qtyMin == qtyMin &&
       other.brand == brand &&
-      other.deliveryOnly == deliveryOnly;
+      other.deliveryOnly == deliveryOnly &&
+      other.period == period &&
+      other.unit == unit;
 
   @override
-  int get hashCode => Object.hash(priceMin, priceMax, qtyMin, brand, deliveryOnly);
+  int get hashCode => Object.hash(priceMin, priceMax, qtyMin, brand, deliveryOnly, period, unit);
 
   @override
   String toString() => 'MarketRanges($query)';

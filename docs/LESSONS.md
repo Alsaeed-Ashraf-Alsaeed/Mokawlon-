@@ -4947,3 +4947,19 @@ A budget with halalas is drawn with them on the budget chip, the chat card's pri
    and drop only its plan lines. offrw's 0534 had since dropped that door and taken its test, with its own guard that it is gone, so
    0376 was plan-only by the time D5 reached it and went whole. **How to apply:** before following a review's "keep this part", run
    `git log -S` on the function it names.
+
+## 2026-12-07 — An expression index over a leaky comparison is never searched under row security, and an index on a SQL function is built under pg_catalog alone (goods B9)
+
+1. **The 9 October lesson holds for an expression too.** B9's «مدة الإيجار» filter is `listing_rent_period(price_unit, offer_type) = $p`, and
+   its function compares an enum, whose `=` is not leakproof. A partial index on that expression (`listings_board_period`) was never
+   searched by the period for the app login: the planner read it as a bitmap of the WHOLE rent group (6,007 entries, no Index Cond),
+   filtered 2,800 rows and sorted, so every period got slower (23-32 ms where the plain filter over `listings_board` took under 2 ms on
+   20,000 listings). B9 ships without it: the filter rides `listings_board` in order. Its cost is an empty period: «بالساعة» with no hourly
+   hire reads every live hire (6,000 rows, 32 ms at 6,000 hires). **How to apply:** before indexing an expression for a board the app
+   login reads, check `pg_proc.proleakproof` for every function the expression reaches (an inlined SQL body included). A comparison on
+   text or an integer is leakproof; one on an enum or a `numeric` is not. The cures are a stored TEXT column (texteq is leakproof) or
+   a definer function that reads the board below the policy (0480, the properties board's page).
+2. **An index on a SQL function is built under a search_path of pg_catalog alone (Postgres 17).** The planner inlines the body while
+   building it, so a type the body names without its schema («'perDay'::price_unit») failed «type "price_unit" does not exist» in the
+   migration, though the same body parsed at CREATE FUNCTION. **How to apply:** name every type and function in such a body with its
+   schema (`public.price_unit`).

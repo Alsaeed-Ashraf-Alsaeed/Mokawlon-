@@ -20,6 +20,7 @@ import 'package:real_state/data/api/listings_writes.dart';
 import 'package:real_state/data/api/page.dart';
 import 'package:real_state/data/listings/market_filters.dart';
 import 'package:real_state/data/listings/market_ranges.dart';
+import 'package:real_state/data/marketplace/listing_form_plan.dart' show typeIsRented;
 import 'package:real_state/data/marketplace/listing_schema.dart';
 import 'package:real_state/data/models/listing_model.dart';
 import 'package:real_state/data/posted_since.dart';
@@ -232,7 +233,9 @@ MarketRanges _lastRanges(_Reads reads) => reads.asked.last.ranges;
 
 void main() {
   group('MarketFilters', () {
-    const MarketFilters base = MarketFilters(offerGroup: ListingOfferGroup.rent);
+    // The sale tab: it has every filter but «مدة الإيجار» (goods B9: the rent tab has no quantity floor and no price order without a
+    // period, the wanted tab no delivery; the B9 group below holds each tab to its own).
+    const MarketFilters base = MarketFilters(offerGroup: ListingOfferGroup.sale);
 
     test('counts each thing that narrows or reorders, never the offer tab', () {
       expect(base.activeCount, 0);
@@ -297,7 +300,7 @@ void main() {
       for (final MarketFilterTag tag in tags) {
         expect(tag.without.activeCount, all.activeCount - 1, reason: '${tag.id} lifts only itself');
         expect(tag.without.tags.any((MarketFilterTag t) => t.id == tag.id), isFalse, reason: tag.id);
-        expect(tag.without.offerGroup, ListingOfferGroup.rent);
+        expect(tag.without.offerGroup, ListingOfferGroup.sale);
       }
       final MarketFilters noBrand = tags.firstWhere((MarketFilterTag t) => t.id == 'brand').without;
       expect(noBrand.ranges, const MarketRanges(priceMin: 500000, priceMax: 900000, qtyMin: 1500, deliveryOnly: true),
@@ -366,11 +369,15 @@ void main() {
     testWidgets('a whole set is sent in ONE read on «عرض النتائج», and a pill drawn for each',
         (WidgetTester tester) async {
       final (_Reads reads, ListingsCubit cubit) = await _pump(tester);
-      expect(reads.asked, hasLength(1));
+      // From the rent tab, so the drawer's own offer is what moves the board to the sale tab: the sale tab has every filter set here
+      // (goods B9: the rent tab has no quantity floor and no price order without a period).
+      await tester.tap(find.widgetWithText(ChoiceChip, 'للإيجار'));
+      await tester.pumpAndSettle();
+      expect(reads.asked, hasLength(2));
       final String type = _typeOf(ListingGroup.heavyEquipment);
       await _openDrawer(tester);
 
-      await _tapIn(tester, 'offer-rent');
+      await _tapIn(tester, 'offer-sale');
       await _tapIn(tester, 'family-equipment');
       expect(find.text('فئات ${ListingFamily.equipment.label}'), findsOneWidget, reason: 'the family opens its groups');
       await _tapIn(tester, 'group-heavyEquipment');
@@ -393,21 +400,21 @@ void main() {
       await _reveal(tester, 'delivery-switch');
       await tester.tap(find.text('التوصيل متوفر فقط'));
       await tester.pumpAndSettle();
-      expect(reads.asked, hasLength(1), reason: 'nothing is read while the drawer is a draft');
+      expect(reads.asked, hasLength(2), reason: 'nothing is read while the drawer is a draft');
       expect(find.descendant(of: _key('marketFiltersHeaderCount'), matching: find.text('8')), findsOneWidget,
           reason: 'the count sits in the header, apart from the button');
 
       await _apply(tester);
-      expect(reads.asked, hasLength(2), reason: 'one read for the whole set');
+      expect(reads.asked, hasLength(3), reason: 'one read for the whole set');
       final _Ask ask = reads.asked.last;
-      expect(ask.offer, ListingOfferGroup.rent);
+      expect(ask.offer, ListingOfferGroup.sale);
       expect(ask.categories, <String>[type]);
       expect(ask.condition, ListingCondition.used);
       expect(ask.after, postedSinceFor(7).cutoff);
       expect(ask.sort, ListingSort.cheapest);
       expect(ask.ranges, const MarketRanges(priceMin: 5000, priceMax: 90000, qtyMin: 25, brand: 'كاتر', deliveryOnly: true),
           reason: 'Eastern Arabic digits read; the brand tidied; delivery on');
-      expect(cubit.boardOfferGroup, ListingOfferGroup.rent);
+      expect(cubit.boardOfferGroup, ListingOfferGroup.sale);
 
       for (final String id in <String>['category', 'condition', 'since', 'sort', 'price', 'qty', 'brand', 'delivery']) {
         expect(_key('applied-$id'), findsOneWidget, reason: id);
@@ -433,7 +440,7 @@ void main() {
       await tester.tap(_key('marketTagsClear'));
       await tester.pumpAndSettle();
       final _Ask cleared = reads.asked.last;
-      expect(cleared.offer, ListingOfferGroup.rent);
+      expect(cleared.offer, ListingOfferGroup.sale);
       expect(cleared.categories, isEmpty);
       expect(cleared.condition, isNull);
       expect(cleared.after, isNull);
@@ -1124,6 +1131,275 @@ void main() {
       expect(_lineAt(tester, 'market-price-sentence-min'), isNull, reason: 'the quantity box has no sentence');
       await _apply(tester);
       expect(_lastRanges(reads), const MarketRanges(qtyMin: 15));
+    });
+  });
+
+  // GOODS B9 (goods/PLAN.md §7.5, owner GO 25 Nov 2026): each tab draws its own filters. «للإيجار» has «مدة الإيجار», no quantity
+  // floor, and no price order or range until a period is chosen (a price per hour against a price per month is no order); «للبيع» has
+  // «وحدة البيع» once ONE type is chosen; «مطلوب» asks «الكمية المطلوبة على الأقل» and has no delivery. Switching tab, in the drawer or
+  // on the board's own chips, drops what the new tab has not. The words are written out here, never read from the code under test.
+  group('goods B9: each tab draws its own filters', () {
+    // Fixtures from the catalogue, held by a CONTROL: rebar is sold (never hired) by the ton, the kilo and the piece; an excavator is
+    // hired, and sold in one unit only.
+    const String rebar = 'rebar', excavator = 'excavator';
+    const MarketFilters sale = MarketFilters(offerGroup: ListingOfferGroup.sale);
+    const MarketRanges every = MarketRanges(priceMin: 500, priceMax: 9000, qtyMin: 25, brand: 'كاتر', deliveryOnly: true);
+    const MarketRanges everyInTons = MarketRanges(priceMin: 500, priceMax: 9000, qtyMin: 25, brand: 'كاتر', deliveryOnly: true, unit: 'طن');
+
+    test('CONTROL: the fixtures are what the catalogue says', () {
+      expect(typeIsRented(kListingTypes[rebar]!), isFalse);
+      expect(kListingTypes[rebar]!.units, <String>['طن', 'كيلوجرام', 'قطعة']);
+      expect(typeIsRented(kListingTypes[excavator]!), isTrue);
+      expect(kListingTypes[excavator]!.units, hasLength(1));
+    });
+
+    test('fitted: the rent tab drops the quantity floor, and the price order and range until a period is chosen', () {
+      final MarketFilters onSale = sale.copyWith(sort: ListingSort.cheapest, ranges: every);
+      expect(onSale.ranges, every, reason: 'CONTROL: the sale tab keeps every one');
+      expect(onSale.sort, ListingSort.cheapest);
+      final MarketFilters rent = onSale.copyWith(offerGroup: ListingOfferGroup.rent);
+      expect(rent.sort, ListingSort.newest, reason: 'no period: no price order');
+      expect(rent.ranges, const MarketRanges(brand: 'كاتر', deliveryOnly: true), reason: 'no quantity, no price range; brand and delivery stay');
+      final MarketFilters monthly = rent.withPeriod(ListingPriceUnit.perMonth).copyWith(sort: ListingSort.dearest);
+      expect(monthly.sort, ListingSort.dearest, reason: 'with a period the price order is offered');
+      final MarketFilters ranged = monthly.copyWith(ranges: const MarketRanges(priceMax: 9500, qtyMin: 3, period: ListingPriceUnit.perMonth));
+      expect(ranged.ranges, const MarketRanges(priceMax: 9500, period: ListingPriceUnit.perMonth), reason: 'the range within the period; still no quantity');
+      expect(ranged.withPeriod(null).sort, ListingSort.newest, reason: 'the period lifted, the price order goes with it');
+      expect(ranged.withPeriod(null).ranges, MarketRanges.none);
+      expect(ranged.copyWith(sort: ListingSort.oldest).withPeriod(null).sort, ListingSort.oldest, reason: 'a date order needs no period');
+    });
+
+    test('fitted: a period only on the rent tab, a unit only on the sale tab with one type sold in more than one unit', () {
+      final MarketFilters monthly = const MarketFilters(offerGroup: ListingOfferGroup.rent).withPeriod(ListingPriceUnit.perMonth);
+      expect(monthly.ranges.period, ListingPriceUnit.perMonth);
+      expect(monthly.copyWith(offerGroup: ListingOfferGroup.sale).ranges.period, isNull);
+      expect(monthly.copyWith(offerGroup: ListingOfferGroup.wanted).ranges.period, isNull);
+      expect(sale.withPeriod(ListingPriceUnit.perDay).ranges.period, isNull, reason: 'never set off the rent tab');
+
+      final MarketFilters tons = sale.copyWith(category: rebar).withUnit('طن');
+      expect(tons.ranges.unit, 'طن');
+      expect(tons.unitChoices, <String>['طن', 'كيلوجرام', 'قطعة']);
+      expect(tons.copyWith(category: ListingGroup.metals.name).ranges.unit, '', reason: 'a group is no one type');
+      expect(tons.copyWith(category: excavator).ranges.unit, '', reason: 'not one of the new type\'s units');
+      expect(sale.copyWith(category: excavator).unitChoices, isEmpty, reason: 'one unit is no choice');
+      expect(tons.copyWith(offerGroup: ListingOfferGroup.wanted).ranges.unit, '');
+      expect(sale.copyWith(category: rebar).withUnit('لتر').ranges.unit, '', reason: 'a unit rebar is not sold in');
+    });
+
+    test('fitted: the wanted tab drops delivery and keeps the quantity; the rent tab drops a type that is never hired', () {
+      final MarketFilters wanted = sale.copyWith(ranges: every).copyWith(offerGroup: ListingOfferGroup.wanted);
+      expect(wanted.ranges, const MarketRanges(priceMin: 500, priceMax: 9000, qtyMin: 25, brand: 'كاتر'));
+      expect(sale.copyWith(category: rebar).copyWith(offerGroup: ListingOfferGroup.rent).category, '');
+      expect(sale.copyWith(category: excavator).copyWith(offerGroup: ListingOfferGroup.rent).category, excavator);
+      expect(sale.copyWith(category: ListingGroup.metals.name).copyWith(offerGroup: ListingOfferGroup.rent).category, ListingGroup.metals.name,
+          reason: 'a group with a type for rent stays');
+      expect(sale.copyWith(category: rebar).copyWith(offerGroup: ListingOfferGroup.wanted).category, rebar, reason: 'a wish is for any type');
+    });
+
+    test('pills, counts and the query: «مدة الإيجار: …» first, «وحدة البيع: …» after the category', () {
+      final MarketFilters daily = const MarketFilters(offerGroup: ListingOfferGroup.rent)
+          .copyWith(city: 'الرياض', ranges: const MarketRanges(priceMax: 900, period: ListingPriceUnit.perDay), sort: ListingSort.cheapest);
+      expect(daily.tags.map((MarketFilterTag t) => t.id).toList(), <String>['period', 'place', 'sort', 'price']);
+      expect(daily.tags.first.label, 'مدة الإيجار: باليوم');
+      expect(daily.activeCount, 4);
+      final MarketFilters lifted = daily.tags.first.without;
+      expect(lifted.ranges, MarketRanges.none, reason: 'the period\'s «×» lifts the price range compared within it');
+      expect(lifted.sort, ListingSort.newest);
+      expect(lifted.city, 'الرياض');
+      expect(const MarketFilters(offerGroup: ListingOfferGroup.rent).withPeriod(ListingPriceUnit.perHour).narrows, isTrue);
+
+      final MarketFilters tons = sale.copyWith(category: rebar, condition: ListingCondition.isNew).withUnit('طن');
+      expect(tons.tags.map((MarketFilterTag t) => t.id).toList(), <String>['category', 'unit', 'condition']);
+      expect(tons.tags[1].label, 'وحدة البيع: طن');
+      expect(tons.tags[1].without.category, rebar, reason: 'the unit\'s «×» keeps the type');
+      expect(tons.activeCount, 3);
+      expect(tons.narrows, isTrue);
+
+      expect(const MarketRanges(period: ListingPriceUnit.perSixMonths, unit: 'طن').query,
+          <String, String>{'period': 'perSixMonths', 'unit': 'طن'});
+      expect(const MarketRanges(period: ListingPriceUnit.perUnit).query, isEmpty, reason: 'only a time unit is a period');
+      expect(const MarketRanges(period: ListingPriceUnit.perDay) == const MarketRanges(period: ListingPriceUnit.perMonth), isFalse);
+      expect(const MarketRanges(unit: 'طن') == const MarketRanges(unit: 'قطعة'), isFalse);
+      expect(const MarketRanges(unit: 'طن').hashCode, const MarketRanges(unit: 'طن').hashCode);
+    });
+
+    testWidgets('«للإيجار»: the six periods, no quantity floor, and no price order or range until a period is chosen', (WidgetTester tester) async {
+      final (_Reads reads, _) = await _pump(tester);
+      await _openDrawer(tester);
+      expect(_key('period-any'), findsNothing, reason: 'CONTROL: the sale tab has no period');
+      await _tapIn(tester, 'offer-rent');
+      const Map<String, String> words = <String, String>{
+        'perHour': 'بالساعة', 'perDay': 'باليوم', 'perWeek': 'بالأسبوع', 'perMonth': 'بالشهر', 'perSixMonths': 'لستة أشهر', 'perYear': 'بالسنة',
+      };
+      expect(find.text('مدة الإيجار'), findsOneWidget);
+      expect(_selected(tester, 'period-any'), isTrue);
+      for (final MapEntry<String, String> w in words.entries) {
+        expect(find.descendant(of: _key('period-${w.key}'), matching: find.text(w.value)), findsOneWidget, reason: w.key);
+      }
+      await _reveal(tester, 'market-price-needs-period');
+      expect(find.text('اختر مدة الإيجار لترتيب الأسعار'), findsOneWidget);
+      expect(_key('sort-cheapest'), findsNothing);
+      expect(_key('sort-dearest'), findsNothing);
+      expect(_key('price-min'), findsNothing);
+      expect(_key('sort-oldest'), findsOneWidget, reason: 'a date order needs no period');
+      await _tapIn(tester, 'marketFiltersMore');
+      expect(_key('qty-min'), findsNothing, reason: 'a hire has no quantity');
+      expect(_key('brand-field'), findsOneWidget);
+      expect(_key('delivery-switch'), findsOneWidget);
+
+      await _tapIn(tester, 'period-perMonth', up: true);
+      expect(_selected(tester, 'period-perMonth'), isTrue);
+      expect(_key('market-price-needs-period'), findsNothing);
+      await _tapIn(tester, 'sort-cheapest');
+      await _reveal(tester, 'price-max');
+      await tester.enterText(_key('price-max'), '9500');
+      await tester.pumpAndSettle();
+      await _apply(tester);
+      final _Ask ask = reads.asked.last;
+      expect(ask.offer, ListingOfferGroup.rent);
+      expect(ask.sort, ListingSort.cheapest);
+      expect(ask.ranges, const MarketRanges(priceMax: 9500, period: ListingPriceUnit.perMonth));
+      expect(find.descendant(of: _key('applied-period'), matching: find.text('مدة الإيجار: بالشهر')), findsOneWidget);
+
+      await tester.ensureVisible(_key('remove-period'));
+      await tester.tap(_key('remove-period'));
+      await tester.pumpAndSettle();
+      expect(reads.asked.last.sort, ListingSort.newest, reason: 'no period, no price order');
+      expect(reads.asked.last.ranges, MarketRanges.none);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('switching tab in the drawer drops what the new tab has not, and empties its boxes', (WidgetTester tester) async {
+      final (_Reads reads, _) = await _pump(tester);
+      await _openDrawer(tester);
+      await _tapIn(tester, 'sort-cheapest');
+      await _reveal(tester, 'price-min');
+      await tester.enterText(_key('price-min'), '500');
+      await _tapIn(tester, 'marketFiltersMore');
+      await _reveal(tester, 'qty-min');
+      await tester.enterText(_key('qty-min'), '25');
+      await _reveal(tester, 'delivery-switch');
+      await tester.tap(find.text('التوصيل متوفر فقط'));
+      await tester.pumpAndSettle();
+
+      await _tapIn(tester, 'offer-rent', up: true);
+      expect(_key('sort-cheapest'), findsNothing);
+      expect(_key('qty-min'), findsNothing);
+      await _apply(tester);
+      expect(reads.asked.last.offer, ListingOfferGroup.rent);
+      expect(reads.asked.last.sort, ListingSort.newest);
+      expect(reads.asked.last.ranges, const MarketRanges(deliveryOnly: true), reason: 'delivery is a hire\'s too');
+
+      await _openDrawer(tester);
+      // «المزيد» opens by itself on the delivery applied.
+      await _reveal(tester, 'delivery-switch');
+      await _tapIn(tester, 'offer-wanted', up: true);
+      expect(_key('delivery-switch'), findsNothing);
+      await _reveal(tester, 'qty-min');
+      expect(_boxText(tester, 'qty-min'), '', reason: 'the floor typed on the sale tab did not ride through the rent tab');
+      await _apply(tester);
+      expect(reads.asked.last.ranges, MarketRanges.none, reason: 'a wish has no delivery');
+
+      await _openDrawer(tester);
+      await _tapIn(tester, 'offer-sale');
+      await _reveal(tester, 'price-min');
+      expect(_boxText(tester, 'price-min'), '');
+      expect(_selected(tester, 'sort-newest'), isTrue);
+    });
+
+    // The sheet's own boxes, in ONE drawer: the result is fitted either way, so only the box itself shows a floor kept through a tab without one.
+    testWidgets('a quantity typed on «للبيع» does not come back after «للإيجار» in the same drawer', (WidgetTester tester) async {
+      final (_Reads reads, _) = await _pump(tester);
+      await _openDrawer(tester);
+      await _tapIn(tester, 'marketFiltersMore');
+      await _reveal(tester, 'qty-min');
+      await tester.enterText(_key('qty-min'), '25');
+      await tester.pumpAndSettle();
+
+      await _tapIn(tester, 'offer-rent', up: true);
+      expect(_key('qty-min'), findsNothing);
+      await _tapIn(tester, 'offer-sale', up: true);
+      await _reveal(tester, 'qty-min');
+      expect(_boxText(tester, 'qty-min'), '', reason: 'the rent tab has no floor, so the box it hid holds none');
+      await _apply(tester);
+      expect(reads.asked.last.offer, ListingOfferGroup.sale);
+      expect(reads.asked.last.ranges, MarketRanges.none);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('«للبيع»: «وحدة البيع» once ONE type is chosen, in the words beside a number; a group has none', (WidgetTester tester) async {
+      final (_Reads reads, _) = await _pump(tester);
+      await _openDrawer(tester);
+      await _tapIn(tester, 'family-materials');
+      await _tapIn(tester, 'group-metals');
+      expect(_key('unit-any'), findsNothing, reason: 'a group is no one type');
+      await _tapIn(tester, 'type-$rebar');
+      expect(find.text('وحدة البيع'), findsOneWidget);
+      for (final String u in <String>['طن', 'كيلوجرام', 'قطعة']) {
+        expect(find.descendant(of: _key('unit-$u'), matching: find.text(u)), findsOneWidget, reason: u);
+      }
+      await _tapIn(tester, 'unit-طن');
+      await _apply(tester);
+      expect(reads.asked.last.categories, <String>[rebar]);
+      expect(reads.asked.last.ranges, const MarketRanges(unit: 'طن'));
+      expect(find.descendant(of: _key('applied-unit'), matching: find.text('وحدة البيع: طن')), findsOneWidget);
+
+      await _openDrawer(tester);
+      await _reveal(tester, 'unit-طن');
+      expect(_selected(tester, 'unit-طن'), isTrue, reason: 'the drawer opens on the unit applied');
+      await _tapIn(tester, 'type-group-all', up: true);
+      expect(_key('unit-any'), findsNothing);
+      await _apply(tester);
+      expect(reads.asked.last.ranges.unit, '', reason: 'the group drops the unit');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('«مطلوب» asks «الكمية المطلوبة على الأقل» and has no delivery; the rent tab offers only types that are hired', (WidgetTester tester) async {
+      await _pump(tester);
+      await _openDrawer(tester);
+      await _tapIn(tester, 'marketFiltersMore');
+      expect(find.text('الكمية المتوفرة على الأقل'), findsOneWidget, reason: 'CONTROL: the sale tab');
+      await _tapIn(tester, 'offer-wanted', up: true);
+      await _reveal(tester, 'qty-min');
+      expect(find.text('الكمية المطلوبة على الأقل'), findsOneWidget);
+      expect(find.text('الكمية المتوفرة على الأقل'), findsNothing);
+      expect(_key('delivery-switch'), findsNothing);
+
+      await _tapIn(tester, 'family-materials', up: true);
+      await _tapIn(tester, 'group-metals');
+      expect(_key('type-$rebar'), findsOneWidget, reason: 'CONTROL: a wish is for any type');
+      await _tapIn(tester, 'offer-rent', up: true);
+      await _reveal(tester, 'type-group-all');
+      expect(_key('type-$rebar'), findsNothing, reason: 'rebar is never hired');
+      final List<ListingTypeSpec> hired = typesInGroup(ListingGroup.metals).where(typeIsRented).toList();
+      expect(hired, isNotEmpty);
+      for (final ListingTypeSpec t in hired) {
+        expect(_key('type-${t.key}'), findsOneWidget, reason: t.key);
+      }
+    });
+
+    testWidgets('the board\'s own tab chips fit the filters the same way', (WidgetTester tester) async {
+      final (_Reads reads, ListingsCubit cubit) = await _pump(tester);
+      await cubit.loadBoard(category: rebar, sort: ListingSort.cheapest, ranges: everyInTons);
+      await tester.pumpAndSettle();
+      expect(reads.asked.last.ranges, everyInTons, reason: 'CONTROL: the sale tab keeps every one');
+      await tester.tap(find.widgetWithText(ChoiceChip, 'للإيجار'));
+      await tester.pumpAndSettle();
+      final _Ask rent = reads.asked.last;
+      expect(rent.offer, ListingOfferGroup.rent);
+      expect(rent.categories, isEmpty, reason: 'rebar is never hired');
+      expect(rent.sort, ListingSort.newest);
+      expect(rent.ranges, const MarketRanges(brand: 'كاتر', deliveryOnly: true));
+      expect(_key('applied-qty'), findsNothing, reason: 'no pill for what was dropped');
+
+      await cubit.loadBoard(sort: ListingSort.cheapest, ranges: const MarketRanges(priceMax: 900, period: ListingPriceUnit.perDay));
+      await tester.pumpAndSettle();
+      expect(reads.asked.last.ranges.period, ListingPriceUnit.perDay);
+      expect(reads.asked.last.sort, ListingSort.cheapest);
+      await tester.tap(find.widgetWithText(ChoiceChip, 'مطلوب'));
+      await tester.pumpAndSettle();
+      expect(reads.asked.last.ranges, const MarketRanges(priceMax: 900), reason: 'the period is the rent tab\'s');
+      expect(reads.asked.last.sort, ListingSort.cheapest, reason: 'a wish\'s prices are ordered without a period');
     });
   });
 }

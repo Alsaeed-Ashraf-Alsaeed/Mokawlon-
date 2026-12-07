@@ -121,6 +121,17 @@ export const SORTS = ['newest', 'oldest', 'priceAsc', 'priceDesc'] as const;
 export const LISTING_CONDITIONS = ['isNew', 'likeNew', 'used', 'refurbished', 'scrap', 'unstated'] as const;
 export const PRICE_UNITS = ['total', 'perUnit', 'perHour', 'perDay', 'perWeek', 'perMonth', 'perSixMonths', 'perYear', 'unstated'] as const;
 export const DELIVERY_SCOPES = ['none', 'city', 'region', 'kingdom', 'unstated'] as const;
+/**
+ * A hire's period, the board's «مدة الإيجار» (goods B9): the six time units of PRICE_UNITS, and the OLD offer keys that meant each one
+ * before 0517 made `rent` an offer of its own. A hire whose `price_unit` is not a time unit reads as its old key's period, as the app's
+ * `Listing.period` does: a «إيجار يومي» or «إيجار مع مشغّل» is a day, a «إيجار أسبوعي» a week, a «إيجار شهري» a month. A plain
+ * `price_unit = $p` would leave those out (one «إيجار شهري» on the shared server is stored per unit, 7 Dec 2026).
+ */
+export const RENT_PERIODS = ['perHour', 'perDay', 'perWeek', 'perMonth', 'perSixMonths', 'perYear'] as const;
+export type RentPeriod = (typeof RENT_PERIODS)[number];
+export const OLD_RENT_KEYS: Record<RentPeriod, readonly string[]> = {
+  perHour: [], perDay: ['dailyRent', 'withOperator'], perWeek: ['weeklyRent'], perMonth: ['monthlyRent'], perSixMonths: [], perYear: [],
+};
 /** `moderation_status`, whole — the admin queue filters on it — and the DECISIONS, a deliberate
  * proper subset: `pending` is the state an edit returns a listing to, never a verdict. Both
  * pinned (53a fix): equality for the first, subset-with-count for the second. */
@@ -150,6 +161,10 @@ export interface ListingQuery {
   priceMin?: number;
   priceMax?: number;
   postedAfter?: string;
+  /** A hire's period (goods B9): the rent group only. With it the price sorts and the price range compare prices of one period. */
+  period?: RentPeriod;
+  /** A sale's unit (goods B9): the sale group with ONE category only. With it the price sorts compare prices of one unit. */
+  unit?: string;
   sort?: Sort;
   limit?: number;
   cursor?: string;
@@ -391,6 +406,14 @@ export async function listListings(
   if (q.priceMin !== undefined) where.push(`l.price >= ${push(q.priceMin)}`);
   if (q.priceMax !== undefined) where.push(`l.price <= ${push(q.priceMax)}`);
   if (q.postedAfter !== undefined) where.push(`l.posted_at > ${push(q.postedAfter)}`);
+  // The period as the app reads it (RENT_PERIODS): the stored time unit, else the old key's. The route refuses `period` off the rent tab
+  // and `unit` off a sale of one type; core takes them as given, as it does every other filter.
+  if (q.period !== undefined) {
+    where.push(`(l.price_unit = ${push(q.period)}
+                 OR ((l.price_unit IS NULL OR l.price_unit::text <> ALL(${push([...RENT_PERIODS])}::text[]))
+                     AND l.offer_type = ANY(${push([...OLD_RENT_KEYS[q.period]])}::text[])))`);
+  }
+  if (q.unit !== undefined) where.push(`l.unit_key = ${push(q.unit)}`);
 
   // THE VIEWER'S OWN BLOCKS (W-8a), as G1 (properties.ts): a seller the caller blocked is off their market board, as
   // the app's market promises (ListingsStripState: "not published by somebody this user has blocked"). The API sends

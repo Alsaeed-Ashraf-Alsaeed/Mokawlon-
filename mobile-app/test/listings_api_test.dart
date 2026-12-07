@@ -383,4 +383,24 @@ void main() {
       expect(placesCalls, 2);
     });
   });
+
+  // GOODS B9: «مدة الإيجار» and «وحدة البيع» ride in the ranges and reach H1 as `period` and `unit`, on their own tab.
+  group('the board request: the period and the unit', () {
+    test('a period goes as its name and a unit as its stored key; neither is sent when not set', () async {
+      final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{'items': <dynamic>[], 'nextCursor': null}));
+      final ListingsApi api = s.api();
+      await api.fetchBoard(offerGroup: ListingOfferGroup.rent, ranges: const MarketRanges(period: ListingPriceUnit.perWeek, priceMax: 700),
+          sort: ListingSort.cheapest);
+      expect(s.requests.last.url.queryParameters['period'], 'perWeek');
+      expect(s.requests.last.url.queryParameters['priceMax'], '700');
+      expect(s.requests.last.url.queryParameters['sort'], 'priceAsc');
+      expect(s.requests.last.url.queryParameters.containsKey('unit'), isFalse);
+      await api.fetchBoard(offerGroup: ListingOfferGroup.sale, categories: const <String>['rebar'], ranges: const MarketRanges(unit: 'طن'));
+      expect(s.requests.last.url.queryParameters['unit'], 'طن');
+      expect(s.requests.last.url.queryParameters['category'], 'rebar');
+      expect(s.requests.last.url.queryParameters.containsKey('period'), isFalse);
+      await api.fetchBoard(offerGroup: ListingOfferGroup.sale);
+      expect(s.requests.last.url.queryParameters.keys.toSet().intersection(<String>{'period', 'unit'}), isEmpty);
+    });
+  });
 }

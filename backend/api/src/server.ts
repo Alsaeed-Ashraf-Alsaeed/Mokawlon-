@@ -32,7 +32,7 @@ import {
 // class, and `instanceof` is nominal — this handler would have matched one of
 // them and answered 500 to the other, on the only path a malformed cursor takes.
 import {
-  listListings, LISTING_PAGE_SCHEMA, SORTS as LIST_SORTS,
+  listListings, LISTING_PAGE_SCHEMA, SORTS as LIST_SORTS, RENT_PERIODS, type RentPeriod,
   MAX_LIMIT as LIST_MAX_LIMIT, DEFAULT_LIMIT as LIST_DEFAULT_LIMIT,
   listingStrip, LISTING_LIST_SCHEMA, STRIP_MAX as LIST_STRIP_MAX,
   type Sort as ListSort,
@@ -1199,6 +1199,9 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
           priceMin: { type: 'number', minimum: 0 },
           priceMax: { type: 'number', minimum: 0 },
           postedAfter: { type: 'string', format: 'date-time' },
+          // Goods B9: a hire's period (the rent tab), a sale's unit (the sale tab, one type). Each is refused off its tab below.
+          period: { type: 'string', enum: [...RENT_PERIODS] },
+          unit: { type: 'string', minLength: 1, maxLength: 40 },
           sort: { type: 'string', enum: [...LIST_SORTS] },
           limit: { type: 'integer', minimum: 1, maximum: LIST_MAX_LIMIT,
                    default: LIST_DEFAULT_LIMIT },
@@ -1223,8 +1226,17 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       offerGroup?: string; category?: string; categories?: string[]; city?: number; region?: number;
       district?: number; condition?: string; brand?: string; deliveryOnly?: boolean;
       qtyMin?: number; priceMin?: number; priceMax?: number; postedAfter?: string;
+      period?: RentPeriod; unit?: string;
       sort?: ListSort; limit?: number; cursor?: string;
     };
+    // Goods B9: a filter off its tab is refused, never dropped. A period is a hire's; a unit is a sale's, and means something only within
+    // ONE type (its units are the type's). Dropped, either would answer a board the asker did not ask for and read as filtered.
+    if (q.period !== undefined && q.offerGroup !== 'rent') {
+      return reply.code(400).send({ error: { code: 'period_off_tab', issues: ['period'] } });
+    }
+    if (q.unit !== undefined && (q.offerGroup !== 'sale' || q.category === undefined || q.categories !== undefined)) {
+      return reply.code(400).send({ error: { code: 'unit_off_tab', issues: ['unit'] } });
+    }
     try {
       return await asCaller(who, deps.db, (db) => listListings(db, q));
     } catch (err) {

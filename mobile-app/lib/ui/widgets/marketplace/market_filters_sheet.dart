@@ -10,6 +10,7 @@ import '../../../data/form_number_text.dart' show NumberBoxKind;
 import '../../../data/listings/market_filters.dart';
 import '../../../data/listings/market_ranges.dart';
 import '../../../data/marketplace/listing_schema.dart';
+import '../../../data/marketplace/listing_words.dart' show kListingPeriods, listingPeriodWords, listingUnitPill;
 import '../../../data/models/listing_model.dart';
 import '../../../data/posted_since.dart';
 import '../../../data/properties/board_filters.dart' show asciiDigits, groupDigits;
@@ -25,6 +26,10 @@ import '../quotes/riyal_amount_box.dart' show RiyalAmountFormatter;
 /// the goods», as the property board's): «الفلترة» — the offer, the place, the category, the
 /// condition, the time — then «الترتيب» — by time, by price, and the price from–to — and «المزيد من
 /// الفلاتر» for the quantity, the brand and delivery.
+///
+/// Each tab draws its own (goods B9, [MarketFilters.fitted]): «للإيجار» «مدة الإيجار», only the types that are hired, no quantity floor,
+/// and the price order and range only once a period is chosen; «للبيع» «وحدة البيع» once one type is chosen; «مطلوب» «الكمية المطلوبة
+/// على الأقل» and no delivery. Switching tab drops what the new one does not have, in the boxes too.
 ///
 /// Everything in it is a draft: nothing reaches the board until «عرض النتائج», which pops the whole
 /// set at once (one read, not one per tap). Closing it any other way pops null and changes nothing.
@@ -100,13 +105,34 @@ class _MarketFiltersSheetState extends State<MarketFiltersSheet> {
   /// it is the ÷1000). Zero is readable and means no filter, as it always did.
   static int? _priceOf(AmountBoxReading r) => r.state == AmountBoxState.readable && r.value! > 0 ? r.value!.toInt() : null;
 
+  /// The boxes as typed, and the period and the unit as chosen (they are chips, held in the draft itself so that fitting it reads them).
   MarketRanges get _typedRanges => MarketRanges(
         priceMin: _priceOf(_priceReading(_priceMin)),
         priceMax: _priceOf(_priceReading(_priceMax)),
         qtyMin: _number(_qty, MarketRanges.maxQty),
         brand: MarketRanges.typedBrand(_brand.text),
         deliveryOnly: _deliveryOnly,
+        period: _draft.ranges.period,
+        unit: _draft.ranges.unit,
       );
+
+  /// A new draft (already fitted by [MarketFilters.copyWith]), and the boxes emptied of what its tab no longer has: a box the tab does not
+  /// draw must hold nothing, or it would come back filled on the next tab, and a held price box would refuse «عرض النتائج» unseen.
+  void _setDraft(MarketFilters next) {
+    _draft = next;
+    if (!next.offersQty && _qty.text.isNotEmpty) _qty.clear();
+    if (!next.offersDelivery) _deliveryOnly = false;
+    if (!next.offersPrice) {
+      if (_priceMin.text.isNotEmpty) _priceMin.clear();
+      if (_priceMax.text.isNotEmpty) _priceMax.clear();
+    }
+    final ListingFamily? family = _family;
+    if (family != null && !_familyOffered(family)) _family = null;
+    setState(() {});
+  }
+
+  bool _familyOffered(ListingFamily f) =>
+      groupsInFamily(f).any((ListingGroup g) => marketCategoryOffered(g.name, _draft.offerGroup));
 
   MarketFilters get _result => _draft.copyWith(ranges: _typedRanges);
 
@@ -177,8 +203,10 @@ class _MarketFiltersSheetState extends State<MarketFiltersSheet> {
                 children: <Widget>[
                   _sectionTitle('الفلترة', Icons.filter_alt_outlined),
                   _block('نوع العرض', Icons.sell_outlined, _offerChoice()),
+                  if (_draft.offersPeriod) _block('مدة الإيجار', Icons.date_range_rounded, _periodChoice()),
                   _block('الموقع', Icons.place_outlined, _placeField()),
                   _block('الصنف', Icons.category_outlined, _categoryChoice()),
+                  if (_draft.unitChoices.isNotEmpty) _block('وحدة البيع', Icons.straighten_rounded, _unitChoice()),
                   _block('الحالة', Icons.verified_outlined, _conditionChoice()),
                   _block('تاريخ النشر', Icons.schedule_rounded, _sinceChoice()),
                   SizedBox(height: 6.h),
@@ -198,7 +226,8 @@ class _MarketFiltersSheetState extends State<MarketFiltersSheet> {
                   _block(
                     'حسب السعر',
                     Icons.payments_outlined,
-                    Column(
+                    // A hire's prices compare only within one period: without one there is no order and no range to offer.
+                    !_draft.offersPrice ? _priceNeedsPeriod() : Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
                         _sortOption(ListingSort.cheapest),
@@ -426,13 +455,40 @@ class _MarketFiltersSheetState extends State<MarketFiltersSheet> {
             child: _pill(
               group.label,
               _draft.offerGroup == group,
-              () => setState(() => _draft = _draft.copyWith(offerGroup: group)),
+              () => _setDraft(_draft.copyWith(offerGroup: group)),
               key: ValueKey<String>('offer-${group.name}'),
             ),
           ),
         ],
       ],
     );
+  }
+
+  // 1b. «مدة الإيجار», the rent tab's: the six periods in the form's words («باليوم»), and «الكل».
+  Widget _periodChoice() {
+    final ListingPriceUnit? period = _draft.ranges.period;
+    return _wrap(<Widget>[
+      _pill('الكل', period == null, () => _setDraft(_draft.withPeriod(null)), key: const ValueKey<String>('period-any')),
+      for (final ListingPriceUnit p in kListingPeriods)
+        _pill(listingPeriodWords(p)!.chip, period == p, () => _setDraft(_draft.withPeriod(p)), key: ValueKey<String>('period-${p.name}')),
+    ]);
+  }
+
+  /// What «حسب السعر» says on the rent tab before a period is chosen, in place of the price orders and the range.
+  Widget _priceNeedsPeriod() => Text(
+        'اختر مدة الإيجار لترتيب الأسعار',
+        key: const ValueKey<String>('market-price-needs-period'),
+        style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary),
+      );
+
+  // 3b. «وحدة البيع», the sale tab's once one type is chosen: its units, as they stand beside a number («طن»), and «الكل».
+  Widget _unitChoice() {
+    final String unit = _draft.ranges.unit;
+    return _wrap(<Widget>[
+      _pill('الكل', unit.isEmpty, () => _setDraft(_draft.withUnit('')), key: const ValueKey<String>('unit-any')),
+      for (final String u in _draft.unitChoices)
+        _pill(listingUnitPill(u), unit == u, () => _setDraft(_draft.withUnit(u)), key: ValueKey<String>('unit-$u')),
+    ]);
   }
 
   // 2. the place: المنطقة ← المدينة ← الحي, through the app's one place picker.
@@ -489,26 +545,25 @@ class _MarketFiltersSheetState extends State<MarketFiltersSheet> {
   Widget _categoryChoice() {
     final ListingGroup? group = marketCategoryGroup(_draft.category);
     final ListingFamily? family = _family;
-    void choose(String filter) => setState(() => _draft = _draft.copyWith(category: filter));
+    final ListingOfferGroup tab = _draft.offerGroup;
+    void choose(String filter) => _setDraft(_draft.copyWith(category: filter));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         _wrap(<Widget>[
           _pill('الكل', family == null, () {
-            setState(() {
-              _family = null;
-              _draft = _draft.copyWith(category: '');
-            });
+            _family = null;
+            _setDraft(_draft.copyWith(category: ''));
           }, key: const ValueKey<String>('family-all')),
+          // The rent tab draws only what is hired: a family, a group or a type with nothing for rent is not offered there.
           for (final ListingFamily f in ListingFamily.values)
-            _pill(f.label, family == f, () {
-              if (family == f) return;
-              setState(() {
+            if (_familyOffered(f))
+              _pill(f.label, family == f, () {
+                if (family == f) return;
                 _family = f;
                 // A group of another family is not a narrowing of this one.
-                _draft = _draft.copyWith(category: '');
-              });
-            }, key: ValueKey<String>('family-${f.name}')),
+                _setDraft(_draft.copyWith(category: ''));
+              }, key: ValueKey<String>('family-${f.name}')),
         ]),
         if (family != null)
           _subPanel('فئات ${family.label}', <Widget>[
@@ -522,7 +577,8 @@ class _MarketFiltersSheetState extends State<MarketFiltersSheet> {
             ],
             _wrap(<Widget>[
               for (final ListingGroup g in groupsInFamily(family))
-                _pill(g.label, group == g, () => choose(g.name), key: ValueKey<String>('group-${g.name}')),
+                if (marketCategoryOffered(g.name, tab))
+                  _pill(g.label, group == g, () => choose(g.name), key: ValueKey<String>('group-${g.name}')),
             ]),
           ]),
         if (group != null && family == group.family)
@@ -531,8 +587,9 @@ class _MarketFiltersSheetState extends State<MarketFiltersSheet> {
               _pill('الكل', _draft.category == group.name, () => choose(group.name),
                   key: const ValueKey<String>('type-group-all')),
               for (final ListingTypeSpec type in typesInGroup(group))
-                _pill(type.label, _draft.category == type.key, () => choose(type.key),
-                    key: ValueKey<String>('type-${type.key}')),
+                if (marketCategoryOffered(type.key, tab))
+                  _pill(type.label, _draft.category == type.key, () => choose(type.key),
+                      key: ValueKey<String>('type-${type.key}')),
             ]),
           ]),
       ],
@@ -774,11 +831,13 @@ class _MarketFiltersSheetState extends State<MarketFiltersSheet> {
         ),
         if (_moreOpen) ...<Widget>[
           SizedBox(height: 6.h),
-          _block(
-            'الكمية المتوفرة على الأقل',
-            Icons.inventory_2_outlined,
-            _numberField(_qty, 'مثال: 50', '', 8, false, const ValueKey<String>('qty-min')),
-          ),
+          // A hire has no quantity; a wish's is what it asks for.
+          if (_draft.offersQty)
+            _block(
+              _draft.offerGroup == ListingOfferGroup.wanted ? 'الكمية المطلوبة على الأقل' : 'الكمية المتوفرة على الأقل',
+              Icons.inventory_2_outlined,
+              _numberField(_qty, 'مثال: 50', '', 8, false, const ValueKey<String>('qty-min')),
+            ),
           _block(
             'الماركة',
             Icons.local_offer_outlined,
@@ -817,21 +876,23 @@ class _MarketFiltersSheetState extends State<MarketFiltersSheet> {
               ],
             ),
           ),
-          Semantics(
-            key: const ValueKey<String>('delivery-switch'),
-            toggled: _deliveryOnly,
-            child: SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              value: _deliveryOnly,
-              activeThumbColor: AppTheme.accent,
-              secondary: Icon(Icons.local_shipping_outlined, size: 18.r, color: AppTheme.textSecondary),
-              title: Text(
-                'التوصيل متوفر فقط',
-                style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+          // A wish delivers nothing.
+          if (_draft.offersDelivery)
+            Semantics(
+              key: const ValueKey<String>('delivery-switch'),
+              toggled: _deliveryOnly,
+              child: SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: _deliveryOnly,
+                activeThumbColor: AppTheme.accent,
+                secondary: Icon(Icons.local_shipping_outlined, size: 18.r, color: AppTheme.textSecondary),
+                title: Text(
+                  'التوصيل متوفر فقط',
+                  style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                ),
+                onChanged: (bool v) => setState(() => _deliveryOnly = v),
               ),
-              onChanged: (bool v) => setState(() => _deliveryOnly = v),
             ),
-          ),
         ],
       ],
     );
