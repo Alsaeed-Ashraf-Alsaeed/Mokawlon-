@@ -5,13 +5,17 @@
 --
 -- THE OWNER, 7 Dec 2026, first-hand: sign-in records are kept ninety days past their end and the addresses stored with them are cleared (0540). The complaint register
 -- keeps an address too: `complaints.intake_ip`, the address a complaint was filed from (0130: «triage only, never returned to any client»), written by `complaint_register`
--- for a signed-out filing (backend/api/src/complaint-routes.ts) and for the loader's history. The policy's sentence says «نمسح عناوين IP المخزّنة بعد ٩٠ يومًا من انتهاء ...
--- العملية التي سُجّلت معها»; the process an intake address was recorded with is the FILING, which ends the moment it is registered, so the address is cleared ninety days
--- after `registered_at`, whether the case is still open or not. The complaint itself, its number, its timeline and its evidence are untouched: this is one column.
+-- for EVERY filing, whoever files it (the route hands `req.ip` to `registerComplaint`, signed in or not: backend/api/src/complaint-routes.ts, in the filing handler) and by the
+-- loader for its history. The published policy (its retention paragraph, mobile-app/lib/data/privacy_policy.dart) says «ونمسح عنوان IP المحفوظ مع الشكوى بعد ٩٠ يومًا من تقديمها»:
+-- the process an intake address was recorded with is the FILING, which ends the moment it is registered, so the address is cleared ninety days after `registered_at`,
+-- whether the case is still open or not. The complaint itself, its number, its timeline and its evidence are untouched: this is one column.
 --
--- WHO READS IT: NOBODY. Checked by grep, every spelling, across the migrations, the core, the API, the ETL and the site's server code: the column is written by
+-- WHO READS IT: NO CODE ASKS FOR IT. Checked by grep, every spelling, across the migrations, the core, the API, the ETL and the site's server code: the column is written by
 -- `complaint_register` (0130, 0275, 0276, 0441) and the loader (backend/etl/src/load/complaints.mjs, `data.ip`), listed as a column analytics may never see
--- (0130, schema-audit's NEVER) and as one the guard freezes (0131); no view selects it, no door answers it, no moderator screen shows it. Its reason, «a register that cannot tell
+-- (0130, schema-audit's NEVER) and as one the guard freezes (0131); no API route and no core query selects it (the admin queue names its columns, `QUEUE_COLUMNS` in
+-- backend/core/src/complaints-admin.ts, and `intake_ip` is not one), no door answers it, no moderator screen shows it. It is READABLE, though, and this is said so that nobody
+-- reads «nobody reads it» as «nobody can»: `complaint_queue` (0360) is `SELECT c.*`, so the view carries the column, and `mokawlon_app` has SELECT on it (analytics, `mokawlon_ro`,
+-- has not: 0130). So the address is one query away from the application role, nothing asks for it, and ninety days is how long it stays one query away. Its reason, «a register that cannot tell
 -- one aggrieved person from one script has no way to defend itself», is the rate limit now, and that lives in `rate_limits` (the `complaint_intake` and `complaint_track`
 -- scopes), which 0540 sweeps. The digest the register proves a filing with (`complaint_digest`) covers the name, the phone, the email, the category, the subject, the details, the
 -- reference and the party named: NOT the address, so clearing it leaves every proof as good as it was.

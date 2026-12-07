@@ -3,9 +3,9 @@
 -- © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 -- المؤلف: السيد بدير
 --
--- THE OWNER, 7 Dec 2026, first-hand: sign-in records were kept for ever, and the period is NINETY DAYS. The privacy policy says it in one sentence:
--- «نحذف سجلات رموز الدخول وطلبات التسجيل بعد ٩٠ يومًا من انتهاء صلاحيتها، ونمسح عناوين IP المخزّنة بعد ٩٠ يومًا من انتهاء الجلسة أو العملية التي سُجّلت معها».
--- This migration, and the worker entries that call it, are what make each half of that sentence true.
+-- THE OWNER, 7 Dec 2026, first-hand: sign-in records were kept for ever, and the period is NINETY DAYS. The published privacy policy says it in one sentence (its retention paragraph, mobile-app/lib/data/privacy_policy.dart):
+-- «نحذف سجلات طلبات رمز الدخول وطلبات التسجيل بعد ٩٠ يومًا من انتهاء صلاحيتها، ونمسح عنوان IP ونوع الجهاز المحفوظين مع كل جلسة دخول، وعنوان IP المحفوظ مع كل عملية تحقق عبر النفاذ الوطني، بعد ٩٠ يومًا من انتهائهما، ونمسح عنوان IP المحفوظ مع الشكوى بعد ٩٠ يومًا من تقديمها، ونحذف عدّادات الحدّ من تكرار الطلبات بعد ٩٠ يومًا من آخر استخدام لها.»
+-- This migration, and the worker entries that call it, are what make each clause of that sentence true except the complaint's, which is 0541's: the requests and the tickets are deleted, the address and the user agent of a session and the address of a Nafath handshake are cleared, and the counters are deleted.
 --
 -- WHAT WAS KEPT, AND WHERE. Nothing in this schema deleted a row of `otp_requests` (0020's own comment on `otp_bind_account` says so), `signup_tickets`
 -- or `rate_limits` — three indexes were built for a sweep (`otp_requests_expiry`, `signup_tickets_expiry`, `rate_limits_sweep`) and the sweep was
@@ -35,7 +35,7 @@
 --   nafath_transactions   KEPT, the address cleared, 90 days after the handshake ended (the earlier of `expires_at` and `consumed_at`). The OWNER decided those rows stay as the
 --                     evidence of each identity check (0175: «keep every record», decision AB), and `state` is single-use evidence a replay is refused against.
 --
--- WHEN A PROCESS «ENDS». Per row, as the policy's «بعد ٩٠ يومًا من انتهاء الجلسة أو العملية» reads: `LEAST(expires_at, COALESCE(revoked_at, expires_at))` for a session and an
+-- WHEN A PROCESS «ENDS». Per row, as the policy's «بعد ٩٠ يومًا من انتهائهما» (the session's and the Nafath verification's end) reads: `LEAST(expires_at, COALESCE(revoked_at, expires_at))` for a session and an
 -- elevation (a logout revokes EVERY live row of the family, `session_logout`, and the expiry sweep marks the rest, so each row carries its own end), and
 -- `LEAST(expires_at, COALESCE(consumed_at, expires_at))` for a handshake. A refresh token's row that was replaced is not «ended» until its session is: a replayed
 -- replaced token is still read as reuse until then (0405).
