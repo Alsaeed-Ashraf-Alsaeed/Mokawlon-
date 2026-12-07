@@ -321,6 +321,11 @@ class IdeaPhoto {
 /// over three weeks has to still show the same pictures on the day it is sent
 /// to somebody. The cost is that a contractor who *renames* a project does not
 /// update a copy already saved, which is the right way round.
+///
+/// One thing is NOT kept by value: the contractor's «موثق» seal
+/// ([IdeaPhoto.contractorVerified]). It is a claim about the contractor, not
+/// the picture, so the server answers it as the contractor holds it today
+/// (migration 0547), and a badge a moderator removes leaves the book too.
 class IdeaItem {
   IdeaItem({
     required this.photo,

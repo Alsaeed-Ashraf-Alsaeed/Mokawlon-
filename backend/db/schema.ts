@@ -1123,6 +1123,9 @@ export interface IdeabookContents {
   bookTitle: string | null;
   contractorId: string | null;
   contractorName: string | null;
+  /**
+   * The contractor's «موثق» seal today (0547), from contractor_directory as C7 reads it; not ideabook_items.contractor_verified, which is the copy the client sent.
+   */
   contractorVerified: boolean | null;
   imageUrl: string | null;
   note: string | null;

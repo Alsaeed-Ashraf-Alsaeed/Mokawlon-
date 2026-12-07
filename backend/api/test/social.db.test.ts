@@ -270,6 +270,34 @@ describe('دفاتر الأفكار (N1–N4)', () => {
     } finally { await app.close(); }
   });
 
+  test('N2 and N3 draw the contractor\'s seal as it is today, not the one the client sent (0547)', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    const was = (await owner!.query('SELECT is_canary, verification_status::text AS s, verified_at FROM accounts WHERE id = $1', [contractor.id])).rows[0];
+    try {
+      await owner!.query('DELETE FROM ideabooks WHERE account_id = $1', [me.id]);
+      const id = randomUUID();
+      const sent = { imageUrl: 'https://files.mokawlon.com/public/images/seal.webp', contractorId: contractor.id, contractorName: 'مقاول ظاهر', contractorVerified: true };
+      const made = await app.inject({ method: 'PUT', url: `/api/v1/me/ideabooks/${id}`, headers: me.headers, payload: { title: 'ختم', items: [sent] } });
+      assert.equal(made.statusCode, 200, made.body);
+      const n2 = async () => {
+        const r = await app.inject({ method: 'GET', url: `/api/v1/me/ideabooks/${id}`, headers: me.headers });
+        assert.equal(r.statusCode, 200, r.body);
+        return r.json().photos[0].contractorVerified;
+      };
+      // CONTROL: the copy holds what the client sent, and the contractor holds no seal (a canary, unverified).
+      assert.equal((await owner!.query('SELECT contractor_verified FROM ideabook_items WHERE book_id = $1', [id])).rows[0].contractor_verified, true);
+      assert.deepEqual([was.is_canary, was.s], [true, 'unverified']);
+      assert.equal(made.json().photos[0].contractorVerified, false, 'N3 answered with the seal the client sent');
+      assert.equal(await n2(), false, 'N2 drew the seal the client sent');
+      await owner!.query(`UPDATE accounts SET is_canary = false, verification_status = 'verified', verified_at = now() WHERE id = $1`, [contractor.id]);
+      assert.equal(await n2(), true, 'a contractor verified and listed today drew no seal');
+    } finally {
+      await owner!.query('UPDATE accounts SET is_canary = $2, verification_status = $3::verification_status, verified_at = $4 WHERE id = $1',
+        [contractor.id, was.is_canary, was.s, was.verified_at]);
+      await app.close();
+    }
+  });
+
   test('a save hands its caller the key immediate again, whether the save was kept or refused (0336)', async (t) => {
     if (needDb(t)) return;
     await owner!.query('DELETE FROM ideabooks WHERE account_id = $1', [me.id]);
