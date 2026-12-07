@@ -108,7 +108,7 @@ void main() {
       await tapIt(tester, categoryCard('ad'));
       await tapIt(tester, find.text('إرسال الشكوى وقيدها'));
       expect(s.api, isEmpty);
-      expect(find.text('برجاء إدخال الاسم كاملاً'), findsOneWidget);
+      expect(find.text('برجاء إدخال الاسم كاملًا'), findsOneWidget);
     });
 
     testWidgets('A PROFILE NOT LOADED YET, and a tree with no account cubit at all, start empty: nothing waits and nothing throws',

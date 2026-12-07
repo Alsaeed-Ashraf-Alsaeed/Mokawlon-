@@ -161,7 +161,7 @@ class _IdeabookPageState extends State<IdeabookPage> with ReadsAgainWhenShown<Id
     if (_requesting) return;
 
     if (book.isEmpty) {
-      showAlertToast('أضف صورًا إلى الدفتر أولاً', context);
+      showAlertToast('أضف صورًا إلى الدفتر أولًا', context);
       return;
     }
     if (isGuestUser) {

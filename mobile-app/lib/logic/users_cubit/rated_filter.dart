@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 import 'package:flutter/foundation.dart';
 
-/// «الأفضل تقييماً»'s filters (the owner, 14 Nov 2026, first-hand: «in the all contractors best rated ones the page does not
+/// «الأفضل تقييمًا»'s filters (the owner, 14 Nov 2026, first-hand: «in the all contractors best rated ones the page does not
 /// have any filtering add all the filters available»): the directory's filters (C1) that go with the rating order, in the
 /// site's own words (webapp/src/components/ContractorFilters.tsx): the trade, the place (a city or a whole region), a rating
 /// floor and the verified accounts only. The joined-since window is not one of them: the site leaves it out with the rating

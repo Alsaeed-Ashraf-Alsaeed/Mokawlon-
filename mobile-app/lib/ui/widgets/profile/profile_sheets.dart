@@ -83,7 +83,7 @@ String? _priceError(String raw) {
   final String text = raw.trim();
   if (text.isEmpty) return 'الحقل مطلوب';
   final double? value = double.tryParse(text);
-  if (value == null) return 'أدخل رقماً صحيحاً';
+  if (value == null) return 'أدخل رقمًا صحيحًا';
   if (value <= 0) return 'يجب أن يكون الرقم أكبر من صفر';
   return null;
 }

@@ -59,7 +59,7 @@ class WorkersByRatingStates extends UserStates with PaginationErrorState {
       {required this.workersByRating, required this.completed, this.error});
 }
 
-/// «الأفضل تقييماً» narrowed by its [filter] (`UsersCubit.ratedFiltered`): a state of its own, so the home carousel, which
+/// «الأفضل تقييمًا» narrowed by its [filter] (`UsersCubit.ratedFiltered`): a state of its own, so the home carousel, which
 /// draws every [WorkersByRatingStates], never draws a filtered list.
 class RatedFilteredStates extends UserStates with PaginationErrorState {
   RatedFilteredStates({required this.filter, required this.workers, required this.completed, this.error});

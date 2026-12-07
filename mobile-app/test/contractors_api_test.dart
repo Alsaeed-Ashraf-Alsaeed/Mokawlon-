@@ -87,7 +87,7 @@ void main() {
       expect(s.requests.where((http.Request r) => r.url.path.endsWith('/trades')).length, 1);
     });
 
-    test('«الأفضل تقييماً»\'s filters (owner, 14 Nov 2026): verified=true and minRating= with the rating order, beside trade= and '
+    test('«الأفضل تقييمًا»\'s filters (owner, 14 Nov 2026): verified=true and minRating= with the rating order, beside trade= and '
         'region=; each filter its own place in the list; none of the two sent when not set', () async {
       int calls = 0;
       final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{'items': <dynamic>[_card('c${calls++}')], 'nextCursor': 'cur-$calls'}));
@@ -280,7 +280,7 @@ void main() {
 
     test('a page of reviews: the id carried, the date from writtenAt, «موثّق» from !legacy, the four criteria, no rater phone; the cursor walks', () async {
       final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{
-            'items': <dynamic>[review('r1', reply: 'شكراً'), review('r2', legacy: true)],
+            'items': <dynamic>[review('r1', reply: 'شكرًا'), review('r2', legacy: true)],
             'nextCursor': 'rv-2',
           }));
       final ContractorsApi api = s.api();
@@ -295,7 +295,7 @@ void main() {
       expect(r1.date, '2026-02-01T09:30:00.000Z');
       expect(r1.isVerified, isTrue);
       expect(r1.displayName, 'أحمد');
-      expect(r1.reply, 'شكراً');
+      expect(r1.reply, 'شكرًا');
       expect(r1.hasReply, isTrue);
       expect(r1.criteria.length, 4, reason: 'a fifth key the enum does not name is dropped');
       expect(r1.rateAdderPhone, '', reason: 'the rater is a name only, by design');

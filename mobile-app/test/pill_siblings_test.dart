@@ -5,7 +5,7 @@
 // PILL-SIBLINGS, the app's half (rev11's F1; the owner's answer on F4, 1 Nov 2026). On the new
 // backend `isActive` has two writers: the owner's pause, and the worker's sweeps, which switch off an
 // approved listing whose run ended and an ad whose licence lapsed. The pills read the pause first and
-// called the sweep's switch «متوقف مؤقتاً»; «إعادة التشغيل» was offered, answered, and undone at the
+// called the sweep's switch «متوقف مؤقتًا»; «إعادة التشغيل» was offered, answered, and undone at the
 // next sweep. Now the run's end reads first, the notice under «عروضي»'s card shows for a switched-off
 // listing too, in the owner's words, and no pause switch is offered over an ended run or a lapsed
 // licence — the site's sellerStatusOf, ownerStatusOf, MyListingActions and MyPropertyActions —
@@ -41,7 +41,7 @@ const String _seller = '+966552170078';
 const String _ended = 'منتهي الصلاحية';
 const String _licenceHidden = 'مخفي لانتهاء ترخيص الإعلان';
 const String _falHidden = 'مخفي حتى تجديد رخصة فال';
-const String _listingPaused = 'متوقف مؤقتاً';
+const String _listingPaused = 'متوقف مؤقتًا';
 const String _propertyPaused = 'متوقف مؤقتًا';
 const String _notice = 'انتهت مدة عرض هذا الإعلان فتوقف ظهوره في السوق — عدّله وأعد إرساله ليُعرض من جديد.';
 const String _pause = 'إيقاف مؤقت', _resume = 'إعادة التشغيل';

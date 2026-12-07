@@ -273,7 +273,7 @@ void main() {
       expect(find.text('كل المناطق'), findsOneWidget);
     });
 
-    // Found by «الأفضل تقييماً»'s place filter (14 Nov 2026): the stages shared one list, so a region picked after
+    // Found by «الأفضل تقييمًا»'s place filter (14 Nov 2026): the stages shared one list, so a region picked after
     // scrolling opened its cities scrolled as far down, with «كل مدن …» (the whole region, the one row a filter
     // needs) and the first cities above the view.
     testWidgets('a region picked after a scroll opens its cities at the top, «كل مدن …» first',

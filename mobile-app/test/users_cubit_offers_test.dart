@@ -109,6 +109,6 @@ void main() {
     final _Contractor cubit = _Contractor(
         quotes: _Quotes(refusal: const ApiException(429, 'withdraw_limit')));
     await expectLater(cubit.withdrawOfferFromCubit(_apiOffer()),
-        throwsA(isA<StateError>().having((StateError e) => e.message, 'message', 'سحبت هذا العرض وأعدته مرات كثيرة خلال وقت قصير — حاول لاحقاً')));
+        throwsA(isA<StateError>().having((StateError e) => e.message, 'message', 'سحبت هذا العرض وأعدته مرات كثيرة خلال وقت قصير — حاول لاحقًا')));
   });
 }

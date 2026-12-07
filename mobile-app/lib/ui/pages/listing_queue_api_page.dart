@@ -247,7 +247,7 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> with ReadsAga
               SizedBox(height: 4.h),
               Text(
                 'تُحتسب المدة من لحظة الاعتماد لا من الإرسال، فلا يخسر العرض '
-                'أياماً قضاها في الانتظار.',
+                'أيامًا قضاها في الانتظار.',
                 textAlign: TextAlign.start,
                 style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary),
               ),
@@ -429,7 +429,7 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> with ReadsAga
                     'السعر: ${listing.priceLabel}',
                   // What the seller checks say, drawn as the property queue draws its publisher's: ✓ checked, ✗ not.
                   if (listingQueueChecks(listing) case final String checks) checks,
-                  if (listing.description.trim().length < 10) '⚠ الوصف قصير جداً أو فارغ',
+                  if (listing.description.trim().length < 10) '⚠ الوصف قصير جدًا أو فارغ',
                   if (listing.images.isEmpty && listing.offerGroup != ListingOfferGroup.wanted) '⚠ بدون صور',
                 ].join('\n'),
                 style: style,

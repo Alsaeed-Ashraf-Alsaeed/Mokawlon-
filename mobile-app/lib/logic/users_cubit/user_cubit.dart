@@ -79,7 +79,7 @@ class UsersCubit extends Cubit<UserStates> {
   WorkersByRatingStates? get heldRated => _heldRated;
   WorkersByRatingStates? _heldRated;
 
-  /// «الأفضل تقييماً» under a filter as last emitted, for the same reason: the page switches between the whole list and
+  /// «الأفضل تقييمًا» under a filter as last emitted, for the same reason: the page switches between the whole list and
   /// a filtered one between two frames, and the filtered list's states answer while the other list's builder still
   /// listens. Null while no filter is held ([resetRatedFiltered]).
   RatedFilteredStates? get heldRatedFiltered => _heldRatedFiltered;
@@ -812,7 +812,7 @@ class UsersCubit extends Cubit<UserStates> {
     });
   }
 
-  /// «الأفضل تقييماً» narrowed by its filters (the owner, 14 Nov 2026, first-hand: «in the all contractors best rated ones
+  /// «الأفضل تقييمًا» narrowed by its filters (the owner, 14 Nov 2026, first-hand: «in the all contractors best rated ones
   /// the page does not have any filtering add all the filters available»): a list of its own, read by
   /// [paginateRatedFiltered], so the home carousel's [workersByRating] stays the whole directory's best. Empty while no
   /// filter is set: the page then draws [workersByRating].
@@ -821,7 +821,7 @@ class UsersCubit extends Cubit<UserStates> {
   static const String _ratedFilteredFamily = 'ratedFiltered';
   static String _ratedFilteredKey(RatedFilter filter) => '$_ratedFilteredFamily|${filter.key}';
 
-  /// A page of «الأفضل تقييماً» under [filter], in the rating order: the first page when the filter changed, when [reset],
+  /// A page of «الأفضل تقييمًا» under [filter], in the rating order: the first page when the filter changed, when [reset],
   /// or when nothing is held for it; else the next. A filter of none holds nothing ([resetRatedFiltered]).
   Future<void> paginateRatedFiltered({required RatedFilter filter, bool reset = false}) async {
     await _awaitInFlight(_ratedFilteredFamily);
@@ -937,7 +937,7 @@ class UsersCubit extends Cubit<UserStates> {
     });
   }
 
-  /// The top-rated list read again, quietly, the way [readWorkersAgain] reads the directory: when «الأفضل تقييماً» is
+  /// The top-rated list read again, quietly, the way [readWorkersAgain] reads the directory: when «الأفضل تقييمًا» is
   /// shown again, opened over the rows the cubit holds, or a push is heard while it is on screen. The home carousel
   /// shares the list and reads only its first page ([paginateAllWorkersByRatings]), and never while a page covers it.
   /// Asked again while one is out, it is that one.

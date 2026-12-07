@@ -69,7 +69,7 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
   String? _validateName(String raw) {
     final String value = raw.trim();
     if (value.isEmpty) return 'برجاء إدخال الاسم';
-    if (value.length < 3) return 'الاسم قصير جداً';
+    if (value.length < 3) return 'الاسم قصير جدًا';
     return accountNameRefusal(value);
   }
 

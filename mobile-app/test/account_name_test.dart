@@ -26,7 +26,7 @@ void main() {
       final int start = src.indexOf('String? _validateName(String raw) {');
       expect(start, greaterThanOrEqualTo(0), reason: page);
       final String body = src.substring(start, src.indexOf('\n  }\n', start));
-      expect(body, contains("if (value.length < 3) return 'الاسم قصير جداً';\n    return accountNameRefusal(value);"), reason: page);
+      expect(body, contains("if (value.length < 3) return 'الاسم قصير جدًا';\n    return accountNameRefusal(value);"), reason: page);
     }
   });
 }

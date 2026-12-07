@@ -22,7 +22,7 @@ final PlaceNames _names = PlaceNames.fromJson(<String, dynamic>{
 const Map<String, dynamic> _detail = <String, dynamic>{
   'id': '01a0c1d2-0000-7000-8000-00000000aaaa', 'slug': 's', 'status': 'approved', 'reviewNote': '', 'dealStatus': 'reserved',
   'isActive': true, 'ownerVisible': true, 'postedAt': '2026-09-24T10:00:00.000Z', 'expiresAt': null,
-  'title': 'أسمنت مقاوم للبيع', 'description': 'خمسون كيساً بحالة ممتازة', 'categoryKey': 'cement',
+  'title': 'أسمنت مقاوم للبيع', 'description': 'خمسون كيسًا بحالة ممتازة', 'categoryKey': 'cement',
   'offerType': 'clearance', 'offerGroup': 'sale', 'contactPhone': '+966552170078', 'condition': 'likeNew',
   'brand': 'اليمامة', 'model': 'مقاوم', 'quantity': 50, 'minOrder': 5, 'unitKey': 'كيس', 'unitRaw': null,
   'price': 123.5, 'priceUnit': 'perDay', 'priceNegotiable': true, 'vatIncluded': true, 'priceText': 'شامل التوصيل',

@@ -174,7 +174,7 @@ class _ContractorWorksPageState extends State<ContractorWorksPage> with ReadsAga
         );
       }
       return Center(
-        child: Text('لم يضف المقاول أعمالاً بعد', style: TextStyle(fontSize: 13.r, color: AppTheme.textFaint)),
+        child: Text('لم يضف المقاول أعمالًا بعد', style: TextStyle(fontSize: 13.r, color: AppTheme.textFaint)),
       );
     }
     return ListView(

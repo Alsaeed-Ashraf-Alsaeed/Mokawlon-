@@ -303,7 +303,7 @@ void main() {
         reason: 'an account id would land in a field the app reads as a phone');
   });
 
-  test('THE CONTRACTOR\'S STARS AND «الأفضل تقييماً»\'s ORDER arrive with each quote (the offers page, design C, 17 Nov 2026): the overall, its count and the fair score; a contractor with no rating, and a server that sends neither, read as unrated — never as the project-only `ratingScore` the row also carries', () async {
+  test('THE CONTRACTOR\'S STARS AND «الأفضل تقييمًا»\'s ORDER arrive with each quote (the offers page, design C, 17 Nov 2026): the overall, its count and the fair score; a contractor with no rating, and a server that sends neither, read as unrated — never as the project-only `ratingScore` the row also carries', () async {
     Map<String, dynamic> starred(String id, Map<String, dynamic> overall, Object? fair) {
       final Map<String, dynamic> r = row(id);
       r['contractor'] = <String, dynamic>{...r['contractor'] as Map<String, dynamic>, 'overall': overall, 'fair': fair};

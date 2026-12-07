@@ -118,7 +118,7 @@ void main() {
     final double sentenceAt = tester.getTopLeft(find.text(_pickSentence)).dy;
     expect(sentenceAt, greaterThan(tester.getBottomLeft(categoryCard('other')).dy - 1), reason: 'under the last card');
     expect(sentenceAt, lessThan(tester.getTopLeft(fieldUnder('الموضوع')).dy), reason: 'above the fields that follow the picker');
-    expect(find.text('برجاء إدخال الاسم كاملاً'), findsNothing, reason: 'the sentence is the type\'s, not another refusal');
+    expect(find.text('برجاء إدخال الاسم كاملًا'), findsNothing, reason: 'the sentence is the type\'s, not another refusal');
 
     await tapIt(tester, categoryCard('other'));
     expect(find.text(_pickSentence), findsNothing);
@@ -133,7 +133,7 @@ void main() {
     await tapIt(tester, find.text('إرسال الشكوى وقيدها'));
 
     expect(s.api, isEmpty);
-    expect(find.text('برجاء إدخال الاسم كاملاً'), findsOneWidget);
+    expect(find.text('برجاء إدخال الاسم كاملًا'), findsOneWidget);
     expect(find.text(_pickSentence), findsNothing, reason: 'one refusal at a time');
   });
 
@@ -209,7 +209,7 @@ void main() {
     final Rect band = await pressSendWithKeyboard(tester, s, name: '', pickType: true);
     expect(s.api, isEmpty);
     expect(_focusedField(tester), isFalse);
-    final Rect at = tester.getRect(find.text('برجاء إدخال الاسم كاملاً'));
+    final Rect at = tester.getRect(find.text('برجاء إدخال الاسم كاملًا'));
     expect(<bool>[at.top >= band.top, at.bottom <= band.bottom], <bool>[true, true], reason: 'the sentence is in $band, and stands at $at');
   });
 

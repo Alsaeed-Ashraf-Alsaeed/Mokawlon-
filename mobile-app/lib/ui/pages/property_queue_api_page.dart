@@ -66,7 +66,7 @@ const String kPropertyQueueGone = 'لم يعد هذا الإعلان بانتظ�
 const String kPropertyQueueChanged = 'بُتّ في هذا الإعلان قبل قرارك — لم يُحفظ قرارك وأُعيد تحميل القائمة';
 const String kPropertyQueueContact = 'رقم التواصل';
 String propertyQueueTruncated(int shown) =>
-    'يعرض هذا الجدول $shown إعلاناً فقط، وقد يكون هناك المزيد. راجع المعروض لتظهر البقية.';
+    'يعرض هذا الجدول $shown إعلانًا فقط، وقد يكون هناك المزيد. راجع المعروض لتظهر البقية.';
 
 class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> with ReadsAgainWhenShown<PropertyQueueApiPage> {
   /// G5: the tab showing; the queue opens on «قيد المراجعة».
@@ -322,7 +322,7 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> with ReadsA
               Text('مدة النشر', textAlign: TextAlign.start, style: TextStyle(fontSize: 16.r, fontWeight: FontWeight.bold)),
               SizedBox(height: 4.h),
               Text(
-                'يظهر الإعلان في القسم حتى نهاية المدة، ثم يتوقف تلقائياً.',
+                'يظهر الإعلان في القسم حتى نهاية المدة، ثم يتوقف تلقائيًا.',
                 textAlign: TextAlign.start,
                 style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary),
               ),

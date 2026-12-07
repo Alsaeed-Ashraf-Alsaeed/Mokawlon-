@@ -127,7 +127,7 @@ class _WelcomePageState extends State<WelcomePage> {
                   FadeSlideIn(
                     delay: const Duration(milliseconds: 60),
                     child: Text(
-                      'أهلاً بك',
+                      'أهلًا بك',
                       textAlign: TextAlign.right,
                       style: TextStyle(
                         fontSize: 26.r,

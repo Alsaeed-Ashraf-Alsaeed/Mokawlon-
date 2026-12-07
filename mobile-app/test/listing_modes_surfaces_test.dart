@@ -520,7 +520,7 @@ void main() {
     });
 
     test('A PAUSE, A RESUME and a sale marked sold keep their sentences; a rent or a wish marked closed says its own', () async {
-      expect(await told(_l('sale'), isActive: false), 'تم إيقاف العرض مؤقتاً');
+      expect(await told(_l('sale'), isActive: false), 'تم إيقاف العرض مؤقتًا');
       expect(await told(_l('sale'), isActive: true), 'تم تفعيل العرض');
       expect(await told(_l('sale'), dealStatus: ListingDealStatus.sold), 'تم تعليم العرض كمُباع');
       expect(await told(_l('dailyRent'), dealStatus: ListingDealStatus.sold), 'تم تحديث حالة الإعلان: تم التأجير');

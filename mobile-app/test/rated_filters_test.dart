@@ -2,7 +2,7 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// «الأفضل تقييماً» HAS THE DIRECTORY'S FILTERS (the owner, 14 Nov 2026, first-hand: «in the all contractors best rated ones the
+// «الأفضل تقييمًا» HAS THE DIRECTORY'S FILTERS (the owner, 14 Nov 2026, first-hand: «in the all contractors best rated ones the
 // page does not have any filtering add all the filters available»): the place, a rating floor, the verified accounts only and the
 // trade, in the site's own words (webapp/src/components/ContractorFilters.tsx), each asked of C1 with the rating order. A list
 // of its own: the home carousel's list is never narrowed by what the page chose. «مسح الفلاتر» goes back to the whole list.
@@ -68,7 +68,7 @@ Future<void> _settle(WidgetTester tester) async {
   }
 }
 
-/// The home, then «الأفضل تقييماً» pushed over it, the way the carousel's «الكل» opens it.
+/// The home, then «الأفضل تقييمًا» pushed over it, the way the carousel's «الكل» opens it.
 Future<(_Directory, UsersCubit, GlobalKey<NavigatorState>)> _open(WidgetTester tester, {int matching = 20}) async {
   tester.view
     ..physicalSize = const Size(1080, 2400)
@@ -188,7 +188,7 @@ void main() {
     final (_Directory _, UsersCubit _, GlobalKey<NavigatorState> _) = await _open(tester, matching: 0);
     await _tap(tester, _key('ratedFilterVerified'));
     expect(find.text('لا يوجد مقاولون مطابقون'), findsOneWidget);
-    expect(find.text('جرّب مدينة أو تخصصاً آخر، أو انشر طلبك ويصلك من يناسبه.'), findsOneWidget);
+    expect(find.text('جرّب مدينة أو تخصصًا آخر، أو انشر طلبك ويصلك من يناسبه.'), findsOneWidget);
     expect(find.text('لا يوجد مقاولون مقيّمون بعد'), findsNothing, reason: 'a filter with nobody in it is not an empty platform');
     await _tap(tester, find.text(RatedFilter.clearLabel).last);
     expect(find.text('الكل 0'), findsOneWidget);

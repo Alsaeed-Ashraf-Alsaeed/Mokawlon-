@@ -293,7 +293,7 @@ void main() {
         onOpen: (IdeaPhoto idea) {},
         onToggleSave: (IdeaPhoto idea) async {},
       ));
-      expect(find.text('لم يضف المقاول أعمالاً بعد'), findsOneWidget);
+      expect(find.text('لم يضف المقاول أعمالًا بعد'), findsOneWidget);
     });
   });
 

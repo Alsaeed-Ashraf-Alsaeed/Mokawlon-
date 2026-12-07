@@ -731,7 +731,7 @@ class Districts {
   /// The refusal for a district that is not [city]'s — the site's sentence (PropertyForm,
   /// ListingForm, their engines). A stale district left from an edit whose city changed went as no
   /// district at all, silently (main2's parity sweep, rule 3).
-  static String refusal(String city) => 'اختر حياً من أحياء $city';
+  static String refusal(String city) => 'اختر حيًا من أحياء $city';
 
   /// [refusal] when [district] is set and is not one of [city]'s; null otherwise.
   static String? refusalFor(String city, String district) =>

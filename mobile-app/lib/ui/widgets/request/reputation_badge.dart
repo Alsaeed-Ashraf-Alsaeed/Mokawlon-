@@ -30,7 +30,7 @@ int ratingCountOf(UserModel user) => user.assessments.length;
 /// «تقييم واحد», «تقييمان», «5 تقييمات», «12 تقييمًا»: [arabicCounted]'s forms for a count of ratings.
 const List<String> kRatingCountForms = <String>['تقييم واحد', 'تقييمان', 'تقييمات', 'تقييمًا'];
 
-/// The stars a contractor's CARD draws (the directory, «الأفضل تقييماً», the home strip, saved contractors), and what they are.
+/// The stars a contractor's CARD draws (the directory, «الأفضل تقييمًا», the home strip, saved contractors), and what they are.
 class CardStars {
   const CardStars({required this.rating, required this.count, required this.overall});
 

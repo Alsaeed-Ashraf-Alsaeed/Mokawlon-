@@ -229,7 +229,7 @@ class _PropertiesMapPageState extends State<PropertiesMapPage>
     if (!mounted) return;
     if (full == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('لم يعد هذا الإعلان متاحاً')),
+        const SnackBar(content: Text('لم يعد هذا الإعلان متاحًا')),
       );
       return;
     }

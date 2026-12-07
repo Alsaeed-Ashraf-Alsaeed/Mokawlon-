@@ -715,7 +715,7 @@ class _MyRequestsPageState extends State<MyRequestsPage> with ReadsAgainWhenShow
         : _query.trim().isNotEmpty
             ? 'جرّب كلمة أخرى، أو حمّل المزيد من المشاريع.'
             : _matchMyTrades && _myTrades.isNotEmpty
-                ? 'جرّب عرض كل المشاريع بدلاً من تخصصاتك فقط.'
+                ? 'جرّب عرض كل المشاريع بدلًا من تخصصاتك فقط.'
                 : null;
 
     return AppEmptyState(
@@ -983,8 +983,8 @@ class _RequestCardState extends State<_RequestCard> {
       // The offers are named, because deleting throws away work other people
       // did and they should be told before rather than after.
       message: offers > 0
-          ? 'على هذا المشروع ${offersCountLabel(offers)}. سيتم حذفه نهائياً ولا يمكن التراجع.'
-          : 'سيتم حذف المشروع نهائياً ولا يمكن التراجع.',
+          ? 'على هذا المشروع ${offersCountLabel(offers)}. سيتم حذفه نهائيًا ولا يمكن التراجع.'
+          : 'سيتم حذف المشروع نهائيًا ولا يمكن التراجع.',
       confirmText: 'حذف نهائي',
       confirmColor: Colors.red.shade700,
     );

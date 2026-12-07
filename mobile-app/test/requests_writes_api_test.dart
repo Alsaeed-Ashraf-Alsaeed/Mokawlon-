@@ -96,7 +96,7 @@ void main() {
 
   test('null where there is nothing: an empty city, an unstated type and scope, no galleries; a link that is not a map goes as empty; a repeated trade is sent once', () {
     final AskedService bare = AskedService.fromJson(<String, dynamic>{
-      'customerPhone': _customer, 'serviceDetails': 'حفر أساسات لمبنى سكني صغير جداً', 'date': 'd', 'location': '',
+      'customerPhone': _customer, 'serviceDetails': 'حفر أساسات لمبنى سكني صغير جدًا', 'date': 'd', 'location': '',
       'services': <String>['سباكة', 'سباكة'], 'locationUrl': 'https://example.com/not-a-map',
     });
     final Map<String, dynamic> body = requestDraftToApi(bare, _names(), _tradeNames());

@@ -41,14 +41,14 @@ String propertyQueueShowingCapped(int shown) => 'يظهر $shown من أكثر �
 String propertyQueueMatches(int total) => 'عدد النتائج: $total';
 
 // -------------------------------------------------------------------------------- the sorts
-const String kPropertyQueueSortOldest = 'الأقدم أولاً';
-const String kPropertyQueueSortNewest = 'الأحدث أولاً';
+const String kPropertyQueueSortOldest = 'الأقدم أولًا';
+const String kPropertyQueueSortNewest = 'الأحدث أولًا';
 const String kPropertyQueueSortTitleAsc = 'العنوان (أ - ي)';
 const String kPropertyQueueSortTitleDesc = 'العنوان (ي - أ)';
-const String kPropertyQueueSortPriceAsc = 'السعر: الأقل أولاً';
-const String kPropertyQueueSortPriceDesc = 'السعر: الأعلى أولاً';
-const String kPropertyQueueSortAreaAsc = 'المساحة: الأصغر أولاً';
-const String kPropertyQueueSortAreaDesc = 'المساحة: الأكبر أولاً';
+const String kPropertyQueueSortPriceAsc = 'السعر: الأقل أولًا';
+const String kPropertyQueueSortPriceDesc = 'السعر: الأعلى أولًا';
+const String kPropertyQueueSortAreaAsc = 'المساحة: الأصغر أولًا';
+const String kPropertyQueueSortAreaDesc = 'المساحة: الأكبر أولًا';
 const String kPropertyQueueSortOwnerAsc = 'اسم المعلن (أ - ي)';
 
 const Map<PropertyQueueSort, String> kPropertyQueueSortLabels = <PropertyQueueSort, String>{
@@ -90,14 +90,14 @@ const String kPropertyQueueWaitingAtLeast = 'لا تقل عن';
 const String kPropertyQueueWaitingUnder = 'أقل من';
 const String kPropertyQueueApply = 'تطبيق';
 const String kPropertyQueueReset = 'مسح الكل';
-const String kPropertyQueueNumberInvalid = 'أدخل أرقاماً صحيحة';
+const String kPropertyQueueNumberInvalid = 'أدخل أرقامًا صحيحة';
 
 // ------------------------------------------------------------- what the app will not send
-const String kPropertyQueueQueryEmpty = 'اكتب حرفاً أو رقماً للبحث';
+const String kPropertyQueueQueryEmpty = 'اكتب حرفًا أو رقمًا للبحث';
 const String kPropertyQueuePriceRange = 'أقل سعر أكبر من أعلى سعر';
 const String kPropertyQueueAreaRange = 'أصغر مساحة أكبر من أكبر مساحة';
 const String kPropertyQueueWaitingRange = 'مدة الانتظار: الحد الأدنى يجب أن يكون أقل من الحد الأعلى';
-const String kPropertyQueueWaitingTooLong = 'أقصى مدة انتظار 3650 يوماً';
+const String kPropertyQueueWaitingTooLong = 'أقصى مدة انتظار 3650 يومًا';
 
 const Map<PropertyQueueFilterProblem, String> kPropertyQueueProblems = <PropertyQueueFilterProblem, String>{
   PropertyQueueFilterProblem.emptyQuery: kPropertyQueueQueryEmpty,

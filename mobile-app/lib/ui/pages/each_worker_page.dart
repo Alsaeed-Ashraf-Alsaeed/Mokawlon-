@@ -62,7 +62,7 @@ import '../widgets/nafath/nafath_guard.dart';
 /// only for a model read whole from C2's detail ([UserModel.isPublicProfile]),
 /// true for anything else. A phone is not the test: the account's own model
 /// from `/me` carries one and is not the profile — its `projects` are always []
-/// — so «صفحتي كما تظهر لطالب الخدمه» drew «لم يضف المقاول أعمالاً بعد» while
+/// — so «صفحتي كما تظهر لطالب الخدمه» drew «لم يضف المقاول أعمالًا بعد» while
 /// customers saw the projects (rev22, API-ONLY W-1). Pure, so the read count is
 /// held by a test and not by a reading.
 bool profileNeedsFetch(UserModel worker) => !worker.isPublicProfile;
@@ -791,7 +791,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
         title: 'الأعمال السابقة',
         icon: Icons.photo_library_outlined,
         child: Text(
-          'لم يضف المقاول أعمالاً بعد',
+          'لم يضف المقاول أعمالًا بعد',
           textAlign: TextAlign.right,
           style: TextStyle(fontSize: 13.r, color: AppTheme.textFaint),
         ),

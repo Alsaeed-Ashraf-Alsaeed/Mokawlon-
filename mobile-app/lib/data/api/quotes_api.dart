@@ -240,7 +240,7 @@ ServiceApplication? oneQuoteFromApi(Map<String, dynamic> json) {
 /// id → apiId · contractor.id → contractorId · contractor.name / .imageUrl as the contractor ·
 /// visit.at / visit.status → visitAt / visitStatus, and NOT visit.proposedBy (an account id where
 /// the app's field holds a phone) · contractor.overall.avg / .count → contractorRating /
-/// contractorRatingCount, contractor.fair → contractorFair (the offers page's stars and its «الأفضل تقييماً»
+/// contractorRatingCount, contractor.fair → contractorFair (the offers page's stars and its «الأفضل تقييمًا»
 /// order, 17 Nov 2026; a server that sends none leaves the contractor unrated) · contractorPhone:
 /// [contractorPhone], '' unless the caller is the contractor — the API sends no phone (`CustomerQuotes`).
 Map<String, dynamic> quoteRowJsonFromApi(Map<String, dynamic> q, {String contractorPhone = ''}) {

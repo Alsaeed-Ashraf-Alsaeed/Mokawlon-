@@ -161,7 +161,7 @@ class RequestCompleteness {
     } else {
       gaps.add(const RequestGap(
         label: 'الميزانية التقريبية',
-        why: 'نطاق تقريبي يمنع العروض التي لا تناسبك أصلاً',
+        why: 'نطاق تقريبي يمنع العروض التي لا تناسبك أصلًا',
         weight: 12,
       ));
     }

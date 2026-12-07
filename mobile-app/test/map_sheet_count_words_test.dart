@@ -3,9 +3,9 @@
 // المؤلف: السيد بدير
 //
 // THE MAP SHEET'S «من …» (pathwalk item 51, found while planning; the owner's words in pathwalk/plan-r5/COPY-FINAL.md): the sheet's header
-// said «من ${n} إعلاناً» for every count, so one advert read «من 1 إعلاناً» and five «من 5 إعلاناً». It is now a counted noun
+// said «من ${n} إعلانًا» for every count, so one advert read «من 1 إعلانًا» and five «من 5 إعلانًا». It is now a counted noun
 // (`arabicCount`): «من إعلان واحد», «من إعلانين», «من 5 إعلانات», «من 14 إعلانًا», and, when the store's cap was reached, «من أول …».
-// Tanween is the owner's «ًا» (the fathatan BEFORE the alif), never the alif-first «اً». The map itself is a platform view a test never
+// Tanween is the owner's «ًا» (the fathatan BEFORE the alif), never the alif-first «ًا». The map itself is a platform view a test never
 // creates: the header around it is what is read, as map_reads_again_test does.
 import 'dart:io';
 

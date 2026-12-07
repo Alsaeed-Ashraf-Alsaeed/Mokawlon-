@@ -21,7 +21,7 @@ void main() {
     final String profile = _source('lib/ui/pages/profile_page.dart');
     expect("value: 'يظهر بين العقارات والمشاريع والمنتجات',".allMatches(profile).length, 1);
     final String queue = _source('lib/ui/pages/ad_queue_api_page.dart');
-    expect("note: 'يظهر الإعلان بين العقارات والمشاريع والمنتجات حتى نهاية المدة، ثم يتوقف تلقائياً.',".allMatches(queue).length, 1);
+    expect("note: 'يظهر الإعلان بين العقارات والمشاريع والمنتجات حتى نهاية المدة، ثم يتوقف تلقائيًا.',".allMatches(queue).length, 1);
   });
 
   test('the approval notice\'s builder says where an advert shows, as the server\'s notice does (0522)', () {

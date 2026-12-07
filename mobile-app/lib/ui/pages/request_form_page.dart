@@ -1504,7 +1504,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
     final ProjectScope? scope = _scope;
     if (spec == null || scope == null) {
       return _stepBody(<Widget>[
-        _label('اختر نوع المشروع أولاً'),
+        _label('اختر نوع المشروع أولًا'),
       ]);
     }
     final int index = _sectionOfStep[step];
@@ -1629,7 +1629,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
       if (spec != null && scope != null) ...<Widget>[
         // Not «الوصول للموقع»: that is the first question under it (`accessRoad`), and the step said it twice (pathwalk F06).
         _label('ظروف موقع العمل',
-            'ما تراه صور المخططات لا يُظهر ممراً ضيقاً ولا دوراً بلا مصعد'),
+            'ما تراه صور المخططات لا يُظهر ممرًا ضيقًا ولا دورًا بلا مصعد'),
         SizedBox(height: 12.h),
         ..._sectionFields(sectionsFor(spec, scope)[1]),
       ],
@@ -1711,7 +1711,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
         title: Text('هذا الطلب عاجل',
             style: TextStyle(fontSize: 13.r, color: Colors.black87)),
         subtitle: Text(
-          'ادّعاء عاجل على مشروع ليس عاجلاً يكلّفك مصداقية عند كل مقاول يفتحه',
+          'ادّعاء عاجل على مشروع ليس عاجلًا يكلّفك مصداقية عند كل مقاول يفتحه',
           style: TextStyle(
               fontSize: 11.r, height: 1.4, color: AppTheme.textFaint),
         ),

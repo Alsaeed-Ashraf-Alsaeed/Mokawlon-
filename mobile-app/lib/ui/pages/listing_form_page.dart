@@ -690,12 +690,12 @@ class _ListingFormPageState extends State<ListingFormPage> {
         return const <ListingProblem>[];
       case 1:
         final ListingTypeSpec? spec = _typeSpec;
-        if (spec == null || _offer == null) return const <ListingProblem>[(field: ListingFieldIds.type, message: 'اختر الصنف أولاً')];
+        if (spec == null || _offer == null) return const <ListingProblem>[(field: ListingFieldIds.type, message: 'اختر الصنف أولًا')];
         // The catalogue's checks, and each day against the range its picker offers: a draft's or an edit's day outside it is marked, whether the step is checked or the good is sent.
         return listingStepTwoProblems(spec: spec, offer: _offer!, specs: _specs, today: quoteDate(riyadhToday()), unwrittenOthers: _unwrittenOther, held: _heldSpecs);
       case 2:
         final ListingTypeSpec? spec = _typeSpec;
-        if (spec == null || _offer == null) return const <ListingProblem>[(field: ListingFieldIds.type, message: 'اختر الصنف أولاً')];
+        if (spec == null || _offer == null) return const <ListingProblem>[(field: ListingFieldIds.type, message: 'اختر الصنف أولًا')];
         return listingStepThreeProblems(
           spec: spec,
           offer: _offer!,
@@ -1620,7 +1620,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
         Padding(
           padding: EdgeInsets.symmetric(vertical: 40.h),
           child: Text(
-            'اختر الصنف ونوع العرض أولاً',
+            'اختر الصنف ونوع العرض أولًا',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 13.r, color: AppTheme.textSecondary),
           ),
@@ -1799,7 +1799,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
         Padding(
           padding: EdgeInsets.symmetric(vertical: 40.h),
           child: Text(
-            'اختر الصنف ونوع العرض أولاً',
+            'اختر الصنف ونوع العرض أولًا',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 13.r, color: AppTheme.textSecondary),
           ),

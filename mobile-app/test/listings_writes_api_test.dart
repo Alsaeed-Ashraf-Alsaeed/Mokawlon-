@@ -42,7 +42,7 @@ Listing _draft({
     Listing.fromJson(<String, dynamic>{
       'ownerPhone': _contactE164, 'ownerName': 'مورد', 'ownerImageUrl': '',
       'contactPhone': contactPhone,
-      'title': 'أسمنت مقاوم للبيع', 'description': 'خمسون كيساً بحالة ممتازة',
+      'title': 'أسمنت مقاوم للبيع', 'description': 'خمسون كيسًا بحالة ممتازة',
       'category': 'cement', 'offerType': 'sale', 'condition': 'new',
       'brand': 'اليمامة', 'model': 'مقاوم', 'quantity': 50, 'unit': 'كيس', 'minOrder': 5,
       'price': price, 'priceUnit': 'perUnit', 'priceNegotiable': true, 'priceText': '', 'vatIncluded': false,
@@ -78,7 +78,7 @@ void main() {
   test('the draft becomes the body H4 takes — the inverse of listingJsonFromApi, one table', () {
     final Map<String, dynamic> body = listingDraftToApi(_draft(), _names());
     expect(body, <String, dynamic>{
-      'title': 'أسمنت مقاوم للبيع', 'description': 'خمسون كيساً بحالة ممتازة',
+      'title': 'أسمنت مقاوم للبيع', 'description': 'خمسون كيسًا بحالة ممتازة',
       'categoryKey': 'cement', 'offerType': 'sale',
       'contactPhone': _contactE164,          // the typed 05… as E.164
       'condition': 'isNew',                   // the enum's NAME — the server's word, not Firestore's "new"
@@ -100,7 +100,7 @@ void main() {
   });
 
   test('a known city with a district the catalogue does not hold for it is refused, never sent as none — the form says '
-      'the site\'s «اختر حياً من أحياء …» (main2\'s parity sweep, rule 3)', () {
+      'the site\'s «اختر حيًا من أحياء …» (main2\'s parity sweep, rule 3)', () {
     expect(() => listingDraftToApi(_draft(district: 'حي غير مفهرس'), _names()), _code('unknown_district'));
     expect(listingDraftToApi(_draft(), _names())['districtId'], isNotNull, reason: 'the city\'s own district goes by its id');
   });

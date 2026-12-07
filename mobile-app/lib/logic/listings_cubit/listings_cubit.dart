@@ -843,7 +843,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
   static String _availabilityMessage(Listing listing, {bool? isActive, ListingDealStatus? dealStatus}) {
     if (dealStatus == ListingDealStatus.sold && listing.mode == ListingMode.sale) return 'تم تعليم العرض كمُباع';
     if (dealStatus != null) return listingStatusChangedToast(listing.mode, dealStatus);
-    return isActive == false ? 'تم إيقاف العرض مؤقتاً' : 'تم تفعيل العرض';
+    return isActive == false ? 'تم إيقاف العرض مؤقتًا' : 'تم تفعيل العرض';
   }
 
   /// The seller's own delete, H7 (H4h-1). A moderator's takedown is the

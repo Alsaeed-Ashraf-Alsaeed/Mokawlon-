@@ -35,7 +35,7 @@ const Map<String, String> kTakedownCopy = <String, String>{
   'hide': 'إخفاء',
   'cancel': 'إلغاء',
   'done': 'تم إخفاء المحتوى',
-  'notElevated': 'فعّل صلاحيات الإشراف أولاً',
+  'notElevated': 'فعّل صلاحيات الإشراف أولًا',
   'failed': 'تعذر إخفاء المحتوى',
   // Q3 (the owner, 28 Nov): the content moved since this screen drew it (a colleague decided it, its owner withdrew it, or it is gone), so
   // nothing was saved. Passive: true whoever moved it. The app's own sentence; the site keeps its own copy of it.

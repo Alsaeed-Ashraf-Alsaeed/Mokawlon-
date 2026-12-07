@@ -20,7 +20,7 @@ import 'package:real_state/ui/widgets/place_picker.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart';
 
-/// «الأفضل تقييماً»: every rated contractor, best first, and since 14 Nov 2026 the directory's filters that go with that
+/// «الأفضل تقييمًا»: every rated contractor, best first, and since 14 Nov 2026 the directory's filters that go with that
 /// order (the owner, first-hand: «in the all contractors best rated ones the page does not have any filtering add all the
 /// filters available»): the place, a rating floor, the verified accounts only and the trade, in the site's own words
 /// ([RatedFilter]). With no filter the page draws the list the home carousel shares ([UsersCubit.workersByRating]); with
@@ -161,7 +161,7 @@ class WorkersByRatingPageState extends State<WorkersByRatingPage> with ReadsAgai
     // "عرض المزيد" — the same gap that was already fixed on the projects page.
     return Scaffold(
       backgroundColor: AppTheme.surface,
-      appBar: AppTheme.appBar(context, 'الأفضل تقييماً'),
+      appBar: AppTheme.appBar(context, 'الأفضل تقييمًا'),
       body: SafeArea(
         top: false,
         child: Column(
@@ -247,7 +247,7 @@ class WorkersByRatingPageState extends State<WorkersByRatingPage> with ReadsAgai
               return AppEmptyState(
                 icon: Icons.filter_alt_off_outlined,
                 title: 'لا يوجد مقاولون مطابقون',
-                message: 'جرّب مدينة أو تخصصاً آخر، أو انشر طلبك ويصلك من يناسبه.',
+                message: 'جرّب مدينة أو تخصصًا آخر، أو انشر طلبك ويصلك من يناسبه.',
                 actionLabel: RatedFilter.clearLabel,
                 onAction: () => _applyFilter(RatedFilter.none),
               );
@@ -256,7 +256,7 @@ class WorkersByRatingPageState extends State<WorkersByRatingPage> with ReadsAgai
               icon: Icons.star_outline,
               title: 'لا يوجد مقاولون مقيّمون بعد',
               message: 'بمجرد أن يقيّم العملاء المقاولين '
-                  'سيظهر هنا أفضلهم تقييماً.',
+                  'سيظهر هنا أفضلهم تقييمًا.',
             );
           }
           return EntranceAnimation(

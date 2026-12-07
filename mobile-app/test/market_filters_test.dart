@@ -291,7 +291,7 @@ void main() {
         kListingTypes[type]!.label,
         ListingCondition.likeNew.label,
         postedSinceFor(30).label,
-        'الأقل سعراً',
+        'الأقل سعرًا',
         'السعر من 500,000 إلى 900,000 ريال',
         'الكمية: 1,500 فأكثر',
         'الماركة: كاتر',

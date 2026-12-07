@@ -55,7 +55,7 @@ const String kQueueMalformed = '⚠ رقم الوثيقة ليس بصيغة هذ
 const String kQueueGone = 'لم يعد هذا الطلب بانتظار المراجعة';
 /// Q3 (the owner, 28 Nov): a colleague decided it first. Passive: true whoever moved it, and no verdict is named.
 const String kQueueChanged = 'بُتّ في هذا الطلب قبل قرارك — لم يُحفظ قرارك وأُعيد تحميل القائمة';
-const String kQueueReplaced = 'أرسل المقاول طلباً جديداً منذ فتحت الصفحة — أُعيد تحميل القائمة، راجعه ثم قرّر';
+const String kQueueReplaced = 'أرسل المقاول طلبًا جديدًا منذ فتحت الصفحة — أُعيد تحميل القائمة، راجعه ثم قرّر';
 
 /// The sentence on a request that is the moderator's OWN, a moderator who is also a contractor (owner, 27 Nov 2026, «1-a»: any moderator decides any
 /// other user's badge, whatever ties they share; his own request goes to another moderator). The card draws it in place of the two verdicts. The promise

@@ -104,7 +104,7 @@ String? complaintMoveRefused(ComplaintStatus status, ComplaintAction action, Str
         'شكوى دون تسجيل النتيجة.';
   }
   if (action == ComplaintAction.none) {
-    return 'اختر «الإجراء المتخذ» من القائمة أعلاه أولاً. اللائحة '
+    return 'اختر «الإجراء المتخذ» من القائمة أعلاه أولًا. اللائحة '
         'تلزم السجل بتسجيل الإجراء الذي تم بشأن الشكوى، والحالة وحدها '
         'ليست إجراءً.';
   }

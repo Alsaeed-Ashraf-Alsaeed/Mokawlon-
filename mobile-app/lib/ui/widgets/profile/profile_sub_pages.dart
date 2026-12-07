@@ -387,7 +387,7 @@ class _ProfileProjectsPageState extends State<ProfileProjectsPage> {
       return const AppEmptyState(
         icon: Icons.construction,
         title: 'لم تضف أي مشروع بعد',
-        message: 'صور أعمالك السابقة تعطي العميل سبباً لاختيارك.',
+        message: 'صور أعمالك السابقة تعطي العميل سببًا لاختيارك.',
       );
     }
     return ListView.builder(

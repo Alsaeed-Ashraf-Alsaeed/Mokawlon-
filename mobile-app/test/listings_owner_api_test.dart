@@ -33,7 +33,7 @@ Map<String, dynamic> _card({required String id, String status = 'pending', bool 
 
 Map<String, dynamic> _detail() => <String, dynamic>{
       ..._card(id: _id, status: 'rejected', isActive: false, reviewNote: 'الصور غير واضحة'),
-      'description': 'خمسون كيساً', 'contactPhone': '+966552170078', 'condition': 'isNew', 'brand': 'اليمامة', 'model': '',
+      'description': 'خمسون كيسًا', 'contactPhone': '+966552170078', 'condition': 'isNew', 'brand': 'اليمامة', 'model': '',
       'quantity': 50, 'minOrder': 5, 'unitKey': 'كيس', 'unitRaw': null, 'priceUnit': 'perUnit', 'priceNegotiable': true,
       'vatIncluded': false, 'cityId': 7, 'districtId': 3, 'locationUrl': '', 'deliveryScope': 'city',
       'specs': <String, dynamic>{'brandOrigin': 'محلي'},
@@ -102,7 +102,7 @@ void main() {
     expect(s.requests.last.url.path, '/api/v1/me/listings/$_id');
     expect(s.requests.last.headers['authorization'], 'Bearer acc');
     expect(<Object?>[whole.id, whole.status.name, whole.isActive, whole.reviewNote], <Object?>[_id, 'rejected', false, 'الصور غير واضحة']);
-    expect(<Object?>[whole.description, whole.brand, whole.unit, whole.city, whole.district], <Object?>['خمسون كيساً', 'اليمامة', 'كيس', 'الرياض', 'العليا']);
+    expect(<Object?>[whole.description, whole.brand, whole.unit, whole.city, whole.district], <Object?>['خمسون كيسًا', 'اليمامة', 'كيس', 'الرياض', 'العليا']);
     expect(whole.specs, <String, dynamic>{'brandOrigin': 'محلي'});
     expect(whole.images, <String>['https://files.mokawlon.com/public/images/t2_a.webp', 'https://storage.googleapis.com/x/images/old.jpg']);
     expect(whole.uploadIds, <String?>[_u1, null]);

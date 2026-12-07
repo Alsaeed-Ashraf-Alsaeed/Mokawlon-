@@ -420,7 +420,7 @@ class _MyListingsPageState extends State<MyListingsPage> with ReadsAgainWhenShow
         final bool confirmed = await showConfirmDialog(
           context,
           title: 'حذف العرض',
-          message: 'سيتم حذف العرض نهائياً ولا يمكن التراجع.',
+          message: 'سيتم حذف العرض نهائيًا ولا يمكن التراجع.',
           confirmText: 'حذف نهائي',
         );
         if (!confirmed || !mounted) return;

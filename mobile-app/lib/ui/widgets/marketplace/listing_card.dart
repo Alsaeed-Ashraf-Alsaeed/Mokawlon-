@@ -110,7 +110,7 @@ class ListingStatusPill extends StatelessWidget {
       label = 'منتهي الصلاحية';
       ink = const Color(0xFFB3261E);
     } else if (!listing.isActive) {
-      label = 'متوقف مؤقتاً';
+      label = 'متوقف مؤقتًا';
       ink = AppTheme.textSecondary;
     } else {
       label = listing.status.label;

@@ -172,7 +172,7 @@ void main() {
 
     test("B4's refusals read as their own sentences: the two hundredth project, and a picture already in the portfolio", () {
       expect(apiMessage(const ApiException(422, 'too_many_projects')), 'بلغت الحد الأقصى لعدد المشاريع في أعمالك السابقة');
-      expect(apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'already_used'})), 'هذه الصورة مضافة مسبقاً إلى أعمالك');
+      expect(apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'already_used'})), 'هذه الصورة مضافة مسبقًا إلى أعمالك');
       expect(apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'already_used'})), isNot(kApiGenericMessage));
     });
   });

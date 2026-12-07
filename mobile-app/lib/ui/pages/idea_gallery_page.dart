@@ -567,7 +567,7 @@ class _IdeaGalleryPageState extends State<IdeaGalleryPage> with ReadsAgainWhenSh
       return AppEmptyState(
         icon: Icons.filter_alt_off_outlined,
         title: 'لا توجد أعمال منشورة بهذه الفلاتر',
-        message: 'جرّب تخصصاً آخر أو أزل فلتر المدينة.',
+        message: 'جرّب تخصصًا آخر أو أزل فلتر المدينة.',
         actionLabel: 'عرض الكل',
         onAction: () => _applyFilters(trade: '', city: AllCities.cities.first),
       );

@@ -353,7 +353,7 @@ void main() {
       expect(find.text('أقل طلب 5 أطنان'), findsOneWidget);
     });
 
-    testWidgets('THE APPROVAL SHEET\'S DAY CHIPS read as the property and the ad sheets do, through the one day label: «14 يومًا», «30 يومًا», «90 يومًا», «180 يومًا», never «يوماً»',
+    testWidgets('THE APPROVAL SHEET\'S DAY CHIPS read as the property and the ad sheets do, through the one day label: «14 يومًا», «30 يومًا», «90 يومًا», «180 يومًا», never «يومًا»',
         (WidgetTester tester) async {
       await queue(tester, _queueItem('sale', quantity: 8, unitKey: 'متر طولي'));
       await tester.tap(find.text('اعتماد ونشر').first);

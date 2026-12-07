@@ -139,11 +139,11 @@ void main() {
       expect(_header, findsOneWidget, reason: 'the seller stays on step 4');
     });
 
-    testWidgets('a حي the city does not hold: «اختر حياً من أحياء الرياض», on a wish as on a sale', (WidgetTester tester) async {
+    testWidgets('a حي the city does not hold: «اختر حيًا من أحياء الرياض», on a wish as on a sale', (WidgetTester tester) async {
       for (final (String type, ListingOfferType offer) in <(String, ListingOfferType)>[('cement', _sale), ('rebar', _buy)]) {
         await openGoodsForm(tester, draft: <String, dynamic>{..._draft(type, offer), 'district': 'حي لا وجود له'}, openOnStep: 3);
         await nextStep(tester);
-        expectMarked(tester, 'place', 'اختر حياً من أحياء الرياض');
+        expectMarked(tester, 'place', 'اختر حيًا من أحياء الرياض');
         await tester.pumpWidget(const SizedBox());
       }
     });

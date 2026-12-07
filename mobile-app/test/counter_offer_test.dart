@@ -150,7 +150,7 @@ void main() {
       expect(
           offer(price: 100000, rounds: <QuoteRound>[
             round(by: RoundBy.customer, price: 85000),
-            round(by: RoundBy.contractor, note: 'أحتاج معاينة أولاً'),
+            round(by: RoundBy.contractor, note: 'أحتاج معاينة أولًا'),
           ]).standingPrice,
           85000);
     });

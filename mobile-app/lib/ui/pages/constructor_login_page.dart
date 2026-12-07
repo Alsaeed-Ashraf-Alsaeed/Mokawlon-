@@ -82,7 +82,7 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
     if (value.isEmpty) {
       return _isCompany ? 'برجاء إدخال اسم المؤسسة' : 'برجاء إدخال الاسم';
     }
-    if (value.length < 3) return 'الاسم قصير جداً';
+    if (value.length < 3) return 'الاسم قصير جدًا';
     return accountNameRefusal(value);
   }
 

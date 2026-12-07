@@ -89,7 +89,7 @@ const Map<String, String> kApiMessages = <String, String>{
   // Not in progress is two states, and the commoner one on a hired project is the later: it was
   // already finished (by both, through the close request). «لم يبدأ تنفيذه بعد» said the earlier
   // of a finished project (rev22, API-ONLY O-5); the page reads the project again.
-  'not_in_progress': 'لا يمكن تأكيد الإنجاز: المشروع ليس قيد التنفيذ الآن — لم يبدأ بعد، أو سُجّل منجزاً',
+  'not_in_progress': 'لا يمكن تأكيد الإنجاز: المشروع ليس قيد التنفيذ الآن — لم يبدأ بعد، أو سُجّل منجزًا',
   // The payment plan's two refusals (plan_unpaid, plan_unaccepted) went with the plan's doors (0544; the owner,
   // 27 Nov 2026: «the payemnt plan remove it»): the API answers neither any more.
   // 0491 (A-a, the owner, 19 Nov 2026): while the contractor can answer, the customer does not finish
@@ -140,10 +140,10 @@ const Map<String, String> kApiMessages = <String, String>{
   'visit_limit': 'اقترحت مواعيد معاينة كثيرة. حاول مرة أخرى لاحقًا',
   'unblock_limit': 'ألغيت الحظر وأعدته مرات كثيرة، فبقي الحساب محظورًا. حاول مرة أخرى لاحقًا',
   // The flip budget (0301, H4j): four closes-or-reopens an hour and twelve a day per project.
-  'toggle_limit': 'فتحت هذا المشروع وأغلقته مرات كثيرة خلال وقت قصير — حاول لاحقاً',
+  'toggle_limit': 'فتحت هذا المشروع وأغلقته مرات كثيرة خلال وقت قصير — حاول لاحقًا',
   // The withdrawal budget (0307, H5-1b): four withdrawals an hour and twelve a day per quote — every
   // one is told to the customer, so taking a quote back and filing it again is what is bounded.
-  'withdraw_limit': 'سحبت هذا العرض وأعدته مرات كثيرة خلال وقت قصير — حاول لاحقاً',
+  'withdraw_limit': 'سحبت هذا العرض وأعدته مرات كثيرة خلال وقت قصير — حاول لاحقًا',
   // The ad licence is REGA's, not FAL's: «(فال)» named the wrong licence (G9).
   'licence_required': 'أدخل رقم ترخيص الإعلان العقاري قبل النشر',
   // 0484 (the owner, 18 Nov 2026): every ad licence is checked at REGA before it is sent.
@@ -155,7 +155,7 @@ const Map<String, String> kApiMessages = <String, String>{
   'licence_expiry_required': 'أدخل تاريخ انتهاء رخصة الإعلان العقاري قبل النشر',
   'fal_licence_required': 'الوسيط يحتاج إلى رخصة فال موثّقة — تحقق منها عبر «تحقق الآن»',
   'needs_photos': 'يحتاج الإعلان العقاري إلى ثلاث صور على الأقل',
-  'unknown_type': 'نوع العقار غير معروف — اختر نوعاً من القائمة',
+  'unknown_type': 'نوع العقار غير معروف — اختر نوعًا من القائمة',
   'offer_not_for_type': 'نوع العرض لا يناسب نوع العقار المختار',
   'licence_expired': 'انتهت صلاحية رخصة الإعلان',
   'run_ended': 'انتهت مدة عرض هذا الإعلان، عدّله وأعد إرساله ليُعرض من جديد',
@@ -225,7 +225,7 @@ const Map<String, String> kApiMessages = <String, String>{
 
 /// The reasons a `conflict` carries, each its own sentence.
 const Map<String, String> kApiConflictMessages = <String, String>{
-  'already_registered': 'هذا الرقم مستخدم مسبقاً',
+  'already_registered': 'هذا الرقم مستخدم مسبقًا',
   // A3's (T-1): the terms or the privacy policy this screen showed are no longer
   // the published ones, so the acceptance is refused and no account is made; an
   // app build carries its texts, so it is the app that has to be updated, and a
@@ -351,7 +351,7 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   'unknown_city': 'المدينة غير معروفة، اختر مدينة من القائمة',
   'unknown_photo': 'إحدى الصور لم تكتمل، أعد رفعها',
   // B4's (0238): a picture already in the caller's portfolio.
-  'already_used': 'هذه الصورة مضافة مسبقاً إلى أعمالك',
+  'already_used': 'هذه الصورة مضافة مسبقًا إلى أعمالك',
   // U2's refusals (0233, 0295): the bytes are not there, or are not what was signed. P1 answers
   // `nothing_uploaded` too, for an upload it does not hold complete (V1, 0283).
   'nothing_uploaded': 'تعذر رفع الصورة، برجاء المحاولة مرة أخرى',

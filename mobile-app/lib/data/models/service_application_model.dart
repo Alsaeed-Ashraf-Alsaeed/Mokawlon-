@@ -569,7 +569,7 @@ class ServiceApplication {
   /// How many ratings [contractorRating] is made of; 0 with none.
   final int contractorRatingCount;
 
-  /// The order «الأفضل تقييماً» sorts by: the board's own fair score (`rating_fair`, the Bayesian average of the
+  /// The order «الأفضل تقييمًا» sorts by: the board's own fair score (`rating_fair`, the Bayesian average of the
   /// overall), so twenty ratings at 4.9 come before five at 5.0. Null with no rating: such an offer sorts after every
   /// rated one. Never drawn. Read by `fromJson`, never written by [toJson].
   final double? contractorFair;

@@ -289,7 +289,7 @@ class MyApp extends StatelessWidget {
 /// The app's three named routes, and nothing else. Any other name — a link's
 /// path, if the platform ever hands one in as the initial route — is unknown
 /// (null): the navigator then starts at '/', and the link is app_links' to
-/// route (DeepLinkService). Its default arm built «أهلاً بك», so every link
+/// route (DeepLinkService). Its default arm built «أهلًا بك», so every link
 /// pushed the sign-in screen over a signed-in session (rev22, API-ONLY O-1).
 Route<dynamic>? onRouteGenerate(RouteSettings settings) {
   switch (settings.name) {

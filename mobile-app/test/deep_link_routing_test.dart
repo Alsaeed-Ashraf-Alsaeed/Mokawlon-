@@ -163,7 +163,7 @@ void main() {
     expect(users.asked, <String>['مؤسسة-البناء']);
   });
 
-  group('a link is app_links\' alone (rev22, API-ONLY O-1: every link pushed «أهلاً بك» over a signed-in session)', () {
+  group('a link is app_links\' alone (rev22, API-ONLY O-1: every link pushed «أهلًا بك» over a signed-in session)', () {
     test('the route table knows its three names, and a link\'s path is no page', () {
       for (final String name in <String>['customer_login_page', 'constructor_login_page']) {
         expect(onRouteGenerate(RouteSettings(name: name)), isNotNull, reason: name);

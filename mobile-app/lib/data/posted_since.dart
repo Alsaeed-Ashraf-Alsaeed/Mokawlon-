@@ -65,7 +65,7 @@ const List<PostedSince> kPostedSinceOptions = <PostedSince>[
   PostedSince(0, 'أي وقت'),
   PostedSince(1, 'آخر ٢٤ ساعة'),
   PostedSince(7, 'آخر أسبوع'),
-  PostedSince(30, 'آخر ٣٠ يوماً'),
+  PostedSince(30, 'آخر ٣٠ يومًا'),
   PostedSince(90, 'آخر ٣ أشهر'),
 ];
 

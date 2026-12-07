@@ -209,7 +209,7 @@ const Map<String, String> kNafathMessages = <String, String>{
   // like a fault on the user's side.
   'not_configured':
       'خدمة التوثيق عبر النفاذ الوطني غير متاحة حاليًا. نعمل على استكمال الربط.',
-  'too_many_attempts': 'حاولت كثيراً. انتظر قليلاً ثم أعد المحاولة.',
+  'too_many_attempts': 'حاولت كثيرًا. انتظر قليلًا ثم أعد المحاولة.',
 
   // T1 failed or could not be reached ([NafathStart]). The one
   // refusal on this list where trying again IS the right advice, so it says so
@@ -229,7 +229,7 @@ const Map<String, String> kNafathMessages = <String, String>{
   'bad_code': 'تعذر التحقق من استجابة النفاذ.',
 
   // The claims came back carrying nothing readable as رقم الهوية.
-  'no_identity': 'لم نستلم رقم هوية صالحاً من النفاذ الوطني.',
+  'no_identity': 'لم نستلم رقم هوية صالحًا من النفاذ الوطني.',
 
   // One identity, one account — what the reverse index exists for.
   'identity_taken':

@@ -1023,7 +1023,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
   Widget _empty() => const AppEmptyState(
         icon: Icons.forum_outlined,
         title: 'ابدأ المحادثة برسالة',
-        message: 'اكتب رسالتك في الأسفل — سيصل إشعار للطرف الآخر فوراً.',
+        message: 'اكتب رسالتك في الأسفل — سيصل إشعار للطرف الآخر فورًا.',
       );
 
   Widget _messageList(ChatRoomState state) {

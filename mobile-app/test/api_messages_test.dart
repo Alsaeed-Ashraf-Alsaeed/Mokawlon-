@@ -554,7 +554,7 @@ void main() {
     final String b = apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'not_a_contractor'}));
     final String c = apiMessage(const ApiException(409, 'already_reviewed'));
     expect(<String>{a, b, c}.length, 3);
-    expect(a, 'هذا الرقم مستخدم مسبقاً');
+    expect(a, 'هذا الرقم مستخدم مسبقًا');
     expect(apiMessage(const ApiException(401, 'unauthenticated')), isNot(apiMessage(const ApiException(401, 'session_revoked'))));
     expect(apiMessage(const ApiException(429, 'cooldown', extra: <String, dynamic>{'retryAfterSeconds': 42})), contains('42'));
     expect(apiMessage(const ApiException(418, 'teapot')), kApiGenericMessage);
@@ -626,6 +626,6 @@ void main() {
   test('A REFUSED COMPLETION says the project is not in progress either way — not yet started, or already recorded done — '
       'where it said «لم يبدأ تنفيذه بعد» of a project the server had completed itself (rev22, API-ONLY O-5)', () {
     expect(apiMessage(const ApiException(409, 'not_in_progress')),
-        'لا يمكن تأكيد الإنجاز: المشروع ليس قيد التنفيذ الآن — لم يبدأ بعد، أو سُجّل منجزاً');
+        'لا يمكن تأكيد الإنجاز: المشروع ليس قيد التنفيذ الآن — لم يبدأ بعد، أو سُجّل منجزًا');
   });
 }

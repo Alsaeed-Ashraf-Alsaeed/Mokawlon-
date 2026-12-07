@@ -394,9 +394,9 @@ void main() {
     });
 
     test('no screen writes a number straight before the word «عرض» in any of its forms', () {
-      // «$n عرض», «${x.count} عروض», «$n عرضاً»: a count must go through offersCountLabel (arabicCounted).
+      // «$n عرض», «${x.count} عروض», «$n عرضًا»: a count must go through offersCountLabel (arabicCounted).
       // The word alone: «عرضه» (his offer) is not a count of offers.
-      final RegExp raw = RegExp(r"\$(\{[^}]+\}|[A-Za-z_][A-Za-z0-9_.]*) (عرض|عروض|عرضا|عرضًا|عرضاً)(?![\u0621-\u064A])");
+      final RegExp raw = RegExp(r"\$(\{[^}]+\}|[A-Za-z_][A-Za-z0-9_.]*) (عرض|عروض|عرضا|عرضًا|عرضًا)(?![\u0621-\u064A])");
       // A count that is a constant, its form checked here against its value.
       expect(ListingsCubit.maxPendingPerUser, 10, reason: '«لديك 10 عروض قيد المراجعة» is right for 3 to 10 only');
       const Set<String> constants = <String>{'lib/logic/listings_cubit/listings_cubit.dart'};

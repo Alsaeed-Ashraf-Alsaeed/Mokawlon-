@@ -29,7 +29,7 @@ const Map<String, String> _siteCopy = <String, String>{
   'hide': 'إخفاء',
   'cancel': 'إلغاء',
   'done': 'تم إخفاء المحتوى',
-  'notElevated': 'فعّل صلاحيات الإشراف أولاً',
+  'notElevated': 'فعّل صلاحيات الإشراف أولًا',
   'failed': 'تعذر إخفاء المحتوى',
   // Q3 (the owner, 28 Nov): the app's own sentence, written out word for word. The site keeps its own copy of it.
   'changed': 'تغيّرت حالة هذا المحتوى قبل قرارك — لم يُحفظ قرارك',
@@ -182,7 +182,7 @@ void main() {
     await _pump(tester, hide: (String n) async => sent.add(n));
     await tester.tap(find.byKey(_button));
     await tester.pump();
-    expect(find.text('فعّل صلاحيات الإشراف أولاً'), findsOneWidget);
+    expect(find.text('فعّل صلاحيات الإشراف أولًا'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byKey(_field), findsNothing);
     expect(find.byType(ModeratorGate), findsOneWidget);
@@ -194,7 +194,7 @@ void main() {
     ModeratorSession.instance.standing(listed: true, elevated: true);
     await _pump(tester, hide: (_) async => throw const ApiException(403, 'forbidden'));
     await _typeAndHide(tester, 'سبب كاف');
-    expect(find.text('فعّل صلاحيات الإشراف أولاً'), findsOneWidget);
+    expect(find.text('فعّل صلاحيات الإشراف أولًا'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byType(ModeratorGate), findsOneWidget);
     expect(ModeratorSession.instance.isElevated, isFalse);
@@ -264,7 +264,7 @@ void main() {
     await _pump(tester, hide: (_) async => throw const ApiException(403, 'forbidden', extra: <String, dynamic>{'reason': 'state_changed'}));
     await _typeAndHide(tester, 'سبب كاف');
     expect(find.text('تغيّرت حالة هذا المحتوى قبل قرارك — لم يُحفظ قرارك'), findsNothing);
-    expect(find.text('فعّل صلاحيات الإشراف أولاً'), findsOneWidget);
+    expect(find.text('فعّل صلاحيات الإشراف أولًا'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byType(ModeratorGate), findsOneWidget);
     expect(ModeratorSession.instance.isElevated, isFalse);

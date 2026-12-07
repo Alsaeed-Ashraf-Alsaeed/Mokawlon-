@@ -217,7 +217,7 @@ void main() {
       await openGoodsForm(tester, draft: <String, dynamic>{..._wholeDraft(), 'district': 'حي لا وجود له'}, openOnStep: 3);
       await tester.tap(find.text('التالي'));
       await frames(tester);
-      expectMarked(tester, 'place', 'اختر حياً من أحياء الرياض');
+      expectMarked(tester, 'place', 'اختر حيًا من أحياء الرياض');
     });
   });
 

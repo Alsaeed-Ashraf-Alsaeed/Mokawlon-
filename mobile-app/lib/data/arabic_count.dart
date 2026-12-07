@@ -5,7 +5,7 @@
 /// A count with its noun, in the agreement Arabic gives a number: one and two
 /// are phrases of their own («مشروع واحد», «مشروعان»), three to ten take the
 /// plural («5 مشاريع»), eleven to ninety-nine the accusative singular
-/// («14 مشروعاً»), and a hundred and up whose last two digits are 0, 1 or 2
+/// («14 مشروعًا»), and a hundred and up whose last two digits are 0, 1 or 2
 /// the singular again («100 مشروع»). «3 مشروع» was drawn where every count took
 /// the singular (rev22, API-ONLY NIT).
 ///
@@ -29,14 +29,14 @@ String arabicCount(
 
 /// «حسابي»'s count of the contractor's past projects.
 String projectsCount(int n) =>
-    arabicCount(n, one: 'مشروع واحد', two: 'مشروعان', few: 'مشاريع', many: 'مشروعاً', single: 'مشروع');
+    arabicCount(n, one: 'مشروع واحد', two: 'مشروعان', few: 'مشاريع', many: 'مشروعًا', single: 'مشروع');
 
 /// «حسابي»'s count of the projects a contractor saved.
 String savedProjectsCount(int n) => arabicCount(n,
     one: 'مشروع واحد محفوظ',
     two: 'مشروعان محفوظان',
     few: 'مشاريع محفوظة',
-    many: 'مشروعاً محفوظاً',
+    many: 'مشروعًا محفوظًا',
     single: 'مشروع محفوظ');
 
 /// The count of what narrows or orders a board, as the drawers' header and the «الفلاتر» buttons say it aloud (owner, 27
@@ -45,7 +45,7 @@ String savedProjectsCount(int n) => arabicCount(n,
 String activeFiltersCount(int n) =>
     arabicCount(n, one: 'فلتر واحد مفعّل', two: 'فلتران مفعّلان', few: 'فلاتر مفعّلة', many: 'فلترًا مفعّلًا', single: 'فلتر مفعّل');
 
-/// The map sheet's «من …» beside its title: how many adverts the map holds (pathwalk item 51, found while planning: «من 3 إعلاناً» was
+/// The map sheet's «من …» beside its title: how many adverts the map holds (pathwalk item 51, found while planning: «من 3 إعلانًا» was
 /// drawn for every count). One and two by their own words, three to ten the plural, eleven up the accusative with the owner's tanween
 /// («ًا»: «من 14 إعلانًا»), a hundred and up with the zero endings the singular. [truncated]: the store's cap was reached and the map holds
 /// the first [n] only, so it says «من أول …».

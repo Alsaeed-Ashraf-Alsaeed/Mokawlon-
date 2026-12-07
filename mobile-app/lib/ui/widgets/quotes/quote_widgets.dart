@@ -11,7 +11,7 @@ import '../notifications/arabic_relative_time.dart' show arabicCounted;
 import 'price_talk_sheets.dart' show priceLabelOf;
 import 'quote_terms.dart';
 
-/// The «الأفضل تقييماً» mark's colours, as design C draws it: the amber family of the stars' pill (its ground is the
+/// The «الأفضل تقييمًا» mark's colours, as design C draws it: the amber family of the stars' pill (its ground is the
 /// pill's own), so the mark reads as being about the stars.
 const Color kOfferStarsText = Color(0xFF8A4B00);
 const Color kOfferStarsGround = Color(0xFFFFF3E0);
@@ -75,7 +75,7 @@ class QuoteLine extends StatelessWidget {
       application.hasDuration &&
       application.durationDays == summary!.shortestDurationDays;
 
-  /// «الأفضل تقييماً»: the live offer whose contractor ranks first by the fair score, once two live offers come from
+  /// «الأفضل تقييمًا»: the live offer whose contractor ranks first by the fair score, once two live offers come from
   /// rated contractors — the same bar as the other marks, and judged as the order judges ([QuoteSort.bestRated]).
   bool get _isBestRated =>
       summary != null &&
@@ -124,7 +124,7 @@ class QuoteLine extends StatelessWidget {
         if (_isFastest)
           _badge('الأسرع', Icons.bolt, const Color(0xFF2E6FA8)),
         if (_isBestRated)
-          _badge('الأفضل تقييماً', Icons.star, kOfferStarsText, background: kOfferStarsGround),
+          _badge('الأفضل تقييمًا', Icons.star, kOfferStarsText, background: kOfferStarsGround),
       ];
 
   /// Today in Riyadh on [now]'s clock: the year a day is said with.

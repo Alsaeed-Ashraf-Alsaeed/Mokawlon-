@@ -232,7 +232,7 @@ class _OtpPageState extends State<OtpPage> {
                 Text(
                   // WhatsApp codes are the API's (A1), SMS codes Firebase's;
                   // the line names the one the code actually went by.
-                  BlocProvider.of<AuthCubit>(context).sentBy == 'sms' ? 'أرسلنا رمزاً برسالة نصية إلى' : 'أرسلنا رمزاً عبر واتساب إلى',
+                  BlocProvider.of<AuthCubit>(context).sentBy == 'sms' ? 'أرسلنا رمزًا برسالة نصية إلى' : 'أرسلنا رمزًا عبر واتساب إلى',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 14.r, color: Colors.black54),
                 ),
@@ -440,7 +440,7 @@ class _OtpPageState extends State<OtpPage> {
         return;
       }
     } else if (widget.wasExisted == false && widget.userModel != null) {
-      if (mounted) showAlertToast('هذا الرقم مستخدم مسبقاً، تم تسجيل دخولك', context);
+      if (mounted) showAlertToast('هذا الرقم مستخدم مسبقًا، تم تسجيل دخولك', context);
     }
     final String signedInPhone = authCubit.signedInPhone ?? widget.phone;
 

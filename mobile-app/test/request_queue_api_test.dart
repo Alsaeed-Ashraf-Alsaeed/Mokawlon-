@@ -97,7 +97,7 @@ Future<void> _settle(WidgetTester tester) async {
 Future<void> _drainToasts(WidgetTester tester) => tester.pump(const Duration(seconds: 6));
 
 const String _read = 'GET /admin/requests?status=pending&limit=50';
-const String _needsReason = 'اكتب سبب الرفض أولاً — يصل نصه لصاحب المشروع';
+const String _needsReason = 'اكتب سبب الرفض أولًا — يصل نصه لصاحب المشروع';
 
 void main() {
   tearDown(ModeratorSession.instance.forget);
@@ -361,9 +361,9 @@ void main() {
       ];
       final _Server s = _Server(_items(fifty));
       await pump(tester, s);
-      expect(find.text('يعرض هذا الجدول 50 مشروعاً فقط، وقد يكون هناك المزيد. راجع المعروض لتظهر البقية.'), findsOneWidget);
+      expect(find.text('يعرض هذا الجدول 50 مشروعًا فقط، وقد يكون هناك المزيد. راجع المعروض لتظهر البقية.'), findsOneWidget);
       s.rows = _items(fifty.sublist(1));
-      await tester.fling(find.text('يعرض هذا الجدول 50 مشروعاً فقط، وقد يكون هناك المزيد. راجع المعروض لتظهر البقية.'), const Offset(0, 400), 1200);
+      await tester.fling(find.text('يعرض هذا الجدول 50 مشروعًا فقط، وقد يكون هناك المزيد. راجع المعروض لتظهر البقية.'), const Offset(0, 400), 1200);
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       await _settle(tester);

@@ -91,7 +91,7 @@ Future<void> _settle(WidgetTester tester) async {
 Future<void> _drainToasts(WidgetTester tester) => tester.pump(const Duration(seconds: 6));
 
 /// The run chips as a moderator reads them, by value: the app's day counts («7 أيام» takes the plural, «30 يومًا» the tanween), the words
-/// `quoteDaysLabel` says after the approval, not «7 يوماً».
+/// `quoteDaysLabel` says after the approval, not «7 يومًا».
 const Map<int, String> _runChips = <int, String>{7: '7 أيام', 14: '14 يومًا', 30: '30 يومًا', 60: '60 يومًا', 90: '90 يومًا', 180: '180 يومًا'};
 
 /// «مدة النشر» (pathwalk item 39): the sheet an approval of an advert with no run asks, answered with [days], the thirty the advert's own
@@ -234,7 +234,7 @@ void main() {
       expect(find.text('مدة النشر'), findsOneWidget);
       expect(<String>[for (final int d in <int>[7, 14, 30, 60, 90, 180]) if (find.text(_runChips[d]!).evaluate().isNotEmpty) '$d'],
           <String>['7', '14', '30', '60', '90', '180']);
-      // The grammar of the counts (item 39): three to ten take the plural, the rest the tanween, never «7 يوماً».
+      // The grammar of the counts (item 39): three to ten take the plural, the rest the tanween, never «7 يومًا».
       expect(<String>[for (final Element e in find.descendant(of: find.byType(BottomSheet), matching: find.byType(ChoiceChip)).evaluate()) ((e.widget as ChoiceChip).label as Text).data!],
           <String>['7 أيام', '14 يومًا', '30 يومًا', '60 يومًا', '90 يومًا', '180 يومًا']);
       expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '30 يومًا')).selected, isTrue, reason: 'the advert\'s thirty days are marked');
@@ -394,7 +394,7 @@ void main() {
       ];
       final _Server s = _Server(_items(fifty));
       await pump(tester, s);
-      expect(find.text('يعرض هذا الجدول 50 إعلاناً فقط، وقد يكون هناك المزيد. راجع المعروض لتظهر البقية.'), findsOneWidget);
+      expect(find.text('يعرض هذا الجدول 50 إعلانًا فقط، وقد يكون هناك المزيد. راجع المعروض لتظهر البقية.'), findsOneWidget);
       s.rows = _items(fifty.sublist(1));
       await tester.fling(find.text('إعلان 1'), const Offset(0, 400), 1200);
       await tester.pump();

@@ -312,7 +312,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
   /// decides, and this one exists so a refusal appears while the user still has
   /// the field in front of them rather than after a round trip.
   String? _localProblem() {
-    if (_name.text.trim().length < 2) return 'برجاء إدخال الاسم كاملاً';
+    if (_name.text.trim().length < 2) return 'برجاء إدخال الاسم كاملًا';
     if (_phone.text.trim().length < 8) return 'رقم الجوال غير صحيح';
     final String email = _email.text.trim();
     if (email.isNotEmpty &&
@@ -327,7 +327,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
     if (_category == null) return _pickCategory;
     if (_subject.text.trim().length < 5) return 'برجاء كتابة موضوع الشكوى';
     if (_details.text.trim().length < ComplaintLimits.minDetails) {
-      return 'برجاء شرح الشكوى في ${ComplaintLimits.minDetails} حرفاً على '
+      return 'برجاء شرح الشكوى في ${ComplaintLimits.minDetails} حرفًا على '
           'الأقل حتى نتمكن من دراستها';
     }
     return null;
@@ -824,7 +824,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
         required: true,
         digitsOnly: true,
         hint: '05XXXXXXXX',
-        help: 'نرد عليك على هذا الرقم، وبه تتابع شكواك لاحقاً.',
+        help: 'نرد عليك على هذا الرقم، وبه تتابع شكواك لاحقًا.',
       ),
       _field(
         label: 'البريد الإلكتروني (اختياري)',
@@ -1469,7 +1469,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
           if (_openAction == _CaseAction.appeal)
             Text(
               'يُعاد فتح الشكوى على نفس رقم القيد وتُدرس خلال ٥ أيام عمل. '
-              'مهلة التظلم $appealWindowDays يوماً من تاريخ الإغلاق.',
+              'مهلة التظلم $appealWindowDays يومًا من تاريخ الإغلاق.',
               textAlign: TextAlign.right,
               style: AppTheme.caption.copyWith(fontSize: 10.r, height: 1.6),
             ),

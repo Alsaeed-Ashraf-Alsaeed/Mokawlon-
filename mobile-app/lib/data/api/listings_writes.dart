@@ -105,7 +105,7 @@ Map<String, dynamic> listingDraftToApi(Listing l, PlaceNames names, {bool edit =
   final int? cityId = city.isEmpty ? null : names.cityId(city);
   final int? districtId = cityId == null || district.isEmpty ? null : names.districtId(cityId, district);
   // A district the catalogue does not hold for the city is refused, never sent as none: the form
-  // reads `unknown_district` as the site's «اختر حياً من أحياء …» (main2's parity sweep, rule 3).
+  // reads `unknown_district` as the site's «اختر حيًا من أحياء …» (main2's parity sweep, rule 3).
   if (cityId != null && district.isNotEmpty && districtId == null) throw const ApiException(0, 'unknown_district');
 
   return <String, dynamic>{

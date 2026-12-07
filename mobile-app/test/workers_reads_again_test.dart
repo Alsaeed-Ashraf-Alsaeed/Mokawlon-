@@ -4,7 +4,7 @@
 //
 // The two contractor lists read again when they are shown again (the owner, 12 Nov 2026, first-hand: «update any
 // page you navigate to it», «every push FCM notification should refresh its relevant page»): the directory
-// (WorkersPage) and «الأفضل تقييماً» (WorkersByRatingPage), each as far as it was walked, quietly.
+// (WorkersPage) and «الأفضل تقييمًا» (WorkersByRatingPage), each as far as it was walked, quietly.
 //
 // `_Directory` walks the way the API does: one place per list, moved only once a request is answered
 // (`ContractorsApi`, pinned in contractors_api_test.dart). The cubit's read again leans on that: what landed is what
@@ -107,7 +107,7 @@ Future<void> _settle(WidgetTester tester) async {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
 
-  group('«الأفضل تقييماً», read again', () {
+  group('«الأفضل تقييمًا», read again', () {
     test('walked two pages, it is read again as far, in one request, the rows the server holds now swapped in; the next page follows them', () async {
       final _Directory server = _Directory()..serve(60, 'قبل');
       final UsersCubit cubit = await _ratingsWalked(server, 2);
@@ -372,7 +372,7 @@ void main() {
     void open(GlobalKey<NavigatorState> navigator, Widget page) =>
         unawaited(navigator.currentState!.push(MaterialPageRoute<void>(builder: (_) => page)));
 
-    testWidgets('«الأفضل تقييماً»: a page above it closing reads the rows again and draws them; a push heard reads only while it is shown',
+    testWidgets('«الأفضل تقييمًا»: a page above it closing reads the rows again and draws them; a push heard reads only while it is shown',
         (WidgetTester tester) async {
       final (_Directory server, UsersCubit _, GlobalKey<NavigatorState> navigator) = await pumpHome(tester);
       open(navigator, const WorkersByRatingPage());
@@ -398,7 +398,7 @@ void main() {
       expect(server.asked, hasLength(3), reason: 'a push heard while the list is shown reads it again');
     });
 
-    testWidgets('«الأفضل تقييماً» opened over the rows the cubit holds: they are drawn at once, read again behind them, and swapped',
+    testWidgets('«الأفضل تقييمًا» opened over the rows the cubit holds: they are drawn at once, read again behind them, and swapped',
         (WidgetTester tester) async {
       final (_Directory server, UsersCubit users, GlobalKey<NavigatorState> navigator) = await pumpHome(tester);
       // The home carousel's read.

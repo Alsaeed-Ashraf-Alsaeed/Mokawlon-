@@ -30,7 +30,7 @@ const String kProjectOffersTitle = 'العروض على هذا المشروع';
 /// Drawn as design C (the owner, 17 Nov 2026, first-hand: «do C», after «for the orffers page 1-remove the card on top
 /// that shows the project details becuase the user already knows , and on the top the sorkting and add the best rated ,
 /// and remove the lines to the right and the buttons belwo should be way better than that»): no project card on top; the
-/// count and one «ترتيب» button (with «الأفضل تقييماً») at the very top; the offers one after another, with no line
+/// count and one «ترتيب» button (with «الأفضل تقييمًا») at the very top; the offers one after another, with no line
 /// down their side; each with its contractor's stars, «قبول» beside the price and a row of icons at its end.
 ///
 /// The offers are [ApplicationsSection]'s customer side: the same read (D11, fifty a page, «عروض أقدم» for the rest),

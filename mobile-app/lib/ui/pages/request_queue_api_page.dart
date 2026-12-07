@@ -74,9 +74,9 @@ class RequestQueueApiPage extends StatefulWidget {
 const String kRequestQueueGone = 'لم يعد هذا المشروع بانتظار المراجعة';
 /// Q3 (the owner, 28 Nov): a colleague decided it first. Passive: true whoever moved it, and no verdict is named.
 const String kRequestQueueChanged = 'بُتّ في هذا المشروع قبل قرارك — لم يُحفظ قرارك وأُعيد تحميل القائمة';
-const String kRequestNeedsReason = 'اكتب سبب الرفض أولاً — يصل نصه لصاحب المشروع';
+const String kRequestNeedsReason = 'اكتب سبب الرفض أولًا — يصل نصه لصاحب المشروع';
 String requestQueueTruncated(int shown) =>
-    'يعرض هذا الجدول $shown مشروعاً فقط، وقد يكون هناك المزيد. راجع المعروض لتظهر البقية.';
+    'يعرض هذا الجدول $shown مشروعًا فقط، وقد يكون هناك المزيد. راجع المعروض لتظهر البقية.';
 
 class _RequestQueueApiPageState extends State<RequestQueueApiPage> with ReadsAgainWhenShown<RequestQueueApiPage> {
   /// G5: the tab showing; the queue opens on «قيد المراجعة».

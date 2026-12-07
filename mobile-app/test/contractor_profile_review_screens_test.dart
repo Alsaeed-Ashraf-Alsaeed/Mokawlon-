@@ -274,7 +274,7 @@ void main() {
     await _settle(tester);
     expect(find.text('الأعمال السابقة (1)'), findsOneWidget);
     expect(find.text('ترميم فيلا في الملقا'), findsOneWidget);
-    expect(find.text('لم يضف المقاول أعمالاً بعد'), findsNothing);
+    expect(find.text('لم يضف المقاول أعمالًا بعد'), findsNothing);
     await _drainToasts(tester);
   });
 

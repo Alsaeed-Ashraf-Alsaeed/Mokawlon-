@@ -147,7 +147,7 @@ class _CountrySheetState extends State<_CountrySheet> {
                   if (searching) return _tile(_results[index]);
 
                   // Unsearched: preferred block, then every country.
-                  if (index == 0) return _header('الأكثر استخداماً');
+                  if (index == 0) return _header('الأكثر استخدامًا');
                   if (index <= preferred.length) {
                     return _tile(preferred[index - 1]);
                   }

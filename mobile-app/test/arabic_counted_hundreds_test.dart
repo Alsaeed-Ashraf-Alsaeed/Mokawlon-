@@ -40,7 +40,7 @@ void main() {
       // The mistakes count on the request form: the fathatan over a hamza, with no alif.
       expect(arabicCounted(101, const <String>['خطأ', 'خطآن', 'أخطاء', 'خطأً']), '101 خطأ');
       // The fathatan written after the alif.
-      expect(arabicCounted(200, const <String>['عرض', 'عرضان', 'عروض', 'عرضاً']), '200 عرض');
+      expect(arabicCounted(200, const <String>['عرض', 'عرضان', 'عروض', 'عرضًا']), '200 عرض');
     });
 
     test('a word with no tanween stays whole', () {

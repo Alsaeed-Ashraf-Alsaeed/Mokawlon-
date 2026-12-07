@@ -54,7 +54,7 @@ const List<Map<String, dynamic>> _twice = <Map<String, dynamic>>[
 const Map<String, dynamic> _listing = <String, dynamic>{
   'id': _id, 'slug': 's-l', 'title': 'أسمنت للبيع', 'categoryKey': 'cement', 'offerType': 'sale', 'offerGroup': 'sale',
   'price': 100, 'priceText': '', 'status': 'approved', 'reviewNote': '', 'dealStatus': 'available', 'isActive': true,
-  'ownerVisible': true, 'postedAt': '2026-09-24T10:00:00.000Z', 'expiresAt': null, 'description': 'خمسون كيساً',
+  'ownerVisible': true, 'postedAt': '2026-09-24T10:00:00.000Z', 'expiresAt': null, 'description': 'خمسون كيسًا',
   'contactPhone': null, 'condition': null, 'brand': '', 'model': '', 'quantity': 50, 'minOrder': 0, 'unitKey': null,
   'unitRaw': null, 'priceUnit': null, 'priceNegotiable': false, 'vatIncluded': false, 'cityId': 7, 'districtId': null,
   'locationUrl': '', 'deliveryScope': null, 'specs': <String, dynamic>{}, 'photos': _twice,

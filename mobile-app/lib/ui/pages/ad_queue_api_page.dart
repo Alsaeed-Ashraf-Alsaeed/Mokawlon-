@@ -59,7 +59,7 @@ const String kAdQueueGone = 'لم يعد هذا الإعلان بانتظار ا
 /// Q3 (the owner, 28 Nov): a colleague decided it first. Passive: true whoever moved it, and no verdict is named.
 const String kAdQueueChanged = 'بُتّ في هذا الإعلان قبل قرارك — لم يُحفظ قرارك وأُعيد تحميل القائمة';
 String adQueueTruncated(int shown) =>
-    'يعرض هذا الجدول $shown إعلاناً فقط، وقد يكون هناك المزيد. راجع المعروض لتظهر البقية.';
+    'يعرض هذا الجدول $shown إعلانًا فقط، وقد يكون هناك المزيد. راجع المعروض لتظهر البقية.';
 
 class _AdQueueApiPageState extends State<AdQueueApiPage> with ReadsAgainWhenShown<AdQueueApiPage> {
   /// G5: the tab showing; the queue opens on «قيد المراجعة».
@@ -165,7 +165,7 @@ class _AdQueueApiPageState extends State<AdQueueApiPage> with ReadsAgainWhenShow
       context,
       days: _runOptions,
       initial: kSponsoredAdDurationDays,
-      note: 'يظهر الإعلان بين العقارات والمشاريع والمنتجات حتى نهاية المدة، ثم يتوقف تلقائياً.',
+      note: 'يظهر الإعلان بين العقارات والمشاريع والمنتجات حتى نهاية المدة، ثم يتوقف تلقائيًا.',
     );
     // `null` is a dismissed sheet; nothing was decided.
     if (runDays == null || !mounted) return false;

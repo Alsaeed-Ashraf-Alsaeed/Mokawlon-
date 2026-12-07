@@ -129,7 +129,7 @@ class _Greeting extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
               Text(
-                guest ? 'أهلاً بك في مقاولون' : _timeOfDay,
+                guest ? 'أهلًا بك في مقاولون' : _timeOfDay,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -141,7 +141,7 @@ class _Greeting extends StatelessWidget {
               Text(
                 guest
                     ? 'سجّل دخولك للاستفادة من كل المزايا'
-                    : (_shortName.isEmpty ? 'أهلاً بك' : _shortName),
+                    : (_shortName.isEmpty ? 'أهلًا بك' : _shortName),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(

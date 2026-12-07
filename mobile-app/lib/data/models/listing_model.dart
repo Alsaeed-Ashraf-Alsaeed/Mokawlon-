@@ -769,6 +769,6 @@ enum ListingSort { newest, oldest, cheapest, dearest }
 const Map<ListingSort, String> kListingSortLabel = <ListingSort, String>{
   ListingSort.newest: 'الأحدث',
   ListingSort.oldest: 'الأقدم',
-  ListingSort.cheapest: 'الأقل سعراً',
-  ListingSort.dearest: 'الأعلى سعراً',
+  ListingSort.cheapest: 'الأقل سعرًا',
+  ListingSort.dearest: 'الأعلى سعرًا',
 };

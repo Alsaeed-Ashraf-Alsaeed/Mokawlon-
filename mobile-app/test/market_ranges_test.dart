@@ -175,7 +175,7 @@ void main() {
 
   testWidgets('the date window can be chosen under a price order, and goes to the server with it',
       (WidgetTester tester) async {
-    // The walk on 9 Nov found the chips greyed out under «الأقل سعراً» — the Firestore-era stand-down
+    // The walk on 9 Nov found the chips greyed out under «الأقل سعرًا» — the Firestore-era stand-down
     // — while the site's SinceSelect is live under every order.
     WidgetController.hitTestWarningShouldBeFatal = true;
     addTearDown(() => WidgetController.hitTestWarningShouldBeFatal = false);

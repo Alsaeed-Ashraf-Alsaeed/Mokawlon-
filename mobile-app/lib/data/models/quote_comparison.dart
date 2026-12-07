@@ -20,7 +20,7 @@ enum QuoteSort {
   /// Shortest stated duration first.
   fastest,
 
-  /// «الأفضل تقييماً» (the owner, 17 Nov 2026: «add the best rated»): the contractor's stars as the board ranks them, by
+  /// «الأفضل تقييمًا» (the owner, 17 Nov 2026: «add the best rated»): the contractor's stars as the board ranks them, by
   /// the fair score ([ServiceApplication.contractorFair]), so twenty ratings at 4.9 come before five at 5.0; a contractor
   /// with no rating after every rated one.
   bestRated;
@@ -34,7 +34,7 @@ enum QuoteSort {
       case QuoteSort.fastest:
         return 'الأسرع تنفيذًا';
       case QuoteSort.bestRated:
-        return 'الأفضل تقييماً';
+        return 'الأفضل تقييمًا';
     }
   }
 }
@@ -79,10 +79,10 @@ class QuoteSummary {
   final int breakdownCount;
 
   /// How many live offers come from a contractor with a rating ([ServiceApplication.contractorRated]). The
-  /// «الأفضل تقييماً» mark appears at two, as the others do: one rated contractor is not the best of anything.
+  /// «الأفضل تقييمًا» mark appears at two, as the others do: one rated contractor is not the best of anything.
   final int ratedCount;
 
-  /// The highest fair score among the live rated offers, or null with none: the «الأفضل تقييماً» mark's bar.
+  /// The highest fair score among the live rated offers, or null with none: the «الأفضل تقييمًا» mark's bar.
   final double? bestFair;
 
   /// How many live offers state a duration: what the «الأسرع تنفيذًا» order has to order.

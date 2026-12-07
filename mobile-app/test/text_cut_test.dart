@@ -119,7 +119,7 @@ void main() {
 
     test("a project's label over its chats (80)", () {
       expect(projectLabelOf('${'ع' * 79}😀 بعده'), '${'ع' * 79}...');
-      expect(projectLabelOf('  قصيرة\n  جداً '), 'قصيرة جداً');
+      expect(projectLabelOf('  قصيرة\n  جدًا '), 'قصيرة جدًا');
     });
   });
 

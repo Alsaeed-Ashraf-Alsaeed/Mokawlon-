@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 //
 // NO CITY, NO PIN (phone's look on the demo phone, 15 Nov 2026, after the overall stars shipped: «مقاول 1» has set no city,
-// and the directory card «الأفضل تقييماً» drew the place pin alone, beside nothing; the contractor's page drew it alone under
+// and the directory card «الأفضل تقييمًا» drew the place pin alone, beside nothing; the contractor's page drew it alone under
 // the name). The home strip and the page's share text already left the city out when there was none. Here: the card and the
 // page draw the pin and the city when there is one, and no pin when there is none (empty, or only spaces); and a busy
 // contractor with no city still has the «busy» pill, whole, under the name.

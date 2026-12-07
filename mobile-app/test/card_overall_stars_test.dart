@@ -294,7 +294,7 @@ void main() {
     }
   });
 
-  group('the home strip «الأفضل تقييماً»', () {
+  group('the home strip «الأفضل تقييمًا»', () {
     testWidgets('draws the overall and its count, at last (it drew the project average and a count that was always 0)',
         (WidgetTester tester) async {
       await _pumpStrip(tester, <UserModel>[_worker(overall: _tally(12, 4.8), project: 4.6)]);

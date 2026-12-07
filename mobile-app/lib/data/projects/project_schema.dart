@@ -1260,7 +1260,7 @@ const List<SpecField> _sportsFacilitiesFields = <SpecField>[
   SpecField(
       key: 'sportsCourtsCount', label: 'عدد الملاعب', kind: SpecKind.integer,
       min: 1, max: 50,
-      hint: 'كم ملعباً من النوع المختار — مثال: 2. للصالة أو المسبح أو المضمار اكتب 1'),
+      hint: 'كم ملعبًا من النوع المختار — مثال: 2. للصالة أو المسبح أو المضمار اكتب 1'),
   SpecField(
       key: 'sportsCover', label: 'التغطية', kind: SpecKind.choice,
       options: <String>['مكشوف', 'مظلل', 'صالة مغطاة'],
@@ -1289,7 +1289,7 @@ const List<SpecField> _agriWorksFields = <SpecField>[
   SpecField(
       key: 'agriUnitsCount', label: 'عدد البيوت أو العنابر أو الحظائر', kind: SpecKind.integer,
       min: 1, max: 500,
-      hint: 'كم بيتاً محمياً أو عنبراً أو حظيرة أو حوضاً — مثال: 4. للري تكفي المساحة أدناه (الهكتار 10000 م²)'),
+      hint: 'كم بيتًا محميًا أو عنبرًا أو حظيرة أو حوضًا — مثال: 4. للري تكفي المساحة أدناه (الهكتار 10000 م²)'),
   SpecField(
       key: 'agriWaterSource', label: 'مصدر المياه', kind: SpecKind.choice,
       options: <String>['بئر', 'شبكة المياه', 'وايتات', 'لا يوجد بعد'],
@@ -1341,7 +1341,7 @@ const List<SpecField> _openingsFields = <SpecField>[
   SpecField(
       key: 'openingsCount', label: 'عدد الفتحات', kind: SpecKind.integer,
       min: 1, max: 500,
-      hint: 'كم باباً أو نافذة أو قطعة زجاج — مثال: 12'),
+      hint: 'كم بابًا أو نافذة أو قطعة زجاج — مثال: 12'),
   SpecField(
       key: 'openingsSizes', label: 'المقاسات', kind: SpecKind.choice,
       options: <String>['مقاسة بالمتر', 'تقريبية', 'يأخذها المقاول بالمعاينة'],
@@ -1523,7 +1523,7 @@ const List<SpecField> _marineFields = <SpecField>[
   SpecField(
       key: 'marineWaterDepthM', label: 'عمق المياه في الموقع', kind: SpecKind.decimal,
       unit: 'م', min: 0.5, max: 50,
-      hint: 'عمق الماء عند الموقع إن كان معروفاً — يحدد المعدات البحرية والغوص'),
+      hint: 'عمق الماء عند الموقع إن كان معروفًا — يحدد المعدات البحرية والغوص'),
 ];
 
 /// The work, then whether the plant keeps running while it is done (20 Nov 2026, batch 3): safety permits, shutdown
@@ -1545,7 +1545,7 @@ const List<SpecField> _industrialWorksFields = <SpecField>[
       hint: 'المنشأة أو المعدة الصناعية المطلوب تنفيذها'),
   SpecField(
       key: 'industrialRunningDuringWork', label: 'المنشأة تعمل أثناء التنفيذ', kind: SpecKind.boolean,
-      hint: 'العمل في منشأة لا تتوقف يحتاج تصاريح سلامة وتنسيقاً ويطيل المدة'),
+      hint: 'العمل في منشأة لا تتوقف يحتاج تصاريح سلامة وتنسيقًا ويطيل المدة'),
 ];
 
 /// What the last type of every family asks, and the only thing it asks of its own: a line saying what the

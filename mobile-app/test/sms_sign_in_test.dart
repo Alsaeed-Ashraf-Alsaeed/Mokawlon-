@@ -364,13 +364,13 @@ void main() {
       final _Server s = _Server((_) => _refuse(404, 'not_found'));
       final AuthCubit c = s.cubit(_FakeSms());
       await pumpPage(t, c);
-      expect(find.text('أرسلنا رمزاً برسالة نصية إلى'), findsOneWidget);
-      expect(find.text('أرسلنا رمزاً عبر واتساب إلى'), findsNothing);
+      expect(find.text('أرسلنا رمزًا برسالة نصية إلى'), findsOneWidget);
+      expect(find.text('أرسلنا رمزًا عبر واتساب إلى'), findsNothing);
       await drain(t, c);
       final AuthCubit c2 = s.cubit(_FakeSms(), sentBy: 'whatsapp');
       await pumpPage(t, c2);
-      expect(find.text('أرسلنا رمزاً عبر واتساب إلى'), findsOneWidget);
-      expect(find.text('أرسلنا رمزاً برسالة نصية إلى'), findsNothing);
+      expect(find.text('أرسلنا رمزًا عبر واتساب إلى'), findsOneWidget);
+      expect(find.text('أرسلنا رمزًا برسالة نصية إلى'), findsNothing);
       await drain(t, c2);
     });
 

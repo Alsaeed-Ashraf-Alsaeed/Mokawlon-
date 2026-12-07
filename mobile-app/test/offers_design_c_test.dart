@@ -6,7 +6,7 @@
 // that shows the project details becuase the user already knows , and on the top the sorkting and add the best rated , and
 // remove the lines to the right and the buttons belwo should be way better than that show me a lof of designs before
 // desiging any», then, of the designs shown, «do C»): no project card on top and no line down the offers' side; the count
-// and one «ترتيب» button at the very top, «الأفضل تقييماً» its fourth order; on each offer its contractor's stars, «قبول»
+// and one «ترتيب» button at the very top, «الأفضل تقييمًا» its fourth order; on each offer its contractor's stars, «قبول»
 // beside the price in a tinted strip, and a row of icons at its end — «الملف», «مراسلة», «سعر مقابل», «معاينة», «رفض».
 // The publisher's project page keeps what 16 Nov gave it: no map card and no «جاهز للتسعير» (a contractor keeps the
 // readiness). Every word and number expected is written out here, never read from the pages' code.
@@ -190,7 +190,7 @@ void main() {
     }
   });
 
-  testWidgets('THE ORDER: «3 عروض» and one «ترتيب: الأحدث» button; it opens the four orders, «الأفضل تقييماً» the fourth; picked, '
+  testWidgets('THE ORDER: «3 عروض» and one «ترتيب: الأحدث» button; it opens the four orders, «الأفضل تقييمًا» the fourth; picked, '
       'the offers stand as the board ranks contractors — twenty ratings at 4.9 above five at 5.0, no rating last — and the '
       'button names it', (WidgetTester tester) async {
     await _pump(tester, mine: true, rows: three(), offers: true);
@@ -200,16 +200,16 @@ void main() {
         reason: 'the newest first until asked');
     await tester.tap(find.byKey(const ValueKey<String>('offersPageSort')));
     await _frames(tester);
-    final List<String> orders = <String>['الأحدث', 'الأقل سعرًا', 'الأسرع تنفيذًا', 'الأفضل تقييماً'];
+    final List<String> orders = <String>['الأحدث', 'الأقل سعرًا', 'الأسرع تنفيذًا', 'الأفضل تقييمًا'];
     final List<double> rows = <double>[
       for (final String o in orders)
         tester.getCenter(find.descendant(of: find.byType(PopupMenuItem<QuoteSort>), matching: find.text(o))).dy,
     ];
     expect(<bool>[for (int i = 1; i < rows.length; i++) rows[i - 1] < rows[i]], <bool>[true, true, true],
         reason: 'the four in the order the owner was shown them');
-    await tester.tap(find.descendant(of: find.byType(PopupMenuItem<QuoteSort>), matching: find.text('الأفضل تقييماً')));
+    await tester.tap(find.descendant(of: find.byType(PopupMenuItem<QuoteSort>), matching: find.text('الأفضل تقييمًا')));
     await _frames(tester);
-    expect(find.text('ترتيب: الأفضل تقييماً'), findsOneWidget);
+    expect(find.text('ترتيب: الأفضل تقييمًا'), findsOneWidget);
     expect(<bool>[_top(tester, 'b') < _top(tester, 'a'), _top(tester, 'a') < _top(tester, 'c')], <bool>[true, true],
         reason: 'b (20 at 4.9) above a (5 at 5.0), and c (no rating) last');
     // CONTROL: the cheapest order is another order.
@@ -222,20 +222,20 @@ void main() {
   });
 
   testWidgets('THE STARS on each offer are its contractor\'s, as their card draws them — «4.9 (20)», «5.0 (5)», «جديد» with '
-      'none — and «الأفضل تقييماً» marks the best of two rated or more, on that offer alone', (WidgetTester tester) async {
+      'none — and «الأفضل تقييمًا» marks the best of two rated or more, on that offer alone', (WidgetTester tester) async {
     await _pump(tester, mine: true, rows: three(), offers: true);
     expect(_in('b', find.text('4.9 (20)')), findsOneWidget);
     expect(_in('a', find.text('5.0 (5)')), findsOneWidget);
     expect(_in('c', find.text('جديد')), findsOneWidget);
     expect(find.text('0.0'), findsNothing, reason: 'no rating is never drawn as a number');
-    expect(find.text('الأفضل تقييماً'), findsOneWidget, reason: 'the mark, once (the order\'s menu is closed)');
-    expect(_in('b', find.text('الأفضل تقييماً')), findsOneWidget, reason: 'on b, the board\'s first');
+    expect(find.text('الأفضل تقييمًا'), findsOneWidget, reason: 'the mark, once (the order\'s menu is closed)');
+    expect(_in('b', find.text('الأفضل تقييمًا')), findsOneWidget, reason: 'on b, the board\'s first');
     // CONTROL: one rated contractor is the best of nothing.
     await _pump(tester, mine: true, offers: true, rows: <ServiceApplication>[
       _offer('a', 36000, rating: 5.0, count: 5, fair: 4.5), _offer('c', 41000, hoursAgo: 2),
     ]);
     expect(_in('a', find.text('5.0 (5)')), findsOneWidget);
-    expect(find.text('الأفضل تقييماً'), findsNothing);
+    expect(find.text('الأفضل تقييمًا'), findsNothing);
   });
 
   testWidgets('THE ORDER IS DRAWN where two offers can be ranked by one of its orders — two rated offers with neither a price '
@@ -357,7 +357,7 @@ void main() {
       await tester.ensureVisible(find.byKey(const ValueKey<String>('offerFooter-api:a')));
       await _frames(tester);
       expect(tester.takeException(), isNull, reason: 'the first offer at $scale');
-      expect(_in('a', find.text('الأفضل تقييماً')), findsOneWidget, reason: 'CONTROL: the marks are drawn at $scale');
+      expect(_in('a', find.text('الأفضل تقييمًا')), findsOneWidget, reason: 'CONTROL: the marks are drawn at $scale');
       // price talks (owner 18 Nov): the contractor's price is answered on the card, so the footer's «ردّ على السعر» is gone
       // and the card carries the three answers, which must fit too; «قبول» is the fifth icon (the owner, 7 Dec 2026).
       expect(_footer(tester, 'a').length, 5, reason: 'CONTROL: all five icons at $scale');
@@ -388,7 +388,7 @@ void main() {
     expect(find.textContaining('انتهى سريان السعر'), findsNothing);
   });
 
-  group('«الأفضل تقييماً» in the model', () {
+  group('«الأفضل تقييمًا» in the model', () {
     ServiceApplication q(String id, {double? fair, double? rating, int count = 0, String status = 'pending', int hoursAgo = 1}) =>
         _offer(id, 30000, rating: rating ?? (fair == null ? null : 4.0), count: fair == null && rating == null ? 0 : (count == 0 ? 3 : count),
             fair: fair, status: status, hoursAgo: hoursAgo);
@@ -403,7 +403,7 @@ void main() {
       expect(sortApplications(rows, QuoteSort.bestRated).map((ServiceApplication a) => a.apiId),
           <String>['hired', 'top', 'tieNew', 'tieOld', 'low', 'none', 'gone']);
       expect(QuoteSort.values.last, QuoteSort.bestRated);
-      expect(QuoteSort.bestRated.label, 'الأفضل تقييماً');
+      expect(QuoteSort.bestRated.label, 'الأفضل تقييمًا');
     });
 
     test('the summary: the rated and their best from the live offers alone; the order is drawn at two priced, two timed or '

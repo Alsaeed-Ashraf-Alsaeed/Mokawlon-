@@ -401,7 +401,7 @@ String listingMediationNote(ListingMode mode) {
     case ListingMode.wantedRent:
       check = 'تحقق من المواصفات والمدة قبل الاتفاق';
   }
-  return 'المنصة وسيط عرض فقط ولا تكون طرفاً في التعاقد بين ${p.publisher} و${p.other}. $check، واطلب فاتورة عند الاستلام.';
+  return 'المنصة وسيط عرض فقط ولا تكون طرفًا في التعاقد بين ${p.publisher} و${p.other}. $check، واطلب فاتورة عند الاستلام.';
 }
 
 // ------------------------------------------------- the publish form (§3)
