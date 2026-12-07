@@ -142,7 +142,7 @@ void main() {
       expect(_shape(_declared('demolitionHammer', 'hammerKind')), <Object?>['hammerKind', 'النوع', SpecKind.choice, _hammerKindOptions, null, null, null, true, _hammerKindHint, null, <String>['هوائية', 'هيدروليكية', 'مطرقة كبيرة (Breaker)']]);
       expect(_shape(_declared('demolitionHammer', 'hammerDrive')), <Object?>['hammerDrive', 'طريقة التشغيل', SpecKind.choice, _hammerDriveOptions, null, null, null, false, _hammerDriveHint, null, <String>[]]);
       // «مصدر الطاقة» is still DECLARED, word for word: an old row's answer shows on its page and an old app still sends it (D2).
-      expect(_declared('demolitionHammer', 'powerSource').options, <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'يدوي', 'أخرى']);
+      expect(_declared('demolitionHammer', 'powerSource').options, <String>['ديزل', 'بنزين', 'غاز', 'كهرباء', 'بطارية (شحن)', 'طاقة شمسية', 'هجين', 'يدوي', 'أخرى'], reason: 'goods B18: the nine of every declaration (F7)');
       expect(_declared('demolitionHammer', 'powerSource').hint, 'الكهرباء أو الوقود، واختر أخرى للهوائية والهيدروليكية');
     });
 

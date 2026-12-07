@@ -24,6 +24,9 @@
 // dropped, and a control answer beside it is kept (the filter ran). Each type's payload is a whole valid one: a sale carries ITS first unit (read from the catalogue,
 // `asSale`'s third argument), a hire carries its period and neither unit nor quantity. Every chip is written out here by hand, never read from the catalogue under test.
 //
+// GOODS B18 (the very last describe): «مصدر الطاقة» GAINS «غاز», «بطارية (شحن)» and «طاقة شمسية». Per type the app offers a new chip to, through POST (a sale, a hire) and PUT:
+// the new chip is kept, the type's old chip is kept and an edit moves it, a near word («غاز (LPG)», «بطارية», «شمسية» …) is dropped, and a control answer beside it is kept.
+//
 // Every bound is written out as a number here on purpose (2000, 2001, 500, 501), never read from the catalogue under test.
 import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -515,6 +518,85 @@ describe('C5b and B16: the fifteen Arabic chips are kept by the deployed seed, a
           await holds(app, listing.id, { ...c.control }, `${c.type}: an edit to «${c.wrong[0]}» drops it`);
           const written = { [c.key]: 'أخرى: نوع آخر', ...c.control };
           await holds(app, (await created(app, sale, written)).id, written, `${c.type}: a written «أخرى: …»`);
+        } finally { await app.close(); }
+      });
+    });
+  }
+});
+
+/**
+ * GOODS B18: «مصدر الطاقة» has three chips more, «غاز», «بطارية (شحن)» and «طاقة شمسية», in every declaration of the question (the machine block's, the generator set's, a hammer's).
+ * The app offers each only where it is sold; the server keeps every option of the type's declaration. One row per type the app offers a new chip to, written out by hand:
+ * `unit` is the type's FIRST unit as the catalogue declares it, `hired` whether the type is also hired (a water pump is only sold), `control` an answer to another question
+ * of the same type that must survive beside the chip, `old` a chip the type offered before B18 (an old app's answer, still kept).
+ */
+type Powered = { type: string; unit: string; hired: boolean; news: string[]; old: string; control: Record<string, unknown> };
+const POWERED: Powered[] = [
+  { type: 'forklift', unit: 'وحدة', hired: true, news: ['غاز'], old: 'كهرباء', control: { manufactureYear: 2018 } },
+  { type: 'generatorSet', unit: 'وحدة', hired: true, news: ['غاز'], old: 'ديزل', control: { powerKva: 100 } },
+  { type: 'powerTool', unit: 'قطعة', hired: true, news: ['بطارية (شحن)'], old: 'كهرباء', control: { powerToolKind: 'شنيور / دريل' } },
+  { type: 'lightingTower', unit: 'وحدة', hired: true, news: ['طاقة شمسية'], old: 'ديزل', control: { manufactureYear: 2018 } },
+  { type: 'waterPump', unit: 'قطعة', hired: false, news: ['طاقة شمسية'], old: 'بنزين', control: { enginePowerHp: 5 } },
+  { type: 'otherSiteEquipment', unit: 'وحدة', hired: true, news: ['غاز', 'بطارية (شحن)', 'طاقة شمسية'], old: 'هجين', control: { manufactureYear: 2018 } },
+];
+/** Near words that are NO chip: the Latin the plan refused, and the short forms a seller might type. */
+const NOT_POWER = ['غاز (LPG)', 'LPG', 'بطارية', 'شحن', 'شمسية', 'طاقة شمسيه'];
+
+describe('B18: «غاز», «بطارية (شحن)» and «طاقة شمسية» are kept by the deployed seed, the old chips too, and near words are dropped', () => {
+  beforeEach(async () => {
+    if (owner) await owner.query('DELETE FROM rate_limits WHERE key = $1', [me.id]);
+  });
+
+  test('CONTROL: six types, eight new chips over three words, and no near word is a chip', () => {
+    assert.equal(POWERED.length, 6);
+    assert.equal(new Set(POWERED.map((c) => c.type)).size, 6);
+    assert.equal(POWERED.flatMap((c) => c.news).length, 8);
+    assert.deepEqual([...new Set(POWERED.flatMap((c) => c.news))].sort(), ['بطارية (شحن)', 'طاقة شمسية', 'غاز'].sort());
+    for (const bad of NOT_POWER) assert.ok(!POWERED.some((c) => c.news.includes(bad) || c.old === bad), `«${bad}» is meant to be no chip`);
+  });
+
+  for (const c of POWERED) {
+    const sale = asSale(c.type, `${c.type} للبيع`, c.unit), hire = asRent(c.type, `${c.type} للإيجار`);
+
+    describe(c.type, () => {
+      test(`every NEW chip is KEPT through POST${c.hired ? ', in a sale and in a hire' : ''} and through PUT, read back on the row, the page and «عروضي», with the control beside it`, async (t) => {
+        if (needDb(t)) return;
+        const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+        try {
+          const bare = await created(app, sale, { ...c.control });
+          for (const chip of c.news) {
+            const specs = { powerSource: chip, ...c.control };
+            await holds(app, (await created(app, sale, specs)).id, specs, `${c.type} sale, «${chip}»`);
+            if (c.hired) await holds(app, (await created(app, hire, specs)).id, specs, `${c.type} hire, «${chip}»`);
+            await edited(app, sale, bare, specs);
+            await holds(app, bare.id, specs, `${c.type}: the edit that sets «${chip}»`);
+          }
+        } finally { await app.close(); }
+      });
+
+      test(`the OLD chip «${c.old}» is still KEPT (an old app, an old row), and an edit moves it to a new chip`, async (t) => {
+        if (needDb(t)) return;
+        const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+        try {
+          const old = { powerSource: c.old, ...c.control };
+          const listing = await created(app, sale, old);
+          await holds(app, listing.id, old, `${c.type}: «${c.old}»`);
+          const moved = { powerSource: c.news[0], ...c.control };
+          await edited(app, sale, listing, moved);
+          await holds(app, listing.id, moved, `${c.type}: the edit from «${c.old}» to «${c.news[0]}»`);
+        } finally { await app.close(); }
+      });
+
+      test('a near word that is NO chip is DROPPED on a create and on an edit (the control beside it is kept)', async (t) => {
+        if (needDb(t)) return;
+        const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+        try {
+          for (const bad of NOT_POWER) {
+            await holds(app, (await created(app, sale, { powerSource: bad, ...c.control })).id, { ...c.control }, `${c.type}: «${bad}» is no chip`);
+          }
+          const listing = await created(app, sale, { powerSource: c.news[0], ...c.control });
+          await edited(app, sale, listing, { powerSource: NOT_POWER[0], ...c.control });
+          await holds(app, listing.id, { ...c.control }, `${c.type}: an edit to «${NOT_POWER[0]}» drops it`);
         } finally { await app.close(); }
       });
     });

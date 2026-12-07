@@ -243,9 +243,20 @@ bool _neverAskedOfType(String type, String key, ListingMode mode) {
 /// The chips a type is never offered under a question and the sentence the question then says: [chips] are options the catalogue keeps (and `retired` hides), [hint] is the sentence under the question, `null` for the declaration's.
 typedef RetiredChipsRow = ({List<String> chips, String? hint});
 
-const RetiredChipsRow _noHand = (chips: <String>['يدوي'], hint: null);
-const RetiredChipsRow _noHandNoElectricity = (chips: <String>['يدوي', 'كهرباء'], hint: kPowerSourceFuelHint);
-const RetiredChipsRow _noHandNoElectricityTowed = (chips: <String>['يدوي', 'كهرباء'], hint: kPowerSourceTowedHint);
+// «مصدر الطاقة» (goods C5a, and B18's three new chips «غاز», «بطارية (شحن)», «طاقة شمسية», hidden from every type that is not sold with them).
+const RetiredChipsRow _noHand = (chips: <String>['يدوي', 'غاز', 'بطارية (شحن)', 'طاقة شمسية'], hint: null);
+const RetiredChipsRow _noHandNoElectricity = (chips: <String>['يدوي', 'كهرباء', 'غاز', 'بطارية (شحن)', 'طاقة شمسية'], hint: kPowerSourceFuelHint);
+const RetiredChipsRow _noHandNoElectricityTowed = (chips: <String>['يدوي', 'كهرباء', 'غاز', 'بطارية (شحن)', 'طاقة شمسية'], hint: kPowerSourceTowedHint);
+/// A power tool: corded («كهرباء») or cordless («بطارية (شحن)»), or an engine; never by hand, gas or the sun.
+const RetiredChipsRow _toolNoHand = (chips: <String>['يدوي', 'غاز', 'طاقة شمسية'], hint: null);
+/// A lighting tower: an engine, the mains, or a solar panel; never by hand, gas or a battery alone.
+const RetiredChipsRow _lightNoHand = (chips: <String>['يدوي', 'غاز', 'بطارية (شحن)'], hint: null);
+/// A forklift: diesel, petrol, gas or electric (its trade word for the battery machine is «كهرباء»), or by hand; never the sun.
+const RetiredChipsRow _forkliftPower = (chips: <String>['بطارية (شحن)', 'طاقة شمسية'], hint: null);
+/// A water pump: an engine, the mains, a solar panel (a solar submersible) or by hand; never gas or a battery.
+const RetiredChipsRow _pumpPower = (chips: <String>['غاز', 'بطارية (شحن)'], hint: null);
+/// A hoist, a gantry crane, a rebar machine: what they were offered before B18, none of its three chips.
+const RetiredChipsRow _noNewPower = (chips: <String>['غاز', 'بطارية (شحن)', 'طاقة شمسية'], hint: null);
 
 // «نوع الجر» (goods B17): the declaration offers «عجل»، «جنزير»، «ثابت»، «مقطورة» to 17 machines, so a forklift was offered a trailer and a grader tracks. Each row hides
 // what NO machine of the type is sold with, and says words that name no hidden chip (the declaration's names «ثابت أو مقطورة»). The question is optional, so nothing
@@ -265,8 +276,9 @@ const RetiredChipsRow _driveStands = (chips: <String>['عجل', 'جنزير', '�
 
 /// The chips of a question a TYPE is never offered, because no machine of the type is sold with them (goods catalogue C5a): type -> question -> [RetiredChipsRow]. «مصدر الطاقة» of the machine block offered every engine type the same six chips, so an excavator was
 /// offered «يدوي» and a bulldozer «كهرباء». A row is read once, in [askedFor], which hides the chips (`retired`) and says the row's hint when it has one. The catalogue keeps every chip (the seed, the server and an old app are untouched; the generator set's own
-/// declaration retires its two the same way, C2, and so has no row), a stored answer stays valid, is drawn selected on an edit and a draft, and is sent back. 24 types retire «يدوي»; 7 diesel-only classes (no battery or electric model of them is known to be sold) retire
-/// «يدوي» and «كهرباء». A type with no «مصدر الطاقة» row offers all six: a forklift, a hoist winch, a gantry crane, a rebar machine and a water pump are also worked by hand, and an «أخرى» type is an unknown machine. A type new to the question is in neither the table nor that list until
+/// declaration retires its own the same way, C2 and B18, and so has no row), a stored answer stays valid, is drawn selected on an edit and a draft, and is sent back. 24 types retire «يدوي»; 7 diesel-only classes (no battery or electric model of them is known to be sold) retire
+/// «يدوي» and «كهرباء». Since goods B18 the question has nine chips: «غاز» is offered to a forklift (and the generator set, whose declaration retires the rest), «بطارية (شحن)» to a power tool, «طاقة شمسية» to a lighting tower
+/// and a water pump; every other row hides the three. A type with no «مصدر الطاقة» row offers all nine: the six «أخرى» types asked it, unknown machines. A type new to the question is in neither the table nor that list until
 /// somebody decides what it is sold with: `goods_power_source_test.dart` fails until then. The trade facts are the plan's (PLAN-C5 v2; the goods lead's R37/R38), not verified on the market. Reversible by deleting a row.
 /// «نوع الجر» (goods B17): 16 of the 17 machines that ask it hide the chips they are not sold with (a crusher, sold tracked, wheeled, towed and fixed, has no row); a type new to the
 /// question fails `goods_drive_type_test.dart` the same way. The trade facts are the goods lead's (goods/catalogue/b17/PLAN.md), not verified on the market.
@@ -288,13 +300,13 @@ const Map<String, Map<String, RetiredChipsRow>> kRetiredChipsOfType = <String, M
   'airCompressor': <String, RetiredChipsRow>{'powerSource': _noHand},
   'concreteMixer': <String, RetiredChipsRow>{'powerSource': _noHand},
   'weldingMachine': <String, RetiredChipsRow>{'powerSource': _noHand},
-  'lightingTower': <String, RetiredChipsRow>{'powerSource': _noHand},
+  'lightingTower': <String, RetiredChipsRow>{'powerSource': _lightNoHand},
   'dewateringPump': <String, RetiredChipsRow>{'powerSource': _noHand},
   'dumpTruck': <String, RetiredChipsRow>{'powerSource': _noHand},
   'mixerTruck': <String, RetiredChipsRow>{'powerSource': _noHand},
   'concretePumpTruck': <String, RetiredChipsRow>{'powerSource': _noHand},
   'vacuumTruck': <String, RetiredChipsRow>{'powerSource': _noHand},
-  'powerTool': <String, RetiredChipsRow>{'powerSource': _noHand},
+  'powerTool': <String, RetiredChipsRow>{'powerSource': _toolNoHand},
   'bulldozer': <String, RetiredChipsRow>{'powerSource': _noHandNoElectricity, 'driveType': _driveSelfMoving},
   'grader': <String, RetiredChipsRow>{'powerSource': _noHandNoElectricity, 'driveType': _driveWheelsOnly},
   'asphaltPaver': <String, RetiredChipsRow>{'powerSource': _noHandNoElectricity, 'driveType': _driveSelfMoving},
@@ -302,9 +314,12 @@ const Map<String, Map<String, RetiredChipsRow>> kRetiredChipsOfType = <String, M
   'lowbedTrailer': <String, RetiredChipsRow>{'powerSource': _noHandNoElectricityTowed},
   'flatbedTruck': <String, RetiredChipsRow>{'powerSource': _noHandNoElectricity},
   'fuelTanker': <String, RetiredChipsRow>{'powerSource': _noHandNoElectricity},
-  // Offered every power source (a forklift is also battery or gas, a hoist electric or by hand), so a «نوع الجر» row alone.
-  'forklift': <String, RetiredChipsRow>{'driveType': _driveWheelsOnly},
-  'hoistWinch': <String, RetiredChipsRow>{'driveType': _driveStands},
+  // Offered the hand chip too (a forklift and a hoist are also worked by hand; C5a), and B18's chips each where it is sold.
+  'forklift': <String, RetiredChipsRow>{'powerSource': _forkliftPower, 'driveType': _driveWheelsOnly},
+  'hoistWinch': <String, RetiredChipsRow>{'powerSource': _noNewPower, 'driveType': _driveStands},
+  'gantryCrane': <String, RetiredChipsRow>{'powerSource': _noNewPower},
+  'rebarMachine': <String, RetiredChipsRow>{'powerSource': _noNewPower},
+  'waterPump': <String, RetiredChipsRow>{'powerSource': _pumpPower},
 };
 
 /// [f] as [type] is asked it: the chips [kRetiredChipsOfType] hides added to the ones the declaration already retires, and the row's hint said in place of the declaration's when it has one.

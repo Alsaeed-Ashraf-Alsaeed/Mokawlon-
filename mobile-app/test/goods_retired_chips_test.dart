@@ -54,7 +54,7 @@ const List<String> _partTypes = <String>['equipmentAttachment', 'tyresWheels', '
 // The six questions' options as the catalogue declares them (the seed's), written out. A retired chip is one of these.
 const List<String> _partGradeOptions = <String>['أصلية (وكالة)', 'تجارية', 'مستعملة', 'مجدّدة', 'أخرى'];
 const List<String> _fuelOptions = <String>['المؤجر', 'المستأجر', 'مشمول في السعر', 'أخرى'];
-const List<String> _powerSourceOptions = <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'يدوي', 'أخرى'];
+const List<String> _powerSourceOptions = <String>['ديزل', 'بنزين', 'غاز', 'كهرباء', 'بطارية (شحن)', 'طاقة شمسية', 'هجين', 'يدوي', 'أخرى']; // nine since goods B18
 const List<String> _blockKindOptions = <String>['عادي', 'مصمت', 'عازل', 'بركاني', 'هوردي', 'بخار (أوتوكليف)', 'سوبركس', 'ديكوري', 'خرساني خفيف', 'أخرى'];
 const List<String> _maintenanceOptions = <String>['صيانة دورية بالوكالة', 'صيانة دورية بورشة', 'تحتاج صيانة', 'غير معروف', 'أخرى'];
 const List<String> _availabilityOptions = <String>['متوفر الآن', 'متوفر حسب الطلب', 'دفعة قادمة', 'كمية محدودة', 'أخرى'];
@@ -63,7 +63,7 @@ const List<String> _blockSizeOptions = <String>['10 سم', '15 سم', '20 سم',
 // What each of them OFFERS now, written out.
 const List<String> _partGradeOffered = <String>['أصلية (وكالة)', 'تجارية', 'أخرى'];
 const List<String> _fuelOffered = <String>['المؤجر', 'المستأجر', 'أخرى'];
-const List<String> _generatorPowerOffered = <String>['ديزل', 'بنزين', 'هجين', 'أخرى'];
+const List<String> _generatorPowerOffered = <String>['ديزل', 'بنزين', 'غاز', 'هجين', 'أخرى']; // «غاز» since goods B18
 const List<String> _blockKindOffered = <String>['عادي', 'بركاني', 'بخار (أوتوكليف)', 'سوبركس', 'ديكوري', 'خرساني خفيف', 'أخرى'];
 const List<String> _blockSizeOffered = <String>['10 سم', '15 سم', '20 سم', '25 سم', '30 سم', '40 سم', 'أخرى'];
 const List<String> _maintenanceOffered = <String>['صيانة دورية بالوكالة', 'صيانة دورية بورشة', 'غير معروف', 'أخرى'];
@@ -94,6 +94,9 @@ const List<_Case> _retiredCases = <_Case>[
   (type: 'generatorSet', offer: _rent, key: 'powerSource', chip: 'يدوي'),
   (type: 'generatorSet', offer: _buy, key: 'powerSource', chip: 'كهرباء'),
   (type: 'generatorSet', offer: _wantRent, key: 'powerSource', chip: 'يدوي'),
+  // Goods B18: the generator set's declaration retires the battery and the sun as well; nothing stores them yet, and a stored one would be valid all the same.
+  (type: 'generatorSet', offer: _sale, key: 'powerSource', chip: 'بطارية (شحن)'),
+  (type: 'generatorSet', offer: _rent, key: 'powerSource', chip: 'طاقة شمسية'),
   (type: 'concreteBlock', offer: _sale, key: 'blockKind', chip: 'مصمت'),
   (type: 'concreteBlock', offer: _sale, key: 'blockKind', chip: 'عازل'),
   (type: 'concreteBlock', offer: _sale, key: 'blockKind', chip: 'هوردي'),
@@ -168,24 +171,30 @@ void main() {
       expect(_offered(_asked('excavator', _rent, 'maintenanceResponsibility')!), <String>['المؤجر', 'المستأجر', 'أخرى']);
     });
 
-    test('a generator set\'s «مصدر الطاقة» offers «ديزل», «بنزين», «هجين» and «أخرى» in all four modes; every other type is offered what `kRetiredChipsOfType` leaves it (C5a: «يدوي» is retired per type, and the 90 type-modes are walked in goods_power_source_test.dart)', () {
+    test('a generator set\'s «مصدر الطاقة» offers «ديزل», «بنزين», «غاز», «هجين» and «أخرى» in all four modes; every other type is offered what `kRetiredChipsOfType` leaves it (C5a: «يدوي» is retired per type, and the 90 type-modes are walked in goods_power_source_test.dart)', () {
       for (final ListingOfferType offer in <ListingOfferType>[_sale, _rent, _buy, _wantRent]) {
         expect(_offered(_asked('generatorSet', offer, 'powerSource')!), _generatorPowerOffered, reason: offer.name);
       }
-      // CONTROL, literal since C5a: a water pump (a hand pump exists) and a forklift (a hand stacker) keep all six, the machine block's other types and a power tool lose «يدوي» (five chips), a bulldozer loses «كهرباء» too (four).
+      // CONTROL, literal since C5a: a water pump (a hand pump exists) and a forklift (a hand stacker) keep «يدوي», the machine block's other types and a power tool lose it (five chips), a bulldozer loses «كهرباء» too (four).
+      // Goods B18: each of B18's three chips is offered only where it is sold (a gas forklift, a cordless tool, a solar lighting tower and pump), and all nine to the six «أخرى» types.
       final List<_Ask> others = <_Ask>[for (final _Ask a in _asks('powerSource')) if (a.spec.key != 'generatorSet') a];
       expect(others, isNotEmpty);
+      const List<String> six = <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'يدوي', 'أخرى'];
       const List<String> five = <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'أخرى'];
       const List<String> four = <String>['ديزل', 'بنزين', 'هجين', 'أخرى'];
+      const List<String> pump = <String>['ديزل', 'بنزين', 'كهرباء', 'طاقة شمسية', 'هجين', 'يدوي', 'أخرى'];
+      const List<String> forklift = <String>['ديزل', 'بنزين', 'غاز', 'كهرباء', 'هجين', 'يدوي', 'أخرى'];
+      const List<String> tool = <String>['ديزل', 'بنزين', 'كهرباء', 'بطارية (شحن)', 'هجين', 'أخرى'];
+      const List<String> light = <String>['ديزل', 'بنزين', 'كهرباء', 'طاقة شمسية', 'هجين', 'أخرى'];
       final Map<String, List<String>> expected = <String, List<String>>{
-        'waterPump': _powerSourceOptions, 'forklift': _powerSourceOptions,
-        'excavator': five, 'powerTool': five, 'dumpTruck': five, 'lightingTower': five,
-        'bulldozer': four,
+        'waterPump': pump, 'forklift': forklift, 'hoistWinch': six,
+        'excavator': five, 'powerTool': tool, 'dumpTruck': five, 'lightingTower': light,
+        'bulldozer': four, 'otherHeavyEquipment': _powerSourceOptions,
       };
       for (final _Ask a in others) {
         final List<String>? literal = expected[a.spec.key];
         if (literal != null) expect(_offered(a.field), literal, reason: _where(a));
-        expect(_offered(a.field), anyOf(<Matcher>[equals(_powerSourceOptions), equals(five), equals(four)]), reason: '${_where(a)}: six, five or four chips and no other set');
+        expect(_offered(a.field), anyOf(<Matcher>[equals(_powerSourceOptions), equals(six), equals(five), equals(four), equals(pump), equals(forklift), equals(tool), equals(light)]), reason: '${_where(a)}: one of the eight sets and no other');
       }
       expect(<String>{for (final _Ask a in others) a.spec.key}, containsAll(expected.keys));
     });
@@ -284,7 +293,7 @@ void main() {
       expect(byKey, <String, Set<String>>{
         'partGrade': <String>{'مستعملة', 'مجدّدة'},
         'fuelResponsibility': <String>{'مشمول في السعر'},
-        'powerSource': <String>{'كهرباء', 'يدوي'},
+        'powerSource': <String>{'كهرباء', 'بطارية (شحن)', 'طاقة شمسية', 'يدوي'},
         'blockKind': <String>{'مصمت', 'عازل', 'هوردي'},
         'blockSize': <String>{'مقاس خاص'},
         'minRentalPeriod': <String>{'نصف يوم', '3 أشهر'},
@@ -301,7 +310,7 @@ void main() {
         // Goods B16: a rebar's four «Grade» chips, the same way («درجة …» in their place).
         'rebarGrade': <String>{'Grade 40', 'Grade 60 (ASTM A615)', 'Grade 75', 'مقاوم للزلازل (Grade 60S)'},
       });
-      expect(typesOf['powerSource'], <String>{'generatorSet'}, reason: 'only the generator set DECLARES a retirement of fuel chips; the machine block, a water pump and a power tool declare all six, and the form retires «يدوي» (and «كهرباء» of seven) per type in askedFor, `kRetiredChipsOfType` (C5a)');
+      expect(typesOf['powerSource'], <String>{'generatorSet'}, reason: 'only the generator set DECLARES a retirement of power chips; the machine block, a water pump and a power tool declare all nine, and the form retires «يدوي» (and «كهرباء» of seven) and B18\'s chips per type in askedFor, `kRetiredChipsOfType` (C5a, B18)');
       expect(typesOf['partGrade'], _partTypes.toSet(), reason: 'the spare-part block is one declaration spread under the eight types');
       expect(typesOf['hammerKind'], <String>{'demolitionHammer'}, reason: 'C4: the hammer alone');
       expect(<String, Set<String>>{for (final String k in <String>['excavatorClass', 'craneKind', 'systemType', 'tyreKind', 'facadeSystem', 'driveSystem', 'weldingMachineKind', 'rebarGrade']) k: typesOf[k]!}, <String, Set<String>>{
@@ -325,7 +334,7 @@ void main() {
       expect(_asked('excavator', _rent, 'availability')!.retired, <String>['دفعة قادمة', 'كمية محدودة']);
     });
 
-    test('F7: every declaration of «مصدر الطاقة» in the catalogue is a choice with the same six options in the same order and no range, the generator set\'s own included', () {
+    test('F7: every declaration of «مصدر الطاقة» in the catalogue is a choice with the same nine options in the same order and no range, the generator set\'s own included', () {
       final List<(String, SpecField)> all = <(String, SpecField)>[
         for (final ListingTypeSpec spec in kListingTypes.values)
           for (final SpecField f in spec.fields)
@@ -490,11 +499,11 @@ void main() {
       ),
       (
         name: 'generator sale holding «كهرباء»', type: 'generatorSet', offer: _sale, held: <String, String>{'powerSource': 'كهرباء'},
-        drawn: <String, List<String>>{'powerSource': <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'أخرى']},
+        drawn: <String, List<String>>{'powerSource': <String>['ديزل', 'بنزين', 'غاز', 'كهرباء', 'هجين', 'أخرى']},
       ),
       (
         name: 'generator hire holding «يدوي»', type: 'generatorSet', offer: _rent, held: <String, String>{'powerSource': 'يدوي'},
-        drawn: <String, List<String>>{'powerSource': <String>['ديزل', 'بنزين', 'هجين', 'يدوي', 'أخرى']},
+        drawn: <String, List<String>>{'powerSource': <String>['ديزل', 'بنزين', 'غاز', 'هجين', 'يدوي', 'أخرى']},
       ),
       (
         name: 'demolition hammer sale holding «هوائية»', type: 'demolitionHammer', offer: _sale, held: <String, String>{'hammerKind': 'هوائية'},
@@ -659,14 +668,14 @@ void main() {
       expect(chipsOf(tester, scopeOf('excavator', _sale, 'availability')), _saleAvailabilityOffered);
     });
 
-    testWidgets('a sale of a generator set: «مصدر الطاقة» draws four chips under the generator\'s own hint; CONTROL: a water pump draws all six under the machine block\'s', (WidgetTester tester) async {
+    testWidgets('a sale of a generator set: «مصدر الطاقة» draws five chips under the generator\'s own hint; CONTROL: a water pump draws seven under the machine block\'s (B18: no gas, no battery)', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('generatorSet', _sale));
       expect(stepTwoTitle, findsOneWidget);
       final Finder power = scopeOf('generatorSet', _sale, 'powerSource');
       expect(chipsOf(tester, power), _generatorPowerOffered);
       expect(inside(power, find.text(_generatorPowerHint)), findsOneWidget);
       await _another(tester, stepTwoDraft('waterPump', _sale));
-      expect(chipsOf(tester, scopeOf('waterPump', _sale, 'powerSource')), _powerSourceOptions);
+      expect(chipsOf(tester, scopeOf('waterPump', _sale, 'powerSource')), <String>['ديزل', 'بنزين', 'كهرباء', 'طاقة شمسية', 'هجين', 'يدوي', 'أخرى']);
     });
 
     testWidgets('a sale of concrete blocks: «نوع البلوك» draws seven chips; CONTROL: «مصمت / مفرغ» still draws «مصمت» and «هوردي», and a red brick\'s asks the same', (WidgetTester tester) async {

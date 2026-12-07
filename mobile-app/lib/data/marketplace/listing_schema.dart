@@ -498,9 +498,11 @@ const SpecField _operatingHoursGenerator = SpecField(
     unit: 'ساعة', min: 0, max: 200000,
     hint: 'من عداد ساعات المولد، مثل 4500 ساعة',
     offers: <String>['sale', 'rent']);
+/// «مصدر الطاقة»: nine chips since goods B18, which added «غاز» (a gas forklift, a gas generator), «بطارية (شحن)» (a cordless tool) and «طاقة شمسية» (a solar lighting tower or
+/// pump). Every declaration of the key lists the same nine in the same order (F7); a type is offered only the ones it is sold with (`kRetiredChipsOfType`, listing_form_plan.dart).
 const SpecField _powerSource = SpecField(
     key: 'powerSource', label: 'مصدر الطاقة', kind: SpecKind.choice,
-    options: <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'يدوي', 'أخرى'],
+    options: <String>['ديزل', 'بنزين', 'غاز', 'كهرباء', 'بطارية (شحن)', 'طاقة شمسية', 'هجين', 'يدوي', 'أخرى'],
     hint: 'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الصانع');
 const SpecField _capacityTons = SpecField(
     key: 'capacityTons', label: 'الحمولة', kind: SpecKind.decimal,
@@ -590,14 +592,14 @@ const SpecField _colourTraffic = SpecField(
 // page and an old app still sends it. The same key, label, kind and options as `_powerSource` (the power tool, the machine block's types and waterPump ask it; generatorSet has its own, `_powerSourceGenerator`; solarSystem declares it and is not asked it, `kNeverAskedOfType`), so the seed is unchanged; only the hint differs.
 const SpecField _powerSourceHammer = SpecField(
     key: 'powerSource', label: 'مصدر الطاقة', kind: SpecKind.choice,
-    options: <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'يدوي', 'أخرى'],
+    options: <String>['ديزل', 'بنزين', 'غاز', 'كهرباء', 'بطارية (شحن)', 'طاقة شمسية', 'هجين', 'يدوي', 'أخرى'],
     hint: 'الكهرباء أو الوقود، واختر أخرى للهوائية والهيدروليكية');
-// «مصدر الطاقة» of a generator set: the fuel its engine burns, from the plate. «كهرباء» and «يدوي» are not fuels (a generator makes electricity and is not worked by hand), so they are retired here and never offered (goods catalogue C2). The same key, label, kind and the SAME
-// six options in the same order as `_powerSource`, which is what keeps the seed unchanged and the one key declared the same under a type and under the machine block (F7: `listing-detail.db.test.ts` compares kind, range and options); the hint is the generator's own.
+// «مصدر الطاقة» of a generator set: the fuel its engine burns, from the plate. «كهرباء» and «يدوي» are not fuels (a generator makes electricity and is not worked by hand), so they are retired here and never offered (goods catalogue C2), and so are «بطارية (شحن)» and
+// «طاقة شمسية» (goods B18; «غاز» is offered: a gas generator burns it). The same key, label, kind and the SAME nine options in the same order as `_powerSource`, which is what keeps the one key declared the same under a type and under the machine block (F7: `listing-detail.db.test.ts` compares kind, range and options); the hint is the generator's own.
 const SpecField _powerSourceGenerator = SpecField(
     key: 'powerSource', label: 'مصدر الطاقة', kind: SpecKind.choice,
-    options: <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'يدوي', 'أخرى'],
-    retired: <String>['كهرباء', 'يدوي'],
+    options: <String>['ديزل', 'بنزين', 'غاز', 'كهرباء', 'بطارية (شحن)', 'طاقة شمسية', 'هجين', 'يدوي', 'أخرى'],
+    retired: <String>['كهرباء', 'بطارية (شحن)', 'طاقة شمسية', 'يدوي'],
     hint: 'الوقود الذي يشغّل محرك المولد، كما في لوحة بياناته');
 
 /// The one question every «أخرى» type asks, and the reason the escape hatch
