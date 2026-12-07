@@ -171,22 +171,33 @@ void main() {
     }
   });
 
-  testWidgets('«تعديل» on a live or waiting ad, «تعديل وإعادة الإرسال» on a refused one or a lapsed licence', (WidgetTester tester) async {
-    await _open(tester, height: 1600, <Property>[
+  // A PUBLISHED ad's licence lapsed: it is not edited (legal issue 6, 7 Dec 2026), so its «تعديل» never says «وإعادة الإرسال», and its
+  // banner says to delete it and add a new one. A waiting ad whose licence lapsed is still sent again.
+  testWidgets('«تعديل» on a live or waiting ad and on a published one whose licence lapsed; «تعديل وإعادة الإرسال» on a refused one or a '
+      'waiting one whose licence lapsed', (WidgetTester tester) async {
+    await _open(tester, height: 2000, <Property>[
       _p('live'),
       _p('waiting', status: PropertyStatus.pending),
       _p('refused', status: PropertyStatus.rejected, note: 'الصور لا تطابق العقار'),
       _p('lapsed', licence: _lapsed),
+      _p('lapsedWaiting', status: PropertyStatus.pending, licence: _lapsed),
     ]);
-    expect(_edit('lapsed'), findsOneWidget, reason: 'CONTROL: the fourth card is built');
+    expect(_edit('lapsedWaiting'), findsOneWidget, reason: 'CONTROL: the fifth card is built');
     String label(String id) =>
         tester.widget<Text>(find.descendant(of: _edit(id), matching: find.byType(Text))).data!;
-    expect(<String>[label('live'), label('waiting'), label('refused'), label('lapsed')],
-        <String>['تعديل', 'تعديل', 'تعديل وإعادة الإرسال', 'تعديل وإعادة الإرسال']);
+    expect(<String>[label('live'), label('waiting'), label('refused'), label('lapsed'), label('lapsedWaiting')],
+        <String>['تعديل', 'تعديل', 'تعديل وإعادة الإرسال', 'تعديل', 'تعديل وإعادة الإرسال']);
+    expect(
+        _in('lapsed',
+            find.text('انتهت صلاحية ترخيص الإعلان فتوقف عرضه — لا يمكن تعديل الإعلان بعد نشره، فأصدر ترخيصًا '
+                'جديدًا من منصة الهيئة العامة للعقار ثم احذف هذا الإعلان وأضف إعلانًا جديدًا به.')),
+        findsOneWidget,
+        reason: 'the banner says to delete it and add a new one, not «ثم جدّد الإعلان» (an edit)');
   });
 
+  // A waiting ad: a published one opens a dialog instead (legal issue 6; my_property_edit_door_test.dart).
   testWidgets('«تعديل» asks for the whole ad and opens the form, as the menu\'s item did', (WidgetTester tester) async {
-    final _Owner owner = await _open(tester, <Property>[_p('a')]);
+    final _Owner owner = await _open(tester, <Property>[_p('a', status: PropertyStatus.pending)]);
     await tester.tap(_edit('a'));
     for (int i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 100));
@@ -358,7 +369,7 @@ void main() {
   });
 
   testWidgets('while «تعديل» reads the ad, it waits, and the spinner stands where the menu was', (WidgetTester tester) async {
-    final _Owner owner = await _open(tester, <Property>[_p('a')]);
+    final _Owner owner = await _open(tester, <Property>[_p('a', status: PropertyStatus.pending)]);
     owner.hold = Completer<Property?>();
     await tester.tap(_edit('a'));
     await tester.pump();

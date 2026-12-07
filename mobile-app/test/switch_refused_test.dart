@@ -49,6 +49,8 @@ import 'no_adverts.dart';
 const String _seller = '+966552170078';
 
 const String _listingRunEnded = 'انتهت مدة عرض هذا الإعلان، عدّله وأعد إرساله ليُعرض من جديد';
+// Legal issue 6 (the owner, 7 Dec 2026): a property advertisement is not edited after publishing, so «عقاراتي» says its own.
+const String _propertyRunEnded = 'انتهت مدة عرض هذا الإعلان، والإعلان العقاري لا يُعدَّل بعد نشره — احذفه وأضف إعلانًا جديدًا ليُعرض من جديد';
 const String _adRunEnded = 'انتهت مدة عرض هذا الإعلان، أعد نشره ليُعرض من جديد';
 const String _licenceLapsed = 'انتهت صلاحية رخصة الإعلان';
 const String _unavailable = 'الخدمة غير متاحة حاليًا، برجاء المحاولة لاحقا';
@@ -397,9 +399,9 @@ void main() {
       await _myProperties(tester, writes, owner);
       owner.mine = <Property>[_property(expiresAt: _past)];
       await _pick(tester, _resume);
-      final List<Object> said = <Object>[_n(_listingRunEnded), _n('تعذر تحديث الإعلان'), owner.reads];
+      final List<Object> said = <Object>[_n(_propertyRunEnded), _n(_listingRunEnded), _n('تعذر تحديث الإعلان'), owner.reads];
       await _menu(tester);
-      expect(<Object>[...said, _n(_pause), _n(_resume), writes.sent], <Object>[1, 0, 2, 0, 0, <String>[]]);
+      expect(<Object>[...said, _n(_pause), _n(_resume), writes.sent], <Object>[1, 0, 0, 2, 0, 0, <String>[]]);
       await tester.pump(const Duration(seconds: 5));
     });
 

@@ -589,7 +589,8 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
         if (!isGuestUser)
           ProfileTile(
             title: 'عقاراتي',
-            value: 'إعلاناتك العقارية: تابع مراجعتها وعدّلها وحدّث حالة الصفقة',
+            // Legal issue 6 (the owner, 7 Dec 2026): a published property advertisement is not edited, so the row offers no «عدّلها».
+            value: 'إعلاناتك العقارية: تابع مراجعتها وحدّث حالة الصفقة',
             icon: Icons.home_work_outlined,
             onTap: _openMyProperties,
           ),

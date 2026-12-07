@@ -186,6 +186,10 @@ const Map<String, String> kApiMessages = <String, String>{
   // PUT /properties/:id on a CLOSED advert (409 `property_closed`; the owner, 25 Nov 2026, «27-fix it»): «عقاراتي» offers no «تعديل» on a
   // sold advert, and the server refuses the edit too. «تحديث حالة الصفقة» reopens it, after which it edits as any other.
   'property_closed': 'هذا الإعلان مغلق بعد الصفقة، لا يمكن تعديله',
+  // PUT /properties/:id on a PUBLISHED advert (409 `property_published`; legal issue 6, the owner, 7 Dec 2026: «the add can't be
+  // edited after publsihg … editing is not allowed due to regulations», «but they can delete and make a new one»). «عقاراتي» says it in
+  // a dialog before the form opens; this is the form's answer when the advert was approved while the form was open.
+  'property_published': 'لا يمكن تعديل الإعلان العقاري بعد نشره وفق أنظمة الهيئة العامة للعقار — احذفه وأضف إعلانًا جديدًا',
   'photo_not_uploaded': 'إحدى الصور لم تُرفع بعد — أزلها وأضفها من جديد ثم حاول مرة أخرى',
   'upload_too_large': 'حجم الملف أكبر من المسموح',
   'upload_daily_limit': 'وصلت إلى الحد اليومي لرفع الصور، حاول غدًا',

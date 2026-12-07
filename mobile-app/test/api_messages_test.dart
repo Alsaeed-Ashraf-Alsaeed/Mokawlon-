@@ -165,6 +165,13 @@ void main() {
     expect(kApiMessages['property_closed'], isNot(kApiMessages['advert_closed']), reason: 'not the chat\'s «أُغلقت هذه المحادثة»');
   });
 
+  test('an edit of a PUBLISHED property advert, refused by the server (409 property_published), says why and what to do', () {
+    // Legal issue 6 (the owner, 7 Dec 2026): a form opened on an advert approved meanwhile meets this, not the dialog.
+    expect(writeFailureText('property_published', otherwise: 'x'),
+        'لا يمكن تعديل الإعلان العقاري بعد نشره وفق أنظمة الهيئة العامة للعقار — احذفه وأضف إعلانًا جديدًا');
+    expect(kApiMessages['property_published'], isNot(kApiMessages['property_closed']));
+  });
+
   // D13's conflict reasons (H5-1b-3), written out — not read from the table under test: the quote
   // door answers these five (0485's not_picked the fifth), and each is a sentence of its own on the contractor's sheet.
   test('every refusal D13 names reads as its own sentence — a closed project, one\'s own, a customer\'s, a quote already hired on', () {

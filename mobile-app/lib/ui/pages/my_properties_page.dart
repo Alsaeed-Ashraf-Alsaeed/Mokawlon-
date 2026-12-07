@@ -349,8 +349,7 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhen
               border: Border.all(color: const Color(0xFFE8C86A)),
             ),
             child: Text(
-              'انتهت صلاحية ترخيص الإعلان فتوقف عرضه — أصدر ترخيصًا جديدًا '
-              'من منصة الهيئة العامة للعقار ثم جدّد الإعلان.',
+              PublishedAdEditText.licenceLapsed,
               style: TextStyle(
                 fontSize: 11.5.r,
                 height: 1.6,
@@ -416,8 +415,11 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhen
                 padding: EdgeInsets.symmetric(horizontal: 10.w),
               ),
               icon: Icon(Icons.edit_outlined, size: 15.r),
+              // A published advertisement is not edited (legal issue 6): its «تعديل» says why in a dialog, so it never reads
+              // «وإعادة الإرسال», which only an unpublished one can do.
               label: Text(
-                property.status == PropertyStatus.rejected || needsFreshLicence
+                property.status == PropertyStatus.rejected ||
+                        (needsFreshLicence && property.status != PropertyStatus.approved)
                     ? 'تعديل وإعادة الإرسال'
                     : 'تعديل',
                 maxLines: 1,
@@ -475,6 +477,13 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhen
     final PropertiesCubit cubit = context.read<PropertiesCubit>();
     switch (action) {
       case 'edit':
+        // A PUBLISHED advertisement is not edited (legal issue 6; the owner, 7 Dec 2026, first-hand: «tell the user that the add
+        // can't be edited after publsihg as an alert dialog and editing is not allowed due to regulations», «but they can delete
+        // and make a new one»). The dialog, and no form: the server refuses the save too (409 `property_published`).
+        if (property.status == PropertyStatus.approved) {
+          await showPublishedAdEditDialog(context);
+          return;
+        }
         // Whole, not the card: on the API the card has no description, no specs and no
         // uploads, and the form puts the advertisement back exactly as it is (H4e-3).
         setState(() => _busyIds.add(property.id));
@@ -486,6 +495,11 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhen
         if (whole == null) {
           showAlertToast(kPropertyEditUnreadable, context);
           unawaited(cubit.readMineAgain());
+          return;
+        }
+        // Approved since the list was read: the detail is the fresher word, and it says the same dialog.
+        if (whole.status == PropertyStatus.approved) {
+          await showPublishedAdEditDialog(context);
           return;
         }
         _openComposer(existing: whole);
@@ -500,7 +514,7 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhen
         );
         if (!mounted) return;
         setState(() => _busyIds.remove(property.id));
-        if (!ok) showAlertToast(writeFailureText(_failure(cubit), otherwise: 'تعذر تحديث الإعلان'), context);
+        if (!ok) showAlertToast(PublishedAdEditText.failure(_failure(cubit), otherwise: 'تعذر تحديث الإعلان'), context);
         return;
       case 'deal':
         final PropertyDealStatus? next =
@@ -549,7 +563,7 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhen
             await cubit.setOwnerFlags(property: property, dealStatus: next);
         if (!mounted) return;
         setState(() => _busyIds.remove(property.id));
-        if (!ok) showAlertToast(writeFailureText(_failure(cubit), otherwise: 'تعذر تحديث حالة الصفقة'), context);
+        if (!ok) showAlertToast(PublishedAdEditText.failure(_failure(cubit), otherwise: 'تعذر تحديث حالة الصفقة'), context);
         return;
       case 'delete':
         final bool confirmed = await showConfirmDialog(
@@ -569,7 +583,7 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhen
   }
 
   /// Why the cubit's write just failed, as its failure state names it — the server's code on the API, which
-  /// [writeFailureText] says in the site's words: «انتهت مدة عرض هذا الإعلان…» for a run that ended while the page
+  /// [PublishedAdEditText.failure] says: «انتهت مدة عرض هذا الإعلان…» for a run that ended while the page
   /// was open, where this page said «تعذر تحديث الإعلان». Read as the form reads it (H4e-2): the failure is the
   /// cubit's last emit before it answers false, after the list it reads again on a stale switch.
   static String? _failure(PropertiesCubit cubit) {
@@ -597,6 +611,64 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhen
     );
   }
 }
+
+/// «عقاراتي»'s words for a PUBLISHED advertisement, which is not edited (legal issue 6; the owner, 7 Dec 2026: «the add can't be
+/// edited after publsihg … editing is not allowed due to regulations», «but they can delete and make a new one»; REGA's
+/// advertising rules, Art. 8(9)).
+abstract final class PublishedAdEditText {
+  static const String title = 'لا يمكن تعديل الإعلان بعد نشره';
+  // «النقاط الثلاث»: the card's menu is an icon (⋯) whose name, «إجراءات», is only its tooltip, so the sentence names what is seen.
+  static const String body = 'تمنع أنظمة الهيئة العامة للعقار تعديل محتوى الإعلان العقاري بعد نشره. إن أردت تغيير شيء فيه، '
+      'فاحذف الإعلان من زر النقاط الثلاث في بطاقته، ثم أضف إعلانًا جديدًا بالبيانات الصحيحة، وسيُراجَع قبل نشره.';
+  static const String ok = 'حسنًا';
+
+  /// The card's banner on a published advertisement whose ad licence has lapsed: it was «… ثم جدّد الإعلان», an edit.
+  static const String licenceLapsed = 'انتهت صلاحية ترخيص الإعلان فتوقف عرضه — لا يمكن تعديل الإعلان بعد نشره، فأصدر ترخيصًا '
+      'جديدًا من منصة الهيئة العامة للعقار ثم احذف هذا الإعلان وأضف إعلانًا جديدًا به.';
+
+  /// A switch refused because the 60-day run ended while the page was open (422 `run_ended`). The code is the goods' too, and
+  /// kApiMessages says theirs («عدّله وأعد إرساله»): a property advertisement is not edited, so this page says its own.
+  static const String runEnded = 'انتهت مدة عرض هذا الإعلان، والإعلان العقاري لا يُعدَّل بعد نشره — احذفه وأضف إعلانًا جديدًا '
+      'ليُعرض من جديد';
+
+  /// What this page says for a refused write: [runEnded] for an ended run, else the code's sentence, else [otherwise].
+  static String failure(String? code, {required String otherwise}) =>
+      code == 'run_ended' ? runEnded : writeFailureText(code, otherwise: otherwise);
+}
+
+/// The alert «تعديل» opens on a published advertisement: why it cannot be edited, and what the owner can do instead.
+Future<void> showPublishedAdEditDialog(BuildContext context) => showDialog<void>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        key: const ValueKey<String>('publishedAdEditDialog'),
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20.r)),
+        title: Text(
+          PublishedAdEditText.title,
+          textAlign: TextAlign.right,
+          textDirection: TextDirection.rtl,
+          style: TextStyle(fontSize: 16.r, fontWeight: FontWeight.bold, color: AppTheme.accent),
+        ),
+        content: Text(
+          PublishedAdEditText.body,
+          textAlign: TextAlign.right,
+          textDirection: TextDirection.rtl,
+          style: TextStyle(fontSize: 13.r, height: 1.6, color: Colors.black87),
+        ),
+        actions: <Widget>[
+          ElevatedButton(
+            key: const ValueKey<String>('publishedAdEditOk'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.accent,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10.r)),
+            ),
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(PublishedAdEditText.ok, style: TextStyle(fontSize: 13.r)),
+          ),
+        ],
+      ),
+    );
 
 /// «إعلاناتي»'s words for an advertisement hidden by its broker's FAL ending (0484).
 abstract final class MyPropertiesFalText {

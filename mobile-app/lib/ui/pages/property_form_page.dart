@@ -93,11 +93,14 @@ class _Limits {
 ///
 /// The listing is written at [PropertyStatus.pending] and is invisible to
 /// everybody but its author and the admins until one lets it through — said
-/// on the screen before the button, not discovered after. Editing an
-/// approved listing sends it back through review; renewing one whose REGA
-/// licence lapsed additionally **clears the licence fields**, because the
-/// licence is per-advertisement and a renewal on last year's number is an
-/// unlicensed ad wearing an old badge.
+/// on the screen before the button, not discovered after. Only an advert
+/// that is not published is edited — waiting for review, or refused (legal
+/// issue 6, the owner, 7 Dec 2026: a published one is deleted and posted
+/// again, and «عقاراتي» says so in a dialog instead of opening this form);
+/// the edit sends it back through review. Editing one whose REGA licence
+/// lapsed additionally **clears the licence fields**, because the licence is
+/// per-advertisement and a renewal on last year's number is an unlicensed ad
+/// wearing an old badge.
 class PropertyFormPage extends StatefulWidget {
   const PropertyFormPage({
     super.key,

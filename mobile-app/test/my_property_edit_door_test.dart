@@ -10,6 +10,8 @@
 // with no word to the owner. Nothing held «تعديل» to the owner's door until this file: the page's only way into an edit is
 // `cubit.mineDetail` (my_properties_page.dart, `_handle('edit')`), and a change to `loadById` there would have passed every other test.
 // WRONG-PICK FIXTURE: the public door answers a copy without the licence answers (the real one's shape), the owner's door the full copy.
+// The advert is PENDING (waiting for its review): a published one is not edited (legal issue 6, 7 Dec 2026), and its «تعديل» opens a
+// dialog instead of the form — the last group below holds that.
 // Fixtures: the seller's number is declared in backend/etl/fixtures/known-numbers.txt.
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -51,6 +53,7 @@ Property _ad({
   List<String> named = const <String>[],
   String extra = '',
   bool card = false,
+  PropertyStatus status = PropertyStatus.pending,
 }) =>
     Property(
       id: _id, title: 'إعلان للاختبار في حي النرجس', description: 'وصف للاختبار يزيد على عشرين حرفًا بكثير.',
@@ -58,12 +61,16 @@ Property _ad({
       offerType: PropertyOfferType.sale, city: 'الرياض', district: 'النرجس', lat: 24.83, lng: 46.65, area: 400, price: 1200000,
       images: <String>[for (int i = 1; i <= 3; i++) 'https://files.mokawlon.com/public/images/t5_f$i.webp'],
       adLicenseNumber: '7200012345', adLicenseExpiry: '2999-01-01', adLicenceChecked: true, expiresAt: _future,
-      status: PropertyStatus.approved, isActive: true, specs: specs, specLicences: named, extraLicenseNumber: extra,
+      status: status, isActive: true, specs: specs, specLicences: named, extraLicenseNumber: extra,
       isCard: card,
     );
 
 /// The owner's own door: «عقاراتي»'s list (cards, no specs) and one of mine whole, with the numbers.
 class _Owner implements PropertiesOwnerReads {
+  _Owner({this.card = PropertyStatus.pending, this.whole = PropertyStatus.pending});
+
+  /// The status the list's card says, and the status the owner's own copy says when it is read (a moderator may approve in between).
+  final PropertyStatus card, whole;
   final List<String> details = <String>[];
   int pages = 0;
   /// The owner's door cannot be reached (no network, a timeout): the cubit answers null.
@@ -72,14 +79,15 @@ class _Owner implements PropertiesOwnerReads {
   @override
   Future<PropertiesPage> fetchByOwner(String phone, {startAfter, int? limit, String? deal}) async {
     pages++;
-    return PropertiesPage(properties: <Property>[_ad(specs: const <String, dynamic>{}, card: true)], cursor: null, exhausted: true);
+    return PropertiesPage(
+        properties: <Property>[_ad(specs: const <String, dynamic>{}, card: true, status: card)], cursor: null, exhausted: true);
   }
 
   @override
   Future<Property?> fetchMineDetail(String id, {required String phone}) async {
     details.add(id);
     if (fails) throw const ApiException(0, 'network');
-    return _ad(specs: <String, dynamic>{..._plain, 'buildingPermit': _permit}, extra: _extra);
+    return _ad(specs: <String, dynamic>{..._plain, 'buildingPermit': _permit}, extra: _extra, status: whole);
   }
 
   @override
@@ -164,10 +172,10 @@ void main() {
   });
 
   /// «عقاراتي» as the app opens it, over the two doors the fakes stand for.
-  Future<({_Owner owner, _Public public, _Writes writes})> open(WidgetTester tester) async {
+  Future<({_Owner owner, _Public public, _Writes writes})> open(WidgetTester tester, {_Owner? as}) async {
     userPhone = _seller;
     isGuestUser = false;
-    final _Owner owner = _Owner();
+    final _Owner owner = as ?? _Owner();
     final _Public public = _Public();
     final _Writes writes = _Writes();
     final PropertiesCubit properties = PropertiesCubit(propertiesReads: public, propertiesWrites: writes, propertiesOwner: owner)..bind(_seller);
@@ -248,5 +256,52 @@ void main() {
     expect(env.writes.edited.single.specs['buildingPermit'], _permit, reason: 'a save without it would clear the answer on the server');
     expect(env.writes.edited.single.extraLicenseNumber, _extra);
     expect(env.public.asked, isEmpty);
+  });
+
+  // LEGAL ISSUE 6 (the owner, 7 Dec 2026, first-hand: «tell the user that the add can't be edited after publsihg as an alert dialog and
+  // editing is not allowed due to regulations», «but they can delete and make a new one»; REGA's advertising rules, Art. 8(9)).
+  group('a PUBLISHED advert is not edited: «تعديل» says why in a dialog', () {
+    void saysWhy() {
+      expect(find.byKey(const ValueKey<String>('publishedAdEditDialog')), findsOneWidget, reason: 'the dialog opened');
+      expect(find.text('لا يمكن تعديل الإعلان بعد نشره'), findsOneWidget);
+      expect(
+          find.text('تمنع أنظمة الهيئة العامة للعقار تعديل محتوى الإعلان العقاري بعد نشره. إن أردت تغيير شيء فيه، '
+              'فاحذف الإعلان من زر النقاط الثلاث في بطاقته، ثم أضف إعلانًا جديدًا بالبيانات الصحيحة، وسيُراجَع قبل نشره.'),
+          findsOneWidget,
+          reason: 'why (the regulations), and what the owner can do instead (delete it and add a new one)');
+      expect(find.byType(PropertyFormPage), findsNothing, reason: 'and no form opened');
+    }
+
+    testWidgets('published: the dialog, no form, and the owner\'s copy is not even read', (WidgetTester tester) async {
+      final env = await open(tester, as: _Owner(card: PropertyStatus.approved, whole: PropertyStatus.approved));
+      expect(find.text('تعديل'), findsOneWidget, reason: 'CONTROL: the button is there, and its label offers no «إعادة الإرسال»');
+      await tester.tap(find.byKey(const ValueKey<String>('myPropertyEdit-$_id')));
+      await _frames(tester);
+      saysWhy();
+      expect(env.owner.details, isEmpty, reason: 'nothing read for a form that will not open');
+      await tester.tap(find.byKey(const ValueKey<String>('publishedAdEditOk')));
+      await _frames(tester);
+      expect(find.byKey(const ValueKey<String>('publishedAdEditDialog')), findsNothing, reason: '«حسنًا» closes it');
+      expect(find.byType(PropertyFormPage), findsNothing, reason: 'and still no form');
+      expect(env.writes.edited, isEmpty, reason: 'nothing was sent');
+    });
+
+    testWidgets('approved while the list was open: the owner\'s copy is the fresher word, and it opens the dialog, not the form',
+        (WidgetTester tester) async {
+      final env = await open(tester, as: _Owner(card: PropertyStatus.pending, whole: PropertyStatus.approved));
+      await tester.tap(find.byKey(const ValueKey<String>('myPropertyEdit-$_id')));
+      await _frames(tester);
+      expect(env.owner.details, <String>[_id], reason: 'CONTROL: the card said pending, so the copy was read');
+      saysWhy();
+    });
+
+    testWidgets('CONTROL: a refused advert is still edited (it was never published)', (WidgetTester tester) async {
+      await open(tester, as: _Owner(card: PropertyStatus.rejected, whole: PropertyStatus.rejected));
+      expect(find.text('تعديل وإعادة الإرسال'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey<String>('myPropertyEdit-$_id')));
+      await _frames(tester);
+      expect(find.byType(PropertyFormPage), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('publishedAdEditDialog')), findsNothing);
+    });
   });
 }

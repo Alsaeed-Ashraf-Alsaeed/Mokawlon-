@@ -38,8 +38,9 @@ const String kLicensed = 'مرخّص';
 /// «إعلاناتي»'s status of an advertisement hidden by its broker's FAL ending (0484), until the renewal.
 const String kFalHiddenStatus = 'مخفي حتى تجديد رخصة فال';
 
-/// «إعلاناتي»'s status of an advertisement whose ad licence ended (0484: the sweep's notice says the same).
-const String kLicenceHiddenStatus = 'مخفي حتى تجديد ترخيص الإعلان';
+/// «إعلاناتي»'s status of an advertisement whose ad licence ended (0484: the sweep's notice says the same). «لانتهاء», not «حتى
+/// تجديد»: a published advertisement is not edited (legal issue 6, 0549), so a renewed licence alone brings nothing back.
+const String kLicenceHiddenStatus = 'مخفي لانتهاء ترخيص الإعلان';
 
 /// What a [PropertyCard] measures, in `.w` design units.
 ///

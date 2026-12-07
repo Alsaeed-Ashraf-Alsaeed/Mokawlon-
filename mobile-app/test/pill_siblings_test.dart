@@ -39,7 +39,7 @@ import 'package:real_state/data/api/page.dart';
 const String _seller = '+966552170078';
 
 const String _ended = 'منتهي الصلاحية';
-const String _licenceHidden = 'مخفي حتى تجديد ترخيص الإعلان';
+const String _licenceHidden = 'مخفي لانتهاء ترخيص الإعلان';
 const String _falHidden = 'مخفي حتى تجديد رخصة فال';
 const String _listingPaused = 'متوقف مؤقتاً';
 const String _propertyPaused = 'متوقف مؤقتًا';
