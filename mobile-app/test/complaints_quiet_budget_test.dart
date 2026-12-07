@@ -50,6 +50,10 @@ RegisterStub _register() => RegisterStub(<String, FutureOr<http.Response> Functi
     });
 
 /// A small JPEG the upload's picker hands back.
+/// The pick as it is: a widget test has no platform plugin to re-encode with, and what these tests hold is what
+/// happens to the bytes the cleaner answers. The cleaning itself is held by «THE CAMERA'S METADATA NEVER GOES».
+Future<Uint8List?> _asPicked(Uint8List bytes) async => bytes;
+
 final Uint8List _jpeg = Uint8List.fromList(<int>[0xFF, 0xD8, 0xFF, 0xE1, ...List<int>.filled(60, 7)]);
 
 /// The page on «متابعة شكوى» with the case looked up once (a press, which no budget counts).
@@ -62,7 +66,7 @@ Future<RegisterStub> _lookedUp(WidgetTester tester) async {
 Future<void> _pump(WidgetTester tester, RegisterStub s) async {
   await pumpPage(
     tester,
-    ComplaintsPage(phone: kPhone, track: true, api: s.client(), pickImage: () async => XFile.fromData(_jpeg, path: '/picked/عقد.jpg')),
+    ComplaintsPage(phone: kPhone, track: true, api: s.client(), cleanImage: _asPicked, pickImage: () async => XFile.fromData(_jpeg, path: '/picked/عقد.jpg')),
   );
   await tester.enterText(fieldUnder('رقم قيد الشكوى'), kCaseNumber);
   await tapIt(tester, find.text('عرض حالة الشكوى'));

@@ -24,6 +24,10 @@ import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 import 'complaints_page_support.dart';
 
 /// One second past the page's gap, which is 120 seconds.
+/// The pick as it is: a widget test has no platform plugin to re-encode with. The cleaning itself is held by
+/// «THE CAMERA'S METADATA NEVER GOES» in complaints_intake_api_test.dart.
+Future<Uint8List?> _asPicked(Uint8List bytes) async => bytes;
+
 const Duration _justPast = Duration(seconds: 121);
 
 /// The register as these tests move it: [status] is what the next lookup answers, [canRespond] whether the case still takes a reply.
@@ -35,8 +39,9 @@ class _Case {
   FutureOr<http.Response> Function(http.Request)? respondOverride;
 
   RegisterStub stub() => RegisterStub(<String, FutureOr<http.Response> Function(http.Request)>{
-        '/complaints/track': (http.Request r) =>
-            trackOverride != null ? trackOverride!(r) : okBody(<String, dynamic>{'complaint': trackedCase(status: status, canRespond: canRespond, canAppeal: canAppeal)}),
+        '/complaints/track': (http.Request r) => trackOverride != null
+            ? trackOverride!(r)
+            : okBody(<String, dynamic>{'complaint': trackedCase(status: status, canRespond: canRespond, canAppeal: canAppeal)}),
         '/complaints/respond': (http.Request r) =>
             respondOverride != null ? respondOverride!(r) : okBody(<String, dynamic>{'complaint': trackedCase(status: 'inReview')}),
       });
@@ -60,17 +65,17 @@ Future<void> _push(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-String _statusChip(WidgetTester tester) => tester
-    .widgetList<Text>(find.byType(Text))
-    .map((Text t) => t.data ?? '')
-    .firstWhere((String t) => t == 'قيد المعالجة' || t == 'بانتظار إيضاح منك' || t == 'تمت المعالجة' || t == 'مسحوبة بطلبك', orElse: () => '');
+String _statusChip(WidgetTester tester) => tester.widgetList<Text>(find.byType(Text)).map((Text t) => t.data ?? '').firstWhere(
+    (String t) => t == 'قيد المعالجة' || t == 'بانتظار إيضاح منك' || t == 'تمت المعالجة' || t == 'مسحوبة بطلبك',
+    orElse: () => '');
 
 void main() {
   // The day's budget of quiet reads belongs to the whole app ([ComplaintQuietReads]), so it would carry from one test of this file into the
   // next: each starts with the day's count at zero (its own file, complaints_quiet_budget_test.dart, tests the budget).
   setUp(ComplaintQuietReads.forget);
 
-  testWidgets('A PUSH HEARD while the case is on screen reads it again, once the gap is past: the new status is drawn with no second press, '
+  testWidgets(
+      'A PUSH HEARD while the case is on screen reads it again, once the gap is past: the new status is drawn with no second press, '
       'and the register is asked under the number and phone it was found under', (WidgetTester tester) async {
     final _Case c = _Case();
     final RegisterStub s = await _lookedUp(tester, c);
@@ -82,7 +87,8 @@ void main() {
     expect(s.paths, <String>['/complaints/track', '/complaints/track']);
     expect(s.body(1), <String, dynamic>{'caseNumber': kCaseNumber, 'phone': kPhone});
     expect(_statusChip(tester), 'بانتظار إيضاح منك', reason: 'the moderator asked for a clarification while the page was open');
-    expect(fieldUnder('ردك أو الإيضاح المطلوب'), findsOneWidget, reason: 'the case just became ours to answer: the box is open, as a lookup opens it');
+    expect(fieldUnder('ردك أو الإيضاح المطلوب'), findsOneWidget,
+        reason: 'the case just became ours to answer: the box is open, as a lookup opens it');
     await toastsOut(tester);
   });
 
@@ -97,7 +103,8 @@ void main() {
     expect(s.lastBody('/complaints/track')['phone'], kPhone, reason: 'the typed phone would have answered «لا توجد شكوى»');
   });
 
-  testWidgets('WHAT THE PERSON HAS TYPED SURVIVES a read: the reply they are writing and the box they opened stay, the case behind them moves',
+  testWidgets(
+      'WHAT THE PERSON HAS TYPED SURVIVES a read: the reply they are writing and the box they opened stay, the case behind them moves',
       (WidgetTester tester) async {
     final _Case c = _Case();
     final RegisterStub s = await _lookedUp(tester, c);
@@ -109,11 +116,13 @@ void main() {
     await _push(tester);
     expect(s.count('/complaints/track'), 2);
     expect(_statusChip(tester), 'بانتظار إيضاح منك');
-    expect(textOf(tester, fieldUnder('ردك أو الإيضاح المطلوب')), 'هذا ردي الذي أكتبه الآن', reason: 'a read that replaced the state cleared it');
+    expect(textOf(tester, fieldUnder('ردك أو الإيضاح المطلوب')), 'هذا ردي الذي أكتبه الآن',
+        reason: 'a read that replaced the state cleared it');
     await toastsOut(tester);
   });
 
-  testWidgets('AN ACTION THE CASE NO LONGER OFFERS is put away and sends nothing, and the TEXT stays: a case that closed under a long '
+  testWidgets(
+      'AN ACTION THE CASE NO LONGER OFFERS is put away and sends nothing, and the TEXT stays: a case that closed under a long '
       'clarification does not erase it, and the box they open next (the appeal) shows it, as a hand switch does (review S-4)',
       (WidgetTester tester) async {
     final _Case c = _Case();
@@ -169,7 +178,8 @@ void main() {
       expect(s.count('/complaints/track'), 1, reason: 'the case is not on screen');
     });
 
-    testWidgets('while the complainant\'s own move is out, a push reads nothing: the move\'s answer is the newer', (WidgetTester tester) async {
+    testWidgets('while the complainant\'s own move is out, a push reads nothing: the move\'s answer is the newer',
+        (WidgetTester tester) async {
       final _Case c = _Case();
       final RegisterStub s = await _lookedUp(tester, c);
       final Completer<http.Response> held = Completer<http.Response>();
@@ -195,7 +205,8 @@ void main() {
     });
   });
 
-  testWidgets('A BURST OF FIVE PUSHES makes ONE call, and the reply sent right after still goes through: the reads do not spend the '
+  testWidgets(
+      'A BURST OF FIVE PUSHES makes ONE call, and the reply sent right after still goes through: the reads do not spend the '
       'meter the person\'s own move needs', (WidgetTester tester) async {
     final _Case c = _Case();
     final RegisterStub s = await _lookedUp(tester, c);
@@ -211,7 +222,9 @@ void main() {
     await tapIt(tester, find.text('إرسال'));
     expect(s.paths, <String>['/complaints/track', '/complaints/track', '/complaints/respond']);
     expect(s.lastBody('/complaints/respond'), <String, dynamic>{
-      'caseNumber': kCaseNumber, 'phone': kPhone, 'message': 'هذا ردي على طلب الإيضاح',
+      'caseNumber': kCaseNumber,
+      'phone': kPhone,
+      'message': 'هذا ردي على طلب الإيضاح',
     });
     expect(find.text('وصلنا ردك وسُجل في سجل الشكوى.'), findsOneWidget, reason: 'it went through');
     await toastsOut(tester);
@@ -240,7 +253,8 @@ void main() {
     await toastsOut(tester);
   });
 
-  testWidgets('A STEADY STREAM OF PUSHES for an hour (one every ten seconds) makes at most 30 quiet reads, half of the meter\'s 60 an '
+  testWidgets(
+      'A STEADY STREAM OF PUSHES for an hour (one every ten seconds) makes at most 30 quiet reads, half of the meter\'s 60 an '
       'hour, which the person\'s own reply shares (review S-2, P1)', (WidgetTester tester) async {
     final _Case c = _Case();
     final RegisterStub s = await _lookedUp(tester, c);
@@ -255,7 +269,8 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('A PUSH IN THE GAP, THEN THE PERSON\'S OWN REPLY: the reply answered the case, so no read is made when the gap ends '
+  testWidgets(
+      'A PUSH IN THE GAP, THEN THE PERSON\'S OWN REPLY: the reply answered the case, so no read is made when the gap ends '
       '(review S-2, P2)', (WidgetTester tester) async {
     final _Case c = _Case();
     final RegisterStub s = await _lookedUp(tester, c);
@@ -301,13 +316,22 @@ void main() {
       '/complaints/evidence/complete': (_) => okBody(<String, dynamic>{
             'complaint': <String, dynamic>{
               ...trackedCase(),
-              'evidence': <Map<String, dynamic>>[<String, dynamic>{'name': 'عقد.jpg', 'at': kRegistered}],
+              'evidence': <Map<String, dynamic>>[
+                <String, dynamic>{'name': 'عقد.jpg', 'at': kRegistered}
+              ],
               'slotsLeft': 4,
             },
           }),
     });
     final Uint8List jpeg = Uint8List.fromList(<int>[0xFF, 0xD8, 0xFF, 0xE1, ...List<int>.filled(60, 7)]);
-    await pumpPage(tester, ComplaintsPage(phone: kPhone, track: true, api: s.client(), pickImage: () async => XFile.fromData(jpeg, path: '/picked/عقد.jpg')));
+    await pumpPage(
+        tester,
+        ComplaintsPage(
+            phone: kPhone,
+            track: true,
+            api: s.client(),
+            cleanImage: _asPicked,
+            pickImage: () async => XFile.fromData(jpeg, path: '/picked/عقد.jpg')));
     await tester.enterText(fieldUnder('رقم قيد الشكوى'), kCaseNumber);
     await tapIt(tester, find.text('عرض حالة الشكوى'));
     await tester.pump(const Duration(seconds: 5));
@@ -322,7 +346,8 @@ void main() {
   });
 
   group('a page nobody is looking at reads nothing', () {
-    testWidgets('AN OWED READ WHILE ANOTHER PAGE COVERS THIS ONE is not made then: it waits until the page is shown again, and that read '
+    testWidgets(
+        'AN OWED READ WHILE ANOTHER PAGE COVERS THIS ONE is not made then: it waits until the page is shown again, and that read '
         'starts the next gap (review S-2, P3)', (WidgetTester tester) async {
       final _Case c = _Case();
       final RegisterStub s = await _lookedUp(tester, c);
@@ -390,14 +415,22 @@ void main() {
       final RegisterStub s = await _lookedUp(tester, c);
       await tester.pump(const Duration(seconds: 5));
       await _push(tester);
-      for (final AppLifecycleState state in <AppLifecycleState>[AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
+      for (final AppLifecycleState state in <AppLifecycleState>[
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused
+      ]) {
         tester.binding.handleAppLifecycleStateChanged(state);
       }
       await tester.pump(_justPast);
       await tester.pump();
       expect(s.count('/complaints/track'), 1, reason: 'the gap ended while the app was away');
 
-      for (final AppLifecycleState state in <AppLifecycleState>[AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+      for (final AppLifecycleState state in <AppLifecycleState>[
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed
+      ]) {
         tester.binding.handleAppLifecycleStateChanged(state);
       }
       await tester.pumpAndSettle();
@@ -409,7 +442,8 @@ void main() {
     // permission dialog, the notification shade, an incoming call's banner), and it counts as looked at. Excluded, the owed read was not
     // delayed but LOST: nothing read it at the gap's end, and nothing at the return to `resumed` either, since a return from `inactive` is
     // no signal. Nothing pinned the choice (MUT-I left the whole suite green).
-    testWidgets('AN OWED READ WHILE THE APP IS INACTIVE (a system sheet over it) IS made when the gap ends, and the return to resumed makes no second one',
+    testWidgets(
+        'AN OWED READ WHILE THE APP IS INACTIVE (a system sheet over it) IS made when the gap ends, and the return to resumed makes no second one',
         (WidgetTester tester) async {
       final _Case c = _Case();
       final RegisterStub s = await _lookedUp(tester, c);
@@ -419,7 +453,8 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       await tester.pump(_justPast);
       await tester.pump();
-      expect(s.count('/complaints/track'), 2, reason: 'the gap ended with the app inactive, and the owed read was made (the app is still in front)');
+      expect(s.count('/complaints/track'), 2,
+          reason: 'the gap ended with the app inactive, and the owed read was made (the app is still in front)');
 
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
@@ -428,7 +463,8 @@ void main() {
     });
   });
 
-  testWidgets('A READ OF A CASE THAT WAITS ON THE PERSON does not open a reply box they closed: the box opens when the case BECOMES '
+  testWidgets(
+      'A READ OF A CASE THAT WAITS ON THE PERSON does not open a reply box they closed: the box opens when the case BECOMES '
       'theirs to answer, once (review N-1, P6)', (WidgetTester tester) async {
     final _Case c = _Case()..status = 'awaitingComplainant';
     final RegisterStub s = await _lookedUp(tester, c);
@@ -489,7 +525,8 @@ void main() {
     await toastsOut(tester);
   });
 
-  testWidgets('A READ OUT WHEN THE PERSON PRESSES «عرض حالة الشكوى» AGAIN is dropped too: the lookup\'s answer is the newer, and a read the '
+  testWidgets(
+      'A READ OUT WHEN THE PERSON PRESSES «عرض حالة الشكوى» AGAIN is dropped too: the lookup\'s answer is the newer, and a read the '
       'lookup just made owes nothing more when the gap ends', (WidgetTester tester) async {
     final _Case c = _Case();
     final Completer<http.Response> oldRead = Completer<http.Response>();
@@ -519,7 +556,8 @@ void main() {
     await toastsOut(tester);
   });
 
-  testWidgets('A READ OUT WHEN AN UPLOAD BEGINS is dropped: the case the upload answers (its document listed) is not covered by an older one',
+  testWidgets(
+      'A READ OUT WHEN AN UPLOAD BEGINS is dropped: the case the upload answers (its document listed) is not covered by an older one',
       (WidgetTester tester) async {
     final _Case c = _Case();
     final Completer<http.Response> oldRead = Completer<http.Response>();
@@ -537,13 +575,22 @@ void main() {
       '/complaints/evidence/complete': (_) => okBody(<String, dynamic>{
             'complaint': <String, dynamic>{
               ...trackedCase(),
-              'evidence': <Map<String, dynamic>>[<String, dynamic>{'name': 'عقد.jpg', 'at': kRegistered}],
+              'evidence': <Map<String, dynamic>>[
+                <String, dynamic>{'name': 'عقد.jpg', 'at': kRegistered}
+              ],
               'slotsLeft': 4,
             },
           }),
     });
     final Uint8List jpeg = Uint8List.fromList(<int>[0xFF, 0xD8, 0xFF, 0xE1, ...List<int>.filled(60, 7)]);
-    await pumpPage(tester, ComplaintsPage(phone: kPhone, track: true, api: s.client(), pickImage: () async => XFile.fromData(jpeg, path: '/picked/عقد.jpg')));
+    await pumpPage(
+        tester,
+        ComplaintsPage(
+            phone: kPhone,
+            track: true,
+            api: s.client(),
+            cleanImage: _asPicked,
+            pickImage: () async => XFile.fromData(jpeg, path: '/picked/عقد.jpg')));
     await tester.enterText(fieldUnder('رقم قيد الشكوى'), kCaseNumber);
     await tapIt(tester, find.text('عرض حالة الشكوى'));
     expect(find.text('عقد.jpg'), findsNothing);
@@ -561,7 +608,8 @@ void main() {
     await toastsOut(tester);
   });
 
-  testWidgets('CLOSING THE PAGE INSIDE THE GAP leaves no timer behind: the framework\'s own check at the end of the test finds none pending',
+  testWidgets(
+      'CLOSING THE PAGE INSIDE THE GAP leaves no timer behind: the framework\'s own check at the end of the test finds none pending',
       (WidgetTester tester) async {
     final _Case c = _Case();
     await _lookedUp(tester, c);

@@ -120,6 +120,10 @@ http.Response _signed(http.Request _) => _ok(<String, dynamic>{
 
 /// Bytes that begin as each type does: the page reads the type from them (INTAKE F-4).
 final Uint8List _png = Uint8List.fromList(<int>[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, ...List<int>.filled(56, 7)]);
+/// The pick as it is: a widget test has no platform plugin to re-encode with, and what these tests hold is what
+/// happens to the bytes the cleaner answers. The cleaning itself is held by «THE CAMERA'S METADATA NEVER GOES».
+Future<Uint8List?> _asPicked(Uint8List bytes) async => bytes;
+
 final Uint8List _jpeg = Uint8List.fromList(<int>[0xFF, 0xD8, 0xFF, 0xE1, ...List<int>.filled(60, 7)]);
 final Uint8List _webp = Uint8List.fromList(<int>[...'RIFF'.codeUnits, 56, 0, 0, 0, ...'WEBP'.codeUnits, ...List<int>.filled(52, 7)]);
 final Uint8List _gif = Uint8List.fromList(<int>[...'GIF89a'.codeUnits, ...List<int>.filled(58, 7)]);
@@ -441,7 +445,7 @@ void main() {
         '/complaints/evidence': _signed,
         '/complaints/evidence/complete': (_) => _ok(<String, dynamic>{'complaint': _tracked(evidence: ComplaintLimits.maxEvidenceFiles)}),
       });
-      await _pump(tester, ComplaintsPage(phone: _phone, api: s.client(), pickImage: () async => XFile.fromData(_jpeg, path: '/picked/عقد.jpg')));
+      await _pump(tester, ComplaintsPage(phone: _phone, api: s.client(), cleanImage: _asPicked, pickImage: () async => XFile.fromData(_jpeg, path: '/picked/عقد.jpg')));
       await _fillAndFile(tester);
       await _toastsOut(tester);
       expect(find.text('إرفاق صورة مستند'), findsOneWidget);
@@ -466,7 +470,7 @@ void main() {
         '/complaints/evidence': _signed,
         '/complaints/evidence/complete': (_) => _ok(<String, dynamic>{'complaint': _tracked(evidence: 2)}),
       });
-      await _pump(tester, ComplaintsPage(phone: _phone, api: s.client(), pickImage: () async => XFile.fromData(_png, path: '/picked/عقد.png')));
+      await _pump(tester, ComplaintsPage(phone: _phone, api: s.client(), cleanImage: _asPicked, pickImage: () async => XFile.fromData(_png, path: '/picked/عقد.png')));
       await _tap(tester, find.text('متابعة شكوى'));
       // A different number from the filing form's: the case is tracked, and attached to, under the
       // phone typed HERE.
@@ -513,7 +517,7 @@ void main() {
     testWidgets('A TRACKED CASE under another phone, with a receipt on the page: attach sends the tracked case\'s number and '
         'the phone it was FOUND under, and the receipt\'s count is untouched', (WidgetTester tester) async {
       final _Server s = _Server(twoCases());
-      await _pump(tester, ComplaintsPage(phone: _phone, api: s.client(), pickImage: () async => XFile.fromData(_png, path: '/picked/عقد.png')));
+      await _pump(tester, ComplaintsPage(phone: _phone, api: s.client(), cleanImage: _asPicked, pickImage: () async => XFile.fromData(_png, path: '/picked/عقد.png')));
       await fileThenTrackUnderAnother(tester);
       // The phone field edited after the lookup: the case on screen is still the one found under _other.
       await tester.enterText(_fieldUnder('رقم الجوال'), '0552160054');
@@ -537,7 +541,7 @@ void main() {
     testWidgets('THE RECEIPT, with a case tracked under another phone on the page: attach sends the receipt\'s number and the '
         'phone it was FILED under, and the tracked case stays the one looked up', (WidgetTester tester) async {
       final _Server s = _Server(twoCases());
-      await _pump(tester, ComplaintsPage(phone: _phone, api: s.client(), pickImage: () async => XFile.fromData(_png, path: '/picked/عقد.png')));
+      await _pump(tester, ComplaintsPage(phone: _phone, api: s.client(), cleanImage: _asPicked, pickImage: () async => XFile.fromData(_png, path: '/picked/عقد.png')));
       await fileThenTrackUnderAnother(tester);
       await _tap(tester, find.text('تقديم شكوى'));
 
@@ -560,7 +564,7 @@ void main() {
         '/complaints/track': (_) => _ok(<String, dynamic>{'complaint': _tracked(evidence: 1, slots: slots.removeAt(0))}),
         '/complaints/evidence': (http.Request r) => full ? _refusal(400, 'too_many_files') : _signed(r),
       }, store: (_) => http.Response('denied', 403));
-      await _pump(tester, ComplaintsPage(phone: _phone, api: s.client(), pickImage: () async => XFile.fromData(_png, path: '/picked/عقد.png')));
+      await _pump(tester, ComplaintsPage(phone: _phone, api: s.client(), cleanImage: _asPicked, pickImage: () async => XFile.fromData(_png, path: '/picked/عقد.png')));
       await _tap(tester, find.text('متابعة شكوى'));
       await tester.enterText(_fieldUnder('رقم قيد الشكوى'), _caseNo);
       await tester.enterText(_fieldUnder('رقم الجوال'), _other);
@@ -597,7 +601,7 @@ void main() {
         '/complaints/track': (_) => again.removeAt(0),
         '/complaints/evidence': _signed,
       }, store: (_) => throw http.ClientException('down'));
-      await _pump(tester, ComplaintsPage(phone: _phone, api: s.client(), pickImage: () async => XFile.fromData(_jpeg, path: '/picked/عقد.jpg')));
+      await _pump(tester, ComplaintsPage(phone: _phone, api: s.client(), cleanImage: _asPicked, pickImage: () async => XFile.fromData(_jpeg, path: '/picked/عقد.jpg')));
       await _fillAndFile(tester);
       await _toastsOut(tester);
       expect(find.text('صور حتى 4 ميجابايت · ${ComplaintLimits.maxEvidenceFiles} متبقية'), findsOneWidget);
@@ -626,7 +630,7 @@ void main() {
         '/complaints/track': (_) => _ok(<String, dynamic>{'complaint': answers.removeAt(0)}),
         '/complaints/evidence': (_) => _refusal(409, 'case_closed'),
       });
-      await _pump(tester, ComplaintsPage(phone: _phone, api: s.client(), pickImage: () async => XFile.fromData(_png, path: '/picked/عقد.png')));
+      await _pump(tester, ComplaintsPage(phone: _phone, api: s.client(), cleanImage: _asPicked, pickImage: () async => XFile.fromData(_png, path: '/picked/عقد.png')));
       await _tap(tester, find.text('متابعة شكوى'));
       await tester.enterText(_fieldUnder('رقم قيد الشكوى'), _caseNo);
       await tester.enterText(_fieldUnder('رقم الجوال'), _phone);
@@ -651,7 +655,7 @@ void main() {
             }),
         '/complaints/evidence': (_) => _refusal(409, 'case_closed'),
       });
-      await _pump(tester, ComplaintsPage(phone: _phone, api: s.client(), pickImage: () async => XFile.fromData(_jpeg, path: '/picked/عقد.jpg')));
+      await _pump(tester, ComplaintsPage(phone: _phone, api: s.client(), cleanImage: _asPicked, pickImage: () async => XFile.fromData(_jpeg, path: '/picked/عقد.jpg')));
       await _fillAndFile(tester);
       await _toastsOut(tester);
 
@@ -672,7 +676,7 @@ void main() {
         '/complaints/evidence': _signed,
         '/complaints/evidence/complete': (_) => _ok(<String, dynamic>{'complaint': _tracked(evidence: 1)}),
       });
-      await _pump(tester, ComplaintsPage(phone: _phone, api: s.client(), pickImage: () async => XFile.fromData(picked, path: '/picked/scaled_29.png')));
+      await _pump(tester, ComplaintsPage(phone: _phone, api: s.client(), cleanImage: _asPicked, pickImage: () async => XFile.fromData(picked, path: '/picked/scaled_29.png')));
       await _fillAndFile(tester);
       await _toastsOut(tester);
 
@@ -686,6 +690,43 @@ void main() {
       await _tap(tester, find.text('إرفاق صورة مستند'));
       expect(find.text('نوع الملف غير مدعوم — استخدم صورة أو ملف PDF'), findsOneWidget);
       expect(s.paths, <String>['/complaints', '/complaints/evidence', '/complaints/evidence/complete'], reason: 'nothing signed for it');
+      await _toastsOut(tester);
+    });
+
+    testWidgets('THE CAMERA\'S METADATA NEVER GOES (privacy lane, 7 Dec 2026): what is signed and PUT is what the cleaner made '
+        'of the pick, and a pick it cannot clean is refused with nothing signed', (WidgetTester tester) async {
+      Uint8List? cleaned = _png;
+      final List<Uint8List> asked = <Uint8List>[];
+      final _Server s = _Server(<String, http.Response Function(http.Request)>{
+        '/complaints': (_) => _ok(<String, dynamic>{'caseNumber': _caseNo, 'registeredAt': _registered, 'dueAt': _due}),
+        '/complaints/evidence': _signed,
+        '/complaints/evidence/complete': (_) => _ok(<String, dynamic>{'complaint': _tracked(evidence: 1)}),
+      });
+      await _pump(
+          tester,
+          ComplaintsPage(
+              phone: _phone,
+              api: s.client(),
+              pickImage: () async => XFile.fromData(_jpeg, path: '/picked/عقد.jpg'),
+              cleanImage: (Uint8List b) async {
+                asked.add(b);
+                return cleaned;
+              }));
+      await _fillAndFile(tester);
+      await _toastsOut(tester);
+
+      await _tap(tester, find.text('إرفاق صورة مستند'));
+      expect(asked, <Uint8List>[_jpeg], reason: 'the cleaner is handed the picked bytes');
+      expect(<Object?>[s.body(1)['contentType'], s.body(1)['bytes']], <Object?>['image/png', _png.length],
+          reason: 'the type and the size signed are the cleaned bytes\', not the pick\'s');
+      expect(s.store.single.bodyBytes, _png, reason: 'the bytes PUT are the cleaned ones');
+      await _toastsOut(tester);
+
+      cleaned = null;
+      await _tap(tester, find.text('إرفاق صورة مستند'));
+      expect(find.text('نوع الملف غير مدعوم — استخدم صورة أو ملف PDF'), findsOneWidget);
+      expect(s.paths, <String>['/complaints', '/complaints/evidence', '/complaints/evidence/complete'], reason: 'nothing signed for it');
+      expect(s.store.length, 1, reason: 'and nothing PUT');
       await _toastsOut(tester);
     });
 

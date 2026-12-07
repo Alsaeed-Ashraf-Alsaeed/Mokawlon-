@@ -11,6 +11,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../data/images/photo_ladder.dart' show imageWithoutMetadata;
 import '../../data/models/complaint.dart';
 import '../../data/api/complaints_api.dart';
 import '../../data/riyadh_time.dart';
@@ -96,7 +97,8 @@ abstract final class ComplaintQuietReads {
 /// filter on it. A signed-in user gets their number prefilled; nothing else
 /// differs.
 class ComplaintsPage extends StatefulWidget {
-  const ComplaintsPage({Key? key, this.phone = '', this.caseNumber = '', this.api, this.pickImage, this.track = false})
+  const ComplaintsPage(
+      {Key? key, this.phone = '', this.caseNumber = '', this.api, this.pickImage, this.cleanImage, this.track = false})
       : super(key: key);
 
   /// Opens on «متابعة شكوى» rather than the form: a party's case page sends the complainant here.
@@ -115,6 +117,12 @@ class ComplaintsPage extends StatefulWidget {
 
   /// Where an attachment comes from; the gallery when null. A test hands one in.
   final Future<XFile?> Function()? pickImage;
+
+  /// What the picked bytes become before anything is sent: [imageWithoutMetadata]
+  /// when null — re-encoded with the camera's metadata (GPS included) dropped,
+  /// or `null`, which refuses the file. A test, which has no platform plugin,
+  /// hands one in.
+  final Future<Uint8List?> Function(Uint8List bytes)? cleanImage;
 
   /// The type the signed PUT is bound to, read from the bytes that are sent,
   /// or null for bytes that are none of the register's images. The picker
@@ -621,7 +629,17 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
     _writes++;
     setState(() => _uploading = true);
 
-    final Uint8List bytes = await picked.readAsBytes();
+    // THE CAMERA'S METADATA NEVER GOES. The picker copies the original's EXIF —
+    // the GPS coordinates included — into what it hands over, so the bytes are
+    // re-encoded without it first, and a file that cannot be is refused rather
+    // than sent with a person's home in it (privacy lane, 7 Dec 2026).
+    final Uint8List? bytes = await (widget.cleanImage ?? imageWithoutMetadata)(await picked.readAsBytes());
+    if (bytes == null) {
+      if (!mounted) return;
+      setState(() => _uploading = false);
+      showAlertToast(const ComplaintApiResult(false, errorCode: 'unsupported_type').message, context);
+      return;
+    }
 
     if (bytes.length > ComplaintLimits.maxEvidenceBytes) {
       if (!mounted) return;

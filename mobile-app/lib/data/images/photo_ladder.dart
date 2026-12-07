@@ -267,3 +267,34 @@ class PlatformPhotoCompressor implements PhotoCompressor {
     return filePath.substring(0, dot);
   }
 }
+
+/// A picked image re-encoded as JPEG with everything the camera wrote into it
+/// dropped (`keepExif: false` — the GPS coordinates included), turned upright
+/// first (the plugin applies the orientation the metadata carried), and bounded
+/// at 2000 pixels on its long edge as the picker already bounds it. `null` when
+/// the platform could not re-encode it: the caller refuses the file then,
+/// because the original still carries the coordinates.
+///
+/// For the uploads that do not go through [PhotoCompressor.ladder] — a
+/// complaint's attachment, which `ImagePicker` hands over with its metadata
+/// copied in on both platforms (`image_picker_android`'s `ExifDataCopier`
+/// copies the GPS tags; the iOS plugin copies the original metadata). The
+/// privacy policy's «يزيل التطبيق بيانات EXIF … ويرفض رفع أي صورة لا يستطيع
+/// إزالتها منها» is true only while every upload path does this (privacy lane,
+/// Opus review of 7 Dec 2026, finding 3).
+Future<Uint8List?> imageWithoutMetadata(Uint8List bytes) async {
+  try {
+    final Uint8List out = await FlutterImageCompress.compressWithList(
+      bytes,
+      minWidth: 2000,
+      minHeight: 2000,
+      quality: 85,
+      format: CompressFormat.jpeg,
+      keepExif: false,
+    );
+    return out.isEmpty ? null : out;
+  } catch (e) {
+    debugPrint('Storage: re-encoding an attachment failed: $e');
+    return null;
+  }
+}
