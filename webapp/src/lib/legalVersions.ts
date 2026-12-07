@@ -10,4 +10,4 @@
 /** The two texts a sign-up accepts, each by the version shown. */
 export type LegalVersions = { readonly terms: string; readonly privacy: string };
 
-export const LEGAL_VERSIONS: LegalVersions = { terms: "terms-6b5c2e4f8c80", privacy: "privacy-922b6304ba05" };
+export const LEGAL_VERSIONS: LegalVersions = { terms: "terms-c692f4dc3fc2", privacy: "privacy-def85811460c" };
