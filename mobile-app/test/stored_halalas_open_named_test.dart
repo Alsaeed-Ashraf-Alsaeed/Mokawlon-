@@ -581,8 +581,8 @@ void main() {
       await _expectOpenNamed(tester, <String, String>{'priceSheetPart-1': '6,000.25', 'priceSheetPart-2': '3,000.50'},
           sends: () => store.rounds.length, other: 'priceSheetMessage');
       expect(_there('priceSheetPartsSum'), isFalse);
-      expect(_there('priceSheetPartsDiffer'), isFalse, reason: 'no amber line from a part of no value');
-      await _write(tester, 'priceSheetPrice', '8500');
+      // 9,000: since 7 Dec 2026 a total's parts must add up to the contractor's new price, as «سعر بالبنود»'s do.
+      await _write(tester, 'priceSheetPrice', '9000');
       await tester.enterText(_k('priceSheetMessage'), 'السعر الأصلي');
       await _writeBoth(tester, 'priceSheetPart-1', '6000', 'priceSheetPart-2', '3000');
       expect(_sentencesInView(), 0);

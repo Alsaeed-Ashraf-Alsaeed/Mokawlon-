@@ -38,13 +38,12 @@ import '../../../data/models/service_application_model.dart';
 import '../../../data/text_cut.dart' show codePointCount;
 import '../../../logic/users_cubit/user_cubit.dart';
 import '../../../styles/my_style.dart';
-import '../home/home_dialogs.dart' show showConfirmDialog;
 import '../home/profile_section.dart';
 import '../../../data/money_format.dart' show formatAmount, formatRiyals;
 import 'offer_door_run.dart';
 import 'offer_standing.dart';
 import 'quote_form.dart'
-    show breakdownDisagrees, breakdownMismatchText, kBreakdownEdit, kBreakdownMismatchTitle, kBreakdownSendAnyway, quoteAmountOpenText, quoteAmountText;
+    show kBreakdownEdit, quoteAmountOpenText, quoteAmountText;
 import 'quote_message_limit.dart' show quoteMessageLength;
 import 'quote_terms.dart' show riyadhToday, stageEndLabel;
 import 'riyal_amount_box.dart' show RiyalAmountFormatter;
@@ -166,23 +165,16 @@ List<QuotePriceLine> editableParts(ServiceApplication a) =>
 num _partsSum(ServiceApplication a) => sumOfAmounts(editableParts(a).map((QuotePriceLine l) => l.amount));
 
 /// Whether the contractor accepting the price on the table must re-split first: the milestones carry amounts that do not add up
-/// to it, or, in «سعر بالبنود», the parts do not (the server asks the same of a contractor's acceptance). A customer's
-/// acceptance is never a re-split (the door does not refuse it for sums: it cannot fix them).
+/// to it, or the parts do not, however the offer was priced. The owner, 7 Dec 2026, first-hand: «if the contractor accepts a new price,
+/// they should update the parts and the milesstones to match the overall new price either the price was set as part or overall from the
+/// begining» (until then a «سعر إجمالي» offer's parts were a breakdown nobody held to a new price: one of 100,000 in three parts was
+/// accepted at 95,000 and the parts still said 100,000). The door asks the same of a contractor's acceptance and counter (0545). A
+/// customer's acceptance is never a re-split (the door does not refuse it for sums: it cannot fix them).
 bool acceptNeedsResplit(ServiceApplication a) {
   final num price = a.standingPrice;
   if (a.stagesPriced && a.stagedTotal != price) return true;
-  return a.priceMode == QuotePriceMode.parts && editableParts(a).isNotEmpty && _partsSum(a) != price;
+  return editableParts(a).isNotEmpty && _partsSum(a) != price;
 }
-
-/// Whether the contractor accepting the price on the table is shown the amounts first, to edit them in the same write: every case
-/// [acceptNeedsResplit] holds, AND a total («سعر إجمالي») whose parts no longer add up to that price. The owner, 7 Dec 2026, first-hand:
-/// «when the contractor accepts a new offer why the app did not ask the contractor to edit the milestones and the parts» (a total of
-/// 100,000 in three parts was accepted at the customer's 95,000, and the parts still said 100,000). The door holds a total's parts to
-/// nothing (0515 1a), so there the gap is asked once and may be sent as it is, as the first send asks it. The re-split after an agreement
-/// keeps [acceptNeedsResplit]'s rule: its door takes no total's parts (0521's `quote_amounts_resplit`).
-bool acceptAsksAmounts(ServiceApplication a) =>
-    acceptNeedsResplit(a) ||
-    (a.priceMode != QuotePriceMode.parts && editableParts(a).isNotEmpty && breakdownDisagrees(_partsSum(a), a.standingPrice));
 
 /// Whether the contractor's page offers the re-split: the offer is pending, its price is AGREED (the latest round is an acceptance),
 /// its milestones (or, in «سعر بالبنود», its parts) do not add up to that price, and it has not been re-split before (the door
@@ -240,7 +232,7 @@ Future<bool> showNewPriceSheet(
 }
 
 /// «قبول السعر X ريال»: the other side's latest price accepted, with an optional message. The contractor whose milestones or
-/// parts do not add up to it edits them first, in the amounts sheet ([acceptAsksAmounts]); everyone else gets the compact one.
+/// parts do not add up to it re-splits first, in the amounts sheet; everyone else gets the compact one.
 Future<bool> showAcceptPriceSheet(
   BuildContext context, {
   required UsersCubit usersCubit,
@@ -252,7 +244,7 @@ Future<bool> showAcceptPriceSheet(
 }) async =>
     await showOfferSheet<bool>(
           context,
-          (BuildContext _) => asContractor && acceptAsksAmounts(application)
+          (BuildContext _) => asContractor && acceptNeedsResplit(application)
               ? _AmountsSheet(
                   usersCubit: usersCubit,
                   askedService: askedService,
@@ -721,7 +713,7 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
   // And its parts, where it has real ones: the legacy cost lines are drawn read only and nothing is sent for them.
   late final _AmountList? _parts = widget.asContractor &&
           editableParts(widget.application).isNotEmpty &&
-          (!widget.resplitting || (_partsMode && _partsSum(widget.application) != _standing))
+          (!widget.resplitting || _partsSum(widget.application) != _standing)
       ? _AmountList(
           name: 'parts',
           titles: <String>[for (final QuotePriceLine l in editableParts(widget.application)) l.label],
@@ -825,7 +817,6 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
     return null;
   }
 
-  bool get _partsMode => widget.application.priceMode == QuotePriceMode.parts;
 
   /// The milestones add up to the price AND each is above zero (the door's `stage_unpriced`, 0512: a milestone at zero is refused).
   bool get _stagesOk {
@@ -839,25 +830,16 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
   bool get _halalaMismatch =>
       (widget.accepting || widget.resplitting) &&
       priceHasHalalas(_standing) &&
-      (_stages != null || (_parts != null && _partsMode));
+      (_stages != null || _parts != null);
 
-  /// In «سعر بالبنود» the parts ARE the price; in «سعر إجمالي» they may differ (a warning, asked once).
+  /// The parts add up to the price AND each is above zero, however the offer was priced (the owner, 7 Dec 2026: [acceptNeedsResplit]):
+  /// this sheet is the contractor's, and a new price of his, an acceptance and a re-split all set the price the parts must explain.
   bool get _partsOk {
     final _AmountList? parts = _parts;
     if (parts == null) return true;
     if (!parts.allPositive) return false;
     final num? sum = parts.sum, price = _atPrice;
-    return !_partsMode || (sum != null && price != null && sum == price);
-  }
-
-  /// The parts and the price, when the parts do not add up to a typed price in «سعر إجمالي» (a warning, asked once): null while the price or any part is named
-  /// (no number is added up from a box of no value).
-  ({num sum, num price})? get _partsGap {
-    final _AmountList? parts = _parts;
-    if (parts == null || _partsMode) return null;
-    final num? sum = parts.sum, price = _atPrice;
-    if (sum == null || price == null || !breakdownDisagrees(sum, price)) return null;
-    return (sum: sum, price: price);
+    return sum != null && price != null && sum == price;
   }
 
   /// The very send this door was just refused, over the very same offer (APP-RE-STUCK): not offered again. Never while a box is named: no send was refused with a
@@ -886,7 +868,6 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
 
   Future<bool> _confirm(num price) async {
     final bool far = priceJumpsFar(price, _offerPrice);
-    final ({num sum, num price})? gap = _partsGap;
     final bool? yes = await showDialog<bool>(
       context: context,
       builder: (BuildContext ctx) => Directionality(
@@ -914,14 +895,6 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
                   style: MyStyles.textsmall.copyWith(color: kOfferSheetRed, fontWeight: FontWeight.bold),
                 ),
               ],
-              if (gap != null) ...<Widget>[
-                SizedBox(height: 8.h),
-                Text(kBreakdownMismatchTitle,
-                    key: const ValueKey<String>('priceConfirmPartsTitle'),
-                    style: MyStyles.textsmall.copyWith(color: kOfferSheetAmber, fontWeight: FontWeight.bold)),
-                Text(breakdownMismatchText(gap.sum, price),
-                    key: const ValueKey<String>('priceConfirmParts'), style: MyStyles.textsmall.copyWith(color: Colors.black87)),
-              ],
               SizedBox(height: 8.h),
               Text(kPriceConfirmNoTakeBack, style: MyStyles.textsmall.copyWith(color: Colors.black54)),
             ],
@@ -934,7 +907,7 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
             TextButton(
                 key: const ValueKey<String>('priceConfirmSend'),
                 onPressed: () => Navigator.of(ctx).pop(true),
-                child: Text(gap != null ? kBreakdownSendAnyway : kPriceConfirmSend)),
+                child: const Text(kPriceConfirmSend)),
           ],
         ),
       ),
@@ -1007,18 +980,6 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
     if (!widget.accepting) {
       setState(() => _error = null);
       if (!await _confirm(price) || !mounted) return;
-    } else if (_partsGap case final ({num sum, num price}) gap) {
-      // A total's parts that do not add up to the price accepted are asked about once, not refused, as the first send asks it (W4).
-      setState(() => _error = null);
-      final bool send = await showConfirmDialog(
-        context,
-        title: kBreakdownMismatchTitle,
-        message: breakdownMismatchText(gap.sum, gap.price),
-        confirmText: kBreakdownSendAnyway,
-        cancelText: kBreakdownEdit,
-        confirmColor: MyStyles.c2,
-      );
-      if (!send || !mounted) return;
     }
     setState(() {
       _sending = true;
@@ -1211,7 +1172,7 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
         ],
         if (parts != null) ...<Widget>[
           SizedBox(height: 10.h),
-          Text(_partsMode ? kPartsMustMatchLine : kPartsLine,
+          Text(kPartsMustMatchLine,
               key: const ValueKey<String>('priceSheetPartsHeading'), style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold)),
           SizedBox(height: 8.h),
           ...parts.rows(
@@ -1226,10 +1187,6 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
           ),
           if (!parts.anyHeld && !parts.allPositive)
             Text(kPartsAmountLine, key: const ValueKey<String>('priceSheetPartsAmount'), style: TextStyle(fontSize: 11.5.r, color: kOfferSheetRed)),
-          // The amber line is drawn from the price and every part: not while either is named (V3).
-          if (_partsGap case final ({num sum, num price}) gap)
-            Text(breakdownMismatchText(gap.sum, gap.price),
-                key: const ValueKey<String>('priceSheetPartsDiffer'), style: TextStyle(fontSize: 11.5.r, color: kOfferSheetAmber)),
         ],
         ..._legacyLines(),
       ],

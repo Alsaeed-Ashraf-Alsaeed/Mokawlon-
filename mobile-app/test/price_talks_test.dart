@@ -128,12 +128,14 @@ Map<String, dynamic> _r(String by, String kind, {num price = 0, String note = ''
     <String, dynamic>{'by': by, 'kind': kind, 'price': price, 'note': note, 'at': _hoursAgo(hoursAgo)};
 
 /// A quote at 40,000 as the customer reads it (D11): an address, no phone.
-ServiceApplication _listed(String id, {List<Map<String, dynamic>> rounds = const <Map<String, dynamic>>[], bool staged = false}) =>
+ServiceApplication _listed(String id,
+        {List<Map<String, dynamic>> rounds = const <Map<String, dynamic>>[], bool staged = false, List<Map<String, dynamic>>? lines}) =>
     ServiceApplication.fromJson(<String, dynamic>{
       'apiId': id, 'contractorId': 'c-$id', 'contractorName': 'مقاول $id', 'contractorPhone': '', 'status': 'pending',
       'message': 'عرض $id', 'price': 40000, 'date': _hoursAgo(5),
       'negotiation': rounds.isEmpty ? 'none' : 'countered', 'rounds': rounds,
       if (staged) 'proposedStages': _stages(20000, 20000),
+      if (lines != null) 'priceLines': lines,
     });
 
 List<Map<String, dynamic>> _stages(num a, num b) => <Map<String, dynamic>>[
@@ -611,9 +613,10 @@ void main() {
     });
   });
 
-  group('the contractor accepts a price a TOTAL\'s parts do not add up to (the owner, 7 Dec 2026)', () {
+  group('the contractor accepts a price a TOTAL\'s parts do not add up to: they are held to it as «سعر بالبنود» is (the owner, 7 Dec 2026)', () {
     // The owner's own case on the shared server: «سعر إجمالي» 100,000 in three parts adding up to it, no milestones, accepted at the
-    // customer's 95,000; the compact sheet rose and the parts still said 100,000.
+    // customer's 95,000; the compact sheet rose and the parts still said 100,000. The owner's word then: «they should update the parts and
+    // the milesstones to match the overall new price either the price was set as part or overall from the begining».
     List<Map<String, dynamic>> three() => <Map<String, dynamic>>[
           <String, dynamic>{'label': 'المصنعية', 'amount': 50000},
           <String, dynamic>{'label': 'المواد', 'amount': 30000},
@@ -623,42 +626,42 @@ void main() {
           _r('customer', 'counter', price: 95000, note: 'ميزانيتي'),
         ]);
     final Finder save = find.byKey(const ValueKey<String>('priceSheetSend'));
+    bool saveOn(WidgetTester tester) => tester.widget<ElevatedButton>(save).onPressed != null;
 
-    testWidgets('the parts open first, with their sum against the price; edited to add up, the acceptance is filed WITH them, and nothing more is asked',
-        (WidgetTester tester) async {
+    testWidgets('the parts open first and must add up: «حفظ وقبول السعر» stays off until they do, then the acceptance is filed WITH them '
+        'and nothing more is asked', (WidgetTester tester) async {
       userPhone = _contractor;
       final _Store store = _Store(mine: offer());
       await _pump(tester, _publicApiRow(), _Cubit(store, _contractor));
       await _tap(tester, find.text('قبول السعر 95,000 ريال'));
-      expect(find.byKey(const ValueKey<String>('priceSheetPartsHeading')), findsOneWidget, reason: 'the parts are asked');
-      expect(find.text('مبالغ البنود'), findsOneWidget);
-      expect(find.byKey(const ValueKey<String>('priceSheetPartsDiffer')), findsOneWidget, reason: 'their sum is said against the price');
+      expect(find.text('عدّل مبالغ البنود لتساوي السعر'), findsOneWidget, reason: 'the parts are asked, as a must');
+      expect(find.text('المجموع 100,000 من 95,000 ريال · الزيادة 5,000 ريال'), findsOneWidget, reason: 'their sum against the price');
       expect(find.descendant(of: save, matching: find.text('حفظ وقبول السعر')), findsOneWidget);
-      expect(store.rounds, isEmpty);
+      expect(saveOn(tester), isFalse, reason: '5,000 over: the door refuses it (lines_mismatch, 0545)');
       await tester.enterText(find.byKey(const ValueKey<String>('priceSheetPart-3')), '15000');
       await tester.pump();
-      expect(find.byKey(const ValueKey<String>('priceSheetPartsDiffer')), findsNothing, reason: '95,000 now');
+      expect(saveOn(tester), isTrue, reason: '95,000 now');
       await _tap(tester, save);
-      expect(find.text('مجموع البنود لا يساوي المبلغ المعلن'), findsNothing, reason: 'they add up: no question');
+      expect(find.text('مجموع البنود لا يساوي المبلغ المعلن'), findsNothing, reason: 'no question');
       expect(store.rounds, <String>['api:q-mine|contractor|accepted|95000|0']);
       expect(store.lines, <String?>['50000,30000,15000'], reason: 'filed with the new amounts, by place');
     });
 
-    testWidgets('left as they are, the gap is asked ONCE: «تعديل» files nothing, «إرسال كما هو» files the acceptance with the parts unchanged',
-        (WidgetTester tester) async {
+    testWidgets('left as they are, NOTHING can be filed: no «إرسال كما هو» anywhere, the save stays off whatever is pressed', (WidgetTester tester) async {
       userPhone = _contractor;
       final _Store store = _Store(mine: offer());
       await _pump(tester, _publicApiRow(), _Cubit(store, _contractor));
       await _tap(tester, find.text('قبول السعر 95,000 ريال'));
       await _tap(tester, save);
-      expect(find.text('مجموع البنود لا يساوي المبلغ المعلن'), findsOneWidget, reason: 'asked, not refused');
-      await _tap(tester, find.text('تعديل'));
-      expect(store.rounds, isEmpty, reason: '«تعديل» files nothing');
-      expect(find.byKey(const ValueKey<String>('priceSheetPartsHeading')), findsOneWidget, reason: 'and the sheet stays');
-      await _tap(tester, save);
-      await _tap(tester, find.text('إرسال كما هو'));
-      expect(store.rounds, <String>['api:q-mine|contractor|accepted|95000|0']);
-      expect(store.lines, <String?>['50000,30000,20000']);
+      expect(find.text('إرسال كما هو'), findsNothing);
+      expect(find.text('مجموع البنود لا يساوي المبلغ المعلن'), findsNothing);
+      expect(store.rounds, isEmpty);
+      await tester.enterText(find.byKey(const ValueKey<String>('priceSheetPart-3')), '14999');
+      await tester.pump();
+      expect(saveOn(tester), isFalse, reason: 'a riyal short is short: the door is exact');
+      await tester.enterText(find.byKey(const ValueKey<String>('priceSheetPart-3')), '15001');
+      await tester.pump();
+      expect(saveOn(tester), isFalse, reason: 'a riyal over too');
     });
 
     testWidgets('CONTROL: a total\'s parts that already add up to the price: the compact sheet, filed with no parts', (WidgetTester tester) async {
@@ -672,6 +675,21 @@ void main() {
       expect(find.byKey(const ValueKey<String>('priceSheetPartsHeading')), findsNothing);
       await _tap(tester, _send);
       expect(store.rounds, <String>['api:q-mine|contractor|accepted|95000|0']);
+      expect(store.lines, <String?>[null]);
+    });
+
+    testWidgets('THE CUSTOMER is never asked for the parts: their acceptance of the contractor\'s price is the compact sheet, filed with no '
+        'parts, even where a total\'s parts say another sum (they cannot edit them; the door does not hold them to it)', (WidgetTester tester) async {
+      userPhone = _customer;
+      final _Store store = _Store(rows: <ServiceApplication>[
+        _listed('q1', lines: three(), rounds: <Map<String, dynamic>>[_r('contractor', 'counter', price: 39000, note: 'بعد المعاينة')]),
+      ]);
+      await _pump(tester, _ownApiRow(), _Cubit(store, _customer));
+      await _tap(tester, find.text('قبول السعر 39,000 ريال'));
+      expect(find.byKey(const ValueKey<String>('priceSheetPartsHeading')), findsNothing);
+      expect(find.byKey(const ValueKey<String>('priceSheetPart-1')), findsNothing);
+      await _tap(tester, _send);
+      expect(store.rounds, <String>['api:q1|customer|accepted|39000|0']);
       expect(store.lines, <String?>[null]);
     });
   });

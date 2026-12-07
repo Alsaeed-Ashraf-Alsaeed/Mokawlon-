@@ -676,7 +676,8 @@ export async function fileRound(
     // text and a price alone changes no list. A parts price's LINES are held to the price the round has just set when this round
     // re-split THE LINES (`lineAmounts`), the third argument. Since 0515 the DOOR holds a contractor's counter and acceptance on a parts
     // price to its lines whether or not the call sent them (lines_mismatch, read after the amounts were written), the rule 0512 left to a
-    // later batch once the app sent line amounts; this call stays for the other terms it asks of a re-split (dates, a price each).
+    // later batch once the app sent line amounts, and since 0545 on a total's lines too (the owner, 7 Dec 2026); this call stays for the
+    // other terms it asks of a re-split (dates, a price each).
     if (amountsSent) await tx.query('SELECT quote_terms_check($1, false, $2)', [applicationId, lineAmounts !== undefined]);
     await tx.query('RELEASE SAVEPOINT quote_round');
     return { outcome: 'filed', negotiation: String(r.negotiation) };

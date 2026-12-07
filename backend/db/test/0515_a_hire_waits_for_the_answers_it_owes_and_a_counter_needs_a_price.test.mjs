@@ -16,7 +16,7 @@
 //   AF-ETL / AF-TRIGGER      the loader's hire is not asked; the trigger's shape and grants.
 //   AF-RACE                  a hire against a counter, both orders: the project's lock queues them, no 40P01, the answer is by name.
 //   PN                       a counter on a priceless offer is `price_not_set` from either side; an answer to a legacy waiting counter still passes; the loader is not asked.
-//   PL / TOTAL               a contractor's counter or accept on a parts price must add up to its price; a customer, a decline, a total and an old cost_* offer are not asked.
+//   PL / TOTAL               a contractor's counter or accept on a parts price must add up to its price (since 0545 a total's too); a customer, a decline and an old cost_* offer are not asked.
 //   FN                       the customer is named to the contractor by his FIRST name (incl. «أم خالد»), the contractor to the customer by his name; the actor and ETL are told nothing.
 //   PS-REPRICE               «حدد السعر» sets what an offer is missing after a priced step, the price or the period (another row, at most two), and is already_priced only where the price AND the period both stand.
 //   G                        grants; the five-argument call of the previous API still resolves.
@@ -438,9 +438,9 @@ describe('0515 PL / TOTAL a parts price\'s lines add up', () => {
     await counter(v.customer, v, 120000);
     assert.equal(await round(v.contractor, v, 'declined'), 'declined', 'the contractor\'s decline carries no number and is not asked of lines');
   });
-  test('TOTAL: a TOTAL price with lines that do not add up is not asked; nor is a parts offer with NO line rows (the old cost_* shape)', async () => {
+  test('TOTAL: since 0545 a TOTAL price\'s lines are asked too (the owner, 7 Dec 2026; 0545\'s own suite holds every case); a parts offer with NO line rows (the old cost_* shape) is not', async () => {
     const t = await talk({ lines: [100000, 30000] });     // price_mode total, lines explain 130,000 of 150,000
-    assert.equal(await counter(t.contractor, t, 140000), 'countered');
+    assert.deepEqual(await roundRefused(t.contractor, t, 'counter', { price: 140000, note: 'سعر أنسب لي' }), MISMATCH, 'until 0545 a total\'s lines were held to nothing');
     const u = await talk();
     await db.query("UPDATE applications SET price_mode = 'parts', cost_labour = 90000, cost_materials = 60000 WHERE id = $1", [u.q]);
     assert.equal(await counter(u.contractor, u, 140000), 'countered', 'no line rows: nothing to add up');

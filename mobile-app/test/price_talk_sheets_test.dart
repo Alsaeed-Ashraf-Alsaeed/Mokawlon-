@@ -24,7 +24,7 @@ import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/widgets/applications_section.dart';
-import 'package:real_state/ui/widgets/quotes/price_talk_sheets.dart' show acceptAsksAmounts, acceptNeedsResplit, priceJumpsFar;
+import 'package:real_state/ui/widgets/quotes/price_talk_sheets.dart' show acceptNeedsResplit, priceJumpsFar;
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _contractor = '+966552160050', _customer = '+966552160053';
@@ -216,7 +216,8 @@ void main() {
       expect(priceJumpsFar(100, 0), isFalse, reason: 'no price on the table to compare with');
     });
 
-    test('a contractor\'s acceptance must re-split where the milestones, or in «سعر بالبنود» the parts, do not add up', () {
+    test('a contractor\'s acceptance must re-split where the milestones or the parts do not add up, however the offer was priced (the '
+        'owner, 7 Dec 2026: «either the price was set as part or overall from the begining»)', () {
       ServiceApplication offer({List<Map<String, dynamic>>? stages, List<Map<String, dynamic>>? lines, String mode = 'total'}) =>
           _quote(rounds: <Map<String, dynamic>>[_r('customer', 'counter', price: 38000)], stages: stages, lines: lines, mode: mode);
       expect(acceptNeedsResplit(offer(stages: _stages(20000, 20000))), isTrue, reason: '40,000 of 38,000');
@@ -224,22 +225,11 @@ void main() {
       expect(acceptNeedsResplit(offer()), isFalse, reason: 'no lists');
       expect(acceptNeedsResplit(offer(lines: _parts(25000, 15000), mode: 'parts')), isTrue);
       expect(acceptNeedsResplit(offer(lines: _parts(23000, 15000), mode: 'parts')), isFalse);
-      expect(acceptNeedsResplit(offer(lines: _parts(25000, 15000))), isFalse, reason: '«سعر إجمالي»: the parts may differ');
+      expect(acceptNeedsResplit(offer(lines: _parts(25000, 15000))), isTrue, reason: '«سعر إجمالي»: its parts are held to the new price too');
+      expect(acceptNeedsResplit(offer(lines: _parts(23000, 15000))), isFalse, reason: 'CONTROL: a total\'s parts that add up: the compact sheet');
+      expect(acceptNeedsResplit(offer(lines: _parts(23000, 15001))), isTrue, reason: 'a riyal apart is apart: the door is exact');
+      expect(acceptNeedsResplit(offer(lines: _parts(25000, 15000, legacy: true))), isFalse, reason: 'a total\'s legacy lines are read only too');
       expect(acceptNeedsResplit(offer(lines: _parts(25000, 15000, legacy: true), mode: 'parts')), isFalse, reason: 'legacy lines are read only');
-    });
-
-    test('the contractor\'s acceptance ASKS the amounts also where a TOTAL\'s parts no longer add up to it (the owner, 7 Dec 2026: «why the app '
-        'did not ask the contractor to edit the milestones and the parts»); the re-split rule is unchanged for them', () {
-      ServiceApplication offer({List<Map<String, dynamic>>? stages, List<Map<String, dynamic>>? lines, String mode = 'total'}) =>
-          _quote(rounds: <Map<String, dynamic>>[_r('customer', 'counter', price: 38000)], stages: stages, lines: lines, mode: mode);
-      expect(acceptAsksAmounts(offer(lines: _parts(25000, 15000))), isTrue, reason: '«سعر إجمالي», parts of 40,000 under 38,000: asked');
-      expect(acceptNeedsResplit(offer(lines: _parts(25000, 15000))), isFalse, reason: 'but no re-split is owed: the door holds a total\'s parts to nothing');
-      expect(acceptAsksAmounts(offer(lines: _parts(23000, 15000))), isFalse, reason: 'CONTROL: a total\'s parts that add up: the compact sheet');
-      expect(acceptAsksAmounts(offer(lines: _parts(23000, 15001))), isFalse, reason: 'a riyal apart is the breakdown\'s own tolerance');
-      expect(acceptAsksAmounts(offer(lines: _parts(25000, 15000, legacy: true))), isFalse, reason: 'legacy lines are read only');
-      expect(acceptAsksAmounts(offer()), isFalse, reason: 'no lists');
-      expect(acceptAsksAmounts(offer(stages: _stages(20000, 20000))), isTrue, reason: 'CONTROL: every case the re-split rule holds');
-      expect(acceptAsksAmounts(offer(lines: _parts(25000, 15000), mode: 'parts')), isTrue, reason: 'CONTROL');
     });
   });
 
@@ -355,6 +345,19 @@ void main() {
       expect(store.rounds, isEmpty);
     });
 
+    testWidgets('A PRICE WITH HALALAS over a «سعر إجمالي»\'s PARTS says the same (a total\'s parts must add up too since 7 Dec 2026): '
+        'why it cannot match, the parts\' auto-fill off, the send off', (WidgetTester tester) async {
+      userPhone = _contractor;
+      final _Store store = _Store(mine: _quote(price: 1000, lines: _parts(500, 500), rounds: <Map<String, dynamic>>[_r('customer', 'counter', price: 1000.5)]));
+      await _pump(tester, _publicApiRow(), _Cubit(store, _contractor));
+      await _tap(tester, find.byKey(_k('priceAccept')));
+      expect(_text(tester, 'priceSheetError'),
+          'السعر 1,000.50 ريال فيه هللات، ولا تُكتب المبالغ هنا إلا بالريال الكامل. ارفض السعر أو اقترح سعرًا بالريال الكامل.');
+      expect(tester.widget<TextButton>(find.byKey(_k('priceSheetAutoParts'))).onPressed, isNull, reason: 'it would write a rounded fraction');
+      expect(_sendEnabled(tester), isFalse);
+      expect(store.rounds, isEmpty);
+    });
+
     testWidgets('A WHOLE-RIYAL PRICE says nothing of halalas and keeps its auto-fill (CONTROL)', (WidgetTester tester) async {
       userPhone = _contractor;
       final _Store store = _Store(mine: _quote(price: 1000, stages: <Map<String, dynamic>>[
@@ -435,41 +438,31 @@ void main() {
       expect(_sendEnabled(tester), isTrue, reason: 'CONTROL: every part above zero');
     });
 
-    testWidgets('«سعر إجمالي» WITH PARTS THAT DIFFER: an amber line in the sheet, the send stays on, and ONE confirm says «إرسال كما هو» '
-        'each time it goes; parts that add up are confirmed as «إرسال»', (WidgetTester tester) async {
+    testWidgets('«سعر إجمالي» WITH PARTS THAT DIFFER: the contractor\'s new price holds them as «سعر بالبنود» does (the owner, 7 Dec 2026: '
+        '«they should update the parts and the milesstones to match the overall new price»): the heading asks for the match, no amber '
+        '«as it is» line, the send stays off until they add up, and the confirm is a plain «إرسال»', (WidgetTester tester) async {
       userPhone = _contractor;
       final _Store store = _Store(mine: _quote(lines: _parts(25000, 10000), rounds: <Map<String, dynamic>>[_r('customer', 'counter', price: 36000)]));
       await _pump(tester, _publicApiRow(), _Cubit(store, _contractor));
       await _tap(tester, find.text('سعر آخر'));
-      expect(_text(tester, 'priceSheetPartsHeading'), 'مبالغ البنود');
+      expect(_text(tester, 'priceSheetPartsHeading'), 'عدّل مبالغ البنود لتساوي السعر');
       await tester.enterText(_priceField, '38000');
       await tester.enterText(_messageField, 'بعد المعاينة');
       await tester.pump();
-      expect(_text(tester, 'priceSheetPartsDiffer'), 'مجموع البنود 35,000 ريال، والمبلغ المعلن 38,000 ريال. سيرى العميل هذا الفرق في عرضك.');
-      expect(_sendEnabled(tester), isTrue, reason: 'a total with parts that differ is asked, not refused');
-      await _tap(tester, _send);
-      expect(find.byKey(_k('priceConfirmParts')), findsOneWidget);
-      expect(find.descendant(of: _confirmSend, matching: find.text('إرسال كما هو')), findsOneWidget);
-      await _tap(tester, _confirmEdit);
-      expect(store.rounds, isEmpty, reason: '«تعديل» files nothing');
-      expect(find.byKey(_k('priceConfirm')), findsNothing);
-      await _tap(tester, _send);
-      expect(find.byKey(_k('priceConfirmParts')), findsOneWidget, reason: 'asked again at the next send, once per send');
-      await _tap(tester, _confirmSend);
-      expect(store.rounds, <String>['api:q-mine|contractor|counter|38000']);
-      expect(store.lines, <List<num>?>[<num>[25000, 10000]], reason: 'sent as they stand');
-
-      // CONTROL: parts that add up to the new price: no amber line, a plain «إرسال».
-      final _Store fits = _Store(mine: _quote(lines: _parts(25000, 13000), rounds: <Map<String, dynamic>>[_r('customer', 'counter', price: 36000)]));
-      await _pump(tester, _publicApiRow(), _Cubit(fits, _contractor));
-      await _tap(tester, find.text('سعر آخر'));
-      await tester.enterText(_priceField, '38000');
-      await tester.enterText(_messageField, 'بعد المعاينة');
+      expect(_text(tester, 'priceSheetPartsSum'), 'المجموع 35,000 من 38,000 ريال · المتبقي 3,000 ريال');
+      expect(find.byKey(_k('priceSheetPartsDiffer')), findsNothing, reason: 'the amber «سيرى العميل هذا الفرق» line is gone');
+      expect(find.textContaining('سيرى العميل هذا الفرق'), findsNothing);
+      expect(_sendEnabled(tester), isFalse, reason: 'parts 3,000 short of the price: the door refuses them (lines_mismatch, 0545)');
+      await tester.enterText(find.byKey(_k('priceSheetPart-2')), '13,000');
       await tester.pump();
-      expect(find.byKey(_k('priceSheetPartsDiffer')), findsNothing);
+      expect(_sendEnabled(tester), isTrue, reason: 'CONTROL: they add up');
       await _tap(tester, _send);
       expect(find.byKey(_k('priceConfirmParts')), findsNothing);
+      expect(find.descendant(of: _confirmSend, matching: find.text('إرسال كما هو')), findsNothing);
       expect(find.descendant(of: _confirmSend, matching: find.text('إرسال')), findsOneWidget);
+      await _tap(tester, _confirmSend);
+      expect(store.rounds, <String>['api:q-mine|contractor|counter|38000']);
+      expect(store.lines, <List<num>?>[<num>[25000, 13000]], reason: 'the parts as edited');
     });
 
     testWidgets('LEGACY COST LINES are drawn read only and nothing is sent for them; an offer with no lists has the plain sheet',

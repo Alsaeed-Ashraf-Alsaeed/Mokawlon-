@@ -269,10 +269,10 @@ const List<(String typed, String keyByKey, String pasted, String? sentence)> _sh
 
 // ------------------------------------------------------------------------------------------------------------------ the surfaces
 
-/// The two lists a sheet may draw, and what each draws from its own rows and the price (the sum line, the amber line, the «اكتب مبلغًا لكل …» line, the
+/// The two lists a sheet may draw, and what each draws from its own rows and the price (the sum line, the «اكتب مبلغًا لكل …» line, the
 /// button). A box that is named takes out exactly what is drawn from IT: the price takes out both lists', a row only its own list's.
 const Set<String> _stageLines = <String>{'priceSheetStagesSum'};
-const Set<String> _partLines = <String>{'priceSheetPartsSum', 'priceSheetPartsDiffer'};
+const Set<String> _partLines = <String>{'priceSheetPartsSum'};
 
 Set<String> _linesOf(String boxKey) {
   if (boxKey == 'priceSheetPrice') return <String>{..._stageLines, ..._partLines};
@@ -282,7 +282,7 @@ Set<String> _linesOf(String boxKey) {
 String _autoOf(String boxKey) => boxKey.startsWith('priceSheetStage-') ? 'priceSheetAutoStages' : 'priceSheetAutoParts';
 
 /// A sheet open on a surface: how many sends reached the door, the boxes with the text each holds at the start (a readable one: the sheet may send), the
-/// sum and amber lines drawn at that start, and the auto-split buttons drawn.
+/// sum lines drawn at that start, and the auto-split buttons drawn.
 class _Live {
   _Live(
       {required this.sends,
@@ -341,15 +341,15 @@ Future<_Live> _openContractorCounter(WidgetTester tester) async {
     confirms: true,
     hasNote: true,
     store: store,
-    // 38,000 over milestones that add up to it and parts that fall 3,000 short of it (the amber line, a warning asked once).
+    // 38,000 over milestones and parts that both add up to it: since 7 Dec 2026 a total's parts are held to the new price as «سعر بالبنود»'s are.
     baseline: <String, String>{
       'priceSheetPrice': '38000',
       'priceSheetStage-k1': '19000',
       'priceSheetStage-k2': '19000',
       'priceSheetPart-1': '25000',
-      'priceSheetPart-2': '10000',
+      'priceSheetPart-2': '13000',
     },
-    lines: <String>{'priceSheetStagesSum', 'priceSheetPartsSum', 'priceSheetPartsDiffer'},
+    lines: <String>{'priceSheetStagesSum', 'priceSheetPartsSum'},
     autos: <String>{'priceSheetAutoStages', 'priceSheetAutoParts'},
   );
   await _fill(tester, live);
@@ -641,7 +641,7 @@ void main() {
       expect(_text(tester, 'priceConfirmFigure'), '38,000 ريال');
       expect(_text(tester, 'priceConfirmWords'), 'ثمانية وثلاثون ألف ريال');
       expect(_there('priceConfirmBigJump'), isFalse, reason: '38,000 against the offer\'s 40,000 is a small step');
-      expect(_there('priceConfirmPartsTitle'), isTrue, reason: 'the parts fall 3,000 short of the price: asked once, as before');
+      expect(_there('priceConfirmPartsTitle'), isFalse, reason: 'the parts add up to the price, as they must now: nothing to ask');
       expect(live.sends(), 0, reason: 'nothing goes before the confirm');
       await _tap(tester, _k('priceConfirmSend'));
       expect(live.sends(), 1);
@@ -839,7 +839,7 @@ void main() {
         expect(_there('priceConfirm'), isFalse);
         expect(find.text(_s1), findsOneWidget);
         expect(_sentencesInView(), 1);
-        for (final String line in <String>['priceSheetStagesSum', 'priceSheetPartsSum', 'priceSheetPartsDiffer']) {
+        for (final String line in <String>['priceSheetStagesSum', 'priceSheetPartsSum']) {
           final bool drawnFromNamed = cases[c].$2.keys.any((String k) => _linesOf(k).contains(line));
           if (live.lines.contains(line) && drawnFromNamed) expect(_there(line), isFalse, reason: '«$line» is drawn from a named box');
         }
@@ -1154,7 +1154,7 @@ void main() {
       await _frames(tester, 10);
       expect(live.store!.rounds, <String>['api:q-mine|contractor|counter|38000'], reason: 'the price that was confirmed');
       expect(live.store!.stages, <String?>['k1=19000,k2=19000'], reason: 'the milestones that were confirmed');
-      expect(live.store!.lines, <List<num>?>[<num>[25000, 10000]], reason: 'the parts that were confirmed');
+      expect(live.store!.lines, <List<num>?>[<num>[25000, 13000]], reason: 'the parts that were confirmed');
       expect(_send, findsNothing, reason: 'the sheet closed on the landed send');
     });
   });

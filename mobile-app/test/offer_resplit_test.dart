@@ -105,8 +105,10 @@ void main() {
       expect(resplitNeeded(_agreed(changes: _resplitStep)), isFalse);
     });
 
-    test('PARTS count only in «سعر بالبنود»: a total whose parts differ owes nothing, parts that differ in parts mode owe it', () {
-      expect(resplitNeeded(_agreed(stages: <num>[25000, 15000], lines: <num>[25000, 10000])), isFalse, reason: 'total mode: the parts are an explanation');
+    test('PARTS count however the offer was priced (the owner, 7 Dec 2026: «either the price was set as part or overall from the begining»): '
+        'parts that differ owe it in «سعر إجمالي» as in «سعر بالبنود»', () {
+      expect(resplitNeeded(_agreed(stages: <num>[25000, 15000], lines: <num>[25000, 10000])), isTrue, reason: 'total mode: held to the price now');
+      expect(resplitNeeded(_agreed(stages: <num>[25000, 15000], lines: <num>[25000, 15000])), isFalse, reason: 'CONTROL: total mode, they add up');
       expect(resplitNeeded(_agreed(mode: 'parts', stages: <num>[25000, 15000], lines: <num>[25000, 10000])), isTrue);
       expect(resplitNeeded(_agreed(mode: 'parts', stages: <num>[25000, 15000], lines: <num>[25000, 15000])), isFalse);
     });
@@ -241,11 +243,12 @@ void main() {
       expect(keyed('quoteResplit'), findsNothing, reason: 'the page read: a second re-split is not offered');
     });
 
-    testWidgets('ONLY THE LIST THAT DOES NOT ADD UP is drawn and sent: parts in «سعر بالبنود» over milestones that add up',
-        (WidgetTester tester) async {
+    for (final String mode in <String>['parts', 'total']) {
+    testWidgets('ONLY THE LIST THAT DOES NOT ADD UP is drawn and sent: parts in «${mode == 'parts' ? 'سعر بالبنود' : 'سعر إجمالي'}» over '
+        'milestones that add up', (WidgetTester tester) async {
       final OfferTestEdits edits = OfferTestEdits();
       await pumpOfferPage(
-          tester, OfferTestQuotes()..mine = _agreed(mode: 'parts', stages: <num>[25000, 15000], lines: <num>[25000, 10000]), edits);
+          tester, OfferTestQuotes()..mine = _agreed(mode: mode, stages: <num>[25000, 15000], lines: <num>[25000, 10000]), edits);
       await _open(tester);
       expect(keyed('priceSheetStage-k1'), findsNothing, reason: 'the milestones already add up');
       expect(keyed('priceSheetPart-1'), findsOneWidget);
@@ -258,25 +261,15 @@ void main() {
       expect(edits.resplits.single.stageAmounts, isNull);
       expect(edits.resplits.single.lineAmounts, <num>[25000, 15000], reason: 'by place, amounts only');
     });
+    }
 
-    testWidgets('IN «سعر إجمالي» THE PARTS ARE AN EXPLANATION: they are neither drawn nor sent, though they differ from the price too',
-        (WidgetTester tester) async {
+    // Until 7 Dec 2026 a «سعر إجمالي»'s parts were an explanation the re-split neither drew nor sent; the owner then: «they should update the
+    // parts and the milesstones to match the overall new price either the price was set as part or overall from the begining».
+    for (final String mode in <String>['parts', 'total']) {
+    testWidgets('BOTH LISTS when both are off («$mode»): both are drawn, both must add up, both are sent', (WidgetTester tester) async {
       final OfferTestEdits edits = OfferTestEdits();
       await pumpOfferPage(
-          tester, OfferTestQuotes()..mine = _agreed(stages: <num>[25000, 10000], lines: <num>[20000, 10000]), edits);
-      await _open(tester);
-      expect(keyed('priceSheetPart-1'), findsNothing);
-      expect(keyed('priceSheetPartsSum'), findsNothing);
-      await typeIn(tester, keyed('priceSheetStage-k2'), '15000');
-      await _send(tester);
-      expect(edits.resplits.single.stageAmounts, isNotNull);
-      expect(edits.resplits.single.lineAmounts, isNull);
-    });
-
-    testWidgets('BOTH LISTS when both are off: both are drawn, both must add up, both are sent', (WidgetTester tester) async {
-      final OfferTestEdits edits = OfferTestEdits();
-      await pumpOfferPage(
-          tester, OfferTestQuotes()..mine = _agreed(mode: 'parts', stages: <num>[25000, 10000], lines: <num>[20000, 10000]), edits);
+          tester, OfferTestQuotes()..mine = _agreed(mode: mode, stages: <num>[25000, 10000], lines: <num>[20000, 10000]), edits);
       await _open(tester);
       await typeIn(tester, keyed('priceSheetStage-k2'), '15000');
       expect(_pressable(tester), isFalse, reason: 'the parts still do not add up');
@@ -287,6 +280,7 @@ void main() {
       expect(edits.resplits.single.stageAmounts, isNotNull);
       expect(edits.resplits.single.lineAmounts, <num>[25000, 15000]);
     });
+    }
 
     testWidgets('A PART AT ZERO keeps the send off (the door refuses a part at or under zero)', (WidgetTester tester) async {
       await pumpOfferPage(
