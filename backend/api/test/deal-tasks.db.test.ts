@@ -306,16 +306,18 @@ describe('S-H: what a deal still asks of the caller', () => {
       assert.notEqual(gThread, thread, 'CONTROL: the good has a thread of its own (0436)');
       const pd = await propose(app, ad, thread);
       const gd = await proposeGood(g1, gThread);
-      // Each task names its own advert's thread.
+      // Each task names its own advert's thread. A good's says how much it takes (goods PT1c-c): this one, proposed with no
+      // amount, takes the whole good, in no unit of its own.
+      const WHOLE = { goodQuantity: null, goodUnitKey: null, goodUnitRaw: null };
       assert.deepEqual(await body(app, t), { toAnswer: [
-        { dealId: gd.id, kind: 'good', title: GOOD, threadId: gThread, at: gd.proposedAt },
+        { dealId: gd.id, kind: 'good', title: GOOD, threadId: gThread, at: gd.proposedAt, ...WHOLE },
         { dealId: pd.id, kind: 'property', title: TITLE, threadId: thread, at: pd.proposedAt },
       ], toRate: [] });
       assert.deepEqual(await body(app, o), NONE, 'the publisher of a good is asked nothing either');
       // Yes to the good: it is to rate; rated, it is gone, and the door refuses a second rating of that good.
       const yes = await answer(app, t, gd.id, true);
       assert.deepEqual(await body(app, t), { toAnswer: [{ dealId: pd.id, kind: 'property', title: TITLE, threadId: thread, at: pd.proposedAt }],
-        toRate: [{ dealId: gd.id, kind: 'good', title: GOOD, threadId: gThread, at: yes.answeredAt }] });
+        toRate: [{ dealId: gd.id, kind: 'good', title: GOOD, threadId: gThread, at: yes.answeredAt, ...WHOLE }] });
       assert.equal((await rate(app, t, gd.id)).statusCode, 200);
       assert.deepEqual((await body(app, t)).toRate, [], 'rated once: the good asks nothing more');
       assert.deepEqual([(await rate(app, t, gd.id)).json().error.reason], ['already_rated'], 'CONTROL: the door agrees');
@@ -334,6 +336,48 @@ describe('S-H: what a deal still asks of the caller', () => {
       assert.deepEqual([shown.id, shown.kind, shown.state], [pd.id, 'property', 'proposed']);
       const lapsed = (await app.inject({ method: 'GET', url: `/api/v1/chats/${g2Thread}/deal`, headers: t.headers })).json().deal;
       assert.deepEqual([lapsed.id, lapsed.kind, lapsed.state], [gd2.id, 'good', 'voided']);
+    } finally { await app.close(); }
+  });
+
+  test('goods PT1c-c: a good\'s task says how much it takes, in its unit, to answer and then to rate; the seller\'s own words for a unit too', async (c) => {
+    if (needDb(c)) return;
+    const app = serve();
+    try {
+      const good = async (unitKey: string | null, unitRaw: string | null): Promise<string> => {
+        let id = '';
+        await owner!.query('BEGIN');
+        try {
+          await owner!.query("SELECT set_config('app.role', 'etl', true)");
+          id = (await owner!.query(
+            `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, price, price_unit, quantity, unit_key, unit_raw,
+                                   status, reviewed_at, is_active, expires_at)
+             VALUES ($1, $2, 'أسمنت', 'cement', 'sale', 'sale', 22, 'perUnit', 500, $3, $4, 'approved', now(), true, now() + interval '30 days')
+             RETURNING id`,
+            [o.id, `tasks-part-${process.pid}-${++n}`, unitKey, unitRaw])).rows[0].id as string;
+          await owner!.query(`INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1, 1, 'https://x/g.webp')`, [id]);
+          await owner!.query('COMMIT');
+        } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+        return id;
+      };
+      const ask = async (g: string, quantity: number) => {
+        const th = await app.inject({ method: 'POST', url: '/api/v1/chats', headers: t.headers, payload: { listingId: g } });
+        assert.equal(th.statusCode, 200, th.body);
+        await inEtl("DELETE FROM rate_limits WHERE scope IN ('deal_propose', 'deal_propose_pair')");
+        const r = await app.inject({ method: 'POST', url: `/api/v1/goods/${g}/deal`, headers: o.headers, payload: { threadId: th.json().id, quantity } });
+        assert.equal(r.statusCode, 200, r.body);
+        return r.json().deal as { id: string };
+      };
+      const sacks = await ask(await good('كيس', null), 120);
+      const words = await ask(await good(null, 'شوال'), 2.5);
+      const amounts = (list: Array<Record<string, unknown>>) =>
+        list.map((x) => [x.dealId, x.goodQuantity, x.goodUnitKey, x.goodUnitRaw]).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+      const both = [[sacks.id, 120, 'كيس', null], [words.id, 2.5, null, 'شوال']].sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+      assert.deepEqual(amounts((await body(app, t)).toAnswer), both, 'to answer: the amount and the unit each was proposed in');
+      await answer(app, t, sacks.id, true);
+      await answer(app, t, words.id, true);
+      const after = await body(app, t);
+      assert.deepEqual(after.toAnswer, []);
+      assert.deepEqual(amounts(after.toRate), both, 'to rate: the same amount, the same unit');
     } finally { await app.close(); }
   });
 

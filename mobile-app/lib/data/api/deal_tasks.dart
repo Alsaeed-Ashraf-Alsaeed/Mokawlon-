@@ -25,7 +25,16 @@ export 'deals_api.dart' show DealThing, dealThingFrom;
 
 /// One deal waiting on the caller.
 class DealTask {
-  const DealTask({required this.dealId, required this.thing, required this.title, required this.threadId, required this.at});
+  const DealTask({
+    required this.dealId,
+    required this.thing,
+    required this.title,
+    required this.threadId,
+    required this.at,
+    this.quantity,
+    this.unitKey,
+    this.unitRaw,
+  });
 
   final String dealId;
   final DealThing thing;
@@ -37,11 +46,19 @@ class DealTask {
   final String threadId;
   final DateTime at;
 
+  /// A good's task (goods PT1c-c): how much of the good the deal takes, in the unit it was proposed in ([unitKey] from the units
+  /// list, or [unitRaw], the seller's own word); null for the whole good, and for a property's.
+  final double? quantity;
+  final String? unitKey;
+  final String? unitRaw;
+
   /// Null for anything that is not a row to act on: no deal id, no chat, or a kind this build cannot name.
   static DealTask? tryParse(Object? json) {
     if (json is! Map) return null;
     final Object? dealId = json['dealId'], threadId = json['threadId'], title = json['title'], at = json['at'];
+    final Object? quantity = json['goodQuantity'];
     final DealThing? thing = dealThingFrom(json['kind']);
+    final bool good = thing == DealThing.good;
     if (dealId is! String || dealId.isEmpty || threadId is! String || threadId.isEmpty || thing == null) return null;
     return DealTask(
       dealId: dealId,
@@ -49,6 +66,9 @@ class DealTask {
       title: title is String ? title.trim() : '',
       threadId: threadId,
       at: (at is String ? DateTime.tryParse(at) : null) ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+      quantity: good && quantity is num && quantity > 0 ? quantity.toDouble() : null,
+      unitKey: good ? _word(json['goodUnitKey']) : null,
+      unitRaw: good ? _word(json['goodUnitRaw']) : null,
     );
   }
 }
@@ -270,4 +290,11 @@ class DealTasks extends ChangeNotifier {
       return dealFailureText(e, thing: task.thing);
     }
   }
+}
+
+/// A unit's key or the seller's word for it: trimmed text, or null when there is none.
+String? _word(Object? v) {
+  if (v is! String) return null;
+  final String t = v.trim();
+  return t.isEmpty ? null : t;
 }

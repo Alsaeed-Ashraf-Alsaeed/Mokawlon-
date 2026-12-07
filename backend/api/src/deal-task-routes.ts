@@ -1,6 +1,7 @@
 // منصة مقاولون — S-H over HTTP: what a deal still asks of the caller, for the banner the app keeps on top until it is done (owner,
 // 12 Nov 2026: the other party «may lose the action, as this action is important»).
-//   GET /api/v1/me/deal-tasks   → {toAnswer: [task], toRate: [task]}, each task {dealId, kind, title, threadId, at}
+//   GET /api/v1/me/deal-tasks   → {toAnswer: [task], toRate: [task]}, each task {dealId, kind, title, threadId, at}, and a good's
+//                                 how much of it the deal takes (goodQuantity, goodUnitKey, goodUnitRaw: goods PT1c-c)
 // Signed-in only; the caller's own deals as the person named. Both lists always present (empty is []), newest deal first, at most
 // ten each. A task acted on since it was read is refused by its own door as it already is: answering a settled deal is 409 `conflict`
 // reason deal_settled (or voided), rating a rated property is 409 `conflict` reason already_rated — the app drops the banner on either. What is in each
@@ -20,6 +21,8 @@ export const DEAL_TASK_SCHEMA = {
     // `good` arrives with S-G (goods deals); the app draws both from the start.
     kind: { type: 'string', enum: [...DEAL_TASK_KINDS] },
     title: { type: 'string' }, threadId: { type: 'string' }, at: { type: 'string' },
+    // A good's task only (goods PT1c-c): how much the deal takes (null: the whole good), in the unit it was proposed in.
+    goodQuantity: { type: ['number', 'null'] }, goodUnitKey: { type: ['string', 'null'] }, goodUnitRaw: { type: ['string', 'null'] },
   },
 } as const;
 

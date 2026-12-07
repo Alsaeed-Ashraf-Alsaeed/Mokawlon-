@@ -265,6 +265,9 @@ const APP_DEFINERS = [
   // session; the question answers false for it.
   // 0556 (goods PT1c-b): a third argument, the amount (DEFAULT NULL, so the two-argument call is this one).
   { sig: 'listing_deal_propose(uuid,uuid,numeric)', call: 'listing_deal_propose($1, $2)', open: null },
+  // 0557 (goods PT1c-c): what is free of a good, for the deal strip's candidates. Answers the good's own seller alone, NULL to
+  // anyone else, a caller with no session included.
+  { sig: 'listing_free(uuid)', call: 'listing_free($1)', open: null },
   { sig: 'listing_deal_answer(uuid,boolean)', call: 'listing_deal_answer($1, true)', open: null },
   { sig: 'listing_deal_withdraw(uuid)', call: 'listing_deal_withdraw($1)', open: null },
   { sig: 'listing_review_write(uuid,numeric,text)', call: "listing_review_write($1, 4, 'x')", open: null },

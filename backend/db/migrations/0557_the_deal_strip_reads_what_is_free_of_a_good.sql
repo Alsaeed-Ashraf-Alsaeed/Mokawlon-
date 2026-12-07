@@ -1,0 +1,21 @@
+-- Up Migration
+-- منصة مقاولون — 0557 (goods PT1c-c): the deal strip reads what is free of a good: the app may ask listing_free, which answers the seller alone (goods partial plan §1.3, the candidates).
+-- © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+-- المؤلف: السيد بدير
+--
+-- ## Why
+--
+-- Since 0556 a good taken in parts keeps one open proposal per buyer, and its propose door asks listing_free how much of it is
+-- still free. The chat strip (core's threadDeal, its candidates) must offer the good again to another buyer while some of it is
+-- free, and say how much in the seller's dialog (goods PT2). It reads as the app, so the app needs EXECUTE on the same function:
+-- one answer for the door and the strip, never two that drift.
+--
+-- ## What changes
+--
+--   * GRANT EXECUTE ON listing_free(uuid) TO mokawlon_app. The function is a definer that answers only the good's own seller
+--     (`l.owner_id = app_account_id()`) and NULL to everyone else, a caller with no session included: what is asked of a good
+--     tells who is buying it, so a buyer, a stranger and a guest learn nothing. schema-audit's APP_DEFINERS names it.
+--
+-- Nothing else. The worker and the read-only role still may not run it.
+
+GRANT EXECUTE ON FUNCTION listing_free(uuid) TO mokawlon_app;

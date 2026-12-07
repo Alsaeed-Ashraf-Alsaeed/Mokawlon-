@@ -268,7 +268,9 @@ describe('T: the text is 0520\'s with the counted changes; the database runs it,
     ]);
   });
 
-  test('who may execute: the app the door and the whole-or-parts test; listing_free nobody but the doors (its owner)', async () => {
+  // listing_free was the doors' alone here; 0557 (goods PT1c-c) grants it to the app for the deal strip, and its own test holds
+  // what the app is then told. This reads the database as it stands after every migration.
+  test('who may execute: the app the door and the whole-or-parts test; listing_free its owner, and the app since 0557', async () => {
     const { rows } = await db.query(
       `SELECT p.oid::regprocedure::text AS sig, prosecdef, proowner::regrole::text AS owner, proconfig, provolatile, proacl::text[] AS acl
          FROM pg_proc p WHERE p.proname IN ('listing_deal_propose', 'listing_free', 'listing_takes_in_part') ORDER BY 1`);
@@ -276,7 +278,7 @@ describe('T: the text is 0520\'s with the counted changes; the database runs it,
     const common = { owner: 'mokawlon_owner', proconfig: ['search_path=public'] };
     assert.deepEqual(rows, [
       { sig: 'listing_deal_propose(uuid,uuid,numeric)', prosecdef: true, provolatile: 'v', acl: [OWNER, APP], ...common },
-      { sig: 'listing_free(uuid)', prosecdef: true, provolatile: 's', acl: [OWNER], ...common },
+      { sig: 'listing_free(uuid)', prosecdef: true, provolatile: 's', acl: [OWNER, APP], ...common },
       { sig: 'listing_takes_in_part(text,numeric,text,text)', prosecdef: false, provolatile: 'i', acl: [OWNER, APP], ...common },
     ]);
   });
@@ -306,7 +308,7 @@ describe('K: listing_takes_in_part', () => {
 
 // =====================================================================================================================================
 describe('F: listing_free', () => {
-  test('the caller\'s own good: its quantity less what is asked; another\'s, or no session, NULL; the app may not ask', async () => {
+  test('the caller\'s own good: its quantity less what is asked; another\'s, or no session, NULL', async () => {
     const g = await contacted();
     assert.equal(await free(g), '500');
     const a = await propose(g, ids.a, 300);
@@ -315,7 +317,7 @@ describe('F: listing_free', () => {
     assert.equal(await free(g, ids.stranger), null, 'a stranger is told nothing');
     assert.equal(await free(g, ids.a), null, 'nor is a buyer');
     assert.equal(await free(g, null), null, 'nor a caller with no session');
-    await assert.rejects(asApp(ids.seller, 'SELECT listing_free($1)', [g]), (e) => e.code === '42501');
+    // the app asks it too since 0557 (the deal strip), with the same answers: 0557's test.
     // closed proposals ask nothing.
     await withdraw(a.deal_id);
     assert.equal(await free(g), '500');

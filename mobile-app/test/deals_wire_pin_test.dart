@@ -19,6 +19,20 @@ final String _routes = _read('../backend/api/src/deal-routes.ts');
 final String _review = _read('../backend/api/src/property-review-routes.ts');
 final String _core = _read('../backend/core/src/deals.ts');
 final String _client = _read('lib/data/api/deals_api.dart');
+final String _taskRoutes = _read('../backend/api/src/deal-task-routes.ts');
+final String _taskClient = _read('lib/data/api/deal_tasks.dart');
+
+/// The field names a schema block declares as `name: { type: …`, in order.
+List<String> _declared(String block) => <String>[for (final RegExpMatch m in RegExp(r'(\w+): \{ type:').allMatches(block)) m[1]!];
+
+/// The text from [from] up to the first [to] after it.
+String _between(String source, String from, String to) {
+  final int start = source.indexOf(from);
+  expect(start, isNot(-1), reason: 'not found: $from');
+  final int end = source.indexOf(to, start);
+  expect(end, isNot(-1), reason: 'not found after $from: $to');
+  return source.substring(start, end);
+}
 
 Set<String> _serverRoutes(String source) => <String>{
       for (final RegExpMatch m in RegExp(r"app\.(get|post)\('/api/v1(/[^']+)'").allMatches(source)) '${m[1]!.toUpperCase()} ${m[2]}',
@@ -106,7 +120,7 @@ void main() {
     expect(_client, contains("'taker' => DealSide.taker"));
     // and the candidates: their kind, the ad's id of that kind, and its title.
     expect(_routes, contains("required: ['kind', 'title']"));
-    expect(_routes, contains("properties: { kind: { type: 'string', enum: [...DEAL_KINDS] }, propertyId: { type: 'string' }, goodId: { type: 'string' }, title: { type: 'string' } }"));
+    expect(_routes, contains("properties: { kind: { type: 'string', enum: [...DEAL_KINDS] }, propertyId: { type: 'string' }, goodId: { type: 'string' }, title: { type: 'string' },"));
     expect(_client, contains('_kindOf(row)'));
     expect(_client, contains("row['goodId'] : row['propertyId']"));
     expect(_client, contains("row['title']"));
@@ -114,6 +128,28 @@ void main() {
     expect(_routes, contains("required: ['id', 'rate', 'body', 'writtenAt', 'reply', 'repliedAt']"));
     for (final String f in <String>['rate', 'body']) {
       expect(_client, contains("$f = json['$f']"), reason: 'the client never reads the rating\'s `$f`');
+    }
+  });
+
+  test('every field the server declares for a deal, an offered ad and a banner task is one the client reads (a good\'s amount: goods PT1c-c)', () {
+    // The deal: every field above its rating. A good's amount is in it (not required: a property's deal sends none of it).
+    final List<String> deal = _declared(_between(_routes, 'export const DEAL_SCHEMA', 'review: {'));
+    expect(deal, containsAll(<String>['goodQuantity', 'goodUnitKey', 'goodUnitRaw', 'goodLeft', 'goodCloses']));
+    for (final String f in deal) {
+      expect(_client, contains("json['$f']"), reason: 'the client never reads the deal\'s `$f`');
+    }
+    // The ads offered: every field but the kind (read through _kindOf, above) is read from the row.
+    final List<String> offered = _declared(_between(_routes, 'candidates: {', "required: ['kind', 'title']"));
+    expect(offered, <String>['kind', 'propertyId', 'goodId', 'title', 'wholeOnly', 'free', 'unitKey', 'unitRaw', 'decimals', 'priceClears',
+      'priceIsText']);
+    for (final String f in offered.where((String f) => f != 'kind')) {
+      expect(_client, contains("row['$f']"), reason: 'the client never reads the offered ad\'s `$f`');
+    }
+    // The banner's task.
+    final List<String> task = _declared(_between(_taskRoutes, 'export const DEAL_TASK_SCHEMA', '} as const;'));
+    expect(task, <String>['dealId', 'kind', 'title', 'threadId', 'at', 'goodQuantity', 'goodUnitKey', 'goodUnitRaw']);
+    for (final String f in task) {
+      expect(_taskClient, contains("json['$f']"), reason: 'the banner never reads the task\'s `$f`');
     }
   });
 

@@ -79,6 +79,11 @@ class Deal {
     this.answeredAt,
     this.review,
     this.canRate = false,
+    this.quantity,
+    this.unitKey,
+    this.unitRaw,
+    this.left,
+    this.closes = true,
   });
 
   final String id;
@@ -105,6 +110,19 @@ class Deal {
   /// decides, and until its S-B2 lands it still refuses a second deal of the same pair, whatever the property, with the same
   /// `already_rated`. A server that does not send it has no ratings yet, so absent reads as no.
   final bool canRate;
+
+  /// A good's deal (goods PT1c-c): how much of the good it takes, in the unit it was proposed in ([unitKey] from the units list,
+  /// or [unitRaw], the seller's own word); null for a deal that takes the whole good, and for a property's.
+  final double? quantity;
+  final String? unitKey;
+  final String? unitRaw;
+
+  /// A good's CONFIRMED deal: what the good had left after it (0 when it took the rest); null otherwise.
+  final double? left;
+
+  /// Whether the «نعم» closes (or closed) the ad. A property's always does; a good's does unless it takes part of the good.
+  /// A server from before goods PT1c-c does not say, and then every deal closes its ad, so absent reads as yes.
+  final bool closes;
 
   /// The server's DEAL object, or null for anything that is not one: a deal with no id, a kind this build cannot name, no ad
   /// of its kind, or a side that is neither, is not something to draw a question about.
@@ -133,8 +151,26 @@ class Deal {
       answeredAt: answered is String ? DateTime.tryParse(answered) : null,
       review: DealReview.tryParse(json['review']),
       canRate: json['canRate'] == true,
+      quantity: good ? _amount(json['goodQuantity']) : null,
+      unitKey: good ? _word(json['goodUnitKey']) : null,
+      unitRaw: good ? _word(json['goodUnitRaw']) : null,
+      left: good ? _amountOrZero(json['goodLeft']) : null,
+      closes: !good || json['goodCloses'] != false,
     );
   }
+}
+
+/// An amount of a good: a number above zero, or null (anything else is no amount).
+double? _amount(Object? v) => v is num && v > 0 ? v.toDouble() : null;
+
+/// What a good has left: zero or more, or null.
+double? _amountOrZero(Object? v) => v is num && v >= 0 ? v.toDouble() : null;
+
+/// A unit's key or the seller's word for it: trimmed text, or null when there is none.
+String? _word(Object? v) {
+  if (v is! String) return null;
+  final String t = v.trim();
+  return t.isEmpty ? null : t;
 }
 
 /// The rating the person who took the property gave its publisher (S-B).
@@ -163,11 +199,41 @@ class DealReview {
 /// An ad of the caller's that this thread's other party contacted and that can be proposed now: a property ad or a goods
 /// listing.
 class DealCandidate {
-  const DealCandidate({this.thing = DealThing.property, required this.advertId, required this.title});
+  const DealCandidate({
+    this.thing = DealThing.property,
+    required this.advertId,
+    required this.title,
+    this.wholeOnly = true,
+    this.free,
+    this.unitKey,
+    this.unitRaw,
+    this.decimals,
+    this.priceClears = false,
+    this.priceIsText = false,
+  });
 
   final DealThing thing;
   final String advertId;
   final String title;
+
+  /// What the seller's dialog asks about a good (goods PT1c-c; the dialog is goods PT2). [wholeOnly]: the deal closes the whole
+  /// ad, as a property's does; a server from before PT1c-c does not say, and then every deal is whole, so absent reads as yes.
+  final bool wholeOnly;
+
+  /// A good taken in parts: how much of it no open proposal holds; null for one taken whole.
+  final double? free;
+
+  /// The good's unit ([unitKey] from the units list, or [unitRaw], the seller's own word), and the places an amount of it may
+  /// have: 0 for a counted unit, 3 for a measured one, null for a unit the list does not know.
+  final String? unitKey;
+  final String? unitRaw;
+  final int? decimals;
+
+  /// A part take clears the good's price to «السعر عند الطلب» (a total, unstated or unit-less price, or one in words).
+  final bool priceClears;
+
+  /// The good's price is written in words.
+  final bool priceIsText;
 }
 
 /// What the chat strip needs about one thread.
@@ -191,9 +257,22 @@ class ThreadDeal {
         if (row is! Map) continue;
         final DealThing? thing = _kindOf(row);
         if (thing == null) continue;
-        final Object? id = thing == DealThing.good ? row['goodId'] : row['propertyId'], title = row['title'];
+        final bool good = thing == DealThing.good;
+        final Object? id = good ? row['goodId'] : row['propertyId'], title = row['title'];
         if (id is! String || id.isEmpty) continue;
-        candidates.add(DealCandidate(thing: thing, advertId: id, title: title is String ? title.trim() : ''));
+        final Object? decimals = row['decimals'];
+        candidates.add(DealCandidate(
+          thing: thing,
+          advertId: id,
+          title: title is String ? title.trim() : '',
+          wholeOnly: !good || row['wholeOnly'] != false,
+          free: good ? _amountOrZero(row['free']) : null,
+          unitKey: good ? _word(row['unitKey']) : null,
+          unitRaw: good ? _word(row['unitRaw']) : null,
+          decimals: good && decimals is int && decimals >= 0 ? decimals : null,
+          priceClears: good && row['priceClears'] == true,
+          priceIsText: good && row['priceIsText'] == true,
+        ));
         if (candidates.length == maxCandidates) break;
       }
     }

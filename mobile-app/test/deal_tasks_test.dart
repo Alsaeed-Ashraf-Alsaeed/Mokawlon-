@@ -37,6 +37,27 @@ void main() {
       expect(d.total, 2);
     });
 
+    test('goods PT1c-c: a good\'s task says how much its deal takes and in which unit; the whole good, a property, and nonsense say none', () {
+      final DealTasksData d = DealTasksData.fromJson(<String, dynamic>{
+        'toAnswer': <Object>[
+          <String, dynamic>{...rowJson('d-1', kind: 'good'), 'goodQuantity': 120, 'goodUnitKey': 'كيس', 'goodUnitRaw': null},
+          <String, dynamic>{...rowJson('d-2', kind: 'good'), 'goodQuantity': 2.5, 'goodUnitKey': null, 'goodUnitRaw': ' شوال '},
+          <String, dynamic>{...rowJson('d-3', kind: 'good'), 'goodQuantity': null, 'goodUnitKey': null, 'goodUnitRaw': null},
+          rowJson('d-4', kind: 'good'),
+          <String, dynamic>{...rowJson('d-5', kind: 'good'), 'goodQuantity': 0, 'goodUnitKey': ' ', 'goodUnitRaw': 3},
+          <String, dynamic>{...rowJson('d-6'), 'goodQuantity': 7, 'goodUnitKey': 'كيس'},
+        ],
+      });
+      expect(<String>[for (final DealTask t in d.toAnswer) '${t.dealId} ${t.quantity} ${t.unitKey} ${t.unitRaw}'], <String>[
+        'd-1 120.0 كيس null',
+        'd-2 2.5 null شوال',
+        'd-3 null null null',
+        'd-4 null null null',
+        'd-5 null null null',
+        'd-6 null null null',
+      ]);
+    });
+
     test('a list that is missing, null or not a list is an empty one, and an empty answer is empty', () {
       expect(DealTasksData.fromJson(<String, dynamic>{}).isEmpty, isTrue);
       expect(DealTasksData.fromJson(<String, dynamic>{'toAnswer': null, 'toRate': 'x'}).isEmpty, isTrue);

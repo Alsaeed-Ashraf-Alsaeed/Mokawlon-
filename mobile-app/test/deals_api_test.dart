@@ -419,6 +419,69 @@ void main() {
       expect(<String>[for (final DealCandidate c in t.candidates) '${c.thing.name} ${c.advertId}'], <String>['good g-1', 'property a-1', 'property a-2']);
     });
 
+    test('goods PT1c-c: a good\'s deal says how much it takes, in which unit, what it left, and whether its yes closes the good; a '
+        'property\'s says none of it and always closes; a server from before says nothing and every deal closes', () {
+      final Deal part = Deal.tryParse(<String, dynamic>{
+        ...goodRow(), 'goodQuantity': 120, 'goodUnitKey': ' كيس ', 'goodUnitRaw': null, 'goodLeft': 380, 'goodCloses': false,
+      })!;
+      expect(<Object?>[part.quantity, part.unitKey, part.unitRaw, part.left, part.closes], <Object?>[120.0, 'كيس', null, 380.0, false]);
+      final Deal words = Deal.tryParse(<String, dynamic>{
+        ...goodRow(), 'goodQuantity': 2.5, 'goodUnitKey': null, 'goodUnitRaw': 'شوال', 'goodLeft': 0, 'goodCloses': true,
+      })!;
+      expect(<Object?>[words.quantity, words.unitKey, words.unitRaw, words.left, words.closes], <Object?>[2.5, null, 'شوال', 0.0, true]);
+      final Deal whole = Deal.tryParse(<String, dynamic>{
+        ...goodRow(), 'goodQuantity': null, 'goodUnitKey': null, 'goodUnitRaw': null, 'goodLeft': null, 'goodCloses': true,
+      })!;
+      expect(<Object?>[whole.quantity, whole.unitKey, whole.unitRaw, whole.left, whole.closes], <Object?>[null, null, null, null, true]);
+      // nonsense is no amount: a zero, a negative, text; blank words are no unit; a goodCloses that is not a literal false closes.
+      final Deal odd = Deal.tryParse(<String, dynamic>{
+        ...goodRow(), 'goodQuantity': 0, 'goodUnitKey': '  ', 'goodUnitRaw': 7, 'goodLeft': -1, 'goodCloses': 'no',
+      })!;
+      expect(<Object?>[odd.quantity, odd.unitKey, odd.unitRaw, odd.left, odd.closes], <Object?>[null, null, null, null, true]);
+      expect(Deal.tryParse(<String, dynamic>{...goodRow(), 'goodQuantity': '120'})!.quantity, isNull);
+      final Deal before = Deal.tryParse(goodRow())!;
+      expect(<Object?>[before.quantity, before.left, before.closes], <Object?>[null, null, true]);
+      // a property's deal reads none of a good's fields, even if a server sent them.
+      final Deal property = Deal.tryParse(<String, dynamic>{..._row(), 'goodQuantity': 3, 'goodLeft': 1, 'goodCloses': false, 'goodUnitKey': 'كيس'})!;
+      expect(<Object?>[property.quantity, property.unitKey, property.left, property.closes], <Object?>[null, null, null, true]);
+    });
+
+    test('goods PT1c-c: an offered good says whether it is taken whole, what is free of it, its unit and places, and the price rules; a '
+        'property, and a good from a server before, are taken whole', () {
+      final ThreadDeal t = ThreadDeal.fromJson(<String, dynamic>{
+        'deal': null,
+        'candidates': <Object?>[
+          <String, dynamic>{'kind': 'good', 'goodId': 'g-1', 'title': 'أسمنت', 'wholeOnly': false, 'free': 380, 'unitKey': 'كيس', 'unitRaw': null,
+            'decimals': 0, 'priceClears': false, 'priceIsText': false},
+          <String, dynamic>{'kind': 'good', 'goodId': 'g-2', 'title': 'رمل', 'wholeOnly': false, 'free': 0.7, 'unitKey': 'طن', 'unitRaw': null,
+            'decimals': 3, 'priceClears': true, 'priceIsText': true},
+          <String, dynamic>{'kind': 'good', 'goodId': 'g-3', 'title': 'خلاطة', 'wholeOnly': true, 'free': null, 'unitKey': null, 'unitRaw': null,
+            'decimals': null, 'priceClears': false, 'priceIsText': false},
+          <String, dynamic>{'kind': 'good', 'goodId': 'g-4', 'title': 'من خادم قبل الكميات'},
+          <String, dynamic>{'kind': 'property', 'propertyId': 'a-1', 'title': 'فيلا', 'wholeOnly': false, 'free': 3, 'unitKey': 'كيس', 'unitRaw': 'x',
+            'decimals': 0, 'priceClears': true, 'priceIsText': true},
+        ],
+      });
+      String line(DealCandidate c) =>
+          '${c.advertId} ${c.wholeOnly} ${c.free} ${c.unitKey} ${c.unitRaw} ${c.decimals} ${c.priceClears} ${c.priceIsText}';
+      expect(t.candidates.map(line).toList(), <String>[
+        'g-1 false 380.0 كيس null 0 false false',
+        'g-2 false 0.7 طن null 3 true true',
+        'g-3 true null null null null false false',
+        'g-4 true null null null null false false',
+        'a-1 true null null null null false false',
+      ]);
+      // the seller's own word for a unit; places that are not a whole number at or above zero are none.
+      final ThreadDeal w = ThreadDeal.fromJson(<String, dynamic>{
+        'candidates': <Object?>[
+          <String, dynamic>{'kind': 'good', 'goodId': 'g-5', 'title': 'x', 'wholeOnly': false, 'free': 2.5, 'unitKey': null, 'unitRaw': ' شوال ',
+            'decimals': 1.5},
+          <String, dynamic>{'kind': 'good', 'goodId': 'g-6', 'title': 'x', 'wholeOnly': false, 'free': '5', 'unitKey': 'كيس', 'decimals': -1},
+        ],
+      });
+      expect(w.candidates.map(line).toList(), <String>['g-5 false 2.5 null شوال null false false', 'g-6 false null كيس null null false false']);
+    });
+
     test('a good is proposed at POST /goods/:id/deal with the same body, and a property still at /properties/:id/deal', () async {
       final _Wire w = _Wire((http.Request _) => _ok(<String, dynamic>{'deal': goodRow()}));
       final Deal d = await w.api.propose(pick: const DealCandidate(thing: DealThing.good, advertId: 'g 1', title: 'خلاطة'), chatId: _chat);

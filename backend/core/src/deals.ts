@@ -40,6 +40,16 @@ export interface Deal {
   /** A good's deal: the listing, and its title when it was proposed (a sold listing is no longer in the live view). Absent for a property. */
   goodId?: string;
   goodTitle?: string;
+  /** A good's deal (goods PT1c-c): how much of it the deal takes, in the unit it was proposed in (0556 copies the good's unit onto
+   *  the deal); null for a deal that takes the whole good (every deal before 0556, and a good taken whole). Absent for a property. */
+  goodQuantity?: number | null;
+  goodUnitKey?: string | null;
+  goodUnitRaw?: string | null;
+  /** A good's CONFIRMED deal: what the good had left after it (0555's left_after; 0 when it took the rest). Null otherwise. */
+  goodLeft?: number | null;
+  /** A good's deal: whether its «نعم» closes (or closed) the good. Confirmed: it left nothing. Open: it takes the whole good, or
+   *  exactly what the live good has. Any other state: it took no amount. Absent for a property. */
+  goodCloses?: boolean;
   state: DealState;
   /** Which side the CALLER is: the advert's owner who proposed, or the person named. */
   mine: 'owner' | 'taker';
@@ -51,8 +61,20 @@ export interface Deal {
   canRate: boolean;
 }
 
-/** An advert of the caller's that this thread's other party contacted and that can be proposed now. */
-export type DealCandidate = { kind: 'property'; propertyId: string; title: string } | { kind: 'good'; goodId: string; title: string };
+/** An advert of the caller's that this thread's other party contacted and that can be proposed now. A good also says what the
+ *  seller's dialog needs to ask how much was taken (goods PT1c-c; the dialog is PT2):
+ *    wholeOnly    the good closes whole at a deal (listing_takes_in_part false: not for sale, no amount, or no unit), as before 0556;
+ *    free         a good taken in parts: how much of it no open proposal holds (listing_free, the propose door's own number); null
+ *                 for a good taken whole;
+ *    unitKey, unitRaw, decimals   the good's unit, its written word, and the places an amount of it may have (listing_units: 0
+ *                 for a counted unit, 3 for a measured one; null for a unit not in the list);
+ *    priceClears  a part take of it clears its price to «السعر عند الطلب» (0555's rule: a total, unstated or unit-less price, or one
+ *                 in words); false for a good taken whole;
+ *    priceIsText  its price is written in words. */
+export type DealCandidate = { kind: 'property'; propertyId: string; title: string } | {
+  kind: 'good'; goodId: string; title: string; wholeOnly: boolean; free: number | null; unitKey: string | null;
+  unitRaw: string | null; decimals: number | null; priceClears: boolean; priceIsText: boolean;
+};
 
 export interface ThreadDeal {
   /** The open proposal shown in THIS thread if there is one (either kind), else its newest deal; null when it shows none. A deal is
@@ -62,7 +84,9 @@ export interface ThreadDeal {
   /**
    * The caller's adverts (properties and goods) the other party contacted, whose deal THIS thread would show (`dealThreadSql`; an
    * advert's own thread offers that advert alone), live, not wanted, with no open proposal: at most five across both kinds, newest
-   * contact first. One THIS person declined is offered again at once, as the door proposes it again at once (0445, owner 13 Nov 2026:
+   * contact first. A good taken in parts (0556) is offered while some of it is free and THIS pair has no open proposal on it, as its
+   * door proposes it then; one taken whole, as a property, while nobody's proposal is open on it.
+   * One THIS person declined is offered again at once, as the door proposes it again at once (0445, owner 13 Nov 2026:
    * a «لا» may be a mistake; the doors' meters bound asking again). None while the other party has left or is suspended: the doors
    * refuse them by name (`taker_gone`, account_is_live).
    */
@@ -83,6 +107,36 @@ const dealThreadOf = (k: DealKind, a: string): string => dealThreadSql(
   `LEAST(${a}.owner_id, ${a}.taker_id)`, `GREATEST(${a}.owner_id, ${a}.taker_id)`, SIDES[k].contact, `${a}.${SIDES[k].advert}`);
 
 /**
+ * What the strip's candidates read beyond the advert, per kind (goods PT1c-c), over the live advert `l`: the columns (the same names
+ * and types for both kinds, so the two branches UNION), a join, and when the advert can be proposed now.
+ *   property: nothing more; proposed while nobody's proposal is open on it.
+ *   good: whether it is taken in parts (listing_takes_in_part, 0556, the propose door's own rule), what is free of it (listing_free,
+ *         the door's own number: the caller is its seller, the only one it answers), its unit and the places an amount of it may
+ *         have, and the price rules a part take reads (0555). Taken in parts: proposed while some of it is free and THIS pair has no
+ *         open proposal on it (the door refuses the pair's second, and an amount over what is free). Taken whole: as a property.
+ */
+const OFFER_EXTRA: Record<DealKind, { columns: string; join: string; open: string }> = {
+  property: {
+    columns: `NULL::boolean AS part, NULL::numeric AS free, NULL::text AS unit_key, NULL::text AS unit_raw, NULL::smallint AS decimals,
+           NULL::boolean AS price_clears, NULL::boolean AS price_is_text`,
+    join: '',
+    open: `NOT EXISTS (SELECT 1 FROM property_deals o WHERE o.property_id = l.id AND o.state = 'proposed')`,
+  },
+  good: {
+    columns: `p.part, CASE WHEN p.part THEN listing_free(l.id) END AS free, l.unit_key, nullif(l.unit_raw, '') AS unit_raw,
+           (SELECT u.decimals FROM listing_units u WHERE u.key = l.unit_key) AS decimals,
+           coalesce(p.part AND (coalesce(l.price > 0 AND (l.price_unit IS NULL OR l.price_unit IN ('total', 'unstated')), false)
+                                OR l.price_text <> ''), false) AS price_clears,
+           coalesce(l.price_text <> '', false) AS price_is_text`,
+    join: `CROSS JOIN LATERAL (SELECT listing_takes_in_part(l.offer_group, l.quantity, l.unit_key, l.unit_raw) AS part) p`,
+    open: `CASE WHEN p.part
+                THEN listing_free(l.id) > 0
+                     AND NOT EXISTS (SELECT 1 FROM listing_deals o WHERE o.listing_id = l.id AND o.taker_id = $2 AND o.state = 'proposed')
+                ELSE NOT EXISTS (SELECT 1 FROM listing_deals o WHERE o.listing_id = l.id AND o.state = 'proposed') END`,
+  },
+};
+
+/**
  * A deal's state AS ITS READER SEES IT, as SQL over one kind's deal row aliased `a`: a proposal whose advert left the live set BY TIME
  * (its run ended, its licence lapsed) changed no row, so no trigger voided it; it reads 'voided' here, from the live view itself, and
  * the answer door writes the same finding when the person named tries it. ONE definition: the deal reads below (dealColumns: the
@@ -93,14 +147,35 @@ export const dealStateSql = (k: DealKind, a = 'd'): string =>
   `CASE WHEN ${a}.state = 'proposed' AND NOT EXISTS (SELECT 1 FROM ${SIDES[k].live} l WHERE l.id = ${a}.${SIDES[k].advert})
              THEN 'voided' ELSE ${a}.state::text END`;
 
+/**
+ * Whether a good's deal (row aliased `a`) closes the good at its «نعم», as SQL (goods PT1c-c). CONFIRMED: it left nothing (0555's
+ * left_after; a deal confirmed before 0555 has none and closed the good). OPEN: it takes the whole good (no amount), or exactly what
+ * the live good has: the answer door closes at exactly that and refuses more (`stock_gone`, 0555), and the propose door's notice
+ * says «يُغلق الإعلان» at exactly that (0556). A proposal whose good left the live set, and a deal in any other state: it closes
+ * when it took no amount (a whole take).
+ */
+const goodClosesSql = (a: string): string =>
+  `CASE ${a}.state
+     WHEN 'confirmed' THEN coalesce(${a}.left_after = 0, true)
+     WHEN 'proposed' THEN coalesce(${a}.quantity = (SELECT g.quantity FROM listings_live g WHERE g.id = ${a}.listing_id), ${a}.quantity IS NULL)
+     ELSE ${a}.quantity IS NULL END`;
+
 // What both parties read about a deal, from one kind's table aliased `d`. `state` as the reader sees it (dealStateSql). `review` the
 // deal's one live rating (a taken-down one reads as none: row security alone lets a LISTED moderator who owns the deal read it once the
 // code gate is open, 0403); `can_rate` through the button's question (property_review_can_write 0402/0406, listing_review_can_write
-// 0413), which also sees a taken-down rating: it is the door's own rule.
+// 0413), which also sees a taken-down rating: it is the door's own rule. A good's amount (goods PT1c-c): the deal's quantity and
+// unit (0556), what it left (0555), and whether its «نعم» closes the good (goodClosesSql); NULLs for a property, so the two kinds'
+// rows still UNION.
 const dealColumns = (k: DealKind): string => {
   const t = SIDES[k];
+  const amount = k === 'good'
+    ? `d.quantity AS good_quantity, d.unit_key AS good_unit_key, d.unit_raw AS good_unit_raw, d.left_after AS good_left,
+        ${goodClosesSql('d')} AS good_closes`
+    : `NULL::numeric AS good_quantity, NULL::text AS good_unit_key, NULL::text AS good_unit_raw, NULL::numeric AS good_left,
+        NULL::boolean AS good_closes`;
   return `'${k}' AS kind, d.id, d.${t.advert} AS advert_id, d.${t.title} AS advert_title, d.proposed_at, d.answered_at,
         (d.owner_id = app_account_id()) AS is_owner,
+        ${amount},
         ${dealStateSql(k)} AS state,
         (SELECT jsonb_build_object('id', r.id, 'rate', r.rate, 'body', r.body, 'writtenAt', r.written_at,
                                    'reply', r.reply, 'repliedAt', r.replied_at)
@@ -118,13 +193,21 @@ const dealReview = (v: unknown): DealReview | null => {
   };
 };
 
+/** A numeric column as a number (the driver answers numeric as text), or null. */
+const numOrNull = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
+const textOrNull = (v: unknown): string | null => (v === null || v === undefined ? null : String(v));
+
 const deal = (r: Record<string, unknown>): Deal => {
   const kind: DealKind = r.kind === 'good' ? 'good' : 'property';
   return {
     id: String(r.id),
     kind,
     ...(kind === 'good'
-      ? { goodId: String(r.advert_id), goodTitle: String(r.advert_title) }
+      ? {
+        goodId: String(r.advert_id), goodTitle: String(r.advert_title),
+        goodQuantity: numOrNull(r.good_quantity), goodUnitKey: textOrNull(r.good_unit_key), goodUnitRaw: textOrNull(r.good_unit_raw),
+        goodLeft: numOrNull(r.good_left), goodCloses: r.good_closes === true,
+      }
       : { propertyId: String(r.advert_id), propertyTitle: String(r.advert_title) }),
     state: String(r.state) as DealState,
     mine: r.is_owner === true ? 'owner' : 'taker',
@@ -148,6 +231,9 @@ export async function dealById(tx: Queryer, id: string): Promise<Deal | null> {
  * (`property_deals_pair` / `listing_deals_pair`, two probes of at most two rows each) and, for the caller as owner, the contacts of their
  * own adverts by this person (`advert_contacts_pair`, five rows a kind), each kept only when its thread is THIS one (`dealThreadSql`,
  * one probe of `conversations_pair_advert` per row: a pair has few threads). The thread's open proposal comes first whatever its kind.
+ * A good taken in parts adds, per contacted good, listing_free and the pair's own open proposal (both over the open proposals'
+ * partial index, `listing_deals_one_open_per_taker`) and one key read of `listing_units`; a deal's goodCloses, one key read of the
+ * live good (goods PT1c-c).
  */
 export async function threadDeal(tx: Queryer, threadId: string): Promise<ThreadDeal | null> {
   // `other_live` is the propose doors' own question about the person they would name (account_is_live: not deleted, not suspended).
@@ -176,10 +262,10 @@ export async function threadDeal(tx: Queryer, threadId: string): Promise<ThreadD
   // as it offers nothing the door will refuse. The thread's deal is still shown: a deletion voids an open one, the leaver's as the
   // person named (account_delete) and as the publisher (0434 takes the ads down, and the void triggers end their proposals).
   if (t.other_live !== true) return { deal: d ? deal(d) : null, candidates: [] };
-  const offer = (k: DealKind) => `(SELECT '${k}' AS kind, l.id AS advert_id, l.title, c.first_at
-       FROM advert_contacts c JOIN ${SIDES[k].live} l ON l.id = c.advert_id
+  const offer = (k: DealKind) => `(SELECT '${k}' AS kind, l.id AS advert_id, l.title, c.first_at, ${OFFER_EXTRA[k].columns}
+       FROM advert_contacts c JOIN ${SIDES[k].live} l ON l.id = c.advert_id ${OFFER_EXTRA[k].join}
       WHERE c.kind = '${SIDES[k].contact}' AND c.owner_id = $1 AND c.other_id = $2 AND l.offer_group <> 'wanted'
-        AND NOT EXISTS (SELECT 1 FROM ${SIDES[k].deals} o WHERE o.${SIDES[k].advert} = l.id AND o.state = 'proposed')
+        AND ${OFFER_EXTRA[k].open}
         AND ${dealThreadSql('LEAST($1::uuid, $2::uuid)', 'GREATEST($1::uuid, $2::uuid)', SIDES[k].contact, 'l.id')} = $3
       ORDER BY c.first_at DESC, c.advert_id DESC
       LIMIT 5)`;
@@ -189,7 +275,11 @@ export async function threadDeal(tx: Queryer, threadId: string): Promise<ThreadD
   return {
     deal: d ? deal(d) : null,
     candidates: cands.map((r): DealCandidate => (r.kind === 'good'
-      ? { kind: 'good', goodId: String(r.advert_id), title: String(r.title) }
+      ? {
+        kind: 'good', goodId: String(r.advert_id), title: String(r.title), wholeOnly: r.part !== true, free: numOrNull(r.free),
+        unitKey: textOrNull(r.unit_key), unitRaw: textOrNull(r.unit_raw), decimals: numOrNull(r.decimals),
+        priceClears: r.price_clears === true, priceIsText: r.price_is_text === true,
+      }
       : { kind: 'property', propertyId: String(r.advert_id), title: String(r.title) })),
   };
 }

@@ -4,6 +4,7 @@
 //   POST /api/v1/deals/:id/answer      {accept}    the person named says yes (closes the ad) or no
 //   POST /api/v1/deals/:id/withdraw                the owner takes an open proposal back
 //   GET  /api/v1/chats/:id/deal                    what the chat strip draws: this pair's deal, and the ads that can be proposed
+//                                                  (a good's, with what is free of it and its unit: goods PT1c-c)
 // Every route is signed-in only and party-only. "Not yours" and "not there" are ONE answer, 404, on all four: a deal id or a
 // property id cannot be walked to learn whose it is, and a person who never contacted the ad is a stranger the owner cannot name.
 // The refusals about the caller's OWN ad and OWN thread are 403 `blocked` and 409 `conflict` with a `reason` (below).
@@ -42,6 +43,10 @@ export const DEAL_SCHEMA = {
     // Exactly one pair is sent, by kind: a property's advert and title, or a good's (S-G2). Neither is in the required list, so each is
     // written when the deal carries it and left out otherwise.
     propertyId: { type: 'string' }, propertyTitle: { type: 'string' }, goodId: { type: 'string' }, goodTitle: { type: 'string' },
+    // A good's amount (goods PT1c-c), sent with a good's deal only: how much it takes (null: the whole good) in which unit, what it
+    // left once confirmed, and whether its «نعم» closes the good (core's deals.ts, goodClosesSql).
+    goodQuantity: { type: ['number', 'null'] }, goodUnitKey: { type: ['string', 'null'] }, goodUnitRaw: { type: ['string', 'null'] },
+    goodLeft: { type: ['number', 'null'] }, goodCloses: { type: 'boolean' },
     state: { type: 'string', enum: [...DEAL_STATES] }, mine: { type: 'string', enum: ['owner', 'taker'] },
     proposedAt: { type: 'string' }, answeredAt: { type: ['string', 'null'] },
     review: {
@@ -163,7 +168,11 @@ export function registerDealRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
               type: 'array',
               items: {
                 type: 'object', additionalProperties: false,
-                properties: { kind: { type: 'string', enum: [...DEAL_KINDS] }, propertyId: { type: 'string' }, goodId: { type: 'string' }, title: { type: 'string' } },
+                properties: { kind: { type: 'string', enum: [...DEAL_KINDS] }, propertyId: { type: 'string' }, goodId: { type: 'string' }, title: { type: 'string' },
+                  // A good's amount question (goods PT1c-c; core's DealCandidate says each): sent with a good only.
+                  wholeOnly: { type: 'boolean' }, free: { type: ['number', 'null'] }, unitKey: { type: ['string', 'null'] },
+                  unitRaw: { type: ['string', 'null'] }, decimals: { type: ['integer', 'null'] }, priceClears: { type: 'boolean' },
+                  priceIsText: { type: 'boolean' } },
                 required: ['kind', 'title'],
               },
             },

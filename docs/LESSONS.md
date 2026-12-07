@@ -5025,3 +5025,14 @@ DROP + CREATE, read `obj_description(oid, 'pg_proc')` and `proconfig` of the old
 if earlier tests hold it «as 0440 left it»); search the tests for the function's NAME and keep every hit that resolves it to an oid
 (`::regprocedure`, `to_regprocedure`, `has_function_privilege`, `obj_description`); then run the WHOLE db suite before the
 mutation round, not only the suites the search named.
+
+## 2026-12-08 — A query that names a function the role may not execute is refused whole, even where a CASE never calls it (goods PT1c-c)
+
+The deal strip's candidates (core deals.ts) call `listing_free(l.id)` only inside `CASE WHEN p.part THEN …`, on the goods branch
+only. 0557 grants it to the app. The mutant that took the grant back did not fail the goods tests alone: it failed every strip read,
+16 tests, property threads included, with `42501`. Postgres checks EXECUTE when it builds the expression, at executor start, for
+every function the statement names, whether or not a row ever reaches it, and a `CASE` or a branch of a `UNION ALL` that returns no
+rows changes nothing. **How to apply:** a query that names a function needs the grant in place before the code that sends it runs,
+on every path, not only the path that calls it: the migration lands before (or with) the API, and the deploy applies migrations
+before it swaps the API (deploy-staging.sh, steps 4 and 5). When you write the grant's test, revoke it on a copy and count what
+fails: the count tells you how far the dependency reaches.

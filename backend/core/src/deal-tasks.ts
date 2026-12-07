@@ -37,6 +37,11 @@ export interface DealTask {
   threadId: string;
   /** toAnswer: when it was proposed; toRate: when it was confirmed. */
   at: string;
+  /** A good's task (goods PT1c-c): how much the deal takes, in the unit it was proposed in (0556); null for the whole good. Absent
+   *  for a property. */
+  goodQuantity?: number | null;
+  goodUnitKey?: string | null;
+  goodUnitRaw?: string | null;
 }
 
 export interface DealTasks {
@@ -57,13 +62,23 @@ const task = (r: Record<string, unknown>): DealTask => {
     title: typeof r.title === 'string' && r.title !== '' ? r.title : kind === 'good' ? NO_GOOD_TITLE : NO_TITLE,
     threadId: String(r.thread_id),
     at: new Date(r.at as string).toISOString(),
+    ...(kind === 'good'
+      ? {
+        goodQuantity: r.quantity === null || r.quantity === undefined ? null : Number(r.quantity),
+        goodUnitKey: r.unit_key === null || r.unit_key === undefined ? null : String(r.unit_key),
+        goodUnitRaw: r.unit_raw === null || r.unit_raw === undefined ? null : String(r.unit_raw),
+      }
+      : {}),
   };
 };
 
 /** One kind's branch: its deal table, the advert it names, the live view that advert must be in, and its rating question. */
 const KINDS = [
-  { kind: 'property', deals: 'property_deals', advert: 'property_id', title: 'property_title', live: 'properties_live', canRate: 'property_review_can_write(d.id)', thread: 'property' },
-  { kind: 'good', deals: 'listing_deals', advert: 'listing_id', title: 'listing_title', live: 'listings_live', canRate: 'listing_review_can_write(d.id)', thread: 'listing' },
+  { kind: 'property', deals: 'property_deals', advert: 'property_id', title: 'property_title', live: 'properties_live', canRate: 'property_review_can_write(d.id)', thread: 'property',
+    amount: 'NULL::numeric AS quantity, NULL::text AS unit_key, NULL::text AS unit_raw' },
+  // A good's amount (goods PT1c-c): the deal's own quantity and unit (0556), for the banner to say how much it asks about.
+  { kind: 'good', deals: 'listing_deals', advert: 'listing_id', title: 'listing_title', live: 'listings_live', canRate: 'listing_review_can_write(d.id)', thread: 'listing',
+    amount: 'd.quantity, d.unit_key, d.unit_raw' },
 ] as const;
 
 /** The thread deal `d` of one kind is shown in (chat.ts's one rule, which the strip and «عقاراتي» read too). */
@@ -77,7 +92,7 @@ const threadOf = (k: typeof KINDS[number]): string =>
  */
 export async function myDealTasks(tx: Queryer): Promise<DealTasks> {
   const answer = KINDS.map((k) => `(SELECT d.id, '${k.kind}' AS kind, nullif(app_trim(d.${k.title}), '') AS title, t.id AS thread_id,
-           d.proposed_at AS at, d.proposed_at AS sort_at
+           d.proposed_at AS at, d.proposed_at AS sort_at, ${k.amount}
       FROM ${k.deals} d
       JOIN chat_threads_open t ON t.id = ${threadOf(k)}
      WHERE d.taker_id = app_account_id() AND d.state = 'proposed'
@@ -85,16 +100,16 @@ export async function myDealTasks(tx: Queryer): Promise<DealTasks> {
      ORDER BY d.proposed_at DESC, d.id DESC
      LIMIT $1)`);
   const rate = KINDS.map((k) => `(SELECT d.id, '${k.kind}' AS kind, nullif(app_trim(d.${k.title}), '') AS title, t.id AS thread_id,
-           d.answered_at AS at, d.proposed_at AS sort_at
+           d.answered_at AS at, d.proposed_at AS sort_at, ${k.amount}
       FROM ${k.deals} d
       JOIN chat_threads t ON t.id = ${threadOf(k)}
      WHERE d.taker_id = app_account_id() AND d.state = 'confirmed'
        AND ${k.canRate}
      ORDER BY d.proposed_at DESC, d.id DESC
      LIMIT $1)`);
-  const { rows: a } = await tx.query(`SELECT x.id, x.kind, x.title, x.thread_id, x.at FROM (${answer.join(' UNION ALL ')}) x
+  const { rows: a } = await tx.query(`SELECT x.id, x.kind, x.title, x.thread_id, x.at, x.quantity, x.unit_key, x.unit_raw FROM (${answer.join(' UNION ALL ')}) x
     ORDER BY x.sort_at DESC, x.id DESC LIMIT $1`, [DEAL_TASKS_EACH]);
-  const { rows: r } = await tx.query(`SELECT x.id, x.kind, x.title, x.thread_id, x.at FROM (${rate.join(' UNION ALL ')}) x
+  const { rows: r } = await tx.query(`SELECT x.id, x.kind, x.title, x.thread_id, x.at, x.quantity, x.unit_key, x.unit_raw FROM (${rate.join(' UNION ALL ')}) x
     ORDER BY x.sort_at DESC, x.id DESC LIMIT $1`, [DEAL_TASKS_EACH]);
   return { toAnswer: a.map(task), toRate: r.map(task) };
 }
