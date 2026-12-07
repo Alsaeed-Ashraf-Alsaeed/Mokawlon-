@@ -62,8 +62,10 @@ const String kFalNumberLabel = 'رقم رخصة فال';
 /// every viewer reads since 18 Nov 2026 (the owner: «licence number should be
 /// there as REGA said»). A moderator still reads every number, and the expiry.
 /// Since 0484 the FAL and the extra licence's badges are the server's marks
-/// ([Property.falVerified], [Property.extraLicensed]): their numbers are no
-/// viewer's, so the public detail serves them as '' — to a moderator as well.
+/// ([Property.falVerified], [Property.extraLicensed]). The extra licence's number
+/// is no viewer's, so the public detail serves it as '' (to a moderator as well);
+/// the broker's FAL number is every viewer's since 7 Dec 2026 (the owner: «the
+/// broker licence number should be displayed»), a broker's or an agent's advert's.
 /// Since pwR5-PQ the public detail serves no licence number of the specs either: it names the questions in
 /// [Property.specLicences] and the page draws each as its badge. A moderator reads the numbers on the review queue's
 /// ROW (the page opened from it), which carries every one, and the page keeps them through its own re-read
@@ -727,9 +729,10 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
           ],
           // The broker's FAL number, to every viewer (the owner, 7 Dec 2026: «the broker licence number should be displayed»;
           // Brokerage Law م١٠/٧: a broker names their licence in any advert). The public detail sends it for a broker's or an agent's
-          // advert only, never a «مطلوب» one's (core's propertyById); the «فال» badge beside the publisher's name stays the mark that
-          // it was checked.
-          if (!moderating && !wanted && property.falLicenseNumber.trim().isNotEmpty) ...<Widget>[
+          // advert only, never a «مطلوب» one's (core's propertyById), and the page asks the same of the copy it holds: the owner's own
+          // copy carries the row's number whatever the role. The «فال» badge beside the publisher's name stays the mark that it was checked.
+          if (!moderating && !wanted && property.advertiserRole != AdvertiserRole.owner &&
+              property.falLicenseNumber.trim().isNotEmpty) ...<Widget>[
             SizedBox(height: 8.h),
             KeyedSubtree(
               key: const ValueKey<String>('propertyFalNumber'),

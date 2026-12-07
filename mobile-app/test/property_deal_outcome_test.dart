@@ -431,9 +431,10 @@ void main() {
     Property ad({String licence = 'L-77', String expiry = '2030-12-31', PropertyOfferType offer = PropertyOfferType.sale,
             String owner = '', String name = 'سلطان', String picture = '', bool isCard = false, String fal = '', String extra = '',
             bool falVerified = false, bool extraLicensed = false, bool checked = true, PropertyStatus status = PropertyStatus.approved,
-            bool nafath = false, bool publisher = false}) =>
+            bool nafath = false, bool publisher = false, AdvertiserRole role = AdvertiserRole.owner}) =>
         Property(
           id: 'ad-1', title: 'شقة للبيع', ownerPhone: owner, ownerName: name, ownerImageUrl: picture, date: _future, propertyType: 'apartment',
+          advertiserRole: role,
           dealStatus: PropertyDealStatus.available, status: status, offerType: offer, expiresAt: _future,
           adLicenseNumber: licence, adLicenseExpiry: expiry, isCard: isCard, falLicenseNumber: fal, extraLicenseNumber: extra,
           falVerified: falVerified, extraLicensed: extraLicensed, adLicenceChecked: checked, nafathVerified: nafath, publisherVerified: publisher,
@@ -497,8 +498,8 @@ void main() {
         (PropertyOfferType.sale, kLicensed),
       ]) {
         await _pump(tester,
-            PropertyPage(key: UniqueKey(), property: ad(offer: offer, fal: 'F-55', extra: 'X-99', falVerified: true, extraLicensed: true),
-                profiles: _Profiles(null)),
+            PropertyPage(key: UniqueKey(), property: ad(offer: offer, fal: 'F-55', extra: 'X-99', falVerified: true, extraLicensed: true,
+                role: AdvertiserRole.broker), profiles: _Profiles(null)),
             const <Property>[]);
         for (final String badge in <String>[kVerifiedAd, extraBadge]) {
           expect(find.text(badge), findsOneWidget, reason: '$offer: $badge');
@@ -535,21 +536,29 @@ void main() {
       }
     });
 
-    // The FAL row is a broker's advert's: a «مطلوب» advert carries no licence (the server sends none for one either), and an
-    // advert with no FAL number draws no empty row.
-    testWidgets('the FAL number\'s row: none on a «مطلوب» advert, none with no number', (WidgetTester tester) async {
+    // The FAL row is a broker's or an agent's advert's: a «مطلوب» advert carries no licence (the server sends none for one either),
+    // an owner's advert none (its owner's own copy may hold a number an older row kept), and no number draws no empty row.
+    testWidgets('the FAL number\'s row: a broker\'s and an agent\'s; none on a «مطلوب» advert, an owner\'s, or with no number',
+        (WidgetTester tester) async {
       for (final PropertyOfferType offer in <PropertyOfferType>[PropertyOfferType.wantedBuy, PropertyOfferType.wantedRent]) {
-        await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(offer: offer, fal: 'F-55'), profiles: _Profiles(null)),
-            const <Property>[]);
+        await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(offer: offer, fal: 'F-55', role: AdvertiserRole.broker),
+            profiles: _Profiles(null)), const <Property>[]);
         expect(find.byKey(const ValueKey<String>('propertyFalNumber')), findsNothing, reason: '$offer: no FAL row');
         expect(find.textContaining('F-55', findRichText: true), findsNothing, reason: '$offer: no FAL number');
       }
-      await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(falVerified: true), profiles: _Profiles(null)), const <Property>[]);
+      await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(fal: 'F-55'), profiles: _Profiles(null)), const <Property>[]);
+      expect(find.byKey(const ValueKey<String>('propertyFalNumber')), findsNothing, reason: 'an owner\'s advert: no FAL row');
+      expect(find.textContaining('F-55', findRichText: true), findsNothing, reason: 'an owner\'s advert: no FAL number');
+      await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(falVerified: true, role: AdvertiserRole.broker),
+          profiles: _Profiles(null)), const <Property>[]);
       expect(find.byKey(const ValueKey<String>('propertyFalNumber')), findsNothing, reason: 'no number, no row');
       expect(find.textContaining('رخصة فال', findRichText: true), findsNothing, reason: 'no empty FAL label');
-      // CONTROL: the same advert with a number draws the row.
-      await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(fal: 'F-55'), profiles: _Profiles(null)), const <Property>[]);
-      expect(find.byKey(const ValueKey<String>('propertyFalNumber')), findsOneWidget, reason: 'CONTROL: the row');
+      // CONTROL: a broker's and an agent's advert with a number draw the row.
+      for (final AdvertiserRole role in <AdvertiserRole>[AdvertiserRole.broker, AdvertiserRole.agent]) {
+        await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(fal: 'F-55', role: role), profiles: _Profiles(null)),
+            const <Property>[]);
+        expect(find.byKey(const ValueKey<String>('propertyFalNumber')), findsOneWidget, reason: 'CONTROL: $role\'s row');
+      }
     });
 
     // The owner, 19 Nov 2026: «the verification icon should be also beside the for sale or rent below the image; show the icon
@@ -575,7 +584,7 @@ void main() {
       await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(fal: 'F-55'), profiles: _Profiles(null)), const <Property>[]);
       expect(find.byKey(const ValueKey<String>('propertyFalLicensed')), findsNothing, reason: 'a FAL number with no verified mark');
       await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(falVerified: true), profiles: _Profiles(null)), const <Property>[]);
-      expect(find.byKey(const ValueKey<String>('propertyFalLicensed')), findsOneWidget, reason: "the public detail's mark, with its number ''");
+      expect(find.byKey(const ValueKey<String>('propertyFalLicensed')), findsOneWidget, reason: "the public detail's mark, no number in hand");
       await _pump(tester,
           PropertyPage(key: UniqueKey(), property: ad(offer: PropertyOfferType.dailyRent, extraLicensed: true), profiles: _Profiles(null)),
           const <Property>[]);
