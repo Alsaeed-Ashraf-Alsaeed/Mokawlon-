@@ -1192,7 +1192,7 @@ export interface ListingDeals {
   proposalNoticeId: string | null;
   proposedAt: Generated<Timestamp>;
   /**
-   * 0447: when the good this confirmed deal sold was put back on sale (left deal_status sold). NULL while the deal is what keeps it sold, and then its two people are the pair who agreed (advert_closure). The twin of property_deals.reopened_at (0424).
+   * 0447: when the good this confirmed deal was taken from was put back on sale (left deal_status sold). NULL until then, and while it is NULL its two people are agreed: their chat about the good stays open when the good is sold (advert_chats_sync and trg_conversation_born_closed ask whether ANY such deal names a chat's pair, goods PT1e). The twin of property_deals.reopened_at (0424).
    */
   reopenedAt: Timestamp | null;
   state: Generated<PropertyDealState>;

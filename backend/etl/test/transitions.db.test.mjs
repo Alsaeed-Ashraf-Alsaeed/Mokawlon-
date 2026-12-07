@@ -261,8 +261,11 @@ const BODIES = {
   account_rating_add: '867b2e728e259aa6b2e428966e7913a9',
   // 0498: what ASKS_NAFATH rests on: nobody is asked in ETL mode.
   nafath_stops_me: '1082b47c8efb6fdcaef69876f245a513',
-  advert_chats_sync: 'ea0187bcda4a8b6da5b9fa65c1b2bbe6', // 0450: a notice opens the chat it changed; 0454: its label cut at a word, with «…» (the 0447 excuses re-read each time: in ETL mode it still tells nobody)
-  trg_conversation_born_closed: '3b99d1fff6c06693a4721831840d2cde',
+  // 0552 (goods PT1e): both re-pinned after re-reading MARKS_CHATS against them. Only which chat of a good is 'agreed' changed (any
+  // confirmed deal of the good not put back on sale since, not the latest one); in ETL mode the sync still tells nobody, and the
+  // born-closed trigger still marks a chat opened later as it is inserted.
+  advert_chats_sync: 'fd2a3708e339a82cd2eb99f256a07a8b', // 0450: a notice opens the chat it changed; 0454: its label cut at a word, with «…» (the 0447 excuses re-read each time: in ETL mode it still tells nobody)
+  trg_conversation_born_closed: '3f70da10de42ec6385a208ff9534bbae',
   app_is_etl: '5441f5219aa8dff7c3e1a3d44ce67fe0',
   // 0546: it stores the effective city's region beside it (C7's `region=`); the excuse re-read: the photograph's own insert
   // still reads the city already loaded, and the region comes from that city.
