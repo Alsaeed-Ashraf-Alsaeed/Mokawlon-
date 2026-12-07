@@ -156,8 +156,14 @@ class _Mine implements ListingsOwnerReads {
 
     return ListingsPage(listings: <Listing>[for (final Listing row in rows) stored(row)], cursor: null, exhausted: true);
   }
+  // The seller's own good whole, as `/me/listings/:id` answers it: «تعديل» opens the form only from this read (B3a), never from the row.
   @override
-  Future<Listing?> fetchMineDetail(String id, {required String phone}) async => null;
+  Future<Listing?> fetchMineDetail(String id, {required String phone}) async {
+    for (final Listing row in rows) {
+      if (row.id == id) return row;
+    }
+    return null;
+  }
 }
 
 /// «عروضي» over [mine], and the form opened over it with the same cubit, as the app opens it: «إضافة عرض» with a

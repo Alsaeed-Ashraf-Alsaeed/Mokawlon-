@@ -119,12 +119,19 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
   /// such a listing was left as it was). A read that answers nothing keeps what is drawn.
   @override
   Future<void> readAgain() async {
+    final Listing? whole = await _readWhole();
+    if (whole != null && mounted) setState(() => _whole = whole);
+  }
+
+  /// The good, whole. The viewer's own through the owner's door first (`/me/listings/:id`, any state), then the public one; a stranger's card
+  /// through the public door alone. A card of «عروضي» is the viewer's own (goods B3a): a pending or refused good answers 404 at the public door,
+  /// so before B3a the page drew the card as the good (F19). As the property page's `mineFirst`.
+  Future<Listing?> _readWhole() async {
     final ListingsCubit cubit = context.read<ListingsCubit>();
     final String id = widget.listing.id;
-    final Listing? whole = widget.listing.isCard
-        ? await cubit.loadById(id)
-        : (isApiId(id) ? await cubit.mineDetail(id) : null) ?? await cubit.loadById(id);
-    if (whole != null && mounted) setState(() => _whole = whole);
+    final bool mineFirst = isApiId(id) && (!widget.listing.isCard || _isMine);
+    if (!mineFirst) return cubit.loadById(id);
+    return await cubit.mineDetail(id) ?? await cubit.loadById(id);
   }
 
   /// The listing as drawn: the one handed in, until the listing read whole
@@ -165,7 +172,7 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
     // page's gap, found there (rev22, O-2). A card that no longer resolves
     // keeps drawing the card.
     if (widget.listing.isCard) {
-      cubit.loadById(widget.listing.id).then((Listing? whole) {
+      _readWhole().then((Listing? whole) {
         if (whole != null && mounted) setState(() => _whole = whole);
       });
     }

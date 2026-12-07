@@ -1156,9 +1156,12 @@ describe('a price per hour, day, week, month, six months or year is a hire\'s (p
       assert.deepEqual(unitsOf(bare), [null, null, null, null], 'a listing that names no price names no unit');
       // THE WIRE SHAPE, written out: the app's «عروضي في السوق» test (mobile-app/test/goods_prices_test.dart, `_mineItem`) feeds the real reader
       // exactly these keys, so a key added here without it there is red, and the app is never tested against a card the API does not send.
+      // Goods B3a: the board's card keys as well (brand … vatIncluded), held to the board's card key by key in mine-card.db.test.ts.
       assert.deepEqual(Object.keys(of(sold)).sort(), [
-        'categoryKey', 'coverImage', 'dealStatus', 'expiresAt', 'id', 'isActive', 'offerGroup', 'offerType', 'ownerVisible', 'photos', 'postedAt',
-        'price', 'priceText', 'priceUnit', 'reviewNote', 'slug', 'status', 'takenDown', 'title', 'unitKey', 'unitRaw', 'views']);
+        'brand', 'categoryKey', 'cityId', 'condition', 'coverImage', 'dealStatus', 'deliveryAvailable', 'deliveryScope', 'description', 'districtId',
+        'districtRaw', 'expiresAt', 'id', 'isActive', 'minOrder', 'model', 'offerGroup', 'offerType', 'ownerVisible', 'photos', 'postedAt',
+        'price', 'priceNegotiable', 'priceText', 'priceUnit', 'quantity', 'regionId', 'reviewNote', 'slug', 'status', 'takenDown', 'title',
+        'unitKey', 'unitRaw', 'vatIncluded', 'views']);
     } finally {
       await owner!.query('DELETE FROM listings WHERE owner_id = $1', [me.id]);
       await app.close();

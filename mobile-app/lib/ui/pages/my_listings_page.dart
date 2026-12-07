@@ -24,6 +24,9 @@ import 'listing_page.dart';
 import '../widgets/reads_again_when_shown.dart';
 import '../widgets/nafath/nafath_guard.dart';
 
+/// What «تعديل» says when the good could not be read whole, and the form is not opened (goods plan §6, word for word).
+const String kListingEditUnreadable = 'تعذّر فتح الإعلان للتعديل، تحقق من الاتصال وحاول مرة أخرى';
+
 /// «عروضي»: the signed-in seller's listings in every status — including the
 /// refused ones, because this is the only place the refusal reason is shown,
 /// and a refusal the seller cannot find reads as the app having eaten their
@@ -347,7 +350,14 @@ class _MyListingsPageState extends State<MyListingsPage> with ReadsAgainWhenShow
         final Listing? whole = await cubit.mineDetail(listing.id);
         if (!mounted) return;
         setState(() => _busyIds.remove(listing.id));
-        _openComposer(existing: whole ?? listing);
+        // Never from the card (goods B3a, F18): it has no description, no answers and no uploads, and the save REPLACES the good, so a form
+        // opened from it wiped them. A good deleted or hidden meanwhile leaves the list when it is read again.
+        if (whole == null) {
+          showAlertToast(kListingEditUnreadable, context);
+          unawaited(cubit.readMineAgain());
+          return;
+        }
+        _openComposer(existing: whole);
         return;
       case 'toggleActive':
         // Switched back on, it is shown again: Nafath first (0498). Switching off is never asked.

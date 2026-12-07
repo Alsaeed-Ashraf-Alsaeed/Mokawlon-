@@ -24,7 +24,7 @@
 //     side had its own idea, a seller could store a key no page would ever show.
 
 import { historyPage, inOrder, type HistoryTab } from './queue-history.ts';
-import type { Queryer } from './listings.ts';
+import { CARD_COLUMNS, card, type ListingCard, type Queryer } from './listings.ts';
 import { filterListingSpecs, loadFamilies, loadListingCatalogue } from './listing-detail.ts';
 import { slugFor } from './auth.ts';
 import { moderationState } from './moderation-state.ts';
@@ -536,8 +536,12 @@ export async function withdrawListing(tx: Queryer, id: string): Promise<'withdra
   return r.outcome;
 }
 
-/** One of the caller's own listings, in whatever state it is in. */
-export interface MyListing {
+/**
+ * One of the caller's own listings, in whatever state it is in. H9's row: the board's card (`ListingCard`, the ONE definition of what a card carries: goods B3a) and what only the owner reads. Before B3a the
+ * row carried 22 columns and none of the card's quantity, condition, make, lowest order, delivery or city, so the seller's own card in «عروضي»
+ * drew none of them while the board's card of the same good drew all. The keys both carry keep this interface's narrower types.
+ */
+export interface MyListing extends ListingCard {
   id: string;
   slug: string;
   title: string;
@@ -589,12 +593,10 @@ export async function myListings(
   const limit = Math.min(Math.max(opts.limit ?? 50, 1), 50);
   const after = afterNewest(opts.cursor, 'H9');
   const { rows } = await tx.query(
-    `SELECT l.id, l.slug, l.title, l.category_key, l.offer_type, l.offer_group, l.price,
-            l.price_text, l.price_unit::text AS price_unit, l.unit_key, l.unit_raw,
-            l.status::text AS status, l.review_note, l.deal_status::text AS deal_status,
-            l.is_active, l.owner_visible, l.posted_at, l.expires_at,
-            (SELECT i.url FROM listing_images i WHERE i.listing_id = l.id
-              ORDER BY i.ordinal LIMIT 1) AS cover_image,
+    // The board's card columns (CARD_COLUMNS: the cover image among them) and the owner's. Same index (`listings_owner`), no new subquery.
+    `SELECT ${CARD_COLUMNS},
+            l.status::text AS status, l.review_note,
+            l.is_active, l.owner_visible, l.expires_at,
             (SELECT count(*) FROM listing_images i WHERE i.listing_id = l.id) AS photos,
             COALESCE((SELECT v.views FROM content_view_counts v WHERE v.target = 'listing' AND v.content_id = l.id), 0) AS views,
             l.deleted_at IS NOT NULL AS taken_down,
@@ -607,7 +609,9 @@ export async function myListings(
       LIMIT $1`, [limit + 1, after?.id ?? null, after?.key ?? null]);
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
+  // The card first, then the owner's row over it: every key H9 carried before B3a keeps the value it had.
   const items = page.map((r) => ({
+    ...card(r),
     id: String(r.id),
     slug: String(r.slug),
     title: String(r.title),

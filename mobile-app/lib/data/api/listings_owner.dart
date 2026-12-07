@@ -51,7 +51,9 @@ class ListingsOwnerApi implements ListingsOwnerReads {
     final List<Listing> items = raw
         .whereType<Map>()
         .map((Map m) => Map<String, dynamic>.from(m))
-        .map((Map<String, dynamic> m) => Listing.fromJson(listingJsonFromMine(m, names, phone: phone), id: '${m['id']}'))
+        // A CARD (goods B3a): the board's card and the owner's fields, not the good. The page it opens reads the good whole through the
+        // owner's door ([ListingPage]); before B3a the page drew this row as the whole good: no description, no answers, one photograph (F19).
+        .map((Map<String, dynamic> m) => Listing.fromJson(listingJsonFromMine(m, names, phone: phone), id: '${m['id']}', isCard: true))
         .toList();
     final PageCursor? next = ownerNextCursor(json);
     return ListingsPage(listings: items, cursor: next, exhausted: next == null);

@@ -21,7 +21,7 @@ import {
 } from '../../core/src/listing-write.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { oneGallery, photosSchema } from './photo-schema.ts';
-import { DEAL_STATUSES, DELIVERY_SCOPES, LISTING_CONDITIONS, MODERATION_DECISIONS, PRICE_UNITS } from '../../core/src/listings.ts';
+import { DEAL_STATUSES, DELIVERY_SCOPES, LISTING_CARD_SCHEMA, LISTING_CONDITIONS, MODERATION_DECISIONS, PRICE_UNITS } from '../../core/src/listings.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
 
 // The vocabularies are the enums' own words, spelled once in core (53a) and pinned against
@@ -42,9 +42,13 @@ const ERROR_WITH_FIELD = {
   required: ['error'],
 } as const;
 
+// The board's card (LISTING_CARD_SCHEMA, the one definition: goods B3a) and the owner's keys after it, so a key both name keeps the type
+// written here. fast-json-stringify drops a key no schema names: before B3a the seller's card left the server with no quantity, condition, make,
+// lowest order, delivery or city.
 const MY_LISTING = {
   type: 'object',
   properties: {
+    ...LISTING_CARD_SCHEMA.properties,
     id: { type: 'string' }, slug: { type: 'string' }, title: { type: 'string' },
     categoryKey: { type: 'string' }, offerType: { type: 'string' }, offerGroup: { type: 'string' },
     price: { type: ['number', 'null'] }, priceText: { type: 'string' },
