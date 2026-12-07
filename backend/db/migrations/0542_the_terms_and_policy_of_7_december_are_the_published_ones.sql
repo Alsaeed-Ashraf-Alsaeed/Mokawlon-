@@ -6,7 +6,7 @@
 -- policies too for everything»). Both texts moved:
 --   * the privacy policy now describes the new system: the data is kept on servers in Riyadh; a phone
 --     number is never shown to another user; the IP addresses kept with sign-ins, sessions, complaints and
---     Nafath attempts, and how long; Google (push and SMS codes) and Apple (push) among the parties; view
+--     Nafath attempts, and how long; Google (push and SMS codes), Apple (push) and Nafath among the parties; view
 --     counts; Nafath, complaints and property-ad data; the rights the Personal Data Protection Law gives;
 --     and the establishment responsible. Section «خامسًا» is unchanged.
 --   * the terms now forbid publishing a photo of a person without their permission, or anyone else's
@@ -22,5 +22,5 @@
 -- webapp/src/lib/generated/legal.ts, which the website's drift test holds to the app's text (the owner's yes
 -- of 7 Dec 2026 to updating that copy while the site is paused).
 UPDATE app_config
-   SET value = jsonb_set(jsonb_set(value, '{terms}', '"terms-c692f4dc3fc2"'), '{privacy}', '"privacy-def85811460c"')
+   SET value = jsonb_set(jsonb_set(value, '{terms}', '"terms-7c7085a518b4"'), '{privacy}', '"privacy-0935f4c46f28"')
  WHERE key = 'legal';
