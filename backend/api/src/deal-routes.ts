@@ -101,7 +101,8 @@ export function registerDealRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
   });
 
   // The person named answers. 200 {deal} (state confirmed | declined). 404 for a deal that is not theirs; 403 `blocked`; 409
-  // `conflict` reason deal_settled (already settled) or voided (the ad left the live set: the deal is voided now, nothing closed).
+  // `conflict` reason deal_settled (already settled) or voided (the ad left the live set: the deal is voided now, nothing closed),
+  // or stock_gone (a good's deal asked for more than it has left: voided now, the seller told; goods PT1c-a, 0555).
   app.post('/api/v1/deals/:id/answer', {
     schema: {
       params: { type: 'object', required: ['id'], properties: { id: UUID } },
@@ -118,6 +119,7 @@ export function registerDealRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
       case 'unknown': return fail(reply, 404, 'not_found');
       case 'blocked': return fail(reply, 403, 'blocked');
       case 'voided': return fail(reply, 409, 'conflict', { reason: 'voided' });
+      case 'stock_gone': return fail(reply, 409, 'conflict', { reason: 'stock_gone' });
       case 'not_open': return fail(reply, 409, 'conflict', { reason: SETTLED });
     }
   });

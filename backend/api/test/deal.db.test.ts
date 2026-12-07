@@ -958,6 +958,29 @@ describe('S-G2: a good\'s deal and rating, through the routes a property\'s use'
     } finally { await app.close(); }
   });
 
+  test('0555: /answer to part of a good is 200 confirmed with the rest on sale; to more than is left, 409 stock_gone: voided, the seller told', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const { good, thread } = await goodContacted(app);
+      await inEtl("UPDATE listings SET quantity = 500, unit_key = 'كيس' WHERE id = $1", [good]);
+      // The amount goes onto each proposal as goods PT1c-b's door will write it: no door writes one yet.
+      const amount = (deal: string, q: number) => owner!.query("UPDATE listing_deals SET quantity = $2, unit_key = 'كيس' WHERE id = $1", [deal, q]);
+      const part = (await proposeGood(app, o, good, thread)).json().deal.id as string;
+      await amount(part, 120);
+      const yes = await answer(app, t, part, true);
+      assert.equal(yes.statusCode, 200, yes.body);
+      assert.equal(yes.json().deal.state, 'confirmed');
+      assert.deepEqual((await owner!.query('SELECT quantity::float8 AS q, deal_status::text AS d FROM listings WHERE id = $1', [good])).rows[0], { q: 380, d: 'available' });
+      const late = (await proposeGood(app, o, good, thread)).json().deal.id as string;
+      await amount(late, 400);
+      assert.deepEqual(refusal(await answer(app, t, late, true)), { status: 409, code: 'conflict', reason: 'stock_gone' });
+      assert.equal((await owner!.query('SELECT state::text AS s FROM listing_deals WHERE id = $1', [late])).rows[0].s, 'voided');
+      assert.equal((await owner!.query('SELECT quantity::float8 AS q FROM listings WHERE id = $1', [good])).rows[0].q, 380, 'nothing taken');
+      const told = (await notices(o)).at(-1);
+      assert.deepEqual([told?.type, told?.title, told?.target_type, told?.target_id], ['system', 'أُلغي طلب التأكيد', 'chat', thread]);
+    } finally { await app.close(); }
+  });
+
   test('the strip: the open proposal comes first whatever its kind, and the offer mixes both kinds, newest contact first, in a conversation from before 0436; since then a property and a good each offer themselves alone, in their own threads', async (c) => {
     if (needDb(c)) return; const app = serve();
     try {

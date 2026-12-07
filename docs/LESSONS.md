@@ -5000,3 +5000,16 @@ on the migrated copy, not only the migration's own test. A trigger that reads an
 relrowsecurity`) to decide anything is written `SECURITY DEFINER SET search_path = public`. A trigger function needs no EXECUTE grant
 to fire, so the event trigger revoking the definer's app and worker grants changes nothing. Write every `to_jsonb(NEW|OLD)` comparison
 as a chain of `- 'column'`, with the table's stored generated columns on both sides.
+
+## 2026-12-08 — A notice to people other than the caller reads `blocks` itself: `blocked_between` answers false for a pair its caller is not in (goods PT1c-a)
+
+0555's answer door tells third parties about a part take: each saver and contact of the good, and on the sell-out each earlier
+buyer, «never a pair blocked with the seller». It was first written `NOT blocked_between(s.who, d.owner_id)`, and the test's
+blocked saver was told anyway. `blocked_between` is a definer that AUTHORISES ITS CALLER (mokawlon-90: a definer anybody may call
+with two ids would hand out the whole block graph): unless `app_account_id()` is one of the two, or the caller is the worker, it
+answers false. Inside the door the caller is the buyer, so every pair of the seller and someone else read «not blocked». The
+function is right; the call was wrong, and it failed open, silently. **How to apply:** `blocked_between(me, x)` only, with `me` the
+session's own account. A definer deciding about two OTHER people reads the table itself, both directions, as `advert_chats_sync`
+does: `NOT EXISTS (SELECT 1 FROM blocks k WHERE (k.blocker_id = a AND k.blocked_id = b) OR (k.blocker_id = b AND k.blocked_id = a))`.
+And a «never a blocked pair» clause gets a test with a blocked receiver who is NOT the caller: one in the caller's own pair passes
+either way.

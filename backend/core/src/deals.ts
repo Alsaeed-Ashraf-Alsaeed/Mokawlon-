@@ -256,6 +256,11 @@ export type AnswerOutcome =
   | { outcome: 'voided' }
   /** Already settled: confirmed, declined, withdrawn or voided. */
   | { outcome: 'not_open' }
+  /**
+   * A good's deal asked for more than the good has left (goods PT1c-a, 0555): another buyer took part of it while this proposal
+   * was not counted (its buyer blocked or suspended). The proposal is voided now (written), the seller told, the answer refused.
+   */
+  | { outcome: 'stock_gone' }
   | { outcome: 'unknown' | 'blocked' };
 
 /** The person named answers yes or no. Only they: the owner and a stranger get `unknown`, as for a deal that is not there. */
@@ -266,7 +271,7 @@ export async function answerDeal(tx: Queryer, dealId: string, accept: boolean): 
     if (d) return { outcome: o, deal: d };
     throw new Error('an answer the door made is not readable by its taker');
   }
-  return { outcome: o as 'voided' | 'not_open' | 'unknown' | 'blocked' };
+  return { outcome: o as 'voided' | 'not_open' | 'stock_gone' | 'unknown' | 'blocked' };
 }
 
 export type WithdrawOutcome = { outcome: 'withdrawn'; deal: Deal } | { outcome: 'not_open' | 'unknown' };

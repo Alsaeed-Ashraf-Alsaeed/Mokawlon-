@@ -3989,7 +3989,10 @@ describe('a grant cannot be talked into anything', () => {
         'notice_day',
         // 0514: the customer's first name as a contractor's notice says it, written into the notice's body when the notice is written; a later rule on first
         // names must not re-word the notices already written.
-        'notice_first_name']],
+        'notice_first_name',
+        // 0555 (goods PT1c-a): an amount with its count words in its case, «120 كيسًا», written into a part take's notices when the
+        // deal is answered. A notice is a message about a moment, so a new rule on the words must not re-word the notices already written.
+        'listing_count_words']],
       ['decides WHETHER or WHERE a write happens — a guard, a lookup, a limit, a configured ceiling — and its '
        + 'answer is not the value stored',
        ['app_is_etl', 'app_is_moderator', 'app_session_assert', 'app_is_system', 'blocked_between', 'conversation_blocked',

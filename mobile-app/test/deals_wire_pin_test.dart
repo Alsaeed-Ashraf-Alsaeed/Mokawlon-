@@ -140,7 +140,8 @@ void main() {
       for (final RegExpMatch m in RegExp(r"reason: '([a-z_]+)'").allMatches(_routes)) m[1]!,
       RegExp(r"const SETTLED = '([a-z_]+)'").firstMatch(_routes)![1]!,
     };
-    expect(server, <String>{'wanted', 'not_live', 'taker_gone', 'already_proposed', 'declined_recently', 'voided', 'deal_settled', 'not_confirmed', 'already_rated'});
+    // stock_gone: the answer to more of a good than is left (goods PT1c-a, 0555).
+    expect(server, <String>{'wanted', 'not_live', 'taker_gone', 'already_proposed', 'declined_recently', 'voided', 'stock_gone', 'deal_settled', 'not_confirmed', 'already_rated'});
     expect(kDealReasonMessages.keys.toSet(), server);
     // a good's own words replace only reasons the server sends, and only the two that name the thing.
     expect(kDealGoodReasonMessages.keys.toSet(), <String>{'not_confirmed', 'already_rated'});

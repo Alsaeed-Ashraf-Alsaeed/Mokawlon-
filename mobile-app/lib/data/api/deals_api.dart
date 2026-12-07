@@ -288,6 +288,8 @@ const Map<String, String> kDealReasonMessages = <String, String>{
   'declined_recently': 'رفض الطرف الآخر هذا الطلب قبل قليل، حاول مرة أخرى بعد يوم',
   'deal_settled': 'سبق الرد على هذا الطلب',
   'voided': 'هذا الإعلان لم يعد منشورًا، فأُلغي طلب التأكيد',
+  // goods PT1c-a (0555): a «نعم» to more of a good than is left; the proposal is voided and the seller told.
+  'stock_gone': 'لم تعد الكمية المطلوبة متوفرة، فأُلغي طلب التأكيد',
   'not_confirmed': 'لا يمكن التقييم إلا بعد تأكيد أخذ العقار',
   'already_rated': 'سبق تقييم هذا العقار، ولا يمكن تقييمه مرة أخرى',
 };
