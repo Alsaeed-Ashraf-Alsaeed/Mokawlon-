@@ -4985,3 +4985,18 @@ that one. **How to apply:** before a push that replaces a function, grep its nam
 is pinned, re-read the excuse naming it against the new body; if the excuse still holds, write down why beside the new md5 (read
 on a copy with the migration, `SELECT md5(prosrc) FROM pg_proc WHERE proname = …`). Then run `npm run test:db` from `backend/etl` with
 that copy's URL. Count it among the gates with `backend/db`'s `npm test` and the api's `test:db`: the hook runs all three on a database.
+
+## 2026-12-07 — A publish trigger that reads another table to decide must be a definer, and its column list must stay a chain of `- 'name'` (goods PT1b)
+
+PT1b's 0554 gave `trg_listings_publish` one way out of the review reset, a part take proven by a confirmed deal in `listing_deals`.
+Its own 12 tests and 29 mutants were green, and the full db suite failed two schema-audit rules. (1) «no guard decides a refusal
+from a table its caller may not see»: the function was INVOKER, as 0198 left it, and it now read `listing_deals`, a table under row
+security. That rule has no exemptions on purpose (`MAY_BE_INVOKER` is empty, and eight such triggers were made definers), even
+when the read can only fail safe, as this one did: it only ever KEEPS an approval. (2) «a BEFORE trigger never reads a stored
+generated column out of NEW»: the shape check was written `to_jsonb(NEW) - ARRAY['search', …]`. The audit recognises a row
+comparison only in 0198's form, `to_jsonb(NEW) - 'a' - 'b' …`; anything else counts as a use of the whole row, and each generated
+name inside the ARRAY counts as reading that key. **How to apply:** before replacing a trigger function, run `schema-audit.test.mjs`
+on the migrated copy, not only the migration's own test. A trigger that reads any RLS table (`SELECT relname FROM pg_class WHERE
+relrowsecurity`) to decide anything is written `SECURITY DEFINER SET search_path = public`. A trigger function needs no EXECUTE grant
+to fire, so the event trigger revoking the definer's app and worker grants changes nothing. Write every `to_jsonb(NEW|OLD)` comparison
+as a chain of `- 'column'`, with the table's stored generated columns on both sides.
