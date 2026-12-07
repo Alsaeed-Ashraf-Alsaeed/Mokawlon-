@@ -44,6 +44,9 @@ import 'package:real_state/data/models/ratings_summary_model.dart';
 import 'package:real_state/ui/widgets/profile/profile_rating_card.dart';
 import '../widgets/nafath/nafath_guard.dart';
 
+/// The label of the broker's FAL number on an advert's page: every viewer's row and the moderator's (the owner, 7 Dec 2026).
+const String kFalNumberLabel = 'رقم رخصة فال';
+
 /// One listing, in full: gallery, price, the answered specs, the description,
 /// the REGA disclosure strip, the map link, similar listings, and the
 /// contact bar.
@@ -706,7 +709,8 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
           // Every licence as a badge, never its number (owner, 12 Nov 2026: «in the property details page don't display
           // the ad verification number, hide it and write verified ad»; 13 Nov, asked whether one tap away would do: «no
           // licence number but type verified», then «any licence don't show the number just show a badge as nafath
-          // licensed fal licensed and so on»). A moderator, who checks the licences, reads their numbers beside the badges,
+          // licensed fal licensed and so on»), except two numbers every viewer reads below: the ad licence's (18 Nov) and
+          // the broker's FAL (7 Dec). A moderator, who checks the licences, reads their numbers beside the badges,
           // and the ad's expiry: on the review queue's page ([PropertyPage.reviewBar]) and wherever a listed moderator opens
           // the advert.
           if (moderating) ..._licenceNumbers(wanted: wanted, expiryLabel: expiryLabel),
@@ -720,6 +724,17 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
                     ? OfficialBadge(OfficialMark.rega,
                         key: const ValueKey<String>('propertyAdLicenceRega'), size: 18.r, labelled: false)
                     : null),
+          ],
+          // The broker's FAL number, to every viewer (the owner, 7 Dec 2026: «the broker licence number should be displayed»;
+          // Brokerage Law م١٠/٧: a broker names their licence in any advert). The public detail sends it for a broker's or an agent's
+          // advert only, never a «مطلوب» one's (core's propertyById); the «فال» badge beside the publisher's name stays the mark that
+          // it was checked.
+          if (!moderating && !wanted && property.falLicenseNumber.trim().isNotEmpty) ...<Widget>[
+            SizedBox(height: 8.h),
+            KeyedSubtree(
+              key: const ValueKey<String>('propertyFalNumber'),
+              child: _disclosureRow(Icons.badge_outlined, kFalNumberLabel, property.falLicenseNumber.trim()),
+            ),
           ],
           // The advertiser's disclosure of disputes and rights, said whichever way it went (Art. 5; pathwalk F28, item 20: the
           // page drew it only when there was one, so an advert that declared none said nothing). Not from a board's card,
@@ -779,7 +794,7 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
         ],
         if (property.falLicenseNumber.trim().isNotEmpty) ...<Widget>[
           SizedBox(height: 8.h),
-          _disclosureRow(Icons.badge_outlined, 'رخصة فال', property.falLicenseNumber),
+          _disclosureRow(Icons.badge_outlined, kFalNumberLabel, property.falLicenseNumber),
         ],
         if (property.extraLicenseNumber.trim().isNotEmpty) ...<Widget>[
           SizedBox(height: 8.h),

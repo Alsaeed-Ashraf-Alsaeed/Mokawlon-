@@ -3,7 +3,9 @@
 // المؤلف: السيد بدير
 //
 // PWR5-PQ, THE STRIP, OVER THE REAL ROUTES AND SCHEMA. The public property page carries no licence NUMBER for anybody (the owner, 13 and
-// 18 Nov 2026), except the REGA ad licence's own (`adLicenseNumber`, on every ad). The seven licence questions are `text` questions of
+// 18 Nov 2026), except the REGA ad licence's own (`adLicenseNumber`, on every ad) and, since the owner's 7 Dec 2026 «the broker licence
+// number should be displayed», the broker's FAL (`falLicenseNumber`, a broker's or an agent's advert, never a «مطلوب» one: section E).
+// The seven licence questions are `text` questions of
 // the spec catalogue; `filterSpecs` kept their answers and the page published them to whoever called `GET /api/v1/properties/:id`, with
 // no token (the Opus review of the plan, HIGH-1, measured it). Now each answer that holds a number is taken out of `specs` and the
 // question is named in `specLicences`: the 0484 shape, the number blanked and the mark sent.
@@ -22,7 +24,7 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import pg from 'pg';
 import { buildServer } from '../src/server.ts';
-import { adCheck } from './rega-checks.ts';
+import { adCheck, falCheck } from './rega-checks.ts';
 import { makeSigner, makeVerifier } from '../src/tokens.ts';
 import { jwkSet } from '../src/jwks.ts';
 import type { AuthDeps } from '../src/auth-config.ts';
@@ -145,14 +147,14 @@ const SPECS = { finishing: 'لوكس', facing: 'أخرى: PROBE-OTHER', utilitie
 const SHOWN = { finishing: 'لوكس', facing: 'أخرى: PROBE-OTHER', utilities: ['كهرباء', 'ماء'] };
 
 /** One villa created through POST as the seller, with an extra licence number and the answers above; returns its id, still pending. */
-async function createVilla(app: Server, specs: Record<string, unknown> = SPECS): Promise<string> {
+async function createVilla(app: Server, specs: Record<string, unknown> = SPECS, extra: Record<string, unknown> = {}): Promise<string> {
   const pics = [await uploaded(app), await uploaded(app), await uploaded(app)];
   const expiry = (await owner!.query(`SELECT to_char((now() AT TIME ZONE 'Asia/Riyadh')::date + 365, 'YYYY-MM-DD') AS d`)).rows[0].d as string;
   const draft: Record<string, unknown> = {
     title: 'فيلا للمراجعة', description: 'وصف', propertyType: 'villa', offerType: 'sale', advertiserRole: 'owner',
     cityId: city, area: 400, price: 1800000, adLicenseExpiry: expiry, uploadIds: pics, extraLicenseNumber: EXTRA, specs,
   };
-  Object.assign(draft, await adCheck(owner!, me.id, { propertyType: 'villa', cityId: city }));
+  Object.assign(draft, await adCheck(owner!, me.id, { propertyType: 'villa', cityId: city }), extra);
   const made = await app.inject({ method: 'POST', url: '/api/v1/properties', payload: draft, headers: me.headers });
   assert.equal(made.statusCode, 200, `the create was refused: ${made.body}`);
   return made.json().id as string;
@@ -311,5 +313,88 @@ describe('THE SET against the catalogue the page is filtered by', () => {
       `SELECT DISTINCT key FROM spec_fields WHERE catalogue = 'property' AND kind = 'text' AND ${NAMES_A_LICENCE} ORDER BY key`)).rows as { key: string }[];
     assert.deepEqual(rows.map((r) => r.key), SEVEN,
       'a text question of the catalogue names a licence and the strip does not know it (or the strip names one the catalogue no longer asks): add it to LICENCE_SPEC_KEYS, kLicenceSpecBadges and the site\'s LICENCE_SPEC_BADGES together');
+  });
+});
+
+// E. THE BROKER'S FAL NUMBER (the owner, 7 Dec 2026, the legal audit's issue 4: «the broker licence number should be displayed»,
+// Brokerage Law م١٠/٧). Every reader of the public door reads a broker's advert's FAL number, the one the advert was posted under (the
+// account's checked FAL); an agent's too («مفوّض», kept by old adverts). An owner's advert, and a «مطلوب» advert, publish none, whatever
+// number the row happens to hold: both are planted here by hand to show the page's own rule is what keeps them out.
+describe('THE BROKER\'S FAL NUMBER: a broker\'s advert shows it to every reader; an owner\'s or a «مطلوب» advert never does', () => {
+  const FAL = '1100004444';
+  const READERS = () => [['a guest', APP], ['a signed-in stranger', stranger.headers], ['the owner', me.headers],
+    ['an elevated moderator', mod.headers]] as const;
+
+  test('a broker\'s advert, created through POST: every reader reads the account\'s FAL number, the «فال» mark beside it', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    try {
+      await falCheck(owner!, me.id, 365, FAL);
+      // The draft names another number: the advert carries the account's checked one (property-write's licenceOf).
+      const id = await createVilla(app, SPECS, { advertiserRole: 'broker', falLicenseNumber: '1100009999' });
+      assert.equal((await owner!.query('SELECT fal_license_number FROM properties WHERE id = $1', [id])).rows[0].fal_license_number, FAL,
+        'PRECONDITION: the advert was posted under the account\'s FAL');
+      await approveVia(app, id);
+      for (const [who, headers] of READERS()) {
+        const res = await read(app, id, headers);
+        assert.equal(res.statusCode, 200, `${who}: ${res.body}`);
+        const page = res.json();
+        assert.equal(page.falLicenseNumber, '1100004444', `${who}: the broker's FAL number`);
+        assert.equal(page.falVerified, true, `${who}: the «فال» mark`);
+        assert.equal(page.advertiserRole, 'broker');
+        assert.ok(!res.body.includes('1100009999'), `${who}: the number typed into the draft is no FAL`);
+        assert.ok(!res.body.includes(EXTRA), `${who}: the extra licence number stays a badge`);
+        assert.equal(page.extraLicenseNumber, '');
+      }
+    } finally {
+      await owner!.query('UPDATE accounts SET fal_number = NULL, fal_verified_at = NULL, fal_expires_on = NULL WHERE id = $1', [me.id]);
+      await app.close();
+    }
+  });
+
+  test('an agent\'s advert reads its FAL number; an OWNER\'s advert holding one by hand reads none', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    try {
+      // Two owner's adverts through POST, still pending; one is turned into an old «مفوّض» advert by hand, and both are given a number.
+      const agentId = await createVilla(app);
+      const ownerId = await createVilla(app);
+      await owner!.query("UPDATE properties SET advertiser_role = 'agent', fal_license_number = 'FAL-AGENT-31' WHERE id = $1", [agentId]);
+      await owner!.query("UPDATE properties SET fal_license_number = 'FAL-OWNER-32' WHERE id = $1", [ownerId]);
+      assert.equal((await owner!.query('SELECT fal_license_number FROM properties WHERE id = $1', [ownerId])).rows[0].fal_license_number,
+        'FAL-OWNER-32', 'PRECONDITION: the owner\'s row holds the number, so an empty page is the page\'s own rule');
+      await approveVia(app, agentId);
+      await approveVia(app, ownerId);
+      for (const [who, headers] of READERS()) {
+        const agent = await read(app, agentId, headers);
+        assert.equal(agent.statusCode, 200, `${who}: ${agent.body}`);
+        assert.equal(agent.json().falLicenseNumber, 'FAL-AGENT-31', `${who}: the agent's FAL number`);
+        const mine = await read(app, ownerId, headers);
+        assert.equal(mine.statusCode, 200, `${who}: ${mine.body}`);
+        assert.equal(mine.json().falLicenseNumber, '', `${who}: an owner's advert publishes no FAL number`);
+        assert.ok(!mine.body.includes('FAL-OWNER-32'), `${who} READ THE NUMBER an owner's advert holds`);
+      }
+    } finally { await app.close(); }
+  });
+
+  test('a broker\'s «مطلوب» advert holding a number by hand reads none: a «مطلوب» advert carries no licence', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    try {
+      const made = await app.inject({ method: 'POST', url: '/api/v1/properties', headers: me.headers, payload: {
+        title: 'مطلوب فيلا', description: 'وصف', propertyType: 'villa', offerType: 'wantedBuy', advertiserRole: 'broker',
+        cityId: city, uploadIds: [] } });
+      assert.equal(made.statusCode, 200, `the wanted advert was refused: ${made.body}`);
+      const id = made.json().id as string;
+      await owner!.query("UPDATE properties SET fal_license_number = 'FAL-WANTED-33' WHERE id = $1", [id]);
+      await approveVia(app, id);
+      for (const [who, headers] of READERS()) {
+        const res = await read(app, id, headers);
+        assert.equal(res.statusCode, 200, `${who}: ${res.body}`);
+        assert.equal(res.json().offerGroup, 'wanted', 'PRECONDITION: a «مطلوب» advert');
+        assert.equal(res.json().falLicenseNumber, '', `${who}: a «مطلوب» advert publishes no FAL number`);
+        assert.ok(!res.body.includes('FAL-WANTED-33'), `${who} READ THE NUMBER a «مطلوب» advert holds`);
+      }
+    } finally { await app.close(); }
   });
 });

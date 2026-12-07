@@ -486,9 +486,11 @@ void main() {
     });
 
     // The owner, 13 Nov 2026, asked whether one tap away would do: «no licence number but type verified», then «any
-    // licence don't show the number just show a badge as nafath licensed fal licensed and so on».
+    // licence don't show the number just show a badge as nafath licensed fal licensed and so on». Two numbers are every
+    // viewer's since: the ad licence's (18 Nov) and the broker's FAL (7 Dec 2026: «the broker licence number should be displayed»).
     testWidgets('a viewer reads every licence as a badge, the ad licence\'s number beside its badge (REGA; the owner, 18 Nov '
-        '2026), and no other number anywhere, not even on a tap', (WidgetTester tester) async {
+        '2026), the broker\'s FAL number (the owner, 7 Dec 2026), and no other number anywhere, not even on a tap',
+        (WidgetTester tester) async {
       for (final (PropertyOfferType offer, String extraBadge) in <(PropertyOfferType, String)>[
         (PropertyOfferType.dailyRent, 'مرخّص من وزارة السياحة'),
         (PropertyOfferType.offPlanSale, 'مرخّص من وافي'),
@@ -514,7 +516,13 @@ void main() {
         expect(find.bySemanticsLabel(OfficialMark.rega.meaning), findsNWidgets(2), reason: '$offer: both read aloud as REGA\'s');
         expect(find.text('L-77'), findsOneWidget, reason: '$offer: the ad licence\'s number, shown');
         expect(find.textContaining('رقم ترخيص الإعلان', findRichText: true), findsOneWidget);
-        for (final String hidden in <String>['F-55', 'X-99', '2030-12-31', 'رخصة فال', 'ينتهي في']) {
+        // The broker's FAL number, in its own row under its label, written out here by hand.
+        final Finder falRow = find.byKey(const ValueKey<String>('propertyFalNumber'));
+        expect(find.descendant(of: falRow, matching: find.text('F-55')), findsOneWidget, reason: '$offer: the FAL number, shown');
+        expect(find.descendant(of: falRow, matching: find.textContaining('رقم رخصة فال', findRichText: true)), findsOneWidget,
+            reason: '$offer: under «رقم رخصة فال»');
+        expect(find.text('F-55'), findsOneWidget, reason: '$offer: the FAL number, once');
+        for (final String hidden in <String>['X-99', '2030-12-31', 'ينتهي في']) {
           expect(find.textContaining(hidden, findRichText: true), findsNothing, reason: '$offer: $hidden');
         }
         for (final String key in <String>['propertyVerifiedAd', 'propertyExtraLicensed']) {
@@ -523,10 +531,25 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.byType(BottomSheet), findsNothing, reason: '$offer: $key opens nothing');
         }
-        for (final String hidden in <String>['F-55', 'X-99']) {
-          expect(find.textContaining(hidden, findRichText: true), findsNothing, reason: '$offer: $hidden, not even on a tap');
-        }
+        expect(find.textContaining('X-99', findRichText: true), findsNothing, reason: '$offer: X-99, not even on a tap');
       }
+    });
+
+    // The FAL row is a broker's advert's: a «مطلوب» advert carries no licence (the server sends none for one either), and an
+    // advert with no FAL number draws no empty row.
+    testWidgets('the FAL number\'s row: none on a «مطلوب» advert, none with no number', (WidgetTester tester) async {
+      for (final PropertyOfferType offer in <PropertyOfferType>[PropertyOfferType.wantedBuy, PropertyOfferType.wantedRent]) {
+        await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(offer: offer, fal: 'F-55'), profiles: _Profiles(null)),
+            const <Property>[]);
+        expect(find.byKey(const ValueKey<String>('propertyFalNumber')), findsNothing, reason: '$offer: no FAL row');
+        expect(find.textContaining('F-55', findRichText: true), findsNothing, reason: '$offer: no FAL number');
+      }
+      await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(falVerified: true), profiles: _Profiles(null)), const <Property>[]);
+      expect(find.byKey(const ValueKey<String>('propertyFalNumber')), findsNothing, reason: 'no number, no row');
+      expect(find.textContaining('رخصة فال', findRichText: true), findsNothing, reason: 'no empty FAL label');
+      // CONTROL: the same advert with a number draws the row.
+      await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(fal: 'F-55'), profiles: _Profiles(null)), const <Property>[]);
+      expect(find.byKey(const ValueKey<String>('propertyFalNumber')), findsOneWidget, reason: 'CONTROL: the row');
     });
 
     // The owner, 19 Nov 2026: «the verification icon should be also beside the for sale or rent below the image; show the icon
@@ -638,9 +661,9 @@ void main() {
     });
 
     // The owner, 20 Nov 2026: «for the fal badge it does not appear for other user so if the user who published the add hey can
-    // see the badge but the other users whoe applies for the property they don't see the badge». The public detail serves the FAL
-    // and extra numbers as '' to everyone since 0484, a moderator too, and the page drew a listed moderator the numbers in the
-    // badges' place: so neither.
+    // see the badge but the other users whoe applies for the property they don't see the badge». The public detail served the FAL
+    // and extra numbers as '' to everyone from 0484, a moderator too (the FAL's is served again since 7 Dec 2026, for a broker's
+    // advert), and the page drew a listed moderator the numbers in the badges' place: so neither, when a number is ''.
     testWidgets('a listed moderator who opens the public detail (FAL and extra numbers \'\', their marks set) reads «فال» and the '
         'extra licence\'s badge, and still the ad licence\'s number and expiry', (WidgetTester tester) async {
       addTearDown(ModeratorSession.instance.forget);
