@@ -376,7 +376,7 @@ describe('مدة معالجتها — the duration, and the clock behind it', ()
                                     ['1 hour', 'ساعة واحدة'], ['2 hours', 'ساعتان'],
                                     ['1 day', 'يوم واحد'], ['2 days', 'يومان'],
                                     ['3 days 2 hours', '3 أيام وساعتان'],
-                                    ['20 days', '20 يوماً']]) {
+                                    ['20 days', '20 يومًا']]) {
       assert.equal(await one('SELECT arabic_duration($1) AS v', [interval]), want,
         `${interval} reads wrong`);
     }

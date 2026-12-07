@@ -7483,11 +7483,11 @@ INSERT INTO reject_reasons (catalogue, ordinal, text_ar) VALUES
   ('listing', 1, 'الصور غير واضحة أو لا تخص المعروض'),
   ('listing', 2, 'الوصف ناقص أو لا يطابق الصنف'),
   ('listing', 3, 'السعر غير منطقي أو غير مذكور'),
-  ('listing', 4, 'الصنف مكرر ومنشور مسبقاً'),
+  ('listing', 4, 'الصنف مكرر ومنشور مسبقًا'),
   ('listing', 5, 'الصنف خارج نطاق مواد ومعدات البناء'),
   ('listing', 6, 'بيانات التواصل غير صحيحة'),
   ('listing', 7, 'الكمية أو الوحدة غير واضحة'),
-  ('listing', 8, 'مخالفة للأنظمة أو يتطلب ترخيصاً غير مرفق')
+  ('listing', 8, 'مخالفة للأنظمة أو يتطلب ترخيصًا غير مرفق')
 ON CONFLICT (catalogue, ordinal) DO UPDATE SET text_ar = EXCLUDED.text_ar;
 
 COMMIT;

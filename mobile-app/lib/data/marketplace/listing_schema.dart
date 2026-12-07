@@ -3124,13 +3124,16 @@ num? _asNum(Object? v) =>
 ///
 /// Typed reasons are reasons nobody types; the property queue learned that and
 /// this mirrors it. Append-only — a stored `reviewNote` quotes one of these.
+/// Reasons 4 and 8 were re-spelled once, with the owner's tanween «ًا» (T2,
+/// 7 Dec 2026); a note stored before keeps the spelling it was written with,
+/// and nothing matches a note back to this list.
 const List<String> kListingRejectReasons = <String>[
   'الصور غير واضحة أو لا تخص المعروض',
   'الوصف ناقص أو لا يطابق الصنف',
   'السعر غير منطقي أو غير مذكور',
-  'الصنف مكرر ومنشور مسبقاً',
+  'الصنف مكرر ومنشور مسبقًا',
   'الصنف خارج نطاق مواد ومعدات البناء',
   'بيانات التواصل غير صحيحة',
   'الكمية أو الوحدة غير واضحة',
-  'مخالفة للأنظمة أو يتطلب ترخيصاً غير مرفق',
+  'مخالفة للأنظمة أو يتطلب ترخيصًا غير مرفق',
 ];

@@ -15,9 +15,9 @@
 //     edit», shared with the website word for word); `lib/ui/pages/complaints_policy_page.dart` (the page that draws it, with its legal-basis paragraph);
 //   * the stored options: the project catalogue's «مسكون حالياً» («حالة العقار»), «نهاراً فقط» and «ليلاً فقط» («أوقات العمل المسموحة»), «فوراً» («موعد البدء») and
 //     «مشطب جزئياً» («وضع التشطيب الحالي»), and the goods catalogue's «دكت معزول مسبقاً» («النوع» of a duct). An answer is stored verbatim, the options are
-//     append-only and the server's reference seed is generated from them, so the form says each as it is stored;
-//   * two reasons a moderator refuses goods for, «الصنف مكرر ومنشور مسبقاً» and «مخالفة للأنظمة أو يتطلب ترخيصاً غير مرفق»: the reference seed copies them
-//     (`reject_reasons`, generated from this Dart), so they change with the seed, in the server's batch (T2), not in an app-only one.
+//     append-only and the server's reference seed is generated from them, so the form says each as it is stored.
+//   The two goods refusal reasons T1 left for the server's batch («…ومنشور مسبقًا», «…يتطلب ترخيصًا غير مرفق») changed with the reference seed in T2 and are
+//   no longer kept: a refusal is sent as a free note and nothing matches it back, so only the seed's copy had to move with them.
 //   A kept phrase is passed only where it stands whole between quotes ('…', "…" or «…»): the same word in a sentence of the app's own is refused.
 import 'dart:io';
 
@@ -109,8 +109,6 @@ void main() {
       'فوراً': 'a project answer («موعد البدء»)',
       'مشطب جزئياً': 'a project answer («وضع التشطيب الحالي»)',
       'دكت معزول مسبقاً': 'a goods answer (a duct\'s «النوع»)',
-      'الصنف مكرر ومنشور مسبقاً': 'a goods refusal the reference seed copies (T2)',
-      'مخالفة للأنظمة أو يتطلب ترخيصاً غير مرفق': 'a goods refusal the reference seed copies (T2)',
     };
 
     final List<File> files = <File>[

@@ -212,9 +212,9 @@ describe('evidence is a checked upload (Q6)', () => {
       // Settled in place with the SIGNED type — not the store's echo — before the file was listed (59d).
       assert.deepEqual(settled.filter(([k]) => k === `evidence/${caseNumber}/1.pdf`), [[`evidence/${caseNumber}/1.pdf`, 'application/pdf', true]], 'settled with the signed type, while the file was pending');
       assert.deepEqual(done.json().complaint.evidence.map((e: { name: string }) => e.name), ['الفاتورة']);
-      assert.equal(done.json().complaint.timeline.at(-1).note, 'أرفق مقدم الشكوى مستنداً.');
+      assert.equal(done.json().complaint.timeline.at(-1).note, 'أرفق مقدم الشكوى مستندًا.');
       assert.equal((await post(app, '/evidence/complete', { caseNumber, phone: A, ordinal: 1 })).statusCode, 200, 'a second completion is not idempotent');
-      assert.equal((await post(app, '/track', { caseNumber, phone: A })).json().complaint.timeline.filter((s: { note: string }) => s.note === 'أرفق مقدم الشكوى مستنداً.').length, 1);
+      assert.equal((await post(app, '/track', { caseNumber, phone: A })).json().complaint.timeline.filter((s: { note: string }) => s.note === 'أرفق مقدم الشكوى مستندًا.').length, 1);
       // Four more signatures fill the case; the sixth is refused; a swept one frees its number.
       for (let i = 2; i <= 5; i++) assert.equal((await post(app, '/evidence', { caseNumber, phone: A, contentType: 'image/jpeg', bytes: 100 })).json().ordinal, i);
       assert.deepEqual(refusal(await post(app, '/evidence', { caseNumber, phone: A, contentType: 'image/jpeg', bytes: 100 })), { status: 400, code: 'too_many_files' });
