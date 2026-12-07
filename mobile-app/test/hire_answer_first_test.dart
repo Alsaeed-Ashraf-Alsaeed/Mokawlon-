@@ -24,6 +24,7 @@ import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/widgets/list_footer.dart' show ListEndFooter;
 import 'package:real_state/ui/widgets/quotes/hire_sheet.dart' show kHireSheetClearLine, kHireSheetWaitsLine, kHireUncheckedLine;
+import 'package:real_state/ui/widgets/quotes/offer_card_parts.dart' show OfferFooterCell;
 import 'package:real_state/ui/widgets/quotes/quote_terms.dart' as terms;
 
 import 'schedule_support.dart';
@@ -528,7 +529,8 @@ void main() {
       final SchedStore store = SchedStore(first);
       store.pages = <List<Map<String, dynamic>>>[<Map<String, dynamic>>[first, second]];
       await schedPump(tester, schedOwnProject(), SchedCubit(store, schedCustomer), size: const Size(400, 2400));
-      bool live(String id) => tester.widget<ElevatedButton>(_hire(id)).onPressed != null;
+      // «قبول» is a cell of the card's bottom row (the owner, 7 Dec 2026): live = it has its tap.
+      bool live(String id) => tester.widget<OfferFooterCell>(_hire(id)).onTap != null;
       expect(<bool>[live('q1'), live('q2')], <bool>[true, true], reason: 'CONTROL: nothing is running: both are live');
       await schedTap(tester, _hire('q1'));
       expect(<bool>[live('q1'), live('q2')], <bool>[true, false], reason: 'q1 is being hired: it keeps its handler, q2 looks disabled');

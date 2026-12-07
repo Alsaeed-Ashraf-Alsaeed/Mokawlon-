@@ -253,15 +253,19 @@ void main() {
     expect(<int>[sort.evaluate().length, find.text('عرض واحد').evaluate().length], <int>[0, 1], reason: 'one offer');
   });
 
-  testWidgets('«قبول» SITS BESIDE THE PRICE, in the offer\'s tinted strip, on each offer that can still be accepted; a '
-      'withdrawn one has none, and once one is hired none has', (WidgetTester tester) async {
+  testWidgets('«قبول» IS IN THE ROW OF BUTTONS that ends each offer that can still be accepted (the owner, 7 Dec 2026: «the accept button on '
+      'the user side in the offer card should be below in the last row with the other buttons»), no longer beside the price; a withdrawn one '
+      'has none, and once one is hired none has', (WidgetTester tester) async {
     await _pump(tester, mine: true, offers: true, rows: <ServiceApplication>[
       _offer('a', 36000), _offer('b', 32500, hoursAgo: 2), _offer('w', 30000, hoursAgo: 3, status: 'withdrawn'),
     ]);
     for (final String id in <String>['a', 'b']) {
       final Finder strip = _in(id, find.byKey(const ValueKey<String>('offerPriceStrip')));
-      expect(find.descendant(of: strip, matching: find.text('قبول')), findsOneWidget, reason: id);
-      expect(find.descendant(of: strip, matching: find.textContaining('ريال')), findsOneWidget, reason: '$id: its price');
+      expect(find.descendant(of: strip, matching: find.text('قبول')), findsNothing, reason: '$id: not beside the price');
+      expect(find.descendant(of: strip, matching: find.textContaining('ريال')), findsOneWidget, reason: '$id: the strip keeps its price');
+      expect(_footer(tester, id), contains('قبول'), reason: '$id: in the bottom row');
+      expect(find.descendant(of: find.byKey(ValueKey<String>('offerFooter-api:$id')), matching: find.byKey(ValueKey<String>('offerAccept-api:$id'))),
+          findsOneWidget, reason: '$id: the accept itself, by its key, is a cell of that row');
     }
     expect(_in('w', find.text('قبول')), findsNothing);
     expect(_in('w', find.text('سحب المقاول عرضه')), findsOneWidget, reason: 'CONTROL: the withdrawn card says so');
@@ -279,8 +283,9 @@ void main() {
     await _pump(tester, mine: true, offers: true, rows: <ServiceApplication>[
       _offer('a', 36000), _offer('w', 30000, hoursAgo: 3, status: 'withdrawn'),
     ]);
-    expect(_footer(tester, 'a'), <String>['الملف', 'مراسلة', 'سعر مقابل', 'معاينة', 'رفض']);
+    expect(_footer(tester, 'a'), <String>['الملف', 'مراسلة', 'سعر مقابل', 'معاينة', 'قبول', 'رفض'], reason: '«قبول» beside «رفض», the decision pair');
     expect(tester.widget<Text>(_in('a', find.text('رفض'))).style?.color, const Color(0xFFB3261E), reason: 'in red');
+    expect(tester.widget<Text>(_in('a', find.text('قبول'))).style?.color, Colors.white, reason: 'white on the filled green: the decision');
     expect(tester.widget<Text>(_in('a', find.text('الملف'))).style?.color, isNot(const Color(0xFFB3261E)));
     expect(_footer(tester, 'w'), <String>['الملف', 'مراسلة']);
     await _pump(tester, mine: true, offers: true, status: 'inProgress', rows: <ServiceApplication>[_offer('h', 36000, status: 'approved')]);
@@ -299,7 +304,7 @@ void main() {
         ],
       }),
     ]);
-    expect(_footer(tester, 'a'), <String>['الملف', 'مراسلة', 'معاينة', 'رفض']);
+    expect(_footer(tester, 'a'), <String>['الملف', 'مراسلة', 'معاينة', 'قبول', 'رفض']);
     expect(_in('a', find.text('قبول السعر 39,000 ريال')), findsOneWidget);
     expect(_in('a', find.text('رفض السعر')), findsOneWidget);
     expect(_in('a', find.text('سعر آخر')), findsOneWidget);
@@ -320,7 +325,7 @@ void main() {
     ]);
     expect(_in('a', find.byType(SiteVisitCard)), findsOneWidget);
     expect(_in('a', find.text('يناسبني')), findsOneWidget, reason: 'the contractor proposed: the customer answers on the card');
-    expect(_footer(tester, 'a'), <String>['الملف', 'مراسلة', 'سعر مقابل', 'رفض']);
+    expect(_footer(tester, 'a'), <String>['الملف', 'مراسلة', 'سعر مقابل', 'قبول', 'رفض']);
   });
 
   testWidgets('«رفض» asks first, and turns the offer down through the seam', (WidgetTester tester) async {
@@ -354,8 +359,8 @@ void main() {
       expect(tester.takeException(), isNull, reason: 'the first offer at $scale');
       expect(_in('a', find.text('الأفضل تقييماً')), findsOneWidget, reason: 'CONTROL: the marks are drawn at $scale');
       // price talks (owner 18 Nov): the contractor's price is answered on the card, so the footer's «ردّ على السعر» is gone
-      // (four icons) and the card carries the three answers, which must fit too.
-      expect(_footer(tester, 'a').length, 4, reason: 'CONTROL: all four icons at $scale');
+      // and the card carries the three answers, which must fit too; «قبول» is the fifth icon (the owner, 7 Dec 2026).
+      expect(_footer(tester, 'a').length, 5, reason: 'CONTROL: all five icons at $scale');
       expect(_in('a', find.text('قبول السعر 1,300,000 ريال')), findsOneWidget, reason: 'CONTROL: the answers are drawn at $scale');
     }
   });

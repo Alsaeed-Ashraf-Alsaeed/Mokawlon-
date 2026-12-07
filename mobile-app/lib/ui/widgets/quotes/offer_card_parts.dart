@@ -155,7 +155,8 @@ class OffersTopBand extends StatelessWidget {
 }
 
 /// One of the icons that end an offer (design C): the icon over its word, the whole cell the button. [onTap] null
-/// draws it faded and inert (its write in flight); [busy] draws a spinner in the icon's place.
+/// draws it faded and inert (its write in flight); [busy] draws a spinner in the icon's place. [filled]: the brand green under a
+/// white icon and word, for the one decision the row holds («قبول»).
 class OfferFooterCell extends StatelessWidget {
   const OfferFooterCell({
     super.key,
@@ -164,6 +165,7 @@ class OfferFooterCell extends StatelessWidget {
     required this.onTap,
     this.danger = false,
     this.busy = false,
+    this.filled = false,
   });
 
   final IconData icon;
@@ -171,17 +173,21 @@ class OfferFooterCell extends StatelessWidget {
   final VoidCallback? onTap;
   final bool danger;
   final bool busy;
+  final bool filled;
 
   @override
   Widget build(BuildContext context) {
-    final Color colour = danger ? kOfferRefuseColour : AppTheme.accent;
-    final Color shown = onTap == null && !busy ? colour.withValues(alpha: 0.4) : colour;
+    final bool faded = onTap == null && !busy;
+    final Color colour = filled ? Colors.white : (danger ? kOfferRefuseColour : AppTheme.accent);
+    final Color shown = faded && !filled ? colour.withValues(alpha: 0.4) : colour;
     // One node to a screen reader: the word, as a button, and its tap.
     return MergeSemantics(
       child: Semantics(
       button: true,
       enabled: onTap != null,
-      child: InkWell(
+      child: Material(
+        color: filled ? AppTheme.accent.withValues(alpha: faded ? 0.6 : 1) : Colors.transparent,
+        child: InkWell(
         onTap: onTap,
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: 56.h),
@@ -209,13 +215,14 @@ class OfferFooterCell extends StatelessWidget {
                   child: Text(
                     label,
                     maxLines: 1,
-                    style: TextStyle(fontSize: 11.r, fontWeight: FontWeight.bold, color: shown),
+                    style: TextStyle(fontSize: 11.r, fontWeight: filled ? FontWeight.w800 : FontWeight.bold, color: shown),
                   ),
                 ),
               ],
             ),
           ),
         ),
+      ),
       ),
       ),
     );

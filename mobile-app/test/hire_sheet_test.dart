@@ -337,7 +337,10 @@ void main() {
       expectGenericOnce(store, reads: reads, one: one, why: 'the price the confirm named is not the price now');
       expect(find.textContaining('36,000'), findsWidgets, reason: 'the card shows the price as it is now');
       expect(find.textContaining('40,000'), findsNothing);
-      // She presses «قبول» again over the refreshed page: the confirm names 36,000 and the hire lands.
+      // She presses «قبول» again over the refreshed page: the confirm names 36,000 and the hire lands. «قبول» is in the card's bottom row (the
+      // owner, 7 Dec 2026), which the sentence's bar covers while it shows: she presses once it has gone.
+      await tester.pump(const Duration(seconds: 5));
+      await schedFrames(tester);
       await schedTap(tester, _hire());
       expect(find.text('قبول المقاول'), findsOneWidget, reason: 'nothing of hers waits any more: straight to the confirm');
       expect(find.textContaining('36,000'), findsWidgets, reason: 'which names the price as it is');

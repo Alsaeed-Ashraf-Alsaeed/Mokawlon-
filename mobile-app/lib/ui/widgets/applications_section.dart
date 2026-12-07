@@ -3051,6 +3051,19 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           busy: visitBusy,
           onTap: visitBusy ? null : () => _pickVisit(application),
         ),
+      // «قبول», the one decision the card is for, in the row with the card's other buttons (the owner, 7 Dec 2026, first-hand: «the accept
+      // button on the user side in the offer card should be below in the last row with the other buttons»; design C had it beside the
+      // price). Filled, so it still reads as the decision. A button that commits someone to a number they have withdrawn is worse than one
+      // that is not there. The offer being hired keeps its handler, which drops a second tap ([_hire]); the other offers' are off while it runs.
+      if (canAccept)
+        OfferFooterCell(
+          key: ValueKey<String>('offerAccept-$key'),
+          icon: Icons.check,
+          label: 'قبول',
+          filled: true,
+          busy: _hiringKey == key,
+          onTap: _hiring && _hiringKey != key ? null : () => _hire(application),
+        ),
       // «رفض» while there is something to decide: nobody hired, this offer still undecided — a lapsed one too, which can no longer
       // be accepted but can be answered (main2's parity sweep, rule 7) — and over a closed project too (S13: refusing creates nothing).
       if (_canReject(application))
@@ -3166,30 +3179,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 QuoteLine(
                   application: application,
                   summary: summary,
-                  // «قبول» beside the price, the one decision the card is for. A button that commits someone to a
-                  // number they have withdrawn is worse than one that is not there.
-                  priceEnd: canAccept
-                      ? ElevatedButton.icon(
-                          key: ValueKey<String>('offerAccept-$key'),
-                          // The offer being hired keeps its handler, which drops a second tap ([_hire]); the other offers' «قبول» are disabled while it runs.
-                          onPressed: _hiring && _hiringKey != key ? null : () => _hire(application),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: MyStyles.c2,
-                            foregroundColor: Colors.white,
-                            disabledBackgroundColor: MyStyles.c2.withValues(alpha: .6),
-                            disabledForegroundColor: Colors.white,
-                            elevation: 0,
-                            minimumSize: Size(0, 44.h),
-                            padding: EdgeInsets.symmetric(horizontal: 18.w),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22.r)),
-                          ),
-                          icon: _hiringKey == key
-                              ? SizedBox(width: 17.r, height: 17.r, child: const CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                              : Icon(Icons.check, size: 17.r, color: Colors.white),
-                          label: Text('قبول',
-                              style: TextStyle(fontSize: 14.r, fontWeight: FontWeight.w800, color: Colors.white)),
-                        )
-                      : const SizedBox.shrink(),
+                  // The tinted strip of design C, with nothing at its end: «قبول» is in the row of buttons that ends the card (the owner,
+                  // 7 Dec 2026).
+                  priceEnd: const SizedBox.shrink(),
                 ),
                 // Owner-only: a contractor seeing this on a rival's offer would be
                 // reading the customer's negotiating position.
