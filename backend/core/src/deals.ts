@@ -221,9 +221,10 @@ async function blockedTakerDeal(tx: Queryer, threadId: string): Promise<ThreadDe
 }
 
 /** Why a proposal is refused; each is an outcome of the door and wrote nothing. `declined_recently` is kept for a database before
- *  0445, whose doors refused the same person for a day after a «لا»; since 0445 no door answers it. */
+ *  0445, whose doors refused the same person for a day after a «لا»; since 0445 no door answers it. The last three are a good's
+ *  amount (0556, goods PT1c-b): more than is free of it, an amount for a good taken whole, an amount the unit cannot have. */
 export type ProposeRefusal = 'unknown' | 'wanted' | 'not_live' | 'taker_gone' | 'blocked' | 'already_proposed' | 'declined_recently'
-  | 'rate_limited';
+  | 'rate_limited' | 'stock_short' | 'whole_only' | 'bad_quantity';
 export type ProposeOutcome = { outcome: 'proposed'; deal: Deal } | { outcome: ProposeRefusal };
 
 /**
@@ -232,16 +233,17 @@ export type ProposeOutcome = { outcome: 'proposed'; deal: Deal } | { outcome: Pr
  * are the door's and are taken last, after every refusal that writes nothing.
  */
 export async function proposeDeal(tx: Queryer, propertyId: string, threadId: string): Promise<ProposeOutcome> {
-  return proposed(tx, 'SELECT outcome, deal_id FROM property_deal_propose($1, $2)', propertyId, threadId);
+  return proposed(tx, 'SELECT outcome, deal_id FROM property_deal_propose($1, $2)', [propertyId, threadId]);
 }
 
-/** The publisher of a goods listing proposes (S-G, 0413): the same refusals, the same meters (shared with a property's). */
-export async function proposeGoodDeal(tx: Queryer, listingId: string, threadId: string): Promise<ProposeOutcome> {
-  return proposed(tx, 'SELECT outcome, deal_id FROM listing_deal_propose($1, $2)', listingId, threadId);
+/** The publisher of a goods listing proposes (S-G, 0413): the same refusals, the same meters (shared with a property's). `quantity`
+ *  is how much of the good the buyer took, in its unit (0556, goods PT1c-b); none is a whole take, as before it existed. */
+export async function proposeGoodDeal(tx: Queryer, listingId: string, threadId: string, quantity?: number | null): Promise<ProposeOutcome> {
+  return proposed(tx, 'SELECT outcome, deal_id FROM listing_deal_propose($1, $2, $3)', [listingId, threadId, quantity ?? null]);
 }
 
-async function proposed(tx: Queryer, door: string, advertId: string, threadId: string): Promise<ProposeOutcome> {
-  const { rows: [r] } = await tx.query(door, [advertId, threadId]);
+async function proposed(tx: Queryer, door: string, args: unknown[]): Promise<ProposeOutcome> {
+  const { rows: [r] } = await tx.query(door, args);
   if (r.outcome === 'proposed') {
     const d = await dealById(tx, String(r.deal_id));
     if (d) return { outcome: 'proposed', deal: d };

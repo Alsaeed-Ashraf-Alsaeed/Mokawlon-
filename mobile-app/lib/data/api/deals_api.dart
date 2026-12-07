@@ -277,15 +277,20 @@ class DealApi implements DealStore {
   }
 }
 
-/// The sentences of the deal's refusals, by the conflict's REASON (propose: the first five; answer: `deal_settled`,
-/// `voided`; withdraw: `deal_settled`; review: `not_confirmed`, `already_rated`). A person's own ad and own thread are all
-/// these name, so each says what to do.
+/// The sentences of the deal's refusals, by the conflict's REASON (propose: the first five, and a good's amount:
+/// `stock_short`, `whole_only`, `bad_quantity`; answer: `deal_settled`, `voided`, `stock_gone`; withdraw: `deal_settled`;
+/// review: `not_confirmed`, `already_rated`). A person's own ad and own thread are all these name, so each says what to do.
 const Map<String, String> kDealReasonMessages = <String, String>{
   'wanted': 'لا يُغلق إعلان «مطلوب» بهذه الطريقة، أغلقه من إعلاناتي',
   'not_live': 'هذا الإعلان لم يعد منشورًا، فلا يمكن تأكيد الاتفاق عليه',
   'taker_gone': 'تعذّر إتمام الاتفاق، فحساب الطرف الآخر لم يعد متاحًا',
   'already_proposed': 'أرسلت طلب تأكيد لهذا الإعلان من قبل، وهو بانتظار الرد',
   'declined_recently': 'رفض الطرف الآخر هذا الطلب قبل قليل، حاول مرة أخرى بعد يوم',
+  // goods PT1c-b (0556): the amount of a good a proposal takes. More than is free of it now (another buyer was asked meanwhile);
+  // an amount for a good that is taken whole; an amount its unit cannot have.
+  'stock_short': 'الكمية المتوفرة الآن أقل مما كتبت، افتح «تم الاتفاق» من جديد لترى المتوفر الآن',
+  'whole_only': 'هذا الإعلان يُغلق كله عند الاتفاق',
+  'bad_quantity': 'اكتب كمية أكبر من صفر: عددًا صحيحًا لما يُباع بالعدد، وبثلاث خانات عشرية على الأكثر لما يُباع بالوزن أو القياس',
   'deal_settled': 'سبق الرد على هذا الطلب',
   'voided': 'هذا الإعلان لم يعد منشورًا، فأُلغي طلب التأكيد',
   // goods PT1c-a (0555): a «نعم» to more of a good than is left; the proposal is voided and the seller told.

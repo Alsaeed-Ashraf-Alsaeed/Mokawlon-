@@ -103,7 +103,8 @@ describe('M both doors are 0440\'s with one counted change, and the file says no
                 has_function_privilege('mokawlon_app', p.oid, 'EXECUTE') AS app, has_function_privilege('mokawlon_worker', p.oid, 'EXECUTE') AS worker,
                 has_function_privilege('mokawlon_ro', p.oid, 'EXECUTE') AS ro, has_function_privilege('public', p.oid, 'EXECUTE') AS public,
                 obj_description(p.oid, 'pg_proc') AS comment
-           FROM pg_proc p WHERE p.oid = $1::regprocedure`, [`${name}(uuid,uuid)`]);
+           FROM pg_proc p WHERE p.oid = $1::regprocedure`, [name === 'listing_deal_propose' ? 'listing_deal_propose(uuid,uuid,numeric)' : `${name}(uuid,uuid)`]);
+      // 0556 (goods PT1c-b) gave the goods door a third argument, the amount: the installed signature is read by name.
       const { comment, ...grant } = r;
       assert.deepEqual(grant, { definer: true, owner: 'mokawlon_owner', config: ['search_path=public'], app: true, worker: false, ro: false, public: false }, name);
       assert.ok(comment.endsWith(' 0440: the person named\'s account row is taken FOR SHARE before they are read as live, so a deletion or a suspension of that account that is still open is waited for, and a proposal never names an account that left in the same moment.'),

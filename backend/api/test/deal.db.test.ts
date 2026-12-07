@@ -963,7 +963,7 @@ describe('S-G2: a good\'s deal and rating, through the routes a property\'s use'
     try {
       const { good, thread } = await goodContacted(app);
       await inEtl("UPDATE listings SET quantity = 500, unit_key = 'كيس' WHERE id = $1", [good]);
-      // The amount goes onto each proposal as goods PT1c-b's door will write it: no door writes one yet.
+      // The amount goes onto each proposal as goods PT1c-b's door writes it (written before that door; its own test below sends one).
       const amount = (deal: string, q: number) => owner!.query("UPDATE listing_deals SET quantity = $2, unit_key = 'كيس' WHERE id = $1", [deal, q]);
       const part = (await proposeGood(app, o, good, thread)).json().deal.id as string;
       await amount(part, 120);
@@ -978,6 +978,34 @@ describe('S-G2: a good\'s deal and rating, through the routes a property\'s use'
       assert.equal((await owner!.query('SELECT quantity::float8 AS q FROM listings WHERE id = $1', [good])).rows[0].q, 380, 'nothing taken');
       const told = (await notices(o)).at(-1);
       assert.deepEqual([told?.type, told?.title, told?.target_type, told?.target_id], ['system', 'أُلغي طلب التأكيد', 'chat', thread]);
+    } finally { await app.close(); }
+  });
+
+  test('0556: /goods/:id/deal with an amount: 0.7 and 1.4 tonnes taken as sent; stock_short, bad_quantity, whole_only are 409s that spend no meter; 0, below 0 and past the column are 400s', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const { good, thread } = await goodContacted(app);
+      await inEtl("UPDATE listings SET quantity = 5, unit_key = 'طن' WHERE id = $1", [good]);
+      const send = (payload: object) => app.inject({ method: 'POST', url: `/api/v1/goods/${good}/deal`, headers: o.headers, payload: { threadId: thread, ...payload } });
+      const stored = async (deal: string) => (await owner!.query('SELECT trim_scale(quantity)::text AS q, unit_key FROM listing_deals WHERE id = $1', [deal])).rows[0];
+      const spent = async () => Number((await owner!.query(
+        "SELECT coalesce(sum(window_count + day_count), 0) AS n FROM rate_limits WHERE scope IN ('deal_propose', 'deal_propose_pair')")).rows[0].n);
+      for (const q of [0.7, 1.4]) {
+        const r = await send({ quantity: q });
+        assert.equal(r.statusCode, 200, r.body);
+        assert.deepEqual(await stored(r.json().deal.id), { q: String(q), unit_key: 'طن' });
+        assert.equal((await withdraw(app, o, r.json().deal.id)).statusCode, 200);
+      }
+      const before = await spent();
+      assert.ok(before > 0, 'CONTROL: the two proposals spent the meters');
+      assert.deepEqual(refusal(await send({ quantity: 6 })), { status: 409, code: 'conflict', reason: 'stock_short' });
+      assert.deepEqual(refusal(await send({ quantity: 1.2345 })), { status: 409, code: 'conflict', reason: 'bad_quantity' });
+      await inEtl("UPDATE listings SET offer_type = 'monthlyRent', offer_group = 'rent' WHERE id = $1", [good]);
+      assert.deepEqual(refusal(await send({ quantity: 1 })), { status: 409, code: 'conflict', reason: 'whole_only' });
+      assert.equal(await spent(), before, 'a refusal spent a meter');
+      for (const q of [0, -1, 1e12]) assert.equal((await send({ quantity: q })).statusCode, 400, String(q));
+      assert.equal(await spent(), before);
+      assert.equal((await owner!.query("SELECT count(*)::int AS n FROM listing_deals WHERE listing_id = $1 AND state = 'proposed'", [good])).rows[0].n, 0);
     } finally { await app.close(); }
   });
 

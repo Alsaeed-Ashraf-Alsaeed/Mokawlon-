@@ -1,5 +1,6 @@
 // منصة مقاولون — the property deal over HTTP (S-A, migrations 0395/0396; owner, 10 Nov 2026):
 //   POST /api/v1/properties/:id/deal   {threadId}  the owner proposes «تم الاتفاق مع فلان» to the other party of a thread
+//   POST /api/v1/goods/:id/deal        {threadId, quantity?}  the same for a good, with how much of it was taken (goods PT1c-b)
 //   POST /api/v1/deals/:id/answer      {accept}    the person named says yes (closes the ad) or no
 //   POST /api/v1/deals/:id/withdraw                the owner takes an open proposal back
 //   GET  /api/v1/chats/:id/deal                    what the chat strip draws: this pair's deal, and the ads that can be proposed
@@ -87,17 +88,24 @@ export function registerDealRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
   });
 
   // A goods listing's publisher proposes (S-G2, 0413): the same body, answers and meters as a property's, through listing_deal_propose.
+  // 0556 (goods PT1c-b): `quantity`, how much of the good the buyer took, in its unit. Left out, the take is the whole good, as before
+  // (an app before goods PT2 sends none). The door answers three more 409 reasons: stock_short (more than is free of the good now),
+  // whole_only (an amount for a good taken whole, other than its own quantity) and bad_quantity (three decimals at most, and a whole
+  // number on a counted unit). The schema bounds it to the column's (numeric(14,3)); the door decides the rest.
   app.post('/api/v1/goods/:id/deal', {
     schema: {
       params: { type: 'object', required: ['id'], properties: { id: UUID } },
-      body: { type: 'object', additionalProperties: false, required: ['threadId'], properties: { threadId: UUID } },
+      body: {
+        type: 'object', additionalProperties: false, required: ['threadId'],
+        properties: { threadId: UUID, quantity: { type: 'number', exclusiveMinimum: 0, maximum: 99999999999 } },
+      },
       response: { 200: ONE_DEAL, ...REFUSALS },
     },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
     const { id } = req.params as { id: string };
-    const { threadId } = req.body as { threadId: string };
-    return sendProposal(reply, await withActor(r.tx, r.actor, (tx) => proposeGoodDeal(tx, id, threadId)));
+    const { threadId, quantity } = req.body as { threadId: string; quantity?: number };
+    return sendProposal(reply, await withActor(r.tx, r.actor, (tx) => proposeGoodDeal(tx, id, threadId, quantity)));
   });
 
   // The person named answers. 200 {deal} (state confirmed | declined). 404 for a deal that is not theirs; 403 `blocked`; 409
@@ -182,6 +190,7 @@ function sendProposal(reply: FastifyReply, out: ProposeOutcome) {
     case 'blocked': return fail(reply, 403, 'blocked');
     case 'rate_limited': reply.header('retry-after', '3600'); return fail(reply, 429, 'rate_limited');
     case 'wanted': case 'not_live': case 'taker_gone': case 'already_proposed': case 'declined_recently':
+    case 'stock_short': case 'whole_only': case 'bad_quantity':
       return fail(reply, 409, 'conflict', { reason: out.outcome });
   }
 }

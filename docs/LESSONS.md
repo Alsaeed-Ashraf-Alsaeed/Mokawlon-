@@ -5013,3 +5013,15 @@ session's own account. A definer deciding about two OTHER people reads the table
 does: `NOT EXISTS (SELECT 1 FROM blocks k WHERE (k.blocker_id = a AND k.blocked_id = b) OR (k.blocker_id = b AND k.blocked_id = a))`.
 And a «never a blocked pair» clause gets a test with a blocked receiver who is NOT the caller: one in the caller's own pair passes
 either way.
+
+## 2026-12-08 — A signature change by DROP + CREATE takes the function's COMMENT with it, and its pins are found by NAME, not by the old signature's text (goods PT1c-b)
+
+0556 gave `listing_deal_propose` a third argument the way 0487 did: DROP the two-argument function, CREATE the three-argument one,
+REVOKE and GRANT again. Two things went with the DROP that nobody wrote down. First, the function's COMMENT (0413's duty and 0440's
+lock): a new function starts with none, and three earlier tests (0440's, 0445's, 0450's) read it as installed. Second, the pins: a
+search for the text `listing_deal_propose(uuid` found four, and the gates found three more that BUILD the signature,
+`` `${name}(uuid,uuid)` `` over a list of door names, which no search for the old signature can match. **How to apply:** before a
+DROP + CREATE, read `obj_description(oid, 'pg_proc')` and `proconfig` of the old function and restate the comment (word for word,
+if earlier tests hold it «as 0440 left it»); search the tests for the function's NAME and keep every hit that resolves it to an oid
+(`::regprocedure`, `to_regprocedure`, `has_function_privilege`, `obj_description`); then run the WHOLE db suite before the
+mutation round, not only the suites the search named.

@@ -263,7 +263,8 @@ const APP_DEFINERS = [
     open: 'answers only about the caller\'s own deal as the person named; a caller with no session is nobody, and gets false' },
   // S-G1 (0413): the goods deal and the goods rating, the property's twins. Each derives the caller and refuses one with no
   // session; the question answers false for it.
-  { sig: 'listing_deal_propose(uuid,uuid)', call: 'listing_deal_propose($1, $2)', open: null },
+  // 0556 (goods PT1c-b): a third argument, the amount (DEFAULT NULL, so the two-argument call is this one).
+  { sig: 'listing_deal_propose(uuid,uuid,numeric)', call: 'listing_deal_propose($1, $2)', open: null },
   { sig: 'listing_deal_answer(uuid,boolean)', call: 'listing_deal_answer($1, true)', open: null },
   { sig: 'listing_deal_withdraw(uuid)', call: 'listing_deal_withdraw($1)', open: null },
   { sig: 'listing_review_write(uuid,numeric,text)', call: "listing_review_write($1, 4, 'x')", open: null },
@@ -3293,6 +3294,7 @@ describe('nothing is declared and then forgotten', () => {
       'trg_conversation_born_closed', 'trg_listings_reopen_deals',       // and a chat born about a closed one; the goods twin of 0424 (0447)
       'trg_listings_sold_round_resets',                   // 0553: a good put back on sale starts its sold amount again
       'listing_count_words',                              // 0553: the app's listingCount in SQL, for the part-take notices (goods PT1c)
+      'listing_takes_in_part', 'listing_free',            // 0556: whether a good is taken in parts, and how much of the caller's own is free
       'deal_conversation',                                // the chat a deal is shown in, where its notices open (0450)
       'deal_chat_wake', 'trg_property_deals_move', 'trg_listing_deals_move',      // 0520: a deal that moves tells its chat and reads its question
       'trg_property_reviews_wake', 'trg_listing_reviews_wake',                    // 0520: a rating moves the strip too, so its chat is told
@@ -4005,6 +4007,9 @@ describe('a grant cannot be talked into anything', () => {
         // 0448: decides WHETHER a message is written (the chat is read-only: its advert closed, and they are not the pair who
         // agreed); its answer is the refusal, never stored. The mark it reads is 0447's, kept by advert_chats_sync.
         'conversation_read_only',
+        // 0556 (goods PT1c-b): decide WHETHER a proposal is written, and with what refusal: a good taken whole or in parts, and how
+        // much of it is free. The amount stored is the one the seller sent, never their answer.
+        'listing_takes_in_part', 'listing_free',
         'conversation_has', 'complaint_open', 'complaint_appeal_window', 'complaint_undecidable',
         'complaint_conflict', 'accounts_related', 'verification_scan_cooldown', 'app_batch',
         'otp_demo_max_attempts_per_day', 'otp_max_attempts', 'otp_max_sends_per_day', 'rate_limit_take',

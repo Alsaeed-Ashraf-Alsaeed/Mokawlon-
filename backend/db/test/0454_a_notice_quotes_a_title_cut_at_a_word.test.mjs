@@ -670,7 +670,8 @@ describe('M the file: each writer is its last migration\'s statement with counte
     W('property_deal_answer', 'property_deal_answer(uuid,boolean)', 'app', [plain('d.property_title', 40, 2)]),
     W('property_deal_withdraw', 'property_deal_withdraw(uuid)', 'app', [plain('d.property_title', 40)]),
     W('trg_properties_void_deals', 'trg_properties_void_deals()', null, [plain('v.property_title', 40)]),
-    W('listing_deal_propose', 'listing_deal_propose(uuid,uuid)', 'app', [plain('v_title', 40)]),
+    // 0556 (goods PT1c-b): the door has a third argument since, the amount; the two-argument one was dropped.
+    W('listing_deal_propose', 'listing_deal_propose(uuid,uuid,numeric)', 'app', [plain('v_title', 40)]),
     W('listing_deal_answer', 'listing_deal_answer(uuid,boolean)', 'app', [plain('d.listing_title', 40, 2)]),
     W('listing_deal_withdraw', 'listing_deal_withdraw(uuid)', 'app', [plain('d.listing_title', 40)]),
     W('trg_listings_void_deals', 'trg_listings_void_deals()', null, [plain('v.listing_title', 40)]),

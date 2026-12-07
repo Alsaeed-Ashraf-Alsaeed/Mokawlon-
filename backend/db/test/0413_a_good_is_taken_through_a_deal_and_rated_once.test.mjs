@@ -344,7 +344,8 @@ describe('0413 the person named rates the publisher, once per good', () => {
       assert.equal((await refusalOf(() => asApp(ids.taker, sql, [ad, ids.owner, ids.taker]))).code, '42501', sql.slice(0, 40));
     }
     for (const role of ['mokawlon_worker', 'mokawlon_ro']) {
-      for (const fn of ['listing_deal_propose(uuid,uuid)', 'listing_deal_answer(uuid,boolean)', 'listing_deal_withdraw(uuid)',
+      // 0556 (goods PT1c-b): the propose door has a third argument, the amount (DEFAULT NULL, so the two-argument call is this one).
+      for (const fn of ['listing_deal_propose(uuid,uuid,numeric)', 'listing_deal_answer(uuid,boolean)', 'listing_deal_withdraw(uuid)',
         'listing_review_write(uuid,numeric,text)', 'listing_review_reply(uuid,text)', 'listing_review_can_write(uuid)', 'advert_contact_note(text,uuid)']) {
         assert.equal((await db.query('SELECT has_function_privilege($1, $2, \'EXECUTE\') AS v', [role, fn])).rows[0].v, false, `${role} ${fn}`);
         assert.equal((await db.query('SELECT has_function_privilege(\'mokawlon_app\', $1, \'EXECUTE\') AS v', [fn])).rows[0].v, true, `app ${fn}`);

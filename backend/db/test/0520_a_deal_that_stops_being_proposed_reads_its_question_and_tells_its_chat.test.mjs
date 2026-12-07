@@ -641,7 +641,8 @@ describe('M the file', () => {
   const read = (f) => readFileSync(join(MIGRATIONS, f), 'utf8');
   /** A function's body (the text between `$function$` marks) as a migration file's last statement of it gives it. */
   const bodyIn = (file, name) => {
-    const all = [...read(file).matchAll(new RegExp(`CREATE OR REPLACE FUNCTION (?:public\\.)?${name}\\(([^$]*?)\\$function\\$([\\s\\S]*?)\\$function\\$;`, 'g'))];
+    // `CREATE FUNCTION` too: 0556 (goods PT1c-b) dropped the two-argument listing_deal_propose and created the three-argument one.
+    const all = [...read(file).matchAll(new RegExp(`CREATE (?:OR REPLACE )?FUNCTION (?:public\\.)?${name}\\(([^$]*?)\\$function\\$([\\s\\S]*?)\\$function\\$;`, 'g'))];
     assert.equal(all.length, 1, `${file} states ${name} ${all.length} times`);
     return all[0][2];
   };
@@ -670,7 +671,7 @@ describe('M the file', () => {
       assert.equal(rows.length, 1);
       // The LAST migration that states the door is the installed one: this file's until a later migration restates it (as the partial
       // take will), and then that one's, whose own test holds it.
-      const last = [...FILES].reverse().find((f) => new RegExp(`CREATE OR REPLACE FUNCTION (?:public\\.)?${board}_deal_propose\\(`).test(read(f)));
+      const last = [...FILES].reverse().find((f) => new RegExp(`CREATE (?:OR REPLACE )?FUNCTION (?:public\\.)?${board}_deal_propose\\(`).test(read(f)));
       assert.ok(last, 'no migration states the door');
       assert.equal(rows[0].prosrc, last === FILE ? expected(board) : bodyIn(last, `${board}_deal_propose`), 'the installed text is not the last migration\'s');
       assert.equal(rows[0].prosecdef, true);
@@ -712,7 +713,8 @@ describe('M the file', () => {
 
   test('who may execute: the app the two doors; nobody the triggers\' functions and the wake; the doors stay the app\'s alone', async () => {
     const may = async (role, fn) => (await db.query(`SELECT has_function_privilege($1, to_regprocedure($2), 'EXECUTE') AS ok`, [role, fn])).rows[0].ok;
-    for (const fn of ['property_deal_propose(uuid, uuid)', 'listing_deal_propose(uuid, uuid)']) {
+    // 0556 (goods PT1c-b): the goods door has a third argument since, the amount.
+    for (const fn of ['property_deal_propose(uuid, uuid)', 'listing_deal_propose(uuid, uuid, numeric)']) {
       assert.equal(await may('mokawlon_app', fn), true, fn);
       for (const role of ['mokawlon_worker', 'mokawlon_ro']) assert.equal(await may(role, fn), false, `${role} may run ${fn}`);
     }

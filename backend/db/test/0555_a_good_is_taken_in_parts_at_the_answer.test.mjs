@@ -12,7 +12,8 @@
 //   B  the belt: more than is left is refused as `stock_gone`, the proposal voided, the seller told; a block or a dead good first.
 //   D  no: an amount says it, nothing changes.
 // Every proposal is made through the propose door as production makes it; the amount is then written onto it as goods PT1c-b's
-// door will write it (no door writes one yet). Every answer goes through the door on the app role. Inboxes are read.
+// door writes it (written before that door existed; 0556's own test holds the door that writes it). Every answer goes through the
+// door on the app role. Inboxes are read.
 import { test, before, after, beforeEach, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';

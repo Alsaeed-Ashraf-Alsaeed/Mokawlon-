@@ -317,6 +317,7 @@ void main() {
     // the table to find them would agree with the table whatever it held.
     const List<String> reasons = <String>[
       'wanted', 'not_live', 'taker_gone', 'already_proposed', 'declined_recently', // propose
+      'stock_short', 'whole_only', 'bad_quantity', // propose, a good's amount (0556)
       'deal_settled', 'voided', // answer and withdraw
       'stock_gone', // answer, a good's part (0555)
       'not_confirmed', 'already_rated', // review
@@ -324,7 +325,7 @@ void main() {
 
     String say(String reason) => dealFailureText(ApiException(409, 'conflict', extra: <String, dynamic>{'reason': reason}));
 
-    test('the ten conflict reasons: each Arabic, none the general line, no two the same', () {
+    test('the thirteen conflict reasons: each Arabic, none the general line, no two the same', () {
       final Map<String, String> said = <String, String>{for (final String r in reasons) r: say(r)};
       for (final MapEntry<String, String> e in said.entries) {
         expect(e.value, isNot(kApiGenericMessage), reason: '${e.key} reads as the general line');

@@ -464,7 +464,8 @@ describe('M the file: each writer is its last migration\'s statement with counte
   const DEAL = 'this deal is shown in';
   const WRITERS = [
     ...['property', 'listing'].map((k) => ({
-      name: `${k}_deal_propose`, sig: `${k}_deal_propose(uuid, uuid)`, door: true,
+      // `installed`: 0556 (goods PT1c-b) gave the goods door a third argument; `sig` stays the spelling this file's COMMENTs found.
+      name: `${k}_deal_propose`, sig: `${k}_deal_propose(uuid, uuid)`, installed: k === 'listing' ? 'listing_deal_propose(uuid, uuid, numeric)' : undefined, door: true,
       swaps: [['taker uuid; v_title text;', 'taker uuid; v_title text; v_chat uuid;', 1],
         [`  ${OLD_COLS}\n  VALUES (taker, 'dealProposed',`, `${READ(DEAL, `me, taker, '${k}', p_${k}`)}  ${NEW_COLS}\n  VALUES (taker, 'dealProposed',`, 1],
         ["          'myChats', me, false);", `${PLACE_OR_CHAT('          ', 'myChats')}me, false);`, 1]],
@@ -555,7 +556,7 @@ describe('M the file: each writer is its last migration\'s statement with counte
         `SELECT p.prosecdef AS definer, pg_get_userbyid(p.proowner) AS owner, p.proconfig AS config, p.provolatile AS vol,
                 has_function_privilege('mokawlon_app', p.oid, 'EXECUTE') AS app, has_function_privilege('mokawlon_worker', p.oid, 'EXECUTE') AS worker,
                 has_function_privilege('mokawlon_ro', p.oid, 'EXECUTE') AS ro, has_function_privilege('public', p.oid, 'EXECUTE') AS public
-           FROM pg_proc p WHERE p.oid = $1::regprocedure`, [w.sig]);
+           FROM pg_proc p WHERE p.oid = $1::regprocedure`, [w.installed ?? w.sig]);
       assert.deepEqual(r, { definer: true, owner: 'mokawlon_owner', config: ['search_path=public'], vol: 'v', app: w.door, worker: false, ro: false, public: false }, w.name);
     }
   });
@@ -565,7 +566,7 @@ describe('M the file: each writer is its last migration\'s statement with counte
     for (const w of WRITERS) {
       const was = lastComment(w.sig, earlierFiles);
       assert.ok(was, `${w.sig}: no comment before ${FILE}`);
-      const { rows: [r] } = await db.query("SELECT obj_description($1::regprocedure, 'pg_proc') AS c", [w.sig]);
+      const { rows: [r] } = await db.query("SELECT obj_description($1::regprocedure, 'pg_proc') AS c", [w.installed ?? w.sig]);
       const swap = COMMENTS[w.sig];
       if (!swap) { assert.equal(r.c, was.text, `${w.sig}: the comment is not as ${was.file} left it`); continue; }
       assert.equal(occurrences(was.text, swap[0]), 1, `${w.sig}: the clause is not in ${was.file}'s comment once`);
