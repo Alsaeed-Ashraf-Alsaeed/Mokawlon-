@@ -260,8 +260,12 @@ void main() {
       await schedTap(tester, key('scheduleCounter'));
       expect(find.byKey(const ValueKey<String>('scheduleStartsOn')), findsOneWidget);
       expect(find.byKey(const ValueKey<String>('scheduleStagesHeading')), findsNothing, reason: 'a customer\'s proposal carries none');
-      final ElevatedButton send = tester.widget<ElevatedButton>(key('scheduleSend'));
-      expect(send.onPressed, isNull, reason: 'nothing differs and no message yet');
+      // Pressable with nothing typed yet, and the press says what is missing (the door's order: the message first), sending nothing (N1).
+      expect(tester.widget<ElevatedButton>(key('scheduleSend')).onPressed, isNotNull, reason: 'a send is never greyed with no reason');
+      await schedTap(tester, key('scheduleSend'));
+      expect(find.text('اكتب رسالة مع الموعد الجديد'), findsOneWidget, reason: 'no message yet: said, not greyed');
+      expect(find.byKey(const ValueKey<String>('scheduleConfirm')), findsNothing, reason: 'a check that fails opens no confirm');
+      expect(store.sent, isEmpty);
       await tester.enterText(key('scheduleLength'), '10');
       await tester.pump();
       await tester.enterText(key('priceSheetMessage'), 'عشرة أيام تكفي');
@@ -286,24 +290,38 @@ void main() {
       return store;
     }
 
-    testWidgets('NO TALK YET: «موعد جديد» is in the decision step; the sheet asks for a message and a difference before it sends', (tester) async {
-      await card(tester, schedOffer());
+    testWidgets('NO TALK YET: «موعد جديد» is in the decision step; the sheet SAYS it needs a message and a difference, and sends nothing until both',
+        (tester) async {
+      final SchedStore store = await card(tester, schedOffer());
       expect(find.byKey(const ValueKey<String>('scheduleNew')), findsOneWidget);
       await schedTap(tester, key('scheduleNew'));
       expect(find.text('موعد جديد'), findsWidgets);
+      // A press that a check refuses: the sentence in the foot, no confirm, nothing sent; the send stays pressable (the walk of 7 Dec 2026,
+      // step 10: «إرسال الموعد» was greyed with no reason; N1).
+      Future<void> refused(String sentence, String why) async {
+        expect(tester.widget<ElevatedButton>(key('scheduleSend')).onPressed, isNotNull, reason: '$why: pressable');
+        await schedTap(tester, key('scheduleSend'));
+        expect(find.text(sentence), findsOneWidget, reason: why);
+        expect(find.byKey(const ValueKey<String>('scheduleConfirm')), findsNothing, reason: '$why: no confirm');
+        expect(store.sent, isEmpty, reason: '$why: nothing sent');
+      }
+
       await tester.enterText(key('priceSheetMessage'), 'x');
       await tester.pump();
-      expect(tester.widget<ElevatedButton>(key('scheduleSend')).onPressed, isNull, reason: 'the dates are the offer\'s own: nothing differs');
+      await refused('هذا هو الموعد الحالي، اختر مواعيد مختلفة', 'the dates are the offer\'s own: nothing differs');
       await tester.enterText(key('priceSheetMessage'), '');
       await tester.enterText(key('scheduleLength'), '10');
       await tester.pump();
-      expect(tester.widget<ElevatedButton>(key('scheduleSend')).onPressed, isNull, reason: 'a different period but NO MESSAGE: the message is required');
+      expect(find.text('هذا هو الموعد الحالي، اختر مواعيد مختلفة'), findsNothing, reason: 'an edit takes the old sentence away');
+      await refused('اكتب رسالة مع الموعد الجديد', 'a different period but NO MESSAGE: the message is required');
       await tester.enterText(key('priceSheetMessage'), '   ');
       await tester.pump();
-      expect(tester.widget<ElevatedButton>(key('scheduleSend')).onPressed, isNull, reason: 'blanks are no message');
+      await refused('اكتب رسالة مع الموعد الجديد', 'blanks are no message');
       await tester.enterText(key('priceSheetMessage'), 'عشرة أيام');
       await tester.pump();
-      expect(tester.widget<ElevatedButton>(key('scheduleSend')).onPressed, isNotNull, reason: 'a difference and a message');
+      await schedTap(tester, key('scheduleSend'));
+      expect(find.byKey(const ValueKey<String>('scheduleConfirm')), findsOneWidget, reason: 'a difference and a message: the confirm');
+      expect(find.text('اكتب رسالة مع الموعد الجديد'), findsNothing);
     });
 
     testWidgets('THE TURN RULE: the customer\'s own proposal waits: no «موعد جديد», no answers, «بانتظار رد المقاول»', (tester) async {

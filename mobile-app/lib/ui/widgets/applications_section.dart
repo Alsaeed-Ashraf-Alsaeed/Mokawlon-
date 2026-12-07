@@ -1181,6 +1181,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     if (!readDone) await _load();
     if (!mounted) return;
     if (submitted) {
+      // The cubit counted the new offer on the project itself (`applicationsCount`), which the page above draws in its header: the page is
+      // told, so «كن أول من يقدّم» becomes «عرض واحد» now and not on the next visit (the walk of 7 Dec 2026, step 7).
+      widget.onLifecycleChanged?.call();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('تم إرسال عرضك للعميل')),
       );

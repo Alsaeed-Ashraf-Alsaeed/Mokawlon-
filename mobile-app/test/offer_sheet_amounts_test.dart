@@ -185,6 +185,14 @@ Future<void> _pick(WidgetTester tester, String label) async {
 Future<void> _send(WidgetTester tester, {String label = 'إرسال العرض'}) async {
   await tester.tap(find.text(label));
   await tester.pump();
+  // «تحديد السعر» / «تحديد المواعيد» asks first (the walk of 7 Dec 2026, N2): answered «إرسال» here, so a test of what is SENT stays one; the
+  // confirm's own pins (what it says, «تعديل» sends nothing) are in set_price_sheet_test.dart.
+  final Finder confirm = find.byKey(const ValueKey<String>('setPriceConfirmSend'));
+  if (confirm.evaluate().isNotEmpty) {
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(confirm);
+    await tester.pump();
+  }
 }
 
 /// After a send that went: the ✓ held and the sheet closed, so the test ends with no timer left.

@@ -233,6 +233,20 @@ Future<void> _pickDay(WidgetTester tester, String button, {int? day}) async {
 Future<void> _send(WidgetTester tester) async {
   await _tap(tester, _keyed('quote-send'));
   await _frames(tester, 10);
+  // «تحديد السعر» / «تحديد المواعيد» asks first (the walk of 7 Dec 2026, N2): answered «إرسال» here, so a test of what is SENT stays one; the
+  // confirm's own pins (what it says, «تعديل» sends nothing) are in set_price_sheet_test.dart.
+  final Finder confirm = _keyed('setPriceConfirmSend');
+  if (confirm.evaluate().isNotEmpty) {
+    // `_tap` and ten frames: the same time from the press that sends as before the confirm (the ✓'s hold has run out after it).
+    await _tap(tester, confirm);
+    await _frames(tester, 10);
+  }
+}
+
+/// The press alone: the confirm stays up, for the tests of the confirm itself.
+Future<void> _pressOnly(WidgetTester tester) async {
+  await _tap(tester, _keyed('quote-send'));
+  await _frames(tester, 10);
 }
 
 String _text(WidgetTester tester, Finder f) => tester.widget<Text>(f).data!;
@@ -667,6 +681,77 @@ void main() {
       final OfferPriceDraft d = edits.sent.single;
       expect(<Object?>[d.price, d.priceMode, d.priceLines, d.startsOn, d.endsOn, d.stages],
           <Object?>[null, null, null, '2026-11-01', '2026-11-30', null]);
+    });
+
+    testWidgets('ONE CONFIRM before «تحديد السعر» (the walk of 7 Dec 2026, N2): the price in figures and in words, and that it is not taken '
+        'back; «تعديل» keeps the sheet and sends nothing, «إرسال» sends', (WidgetTester tester) async {
+      final _Quotes quotes = _Quotes()..mine = _offer(starts: '2026-12-01', ends: '2026-12-31');
+      final _Edits edits = _Edits();
+      await _pump(tester, quotes, edits);
+      await _open(tester);
+      await _typeIn(tester, _keyed('quote-total'), '150000');
+      await _pressOnly(tester);
+      expect(_keyed('setPriceConfirm'), findsOneWidget, reason: 'asked first');
+      expect(find.descendant(of: _keyed('setPriceConfirm'), matching: find.text('تحديد السعر')), findsOneWidget, reason: 'titled as the button');
+      expect(_text(tester, _keyed('setPriceConfirmFigure')), '150,000 ريال');
+      expect(_text(tester, _keyed('setPriceConfirmWords')), 'مئة وخمسون ألف ريال');
+      expect(find.text('لا يمكن سحب السعر بعد إرساله.'), findsOneWidget);
+      expect(_keyed('setPriceConfirmPeriod'), findsNothing, reason: 'the days stand: they are not set here');
+      expect(_keyed('setPriceConfirmParts'), findsNothing, reason: 'no parts typed: no question about them');
+      expect(edits.sent, isEmpty, reason: 'nothing goes before the answer');
+      await _tap(tester, _keyed('setPriceConfirmEdit'));
+      await _frames(tester, 10);
+      expect(_keyed('setPriceConfirm'), findsNothing);
+      expect(find.byType(QuoteFormSheet), findsOneWidget, reason: '«تعديل» keeps the sheet');
+      expect(tester.widget<TextField>(_keyed('quote-total')).controller!.text, '150,000', reason: 'and what was typed');
+      expect(edits.sent, isEmpty, reason: '«تعديل» sends nothing');
+      await _pressOnly(tester);
+      await _tap(tester, _keyed('setPriceConfirmSend'));
+      await _frames(tester, 10);
+      expect(edits.sent.map((OfferPriceDraft d) => d.price), <num>[150000], reason: '«إرسال» sends, once');
+      await tester.pump(kQuoteSentHold + const Duration(seconds: 1));
+      expect(find.byType(QuoteFormSheet), findsNothing, reason: 'the ✓ held, then the sheet closed');
+    });
+
+    testWidgets('…the confirm before «تحديد المواعيد» says the period and its length, that it is not taken back, and no price', (WidgetTester tester) async {
+      final _Quotes quotes = _Quotes()..mine = _offer(price: 40000);
+      final _Edits edits = _Edits();
+      await _pump(tester, quotes, edits);
+      await _open(tester);
+      await _pickDay(tester, 'quote-starts-on');
+      await _pickDay(tester, 'quote-ends-on', day: 30);
+      await _pressOnly(tester);
+      expect(find.descendant(of: _keyed('setPriceConfirm'), matching: find.text('تحديد المواعيد')), findsOneWidget);
+      expect(_text(tester, _keyed('setPriceConfirmPeriod')), 'من 1 نوفمبر إلى 30 نوفمبر · 30 يومًا');
+      expect(find.text('لا يمكن سحب الموعد بعد إرساله.'), findsOneWidget);
+      expect(_keyed('setPriceConfirmFigure'), findsNothing, reason: 'the price stands: it is not set here');
+      expect(_keyed('setPriceConfirmWords'), findsNothing);
+      expect(edits.sent, isEmpty);
+      await _tap(tester, _keyed('setPriceConfirmSend'));
+      await _frames(tester, 10);
+      expect(edits.sent.map((OfferPriceDraft d) => '${d.startsOn}..${d.endsOn}'), <String>['2026-11-01..2026-11-30']);
+      await tester.pump(kQuoteSentHold + const Duration(seconds: 1));
+    });
+
+    testWidgets('…and parts that do not add up to the price are asked INSIDE the one confirm (one dialog, not two), sent as they are on «إرسال كما هو»',
+        (WidgetTester tester) async {
+      final _Quotes quotes = _Quotes()..mine = _offer(starts: '2026-12-01', ends: '2026-12-31');
+      final _Edits edits = _Edits();
+      await _pump(tester, quotes, edits);
+      await _open(tester);
+      await _typeIn(tester, _keyed('quote-total'), '100000');
+      await _typeIn(tester, _keyed('quote-line-amount-0'), '10000');
+      await _typeIn(tester, _keyed('quote-line-amount-1'), '10000');
+      await _pressOnly(tester);
+      expect(find.byType(AlertDialog), findsOneWidget, reason: 'one dialog');
+      expect(find.descendant(of: _keyed('setPriceConfirm'), matching: find.text('مجموع البنود لا يساوي المبلغ المعلن')), findsOneWidget);
+      expect(_keyed('setPriceConfirmParts'), findsOneWidget);
+      expect(find.descendant(of: _keyed('setPriceConfirmSend'), matching: find.text('إرسال كما هو')), findsOneWidget);
+      await _tap(tester, _keyed('setPriceConfirmSend'));
+      await _frames(tester, 10);
+      expect(find.byType(AlertDialog), findsNothing, reason: 'no second question after the answer');
+      expect(edits.sent.map((OfferPriceDraft d) => d.price), <num>[100000]);
+      await tester.pump(kQuoteSentHold + const Duration(seconds: 1));
     });
 
     testWidgets('PERIOD OWED over MILESTONES: they are the offer\'s own (names and amounts drawn, not typed), each needs an end day inside '

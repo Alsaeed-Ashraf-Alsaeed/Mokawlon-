@@ -333,6 +333,14 @@ Future<void> _sheetSend(WidgetTester tester) async {
   await tester.ensureVisible(_k('quote-send'));
   await tester.tap(_k('quote-send'));
   await tester.pump();
+  // «تحديد السعر» / «تحديد المواعيد» asks first (the walk of 7 Dec 2026, N2): answered «إرسال» here, so a test of what is SENT stays one; the
+  // confirm's own pins (what it says, «تعديل» sends nothing) are in set_price_sheet_test.dart.
+  final Finder confirm = _k('setPriceConfirmSend');
+  if (confirm.evaluate().isNotEmpty) {
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(confirm);
+    await tester.pump();
+  }
 }
 
 /// After a send that went: the ✓ held and the sheet closed, so the test ends with no timer left.

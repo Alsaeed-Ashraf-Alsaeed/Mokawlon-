@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/models/my_offer.dart' show OfferFilter;
+import '../../../data/models/schedule_round_model.dart' show ScheduleKind, ScheduleRound;
 import '../../../data/models/service_application_model.dart';
 import '../../../styles/app_theme.dart';
 import '../notifications/arabic_relative_time.dart' show arabicRelativeTime;
@@ -32,8 +33,9 @@ import 'talk_header.dart';
 
 /// The offer's own move, first in the talk: «أرسل المقاول عرضه بـ 200,000 ريال · من 1 ديسمبر إلى 31 ديسمبر» to the
 /// customer, «أرسلتَ عرضك بـ …» to the contractor (plan §4). The price only where [ServiceApplication.offeredTerms] still
-/// knows it; the period always, since a talk never moves it (0501); an offer filed before the period says its days instead,
-/// where they are known. Sent with the price or the period blank, it says so: «… · السعر بعد المعاينة», «… · المدة بعد
+/// knows it; the period AS SENT ([sentPeriodOf]): an accepted schedule round (0514) moves the offer's dates, and this line is the
+/// send, so it never says the agreed ones beside the sent price (the walk of 7 Dec 2026, step 21); an offer filed before the period says
+/// its days instead, where they are known. Sent with the price or the period blank, it says so: «… · السعر بعد المعاينة», «… · المدة بعد
 /// المعاينة» (CO4, CO5): what the contractor set later is its own step on the path. [today] is the Riyadh day the year of a
 /// day is said against.
 String talkOfferSentence(ServiceApplication q, {required bool viewerIsCustomer, String? today}) {
@@ -49,10 +51,27 @@ String talkOfferSentence(ServiceApplication q, {required bool viewerIsCustomer, 
     if (noPeriod)
       ' · $kPeriodPending'
     else if (q.hasPeriod)
-      ' · ${quotePeriodLabel(q.startsOn, q.endsOn, today: today ?? riyadhToday())}'
+      ' · ${_sentPeriodLabel(q, today ?? riyadhToday())}'
     else if (terms != null && terms.days > 0)
       ' · ${quoteDaysLabel(terms.days)}',
   ].join();
+}
+
+String _sentPeriodLabel(ServiceApplication q, String today) {
+  final ({String startsOn, String endsOn}) sent = sentPeriodOf(q);
+  return quotePeriodLabel(sent.startsOn, sent.endsOn, today: today);
+}
+
+/// The period [q] was SENT with: the dates the FIRST accepted schedule round replaced (its `was` pair; the lowest ordinal, since every later
+/// acceptance replaced an agreed period, not the sent one), or the offer's own dates where no round was accepted. Only for an offer that has a
+/// period ([ServiceApplication.hasPeriod]); one sent with its period blank says «المدة بعد المعاينة» before this is asked.
+({String startsOn, String endsOn}) sentPeriodOf(ServiceApplication q) {
+  ScheduleRound? first;
+  for (final ScheduleRound r in q.schedule) {
+    if (r.kind != ScheduleKind.accepted || r.wasStartsOn.isEmpty || r.wasEndsOn.isEmpty) continue;
+    if (first == null || r.ordinal < first.ordinal) first = r;
+  }
+  return first == null ? (startsOn: q.startsOn, endsOn: q.endsOn) : (startsOn: first.wasStartsOn, endsOn: first.wasEndsOn);
 }
 
 /// The price a round answered: the latest counter before [i] by the other side, or 0 when there is none.

@@ -516,11 +516,6 @@ class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<Sc
         _refit();
       });
 
-  bool get _differs =>
-      _startsOn != _offer.startsOn ||
-      _endsOn != _offer.endsOn ||
-      (widget.asContractor && _stages.any((MilestoneDay s) => _offer.proposedStages.any((ProposedStage o) => o.id == s.key && o.endsOn != s.endsOn)));
-
   String _body() => '$_startsOn|$_endsOn|${_stages.map((MilestoneDay s) => '${s.key}=${s.endsOn}').join(',')}|${_note.text.trim()}';
 
   static const String _door = 'schedule';
@@ -530,8 +525,10 @@ class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<Sc
   bool get _stuck =>
       !_lengthNamed && widget.usersCubit.offerRefusals.isStuck(_door, _offer.quoteKey, body: _body(), state: scheduleStateFingerprint(_offer));
 
-  bool get _canSend =>
-      !_sending && !metered && !_stuck && !_lengthNamed && _startsOn.isNotEmpty && _endsOn.isNotEmpty && _note.text.trim().isNotEmpty && _differs;
+  /// The send is pressable once both days are set. A press with no message, or on the offer's own dates, says so in the foot and sends nothing
+  /// ([scheduleProposalProblem]'s «اكتب رسالة مع الموعد الجديد» / «هذا هو الموعد الحالي، اختر مواعيد مختلفة»): a send greyed with no reason was
+  /// the walk of 7 Dec 2026's step 10, as the price sheet's send already says its own (N1).
+  bool get _canSend => !_sending && !metered && !_stuck && !_lengthNamed && _startsOn.isNotEmpty && _endsOn.isNotEmpty;
 
   Future<bool> _confirm() async {
     final bool? yes = await showDialog<bool>(

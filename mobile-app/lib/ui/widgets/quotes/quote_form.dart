@@ -21,6 +21,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/amount_box_text.dart';
+import '../../../data/arabic_amount_words.dart' show riyalsInWords;
 import '../../../data/api/api_messages.dart' show writeFailureText;
 import '../../../data/form_number_text.dart' show NumberBoxKind;
 import '../../../data/models/asked_service_model.dart';
@@ -37,7 +38,8 @@ import 'offer_door_run.dart';
 import 'quote_message_limit.dart';
 import 'offer_path.dart' show kSetDatesNotifies, offerLengthLine;
 import 'offer_standing.dart' show kCannotSplitLine, suggestSplit;
-import 'price_talk_sheets.dart' show priceFigureOf, priceLabelOf;
+import 'price_talk_sheets.dart' show kOfferSheetAmber, kPriceConfirmNoTakeBack, kPriceConfirmSend, priceFigureOf, priceLabelOf;
+import 'schedule_sheets.dart' show kScheduleConfirmNoTakeBack;
 import 'quote_terms.dart';
 import 'riyal_amount_box.dart';
 import 'set_price.dart';
@@ -915,6 +917,52 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
     });
   }
 
+  /// The confirm before «تحديد السعر» / «تحديد المواعيد»: what is SET (the price, in figures and in words, where the price is owed; the period
+  /// and its length where the dates are), the parts' question where they do not add up to the price, and that nothing is taken back.
+  /// «تعديل» keeps the sheet as it is and sends nothing.
+  Future<bool> _confirmSetting(QuoteSheetValues v, {required bool partsGap}) async {
+    final TextStyle body = MyStyles.textsmall.copyWith(color: Colors.black87);
+    final bool? yes = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          key: const ValueKey<String>('setPriceConfirm'),
+          scrollable: true,
+          title: Text(_needs.sendLabel, style: MyStyles.textsmall.copyWith(color: MyStyles.c2, fontWeight: FontWeight.bold)),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: <Widget>[
+            if (_needs.price) ...<Widget>[
+              Text(priceLabelOf(v.price), key: const ValueKey<String>('setPriceConfirmFigure'), style: body.copyWith(fontWeight: FontWeight.bold)),
+              SizedBox(height: 4.h),
+              Text(riyalsInWords(v.price), key: const ValueKey<String>('setPriceConfirmWords'), style: body),
+            ],
+            if (_needs.period) ...<Widget>[
+              if (_needs.price) SizedBox(height: 8.h),
+              Text('${quotePeriodLabel(v.startsOn, v.endsOn, today: widget.today)} · ${quoteDaysLabel(quotePeriodDays(v.startsOn, v.endsOn))}',
+                  key: const ValueKey<String>('setPriceConfirmPeriod'), style: body.copyWith(fontWeight: FontWeight.bold)),
+            ],
+            if (partsGap) ...<Widget>[
+              SizedBox(height: 8.h),
+              Text(kBreakdownMismatchTitle,
+                  key: const ValueKey<String>('setPriceConfirmPartsTitle'), style: MyStyles.textsmall.copyWith(color: kOfferSheetAmber, fontWeight: FontWeight.bold)),
+              Text(breakdownMismatchText(v.linesTotal, v.total), key: const ValueKey<String>('setPriceConfirmParts'), style: body),
+            ],
+            SizedBox(height: 8.h),
+            Text(_needs.price ? kPriceConfirmNoTakeBack : kScheduleConfirmNoTakeBack, style: MyStyles.textsmall.copyWith(color: Colors.black54)),
+          ]),
+          actions: <Widget>[
+            TextButton(key: const ValueKey<String>('setPriceConfirmEdit'), onPressed: () => Navigator.of(ctx).pop(false), child: const Text(kBreakdownEdit)),
+            TextButton(
+                key: const ValueKey<String>('setPriceConfirmSend'),
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: Text(partsGap ? kBreakdownSendAnyway : kPriceConfirmSend)),
+          ],
+        ),
+      ),
+    );
+    return yes == true;
+  }
+
   Future<void> _submit() async {
     // A box that holds what it cannot read refuses the send FIRST, by name: its number is 0, so the checks below would say «اكتب السعر الإجمالي»
     // (or, with the total left blank, send the offer priceless), and the person would never learn that the text they typed was not read.
@@ -939,7 +987,12 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
       return;
     }
     // Lines that do not add up to a typed total are asked about once, not refused (§1.1).
-    if (_priceEditable && v.mode == QuotePriceMode.total && breakdownDisagrees(v.linesTotal, v.total)) {
+    final bool partsGap = _priceEditable && v.mode == QuotePriceMode.total && breakdownDisagrees(v.linesTotal, v.total);
+    if (_setting) {
+      // «تحديد السعر» / «تحديد المواعيد» cannot be taken back, as a new price and a new schedule cannot: one confirm first, which also asks
+      // the parts' question, as the price talk's does (the walk of 7 Dec 2026, step 12: the sheet sent on the first press; N2).
+      if (!await _confirmSetting(v, partsGap: partsGap) || !mounted) return;
+    } else if (partsGap) {
       final bool send = await showConfirmDialog(
         context,
         title: kBreakdownMismatchTitle,
