@@ -48,6 +48,8 @@ import { loadPropertyCatalogue } from './property-catalogue.mjs';
 import { loadListingCatalogue } from './listing-catalogue.mjs';
 // Every offer and unit pair a type had before the form learned the four modes: kept, and added to. See that file.
 import { PAIRS_BEFORE_B4 } from './listing-pairs-before-b4.mjs';
+// The count words and decimals of every goods unit, from the app's listing_words.dart (goods partial plan §4; 0553).
+import { loadListingCountWords } from './listing-count-words.mjs';
 // The project catalogue and the trades from the app's Dart itself, not from the site's mirrors: see project-catalogue.mjs.
 import { loadProjectCatalogue, loadTrades } from './project-catalogue.mjs';
 
@@ -206,8 +208,17 @@ table('listing_offer_types', ['key', 'group_key', 'label', 'price_unit_label', '
   list.LISTING_OFFERS.map((o, i) => [lit(o.key), lit(o.group), lit(o.label),
                                      lit(o.priceUnitLabel ?? ''), num(i + 1)]), ['key']);
 
-table('listing_units', ['key', 'ordinal'],
-  list.LISTING_UNITS.map((u, i) => [lit(u), num(i + 1)]), ['key']);
+// The words: every unit the catalogue offers has a row in the app's kListingCountWords (its own test holds that), and so do the two time
+// words an old sale carries. A unit with none would be seeded with no words and read as digits and its key, so it is refused here.
+const countWords = loadListingCountWords();
+for (const u of list.LISTING_UNITS) if (!Object.hasOwn(countWords, u)) throw new Error(`listing_units: ${u} has no count words in listing_words.dart`);
+table('listing_units', ['key', 'ordinal', 'word_single', 'word_one', 'word_one_acc', 'word_two_obl', 'word_two_nom', 'word_plural',
+                        'word_acc', 'decimals'],
+  list.LISTING_UNITS.map((u, i) => {
+    const w = countWords[u];
+    return [lit(u), num(i + 1), lit(w.single), lit(w.one), lit(w.oneAcc), lit(w.twoObl), lit(w.twoNom), lit(w.plural), lit(w.acc),
+            num(w.decimals)];
+  }), ['key']);
 
 table('listing_types', ['key', 'group_key', 'label', 'ordinal'],
   list.LISTING_TYPES.map((t, i) => [lit(t.key), lit(t.group), lit(t.label), num(i + 1)]), ['key']);

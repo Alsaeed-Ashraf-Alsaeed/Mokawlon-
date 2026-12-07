@@ -1183,6 +1183,10 @@ export interface LegacySlugs {
 export interface ListingDeals {
   answeredAt: Timestamp | null;
   id: Generated<string>;
+  /**
+   * 0553: the stock the good had left once this deal was confirmed; 0 on the take that sold the rest.
+   */
+  leftAfter: Numeric | null;
   listingId: string;
   listingTitle: string;
   ownerId: string;
@@ -1192,11 +1196,23 @@ export interface ListingDeals {
   proposalNoticeId: string | null;
   proposedAt: Generated<Timestamp>;
   /**
+   * 0553 (goods PT1a): how much of the good this deal takes, in the good's unit. NULL = a whole take with no stated amount (a good that is taken whole only, and every deal before goods PT1c).
+   */
+  quantity: Numeric | null;
+  /**
    * 0447: when the good this confirmed deal was taken from was put back on sale (left deal_status sold). NULL until then, and while it is NULL its two people are agreed: their chat about the good stays open when the good is sold (advert_chats_sync and trg_conversation_born_closed ask whether ANY such deal names a chat's pair, goods PT1e). The twin of property_deals.reopened_at (0424).
    */
   reopenedAt: Timestamp | null;
   state: Generated<PropertyDealState>;
   takerId: string;
+  /**
+   * 0553: the good's unit key when the deal was proposed (a copy, as listing_title is: a later edit of the good cannot change what this deal quotes).
+   */
+  unitKey: string | null;
+  /**
+   * 0553: the good's own unit words when the deal was proposed and it had no key (a copy).
+   */
+  unitRaw: string | null;
 }
 
 export interface ListingFamilies {
@@ -1286,6 +1302,10 @@ export interface Listings {
   reviewNote: Generated<string>;
   search: Generated<string | null>;
   slug: string;
+  /**
+   * 0553 (goods PT1a): the sum of the confirmed takes of this round, written by the deal doors (goods PT1c). Back to 0 when the good leaves deal_status sold (listings_sold_round_resets). Readable by the app and ro; written by nobody else.
+   */
+  soldQuantity: Generated<Numeric>;
   specs: Generated<Json>;
   status: Generated<ModerationStatus>;
   title: string;
@@ -1405,8 +1425,40 @@ export interface ListingTypeUnits {
 }
 
 export interface ListingUnits {
+  /**
+   * 0553: how many decimals a quantity of the unit may carry (3 measured, 0 counted); the app's kListingUnitWords.decimals.
+   */
+  decimals: number | null;
   key: string;
   ordinal: number;
+  /**
+   * 0553: eleven to ninety-nine, by the last two digits («طنًا»).
+   */
+  wordAcc: string | null;
+  /**
+   * 0553: a count of one, nominative and genitive («طن واحد»).
+   */
+  wordOne: string | null;
+  /**
+   * 0553: a count of one, accusative («طنًا واحدًا»).
+   */
+  wordOneAcc: string | null;
+  /**
+   * 0553: three to ten, by the last two digits («أطنان»).
+   */
+  wordPlural: string | null;
+  /**
+   * 0553: the bare singular, after a fraction, a hundred and a thousand («200 متر مربع»); the app's kListingCountWords.single.
+   */
+  wordSingle: string | null;
+  /**
+   * 0553: a count of two, nominative («طنان»).
+   */
+  wordTwoNom: string | null;
+  /**
+   * 0553: a count of two, accusative and genitive («طنين»).
+   */
+  wordTwoObl: string | null;
 }
 
 export interface Messages {

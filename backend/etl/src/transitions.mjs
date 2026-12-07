@@ -1,7 +1,7 @@
 // منصة مقاولون — where the ETL must present a transition, not an end state.
 //
-// Seventy triggers in this schema fire on UPDATE and never on INSERT, by
-// `pg_trigger`'s own bits at 0544, which dropped the payment plan's `plan_stage_move` (seventy-one before it, sixty-nine at 0515, sixty-six at 0503, sixty-five at 0498, fifty-nine at 0487, fifty-eight at 0479, fifty-seven at 0476, fifty-six at 0472, fifty-one at 0447, forty-seven at 0424, forty-two at 0396, thirty-nine at 0370). A loader that inserts a row
+// Seventy-one triggers in this schema fire on UPDATE and never on INSERT, by
+// `pg_trigger`'s own bits at 0553, which added the goods round's `listings_sold_round_resets` (seventy at 0544, which dropped the payment plan's `plan_stage_move`, seventy-one before it, sixty-nine at 0515, sixty-six at 0503, sixty-five at 0498, fifty-nine at 0487, fifty-eight at 0479, fifty-seven at 0476, fifty-six at 0472, fifty-one at 0447, forty-seven at 0424, forty-two at 0396, thirty-nine at 0370). A loader that inserts a row
 // at its final state does not fire them, gets no error, and produces a table that looks
 // right. Five of them have work a load must present:
 //
@@ -11,7 +11,7 @@
 //   sessions     . sessions_revoke_elevations  AFTER UPDATE OF revoked_at
 //   uploads      . uploads_held_stays     BEFORE UPDATE OF detached_at  (0304)
 //
-// and sixty-five have nothing to present on load, each declared in
+// and sixty-six have nothing to present on load, each declared in
 // NO_TRANSITION below with the reason, by what its function does.
 //
 // The first of them already bit: `requests.mjs` inserted applications at their
@@ -154,6 +154,10 @@ const MARKS_CHATS = 'it marks the chats about an advert whose deal status or del
 const MARKS_PROJECT_CHATS = 'it marks the chats about a project whose status or deletion moved, at COMMIT, and tells their people '
   + '(0447, `advert_chats_sync`). Every thread the load writes is a general one, about no project (`chats.mjs`), so a project '
   + 'inserted at its final state has no chat about it to mark; and in ETL mode the sync tells nobody.';
+// 0553 (goods PT1a): a good put back on sale after a round of takes starts the round again.
+const RESETS_SOLD_ROUND = 'it sets `sold_quantity` back to 0 on the row being updated when a good leaves deal_status sold '
+  + '(0553). It writes no other row and no notice. The loader writes no `sold_quantity`, so a listing inserted at its final state '
+  + 'carries the default 0, which is what a good with no take of this round holds; a later move out of sold is an UPDATE, and fires it.';
 const REOPENS_LISTING_DEAL = 'it marks the confirmed deal that sold a good as reopened when the good leaves deal_status sold '
   + '(0447, the twin of 0424). A deal is made only in the app after cutover and no loader writes `listing_deals`, so a listing '
   + 'inserted at its final state, sold or not, has no confirmed deal for it to mark.';
@@ -257,6 +261,7 @@ export const NO_TRANSITION = {
     listings_reopen_deals: by('trg_listings_reopen_deals', REOPENS_LISTING_DEAL),
     listings_reserved_tells: by('trg_advert_reserved_tells', TELLS_RESERVED),
     listings_saved_tells: by('trg_saved_advert_tells_savers', TELLS_ADVERT_SAVERS),
+    listings_sold_round_resets: by('trg_listings_sold_round_resets', RESETS_SOLD_ROUND),
   },
   messages: { messages_immutable: by('trg_messages_immutable', REFUSES) },
   milestones: { milestones_offered_end_follows: by('trg_milestones_offered_end_follows', OFFERED_END_FOLLOWS) },

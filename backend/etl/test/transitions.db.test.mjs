@@ -162,9 +162,10 @@ test('T: the migrated schema\'s triggers that fire on UPDATE and never on INSERT
   if (needDb(t)) return;
   const r = await triggersAsExpected.run({ sql: db });
   assert.deepEqual([r.ok, r.detail], [true, []], 'T refuses the schema the migrations build: ' + JSON.stringify(r));
-  // Seventy-one and six planned until 0544 dropped the payment plan's `plan_stage_move` (pathwalk D5b).
-  assert.deepEqual(r.counts, { onUpdateNeverInsert: 70, planned: 5, excused: 65 },
-    'the seventy, five planned and sixty-five excused by name');
+  // Seventy-one and six planned until 0544 dropped the payment plan's `plan_stage_move` (pathwalk D5b); seventy-one again
+  // from 0553's `listings_sold_round_resets` (goods PT1a), excused by name.
+  assert.deepEqual(r.counts, { onUpdateNeverInsert: 71, planned: 5, excused: 66 },
+    'the seventy-one, five planned and sixty-six excused by name');
 });
 
 // AND THE TWO WITNESSES AGREE, run rather than written down. T's comment once said both read "applications,
@@ -180,7 +181,7 @@ test('the text witness reads the same triggers as the catalogue, each with its f
       WHERE NOT t.tgisinternal AND rel.relnamespace = 'public'::regnamespace
         AND t.tgtype & 16 <> 0 AND t.tgtype & 4 = 0`);
   const catalogue = rows.map((r) => r.k).sort();
-  assert.equal(catalogue.length, 70, 'the control: the catalogue query found the set');
+  assert.equal(catalogue.length, 71, 'the control: the catalogue query found the set');
   assert.deepEqual(text, catalogue);
 });
 
@@ -234,6 +235,8 @@ const BODIES = {
   // `IF app_is_etl() THEN RETURN NULL`, and the only write is still the notice.
   trg_advert_reserved_tells: '4511616cd5d089c97fffef02341f12ce',
   trg_saved_advert_tells_savers: 'db44790e8362e8f6ff6b19883a9611c2',
+  // 0553: sets sold_quantity back to 0 when a good leaves sold; writes no other row and no notice (RESETS_SOLD_ROUND).
+  trg_listings_sold_round_resets: '0db8afaef25ffa6c6d02ff60e506fa55',
   // 0479: passes over a quote the hire turned out (the hire tells it); still notices only, still returns at once in ETL mode.
   trg_saved_project_tells_savers: '184e5918944773cda9cf79af1e98355a',
   // 0479: clears the hire mark when a status other than rejected is written; the load writes no mark.

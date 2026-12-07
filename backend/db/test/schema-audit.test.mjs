@@ -3291,6 +3291,8 @@ describe('nothing is declared and then forgotten', () => {
       'trg_quote_price_lines_offer',                     // 0501: a quote's price lines are its contractor's, frozen once hired
       'advert_closure', 'advert_chats_sync', 'trg_advert_chats_follow',  // a chat closes with its listing: the rule, the sync, at COMMIT (0447)
       'trg_conversation_born_closed', 'trg_listings_reopen_deals',       // and a chat born about a closed one; the goods twin of 0424 (0447)
+      'trg_listings_sold_round_resets',                   // 0553: a good put back on sale starts its sold amount again
+      'listing_count_words',                              // 0553: the app's listingCount in SQL, for the part-take notices (goods PT1c)
       'deal_conversation',                                // the chat a deal is shown in, where its notices open (0450)
       'deal_chat_wake', 'trg_property_deals_move', 'trg_listing_deals_move',      // 0520: a deal that moves tells its chat and reads its question
       'trg_property_reviews_wake', 'trg_listing_reviews_wake',                    // 0520: a rating moves the strip too, so its chat is told
