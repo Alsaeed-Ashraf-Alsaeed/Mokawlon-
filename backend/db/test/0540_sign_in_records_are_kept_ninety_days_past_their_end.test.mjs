@@ -83,8 +83,9 @@ const meterRow = async ({ scope, key }) => (await db.query('SELECT * FROM rate_l
 /** A session row: `created`, `expires` and `revoked` are SQL expressions (revoked may be null). */
 async function session(acct, { created, expires, revoked = null, ip = addr(), ua = `ua-${TAG}` }) {
   return (await db.query(
-    `INSERT INTO sessions (account_id, family_id, refresh_hash, user_agent, ip, created_at, last_used_at, expires_at, revoked_at, revoked_reason)
-     VALUES ($1, gen_random_uuid(), $2, $3, $4, ${created}, ${created}, ${expires}, ${revoked ?? 'NULL'}, ${revoked ? "'logout'" : 'NULL'}) RETURNING id`,
+    // platform and app_build are what the sweep must NOT touch beside the address and the user agent: they carry values, so clearing one more column is seen.
+    `INSERT INTO sessions (account_id, family_id, refresh_hash, platform, app_build, user_agent, ip, created_at, last_used_at, expires_at, revoked_at, revoked_reason)
+     VALUES ($1, gen_random_uuid(), $2, 'android', 42, $3, $4, ${created}, ${created}, ${expires}, ${revoked ?? 'NULL'}, ${revoked ? "'logout'" : 'NULL'}) RETURNING id`,
     [acct, randomBytes(32), ua, ip])).rows[0].id;
 }
 const WHOLE_SESSION = 'id, account_id, family_id, refresh_hash, replaced_by, rotated_from, platform, app_build, user_agent, created_at, last_used_at, expires_at, revoked_at, revoked_reason';
@@ -393,6 +394,9 @@ describe('bounded, the worker\'s alone, and served by an index', () => {
         assert.ok(prosrc.includes(text), `${fn} no longer says «${text}»: this test's copy of its predicate has drifted`);
         const plan = (await db.query(`EXPLAIN ${query}`)).rows.map((r) => r['QUERY PLAN']).join('\n');
         assert.match(plan, new RegExp(`Index (Only )?Scan using ${index}\\b`), `${fn} does not read ${index}:\n${plan}`);
+        // Naming the index is not enough: an index on the wrong key is scanned whole, with the range as a filter and a sort on top. The RANGE must be the index's own condition, and nothing sorts.
+        assert.match(plan, /Index Cond: \(.*< \(now\(\) - '90 days'::interval\)\)/, `${fn} reads ${index} but the ninety days are not its index condition:\n${plan}`);
+        assert.doesNotMatch(plan, /\bSort\b/, `${fn} sorts what its index should hand over in order:\n${plan}`);
       }
     } finally { await db.query('RESET enable_seqscan'); await db.query('RESET enable_bitmapscan'); }
   });
