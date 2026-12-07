@@ -222,8 +222,25 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
   /// and says «هذا الحساب غير موجود» where the composer was: nothing can be sent to nobody. No notice, no push.
   late bool _otherGone = widget.thread?.otherGone ?? false;
 
-  /// Who the room is with, as it draws them: «حساب غير موجود» once they deleted their account, whatever name it was opened with.
-  String get _otherName => _otherGone ? ChatApi.gone : widget.otherName;
+  /// Who the room is with, as it draws them: «حساب غير موجود» once they deleted their account, whatever name it was opened with; else the
+  /// name the thread itself gives them ([_threadName]), so the same chat is titled the same from every door; else the name it was opened with.
+  /// The walk of 7 Dec 2026 (offrw walkfix N7): one hire chat was «عميل تجريبي» from its notice and «عميل» from «فتح المحادثة», which
+  /// passed the project page's first name.
+  String get _otherName => _otherGone ? ChatApi.gone : (_readName.isNotEmpty ? _readName : widget.otherName);
+
+  /// The other party's name as [thread] gives it, or '' where it gives none: never their key (what [ChatThreadModel.otherName] falls back
+  /// to), never the caller's own name (a thread that lists no other party), and never «أحد المستخدمين», which only says the server sent no
+  /// name: the name the room was opened with is better than that.
+  static String _threadName(ChatThreadModel? thread, String myPhone) {
+    if (thread == null) return '';
+    final String other = thread.otherParticipant(myPhone);
+    if (other == myPhone) return '';
+    final String name = (thread.participantNames[other] ?? '').trim();
+    return name == ChatApi.someone || name == ChatApi.gone ? '' : name;
+  }
+
+  /// The list's row at once, then the room's own read of the thread.
+  late String _readName = _threadName(widget.thread, widget.myPhone);
 
   /// Where the composer was, once the other party is gone.
   static const String goneNotice = 'هذا الحساب غير موجود';
@@ -603,6 +620,8 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
       final String picture = thread.otherImageUrl(widget.myPhone);
       if (picture != _otherImageUrl) setState(() => _otherImageUrl = picture);
       if (thread.otherGone != _otherGone) setState(() => _otherGone = thread.otherGone);
+      final String name = _threadName(thread, widget.myPhone);
+      if (name.isNotEmpty && name != _readName) setState(() => _readName = name);
       // The hire on it too: a project accepted, finished or un-hired since the row the room was opened with; and the offer
       // row's words (an offer made, taken back, or accepted since).
       if (thread.isAboutAdvert &&

@@ -142,10 +142,10 @@ class _Me extends UsersCubit {
   }
 }
 
-ChatThreadModel _thread({String kind = 'property', String advert = _ad, String closedAs = '', bool gone = false}) => ChatThreadModel(
+ChatThreadModel _thread({String kind = 'property', String advert = _ad, String closedAs = '', bool gone = false, String name = 'سلطان'}) => ChatThreadModel(
       id: _chat,
       participants: const <String>[_me, _a],
-      participantNames: <String, String>{_a: gone ? ChatApi.gone : 'سلطان'},
+      participantNames: <String, String>{_a: gone ? ChatApi.gone : name},
       lastMessageText: 'مرحبا',
       lastMessageAt: DateTime.utc(2026, 11, 13, 10),
       lastMessageSender: _a,
@@ -202,7 +202,7 @@ void main() {
 
   /// The room over [_chat], opened from the list's [row] (none: from a push), with a profile above it unless [profile] is false.
   Future<void> open(WidgetTester tester,
-      {ChatThreadModel? row, ThreadDeal deal = const ThreadDeal(), bool profile = true, _Me? users}) async {
+      {ChatThreadModel? row, ThreadDeal deal = const ThreadDeal(), bool profile = true, _Me? users, String otherName = 'سلطان'}) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -222,7 +222,7 @@ void main() {
         child: MaterialApp(
           home: Directionality(
             textDirection: TextDirection.rtl,
-            child: ChatRoomPage(chatId: _chat, myPhone: _me, otherPhone: _a, otherName: 'سلطان', deals: deals, thread: row),
+            child: ChatRoomPage(chatId: _chat, myPhone: _me, otherPhone: _a, otherName: otherName, deals: deals, thread: row),
           ),
         ),
       ),
@@ -548,6 +548,61 @@ void main() {
       final String said = apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'advert_closed'}));
       expect(said, 'أُغلقت هذه المحادثة، ولا يمكن إرسال رسائل فيها');
       expect(said, isNot(kApiGenericMessage));
+    });
+  });
+
+  // offrw walkfix N7 (the walk of 7 Dec 2026): one hire chat was titled «عميل تجريبي» from its notice and «عميل» from «فتح المحادثة»,
+  // which passed the project page's first name. The room is titled by its own read of the thread, so every door says the same.
+  group('THE TITLE is the thread\'s own name for the other party', () {
+    Finder header(String name) => find.descendant(of: _keyed('chatHeaderProfile'), matching: find.text(name));
+
+    testWidgets('opened with a first name, the room says the name its thread read gives, once the read lands', (WidgetTester tester) async {
+      store.one = _thread(name: 'سلطان العتيبي');
+      await open(tester, otherName: 'سلطان');
+      expect(store.threadReads, greaterThan(0), reason: 'CONTROL: the thread was read');
+      expect(header('سلطان العتيبي'), findsOneWidget);
+      expect(header('سلطان'), findsNothing);
+    });
+
+    testWidgets('the list\'s row names them at once, before any read lands', (WidgetTester tester) async {
+      store
+        ..one = _thread(name: 'سلطان العتيبي')
+        ..held = Completer<void>();
+      await open(tester, row: _thread(name: 'سلطان العتيبي'), otherName: 'سلطان');
+      expect(header('سلطان العتيبي'), findsOneWidget);
+      store.held!.complete();
+      await _frames(tester);
+    });
+
+    testWidgets('a thread that names nobody («أحد المستخدمين», the server sent no name) keeps the name the room was opened with', (WidgetTester tester) async {
+      store.one = _thread(name: ChatApi.someone);
+      await open(tester, otherName: 'سلطان');
+      expect(store.threadReads, greaterThan(0), reason: 'CONTROL: the thread was read');
+      expect(header('سلطان'), findsOneWidget);
+      expect(header(ChatApi.someone), findsNothing);
+    });
+
+    testWidgets('a thread that lists no other party never titles the room with the caller\'s own name', (WidgetTester tester) async {
+      store.one = ChatThreadModel(
+        id: _chat,
+        participants: const <String>[_me],
+        participantNames: const <String, String>{_me: 'اسمي أنا'},
+        lastMessageText: '',
+        lastMessageAt: DateTime.utc(2026, 11, 13, 10),
+        lastMessageSender: '',
+        unread: const <String, int>{_me: 0},
+        projectSummary: '',
+      );
+      await open(tester, otherName: 'سلطان');
+      expect(store.threadReads, greaterThan(0), reason: 'CONTROL: the thread was read');
+      expect(header('سلطان'), findsOneWidget);
+      expect(header('اسمي أنا'), findsNothing);
+    });
+
+    testWidgets('CONTROL: an account that is gone is «حساب غير موجود», whatever name either side gives', (WidgetTester tester) async {
+      store.one = _thread(gone: true);
+      await open(tester, otherName: 'سلطان');
+      expect(header(ChatApi.gone), findsOneWidget);
     });
   });
 }

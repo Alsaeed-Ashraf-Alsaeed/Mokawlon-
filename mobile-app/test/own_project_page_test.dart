@@ -21,6 +21,8 @@ import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser;
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
+import 'package:real_state/ui/widgets/moderation/moderation_menu.dart' show ModerationMenu;
+import 'package:real_state/ui/widgets/moderator_takedown.dart' show ModeratorTakedownButton;
 import 'package:real_state/ui/widgets/own_content_banner.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -30,12 +32,12 @@ const String _me = '+966552160053', _stranger = '+966552160051';
 const Key _takedown = ValueKey<String>('moderator-takedown');
 final Finder _bookmark = find.byTooltip('حفظ الطلب');
 
-AskedService _row({String customer = ''}) => AskedService.fromJson(<String, dynamic>{
-      'apiId': '01a0c1d2-0000-7000-8000-00000000f001', 'customerName': '', 'customerImageUrl': '', 'customerPhone': customer,
+AskedService _row({String customer = '', String customerName = '', String posterFirstName = 'سلطان'}) => AskedService.fromJson(<String, dynamic>{
+      'apiId': '01a0c1d2-0000-7000-8000-00000000f001', 'customerName': customerName, 'customerImageUrl': '', 'customerPhone': customer,
       'date': DateTime.now().toUtc().subtract(const Duration(hours: 3)).toIso8601String(),
       'isOpen': true, 'status': 'open', 'location': 'الرياض', 'projectType': 'bathroom', 'contractScope': 'supplyAndInstall',
       'serviceDetails': 'ترميم حمامين', 'services': <String>['سباك'], 'applicationsCount': 0, 'views': 1, 'images': <String>[],
-      'posterFirstName': 'سلطان',
+      'posterFirstName': posterFirstName,
     });
 
 class _Cubit extends UsersCubit {
@@ -96,6 +98,20 @@ void main() {
     await _pump(tester, _row());
     expect(find.byKey(_takedown), findsOneWidget);
     expect(find.byType(OwnContentBanner), findsNothing);
+    // N4 (the walk of 7 Dec 2026): a PROJECT's box says the reason reaches «صاحب المشروع», never the adverts' «صاحب الإعلان».
+    expect(tester.widget<ModeratorTakedownButton>(find.byType(ModeratorTakedownButton)).reasonLabel, 'سبب الإخفاء (يصل لصاحب المشروع)');
+  });
+
+  testWidgets('N6 (the walk of 7 Dec 2026): the block box names the poster as the page does — the customer\'s name where the row carries one, '
+      'else the poster\'s first name; never the job, and «حظر هذا الحساب» only where there is no name at all', (WidgetTester tester) async {
+    ModeratorSession.instance.forget();
+    String named() => tester.widget<ModerationMenu>(find.byType(ModerationMenu)).authorName;
+    await _pump(tester, _row());
+    expect(named(), 'سلطان', reason: 'a board\'s row: no customer name, the poster\'s first name');
+    await _pump(tester, _row(customerName: 'سلطان العتيبي'));
+    expect(named(), 'سلطان العتيبي', reason: 'the moderators\' row names the customer');
+    await _pump(tester, _row(posterFirstName: ''));
+    expect(named(), '', reason: 'no name: the box says «حظر هذا الحساب», never the trades the heading falls back to');
   });
 
   testWidgets('CONTROL: a viewer who is no moderator has none', (WidgetTester tester) async {

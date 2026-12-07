@@ -388,6 +388,8 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
                 live: requestIsLive(widget.askedService),
                 // W7: this takedown cancels the project, its offers and its booked visits, and the box says so before «إخفاء».
                 warning: kProjectTakedownWarning,
+                // N4: the reason reaches the project's owner, «صاحب المشروع».
+                reasonLabel: kTakedownCopy['reasonProject'],
                 hide: (String note) => RequestQueueApi.fromEnvironment().decide(widget.askedService.apiId, publish: false, seen: widget.askedService.status.name, note: note),
               ),
             // Bookmarking your own request is nonsense — you already have "طلباتي"; for everyone else this is how the
@@ -415,7 +417,10 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
             if (!_isOwner && !_mineOnServer)
               ModerationMenu(
                 authorPhone: widget.askedService.customerPhone,
-                authorName: widget.askedService.customerName,
+                // The name the page heads itself with: the customer's where the row carries it, else the poster's first name (0318), never
+                // the job [AskedService.heading] falls back to. A board's row carries no customer, so the box said «حظر هذا الحساب» where the
+                // page said «عميل» (offrw walkfix N6, the walk of 7 Dec 2026).
+                authorName: widget.askedService.customerName.isNotEmpty ? widget.askedService.customerName : widget.askedService.posterFirstName,
                 kind: ReportedContentKind.askedService,
                 contentId: widget.askedService.apiId,
                 contentSummary: widget.askedService.serviceDetails,

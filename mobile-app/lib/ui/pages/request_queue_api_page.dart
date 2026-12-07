@@ -307,6 +307,8 @@ class _RequestQueueApiPageState extends State<RequestQueueApiPage> with ReadsAga
         hide: (AskedService r, String note) => _queue.decide(r.apiId, publish: false, seen: r.status.name, note: note),
         // W7: this takedown cancels the project, its offers and its booked visits, and the box says so before «إخفاء».
         hideWarning: kProjectTakedownWarning,
+        // N4: the reason reaches the project's owner, «صاحب المشروع».
+        hideReasonLabel: kTakedownCopy['reasonProject'],
         onLapsed: _stepUp,
       );
 

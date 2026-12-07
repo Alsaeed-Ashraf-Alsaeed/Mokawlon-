@@ -216,6 +216,7 @@ void main() {
       Future<QueuePage<_Row>> Function(String? cursor) read, {
       Future<void> Function(_Row, String)? hide,
       String? hideWarning,
+      String? hideReasonLabel,
     }) =>
         QueueHistoryList<_Row>(
           tab: tab,
@@ -233,6 +234,7 @@ void main() {
           hide: hide ?? (_Row r, String note) async => hidden.add('${r.title}|$note'),
           onLapsed: () => lapsed++,
           hideWarning: hideWarning,
+          hideReasonLabel: hideReasonLabel,
         );
 
     setUp(() {
@@ -340,14 +342,17 @@ void main() {
       expect(find.byKey(const ValueKey<String>('takedown-note')), findsOneWidget);
       expect(find.byKey(const ValueKey<String>('takedown-warning')), findsNothing);
       expect(find.text(w7), findsNothing);
+      expect(find.text('سبب الإخفاء (يصل لصاحب الإعلان)'), findsOneWidget, reason: 'today\'s label');
       await tester.tap(find.text('إلغاء'));
       await tester.pumpAndSettle();
-      // With it: W7 above the field.
-      await _host(tester, list(QueueTab.published, one, hideWarning: w7));
+      // With it: W7 above the field, and (N4) the label the list is given.
+      await _host(tester, list(QueueTab.published, one, hideWarning: w7, hideReasonLabel: 'سبب الإخفاء (يصل لصاحب المشروع)'));
       await _settle(tester);
       await tester.tap(find.byKey(const ValueKey<String>('queue-row-hide')));
       await tester.pumpAndSettle();
       expect(find.text(w7), findsOneWidget);
+      expect(find.text('سبب الإخفاء (يصل لصاحب المشروع)'), findsOneWidget);
+      expect(find.text('سبب الإخفاء (يصل لصاحب الإعلان)'), findsNothing);
       expect(tester.getRect(find.byKey(const ValueKey<String>('takedown-warning'))).bottom,
           lessThanOrEqualTo(tester.getRect(find.byKey(const ValueKey<String>('takedown-note'))).top));
       await tester.enterText(find.byKey(const ValueKey<String>('takedown-note')), '  مخالف  ');

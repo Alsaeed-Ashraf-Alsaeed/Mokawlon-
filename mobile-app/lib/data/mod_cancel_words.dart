@@ -21,3 +21,8 @@ const String kModCancelModeratorLine = 'أُلغي بسبب إلغاء المش�
 /// W7: a MODERATOR's phone, in the confirm box of «إخفاء المحتوى» on an OPEN project, before he presses «إخفاء». Drawn at exactly two doors,
 /// the project page's bar button and the «المنشورة» tab's row button; the property, listing and ad takedowns keep their text.
 const String kProjectTakedownWarning = 'إخفاء المشروع يلغيه ويلغي العروض عليه والمعاينات المحجوزة، ويصل إشعار بذلك لصاحبه وللمقاولين، ولا يمكن التراجع عنه';
+
+/// W1: the title of the customer's notice of a moderator's cancel (0533, the server's text), drawn again on the customer's own offers page
+/// under its «ملغي» pill, so the page says what happened as the notice does (offrw walkfix N3; the walk of 7 Dec 2026 found the page empty
+/// under the pill). Copied from the notice, not reworded: a report's takedown keeps «أُخفي بعد مراجعة بلاغ» alone.
+const String kModCancelOwnerLine = 'تم إلغاء مشروعك بقرار من المشرف';

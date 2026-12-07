@@ -85,6 +85,7 @@ class QueueHistoryList<T> extends StatefulWidget {
     required this.hide,
     required this.onLapsed,
     this.hideWarning,
+    this.hideReasonLabel,
   }) : assert(tab != QueueTab.pending, 'the pending tab is the queue itself');
 
   final QueueTab tab;
@@ -102,6 +103,9 @@ class QueueHistoryList<T> extends StatefulWidget {
   /// What the takedown's confirm box says above the reason field, or null for the box as it was. A PROJECT's «المنشورة» tab passes W7
   /// ([kProjectTakedownWarning]); the property, listing and advert tabs pass nothing and keep their text.
   final String? hideWarning;
+
+  /// The takedown's reason label, or null for the box as it was. A PROJECT's «المنشورة» tab passes [kTakedownCopy] `reasonProject` (N4).
+  final String? hideReasonLabel;
 
   @override
   State<QueueHistoryList<T>> createState() => _QueueHistoryListState<T>();
@@ -169,7 +173,7 @@ class _QueueHistoryListState<T> extends State<QueueHistoryList<T>> with ReadsAga
   }
 
   Future<void> _hide(int index, T item) async {
-    final String? note = await showDialog<String>(context: context, builder: (_) => TakedownDialog(warning: widget.hideWarning));
+    final String? note = await showDialog<String>(context: context, builder: (_) => TakedownDialog(warning: widget.hideWarning, reasonLabel: widget.hideReasonLabel));
     if (note == null || !mounted) return;
     setState(() => _busy.add(index));
     try {

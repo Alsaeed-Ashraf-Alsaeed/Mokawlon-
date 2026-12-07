@@ -30,6 +30,8 @@ export '../../data/mod_cancel_words.dart' show kProjectTakedownWarning;
 const Map<String, String> kTakedownCopy = <String, String>{
   'open': 'إخفاء المحتوى',
   'reason': 'سبب الإخفاء (يصل لصاحب الإعلان)',
+  // A PROJECT's box (offrw walkfix N4; the walk of 7 Dec 2026 read the adverts' «الإعلان» on a project): its owner is «صاحب المشروع».
+  'reasonProject': 'سبب الإخفاء (يصل لصاحب المشروع)',
   'hide': 'إخفاء',
   'cancel': 'إلغاء',
   'done': 'تم إخفاء المحتوى',
@@ -69,7 +71,7 @@ bool requestIsLive(AskedService r) => r.status == AskedServiceStatus.open && r.a
 /// rejection with the note; on success the page is left, since the content now answers nothing,
 /// to the moderator too.
 class ModeratorTakedownButton extends StatelessWidget {
-  const ModeratorTakedownButton({super.key, required this.live, required this.hide, this.warning});
+  const ModeratorTakedownButton({super.key, required this.live, required this.hide, this.warning, this.reasonLabel});
 
   /// Whether the content is live (approved, or an open request): only live content is taken down
   /// here; anything waiting is decided in its queue.
@@ -80,6 +82,10 @@ class ModeratorTakedownButton extends StatelessWidget {
   /// ([kProjectTakedownWarning]), since it cancels the project, its offers and its booked visits; a property's, a listing's and an
   /// advert's pass nothing and keep their text.
   final String? warning;
+
+  /// The reason field's label, or null for [kTakedownCopy] `reason` (a property's, a listing's and an advert's). A PROJECT's takedown passes
+  /// `reasonProject`: the reason reaches the project's owner, «صاحب المشروع» (N4).
+  final String? reasonLabel;
 
   static void _askToStepUp(BuildContext context) {
     showAlertToast(kTakedownCopy['notElevated']!, context);
@@ -93,7 +99,7 @@ class ModeratorTakedownButton extends StatelessWidget {
       _askToStepUp(context);
       return;
     }
-    final String? note = await showDialog<String>(context: context, builder: (_) => TakedownDialog(warning: warning));
+    final String? note = await showDialog<String>(context: context, builder: (_) => TakedownDialog(warning: warning, reasonLabel: reasonLabel));
     if (note == null || !context.mounted) return;
     try {
       await hide(note);
@@ -135,10 +141,13 @@ class ModeratorTakedownButton extends StatelessWidget {
 
 /// The reason box. Answers the trimmed note, or null for «إلغاء». [warning], where a caller gives one, is drawn above the reason field (W7, a project's takedown only).
 class TakedownDialog extends StatefulWidget {
-  const TakedownDialog({super.key, this.warning});
+  const TakedownDialog({super.key, this.warning, this.reasonLabel});
 
   /// The sentence above the reason field, or null: the box as it was, nothing above the field.
   final String? warning;
+
+  /// The reason field's label, or null for [kTakedownCopy] `reason`, the box as it was (N4: a project's says «صاحب المشروع»).
+  final String? reasonLabel;
 
   @override
   State<TakedownDialog> createState() => _TakedownDialogState();
@@ -166,7 +175,7 @@ class _TakedownDialogState extends State<TakedownDialog> {
       inputFormatters: const <TextInputFormatter>[CodePointLimit(kTakedownNoteMax)],
       onChanged: (_) => setState(() {}),
       decoration: InputDecoration(
-        labelText: kTakedownCopy['reason'],
+        labelText: widget.reasonLabel ?? kTakedownCopy['reason'],
         counter: CodePointCounter(controller: _note, max: kTakedownNoteMax),
       ),
     );

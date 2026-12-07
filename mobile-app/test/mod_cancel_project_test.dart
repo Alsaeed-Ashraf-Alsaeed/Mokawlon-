@@ -46,6 +46,8 @@ const String _stamp = '2026-11-30T10:00:00.000Z';
 // The words, as the owner has them (they exist already: nothing here is new Arabic).
 const String _cancelled = 'ملغي';
 const String _byReport = 'أُخفي بعد مراجعة بلاغ';
+// The customer's notice's title (0533), drawn again under the offers page's pill for a moderator's cancel (offrw walkfix N3).
+const String _ownerLine = 'تم إلغاء مشروعك بقرار من المشرف';
 const String _banner = 'تم إلغاء هذا المشروع';
 const String _open = 'مفتوح';
 const String _editAndResend = 'عدّل وأعد الإرسال';
@@ -293,10 +295,14 @@ void main() {
       expect(line, findsOneWidget);
       expect(find.descendant(of: line, matching: find.text(_cancelled)), findsOneWidget);
       expect(find.descendant(of: line, matching: find.text(_byReport)), findsNothing);
+      // N3 (the walk of 7 Dec 2026: the page was empty under its pill): the moderator's cancel says what happened, under the pill.
+      expect(find.descendant(of: line, matching: find.text(_ownerLine)), findsOneWidget);
+      expect(tester.getTopLeft(find.text(_ownerLine)).dy, greaterThan(tester.getTopLeft(find.text(_cancelled)).dy), reason: 'under the pill');
       expect(find.byType(ApplicationsSection), findsNothing);
       await draw(_reported());
       expect(find.descendant(of: find.byKey(const ValueKey<String>('projectOffersTakenDown')), matching: find.text(_byReport)), findsOneWidget, reason: 'CONTROL');
       expect(find.text(_cancelled), findsNothing);
+      expect(find.text(_ownerLine), findsNothing, reason: 'a report\'s takedown keeps its pill alone');
       expect(find.byType(ApplicationsSection), findsNothing);
       await draw(_live());
       expect(find.byType(ApplicationsSection), findsOneWidget, reason: 'CONTROL: a live project draws its offers');
@@ -423,6 +429,7 @@ void main() {
       final Finder line = find.byKey(const ValueKey<String>('projectOffersTakenDown'));
       expect(find.descendant(of: line, matching: find.text(_cancelled)), findsOneWidget);
       expect(find.descendant(of: line, matching: find.text(_byReport)), findsNothing);
+      expect(find.descendant(of: line, matching: find.text(_ownerLine)), findsOneWidget, reason: 'the page read again says what happened');
     });
 
     testWidgets('«طلباتي», a push heard while it is on screen after a moderator cancelled a project: the list is read again and the card says «ملغي», read-only, with the edit where replaceable',

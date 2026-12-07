@@ -33,6 +33,8 @@ const Map<String, String> _siteCopy = <String, String>{
   'failed': 'تعذر إخفاء المحتوى',
   // Q3 (the owner, 28 Nov): the app's own sentence, written out word for word. The site keeps its own copy of it.
   'changed': 'تغيّرت حالة هذا المحتوى قبل قرارك — لم يُحفظ قرارك',
+  // N4 (offrw walkfix, the walk of 7 Dec 2026): a PROJECT's box. The app's own while the site is paused; its entry is in the site's CATCH-UP.
+  'reasonProject': 'سبب الإخفاء (يصل لصاحب المشروع)',
 };
 
 /// W7 (the owner's words of 30 Nov 2026, modcancel MC-APP-OFFERS), written out byte for byte.
@@ -44,7 +46,7 @@ const Key _field = ValueKey<String>('takedown-note');
 const Key _hide = ValueKey<String>('takedown-hide');
 
 /// A page holding the control, pushed over a home, so a successful hide can be seen to leave it.
-Future<void> _pump(WidgetTester tester, {bool live = true, String? warning, required Future<void> Function(String) hide}) async {
+Future<void> _pump(WidgetTester tester, {bool live = true, String? warning, String? reasonLabel, required Future<void> Function(String) hide}) async {
   await tester.pumpWidget(ScreenUtilInit(
     key: UniqueKey(),
     designSize: const Size(400, 800),
@@ -57,7 +59,9 @@ Future<void> _pump(WidgetTester tester, {bool live = true, String? warning, requ
                 // Built as the property, listing and advert pages build it, with no `warning` argument at all, unless a case gives one: an explicit
                 // null would hide a default that draws a warning on every kind.
                 appBar: AppBar(actions: <Widget>[
-                  warning == null ? ModeratorTakedownButton(live: live, hide: hide) : ModeratorTakedownButton(live: live, hide: hide, warning: warning),
+                  warning == null && reasonLabel == null
+                      ? ModeratorTakedownButton(live: live, hide: hide)
+                      : ModeratorTakedownButton(live: live, hide: hide, warning: warning, reasonLabel: reasonLabel),
                 ]),
                 body: const Text('the page'),
               ),
@@ -301,18 +305,43 @@ void main() {
       expect(find.text(_w7), findsNothing);
       expect(find.byKey(_field), findsOneWidget);
       expect(find.text('إخفاء المحتوى'), findsWidgets);
+      expect(find.text('سبب الإخفاء (يصل لصاحب الإعلان)'), findsOneWidget, reason: 'the advert\'s label');
+      expect(find.text('سبب الإخفاء (يصل لصاحب المشروع)'), findsNothing);
+    });
+
+    testWidgets('N4: given the project\'s [reasonLabel], the field says «صاحب المشروع», and «صاحب الإعلان» is nowhere; the note sent is the same',
+        (WidgetTester tester) async {
+      ModeratorSession.instance.standing(listed: true, elevated: true);
+      final List<String> sent = <String>[];
+      await _pump(tester, warning: kProjectTakedownWarning, reasonLabel: kTakedownCopy['reasonProject'], hide: (String n) async => sent.add(n));
+      await tester.tap(find.byKey(_button));
+      await tester.pumpAndSettle();
+      expect(find.text('سبب الإخفاء (يصل لصاحب المشروع)'), findsOneWidget);
+      expect(find.text('سبب الإخفاء (يصل لصاحب الإعلان)'), findsNothing);
+      await tester.enterText(find.byKey(_field), ' مخالف ');
+      await tester.pump();
+      await tester.tap(find.byKey(_hide));
+      await tester.pump();
+      await tester.pump();
+      expect(sent, <String>['مخالف']);
+      await _drain(tester);
     });
 
     test('exactly two project callers pass it; the property, listing and advert pages and queues pass nothing', () {
       String src(String path) => File('lib/ui/$path').readAsStringSync();
       expect(src('pages/full_asked_service_page.dart'), contains('warning: kProjectTakedownWarning'));
       expect(src('pages/request_queue_api_page.dart'), contains('hideWarning: kProjectTakedownWarning'));
+      // N4: the same two pass the project's label, and nobody else names it.
+      expect(src('pages/full_asked_service_page.dart'), contains("reasonLabel: kTakedownCopy['reasonProject']"));
+      expect(src('pages/request_queue_api_page.dart'), contains("hideReasonLabel: kTakedownCopy['reasonProject']"));
       for (final String page in <String>[
         'pages/property_page.dart', 'pages/listing_page.dart', 'pages/sponsored_ad_page.dart',
         'pages/property_queue_api_page.dart', 'pages/listing_queue_api_page.dart', 'pages/ad_queue_api_page.dart',
       ]) {
         final String s = src(page);
         expect(s, isNot(contains('kProjectTakedownWarning')), reason: page);
+        expect(s, isNot(contains('reasonProject')), reason: page);
+        expect(RegExp(r'\b(hideReasonLabel|reasonLabel):').hasMatch(s), isFalse, reason: '$page passes a reason label to its takedown');
         expect(RegExp(r'\b(hideWarning|warning):').hasMatch(s), isFalse, reason: '$page passes a warning to its takedown');
       }
       // The constant itself lives in the one table, and is not typed again anywhere else under lib.

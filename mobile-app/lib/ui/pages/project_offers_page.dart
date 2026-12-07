@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:real_state/data/mod_cancel_words.dart' show kModCancelOwnerLine;
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/styles/app_theme.dart';
@@ -88,7 +89,22 @@ class _ProjectOffersPageState extends State<ProjectOffersPage> with ReadsAgainWh
             Padding(
               key: const ValueKey<String>('projectOffersTakenDown'),
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-              child: Align(alignment: AlignmentDirectional.centerStart, child: takenDownProjectPill(widget.askedService)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Align(alignment: AlignmentDirectional.centerStart, child: takenDownProjectPill(widget.askedService)),
+                  // A moderator's cancel says what happened, in the words of the customer's notice (N3); a report's takedown has its pill only.
+                  if (widget.askedService.cancelledByModerator)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        kModCancelOwnerLine,
+                        key: const ValueKey<String>('projectOffersModCancelLine'),
+                        style: TextStyle(fontSize: 13.r, height: 1.5, color: AppTheme.textSecondary),
+                      ),
+                    ),
+                ],
+              ),
             )
           else
             // An acceptance here moves the project on (open → قيد التنفيذ); the project page draws that when shown again.

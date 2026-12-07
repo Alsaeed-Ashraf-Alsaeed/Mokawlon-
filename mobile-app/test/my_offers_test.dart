@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/models/my_offer.dart';
 import 'package:real_state/data/models/service_application_model.dart';
+import 'package:real_state/ui/widgets/quotes/quote_terms.dart' show quoteNow;
 
 ServiceApplication _application({
   num price = 0,
@@ -51,8 +52,13 @@ void main() {
     test('an offer filed before the excerpt existed still titles itself', () {
       // These rows must stay openable and legible rather than rendering blank
       // or costing a read of the parent request just to fill one line.
+      // offrw walkfix N5 (the walk of 7 Dec 2026): its day reads as the card's other dates do, «15 يناير», where «2026-01-15» was read right
+      // to left as «15-01-2026»; the year only when it is not this year's, in Riyadh.
+      final DateTime Function() was = quoteNow;
+      addTearDown(() => quoteNow = was);
+      quoteNow = () => DateTime.utc(2026, 12, 7, 9);
       final MyOffer offer = _offer(serviceDate: '2026-01-15 08:30:00.000');
-      expect(offer.title, contains('2026-01-15'));
+      expect(offer.title, 'مشروع بتاريخ 15 يناير');
       expect(offer.hasContext, isFalse);
     });
 

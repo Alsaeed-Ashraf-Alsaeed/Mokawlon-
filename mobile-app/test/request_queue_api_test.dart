@@ -175,6 +175,9 @@ void main() {
       expect(find.text('إخفاء المشروع يلغيه ويلغي العروض عليه والمعاينات المحجوزة، ويصل إشعار بذلك لصاحبه وللمقاولين، ولا يمكن التراجع عنه'), findsOneWidget);
       expect(tester.getRect(find.byKey(const ValueKey<String>('takedown-warning'))).bottom,
           lessThanOrEqualTo(tester.getRect(find.byKey(const ValueKey<String>('takedown-note'))).top), reason: 'above the reason field');
+      // N4 (the walk of 7 Dec 2026): the reason reaches the project's owner, «صاحب المشروع».
+      expect(find.text('سبب الإخفاء (يصل لصاحب المشروع)'), findsOneWidget);
+      expect(find.text('سبب الإخفاء (يصل لصاحب الإعلان)'), findsNothing);
       await tester.enterText(find.byKey(const ValueKey<String>('takedown-note')), ' مخالف لشروط النشر ');
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey<String>('takedown-hide')));

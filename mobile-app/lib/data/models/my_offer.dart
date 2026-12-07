@@ -2,6 +2,7 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import '../mod_cancel_words.dart' show kModCancelChipHint;
+import '../../ui/widgets/quotes/quote_terms.dart' show quoteDayLabel, riyadhToday;
 import '../riyadh_time.dart';
 import 'service_application_model.dart';
 
@@ -47,12 +48,17 @@ class MyOffer {
   ///
   /// Prefers the excerpt copied onto the offer; falls back to a plain label for
   /// offers that predate it, rather than rendering an empty row or paying for a
-  /// read to fill one line of text.
+  /// read to fill one line of text. Its day is the project's day in Riyadh, written as every other date on the card is
+  /// («7 ديسمبر», the year only when it is not this year's): the digits «2026-12-07» were read right to left as «07-12-2026»
+  /// (offrw walkfix N5, the walk of 7 Dec 2026). A value that is not a day is written as it came.
   String get title {
     final String summary = application.projectSummary.trim();
     if (summary.isNotEmpty) return summary;
-    return 'مشروع بتاريخ ${riyadhDay(serviceDate)}';
+    final String day = riyadhDay(serviceDate);
+    return 'مشروع بتاريخ ${_isDay.hasMatch(day) ? quoteDayLabel(day, today: riyadhToday()) : day}';
   }
+
+  static final RegExp _isDay = RegExp(r'^\d{4}-\d{2}-\d{2}$');
 
   /// Whether the row can show anything beyond the fallback title.
   bool get hasContext =>
