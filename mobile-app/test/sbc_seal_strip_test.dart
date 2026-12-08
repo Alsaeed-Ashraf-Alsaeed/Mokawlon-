@@ -279,8 +279,10 @@ void main() {
   test('WIRED: the app wraps every route in it, the splash lets it go, the copy is the profile row\'s', () {
     // Code only: a line commented out must not satisfy a check that it is there.
     String code(String path) => File(path).readAsLinesSync().where((String l) => !l.trimLeft().startsWith('//')).join('\n');
+    // The band wraps the navigator directly; the app's one minute clock (F-sweep F38) may sit above it, and is pinned in
+    // minute_clock_sites_test.dart.
     expect(
-      RegExp(r'builder: \(BuildContext context, Widget\? navigator\) =>\s*SealFrame\(child: navigator \?\? const SizedBox\.shrink\(\)\)')
+      RegExp(r'builder: \(BuildContext context, Widget\? navigator\) =>\s*(MinuteClockScope\(child: )?SealFrame\(child: navigator \?\? const SizedBox\.shrink\(\)\)')
           .hasMatch(code('lib/main.dart')),
       isTrue,
     );
