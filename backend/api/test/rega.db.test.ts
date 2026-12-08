@@ -318,11 +318,13 @@ describe('0559 the licence is the asker\'s own', () => {
     await app.close();
   });
 
-  test('a valid answer naming no holder is REGA not answering: 503, recorded unavailable, for both kinds', async (t) => {
+  test('a valid answer naming no holder, or one this server cannot read, is REGA not answering: 503, recorded unavailable, for both kinds', async (t) => {
     if (needDb(t)) return;
     await meters(); await verifyAs(MINE);
-    for (const holder of [undefined, '', '   ']) {
-      const app = server(holding(holder));
+    // Not what the type allows, and what a client mapping REGA's JSON could still hand over: never «whoever is asking».
+    const unreadable = [{ asker: false }, { asker: 'true' }, { id: 101 }, {}] as unknown as Holder[];
+    for (const holder of [undefined, { id: '' }, { id: '   ' }, ...unreadable]) {
+      const app = server(holdingAs(holder));
       const res = await ad(app, { number: '7300000075', propertyType: 'villa' });
       assert.equal(res.statusCode, 503, `${JSON.stringify(holder)}: ${res.body}`);
       assert.deepEqual(res.json().error, { code: 'provider_unavailable', reason: 'rega' });
