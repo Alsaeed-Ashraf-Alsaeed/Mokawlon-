@@ -386,8 +386,9 @@ class ChatCard extends StatelessWidget {
                         ],
                         // The three seals, the platform's first, then «نفاذ», then «فال» (pathwalk item 50): the same seal every other screen draws, one
                         // line, no word beside it (the name and the role chip share this line), read aloud as its meaning. They take at most what the
-                        // role chip (six tenths of the row) leaves, and shrink to fit it rather than run off the card: all three beside the role at a
-                        // large text size, on a 360-wide phone, overflowed by 4 px before this.
+                        // role chip (six tenths of the row) leaves, and shrink to fit it rather than run off the card. All three beside the role
+                        // overflowed by 4 px at a large text size on a 360-wide phone in the TEST font only; on the phone's own font the cap
+                        // never engages up to ×2 at 320 wide (chat_card_seals_phone_face_test.dart). It stays as the guard for a wider face.
                         if ((person?.verified ?? false) || (person?.nafathVerified ?? false) || (person?.falVerified ?? false)) ...<Widget>[
                           SizedBox(width: 4.w),
                           ConstrainedBox(

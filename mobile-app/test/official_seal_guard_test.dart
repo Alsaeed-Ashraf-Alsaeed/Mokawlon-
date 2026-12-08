@@ -60,24 +60,33 @@ List<int> _sealsInSpans(String source, String mark) {
 }
 
 void main() {
-  test('NO SEAL IS A SPAN OF AN ELLIPSIZED TEXT: the platform\'s seal is drawn beside the name, in a Row or a Wrap, at every place (REVIEW S1)', () {
-    final List<String> inSpans = <String>[];
-    int scanned = 0;
-    for (final FileSystemEntity f in Directory('lib').listSync(recursive: true)) {
-      if (f is! File || !f.path.endsWith('.dart')) continue;
-      final String source = f.readAsStringSync();
-      if (!source.contains('OfficialMark.mokawlon')) continue;
-      scanned++;
-      if (_sealsInSpans(source, 'OfficialMark.mokawlon').isNotEmpty) inSpans.add(f.path);
-    }
-    expect(scanned, greaterThanOrEqualTo(11), reason: 'CONTROL: the files that draw the seal are all scanned (the nine places are eleven files)');
-    expect(inSpans, isEmpty, reason: 'a seal inside a WidgetSpan of a maxLines text is never painted for a name that fills the lines');
-  });
+  // All three seals, not the platform's alone: a «نفاذ» or «فال» seal in a WidgetSpan is hidden the same way (review of A4's second
+  // push, D3). The floor per mark is the files that draw it today, so a scan that stopped finding them fails its control.
+  for (final (String mark, int files) in <(String, int)>[
+    ('OfficialMark.mokawlon', 11),
+    ('OfficialMark.nafath', 6),
+    ('OfficialMark.fal', 4),
+  ]) {
+    test('NO SEAL IS A SPAN OF AN ELLIPSIZED TEXT: $mark is drawn beside the name, in a Row or a Wrap, at every place (REVIEW S1)', () {
+      final List<String> inSpans = <String>[];
+      int scanned = 0;
+      for (final FileSystemEntity f in Directory('lib').listSync(recursive: true)) {
+        if (f is! File || !f.path.endsWith('.dart')) continue;
+        final String source = f.readAsStringSync();
+        if (!source.contains(mark)) continue;
+        scanned++;
+        if (_sealsInSpans(source, mark).isNotEmpty) inSpans.add(f.path);
+      }
+      expect(scanned, greaterThanOrEqualTo(files), reason: 'CONTROL: the files that draw $mark are all scanned');
+      expect(inSpans, isEmpty, reason: 'a seal inside a WidgetSpan of a maxLines text is never painted for a name that fills the lines');
+    });
+  }
 
   test('the span scan sees a seal inside a WidgetSpan, and not one beside the text, nor one named in a comment', () {
     expect(_sealsInSpans('Text.rich(TextSpan(children: [WidgetSpan(child: OfficialBadge(OfficialMark.mokawlon))]))', 'OfficialMark.mokawlon'), hasLength(1));
     expect(_sealsInSpans('Row(children: [Text(name), OfficialBadge(OfficialMark.mokawlon)])', 'OfficialMark.mokawlon'), isEmpty);
     expect(_sealsInSpans('// WidgetSpan(\nRow(children: [OfficialBadge(OfficialMark.mokawlon)])', 'OfficialMark.mokawlon'), isEmpty);
+    expect(_sealsInSpans('Text.rich(TextSpan(children: [WidgetSpan(child: OfficialBadge(OfficialMark.nafath))]))', 'OfficialMark.nafath'), hasLength(1));
   });
 
 
