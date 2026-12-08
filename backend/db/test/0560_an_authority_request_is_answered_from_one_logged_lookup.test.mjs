@@ -153,8 +153,10 @@ describe('0560 what the record holds', () => {
 
   test('the caps: 20 accounts, 200 advertisements and 200 checks, the newest, each with «more» set', async () => {
     const crowd = [];
-    for (let i = 0; i < 21; i++) {
-      // No phone: an account the loader brought in by its old key only (legacy_phone, in the loader's mode), so twenty-one
+    // Twenty-two, not twenty-one: with 21 posters a lookup that kept the OLDEST 21 before the cut still returned the right
+    // 20, so the test could not tell the two apart (mutant L14 lived). With 22, the newest is the one only «newest» keeps.
+    for (let i = 0; i < 22; i++) {
+      // No phone: an account the loader brought in by its old key only (legacy_phone, in the loader's mode), so twenty-two
       // need no number.
       await db.query('BEGIN');
       await db.query("SELECT set_config('app.role', 'etl', true)");
@@ -165,8 +167,9 @@ describe('0560 what the record holds', () => {
     const r = await lookup('ad_licence', CROWDED);
     assert.equal(r.accounts.length, 20);
     assert.equal(r.accounts_more, true);
-    assert.ok(!ids(r).includes(crowd[0].id), 'the oldest poster is the one left out');
-    const busy = crowd[20].id;
+    assert.ok(!ids(r).includes(crowd[0].id) && !ids(r).includes(crowd[1].id), 'the two oldest posters are the ones left out');
+    assert.ok(ids(r).includes(crowd[21].id), 'the newest poster is kept');
+    const busy = crowd[21].id;
     for (let i = 0; i < 200; i++) await property(busy, { licence: CROWDED });
     await db.query(`INSERT INTO rega_checks (account_id, kind, number, property_type, outcome)
                     SELECT $1, 'ad', $2, 'apartment', 'not_found' FROM generate_series(1, 201)`, [busy, CROWDED]);
@@ -175,9 +178,9 @@ describe('0560 what the record holds', () => {
       "UPDATE rega_checks SET checked_at = checked_at - interval '1 day' WHERE id = (SELECT min(id::text)::uuid FROM rega_checks WHERE account_id = $1) RETURNING id", [busy]);
     const b = (await lookup('account', busy)).accounts[0];
     assert.deepEqual([b.properties.length, b.properties_more, b.rega_checks.length, b.rega_checks_more], [200, true, 200, true]);
-    assert.ok(!b.properties.some((p) => p.id === crowd[20].first), 'the oldest advertisement is the one left out');
+    assert.ok(!b.properties.some((p) => p.id === crowd[21].first), 'the oldest advertisement is the one left out');
     assert.ok(!b.rega_checks.some((k) => k.id === oldest.id), 'the oldest check is the one left out');
-    const c = (await lookup('account', crowd[1].id)).accounts[0];
+    const c = (await lookup('account', crowd[2].id)).accounts[0];
     assert.deepEqual([c.properties.length, c.properties_more, c.rega_checks_more], [1, false, false], 'CONTROL: under the caps');
   });
 });
