@@ -16,14 +16,16 @@ const unavailable = async (p: Promise<unknown>) => {
 };
 // Not one of the tester numbers: the first, a middle and the ninth digit changed, too short, too long, not digits,
 // Arabic-Indic digits, padded, and a real-looking licence. Each is the not-found of BOTH kinds.
-// 0559 (legal issue 7): every valid answer names its holder: the asker, except 06, someone else's. Written out, never the
-// provider's own constant, so a holder that drifts towards somebody's ID fails here.
+// 0559 (legal issue 7): every valid answer names its holder: the asker, except 06, someone else's, and 07, a company's (the
+// owner, 8 Dec 2026: a company's licence is accepted for now). Written out, never the provider's own constant, so a holder
+// that drifts towards somebody's ID fails here.
 const ELSE = { id: '0000000006' };
+const COMPANY = { establishment: '0000000007' };
 const STRANGERS = ['1000000010', '7000100010', '7000000110', '7100000010', '8000100010', '8000000110', '700000010',
   '70000000101', '80000000101', '70000000a1', '٧٠٠٠٠٠٠٠١٠', ' 7000000010', '7000000010 ', '7100000001', '1100000002', ''];
 
 describe('the mock answers only the tester numbers', () => {
-  test('the ad licence 70000000XX: 10…99 valid for a year, 01 expired, 02 until tomorrow, 03 REGA down, 04 the city, 05 the type, 06 someone else\'s, the rest not found', async () => {
+  test('the ad licence 70000000XX: 10…99 valid for a year, 01 expired, 02 until tomorrow, 03 REGA down, 04 the city, 05 the type, 06 someone else\'s, 07 a company\'s, the rest not found', async () => {
     const at = (number: string) => mock.adLicence({ number, propertyType: 'villa', cityId: 1 });
     for (const n of ['7000000010', '7000000011', '7000000042', '7000000099']) {
       assert.deepEqual(await at(n), { answer: 'valid', expiresOn: '2027-11-18', holder: ASKER }, n);
@@ -34,11 +36,12 @@ describe('the mock answers only the tester numbers', () => {
     assert.deepEqual(await at('7000000004'), { answer: 'city_mismatch', expiresOn: null });
     assert.deepEqual(await at('7000000005'), { answer: 'type_mismatch', expiresOn: null });
     assert.deepEqual(await at('7000000006'), { answer: 'valid', expiresOn: '2027-11-18', holder: ELSE });
-    for (const n of ['7000000000', '7000000007', '7000000008', '7000000009', '8000000010', '8000000006', ...STRANGERS]) {
+    assert.deepEqual(await at('7000000007'), { answer: 'valid', expiresOn: '2027-11-18', holder: COMPANY });
+    for (const n of ['7000000000', '7000000008', '7000000009', '8000000010', '8000000006', ...STRANGERS]) {
       assert.deepEqual(await at(n), { answer: 'not_found', expiresOn: null }, JSON.stringify(n));
     }
   });
-  test('FAL 80000000XX: 10…99 valid for a year, 01 expired, 02 valid for ten days, 03 REGA down, 06 someone else\'s, the rest not found', async () => {
+  test('FAL 80000000XX: 10…99 valid for a year, 01 expired, 02 valid for ten days, 03 REGA down, 06 someone else\'s, 07 a company\'s, the rest not found', async () => {
     const fal = (number: string) => mock.fal({ number });
     for (const n of ['8000000010', '8000000057', '8000000099']) {
       assert.deepEqual(await fal(n), { answer: 'valid', expiresOn: '2027-11-18', holder: ASKER }, n);
@@ -47,7 +50,8 @@ describe('the mock answers only the tester numbers', () => {
     assert.deepEqual(await fal('8000000002'), { answer: 'valid', expiresOn: '2026-11-28', holder: ASKER });
     assert.equal(await unavailable(fal('8000000003')), true, '03 is REGA down');
     assert.deepEqual(await fal('8000000006'), { answer: 'valid', expiresOn: '2027-11-18', holder: ELSE });
-    for (const n of ['8000000000', '8000000004', '8000000005', '8000000007', '8000000009', '7000000010', '7000000006', ...STRANGERS]) {
+    assert.deepEqual(await fal('8000000007'), { answer: 'valid', expiresOn: '2027-11-18', holder: COMPANY });
+    for (const n of ['8000000000', '8000000004', '8000000005', '8000000008', '8000000009', '7000000010', '7000000006', ...STRANGERS]) {
       assert.deepEqual(await fal(n), { answer: 'not_found', expiresOn: null }, JSON.stringify(n));
     }
   });

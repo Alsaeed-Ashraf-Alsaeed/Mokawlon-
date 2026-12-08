@@ -14,29 +14,40 @@
 //                            standing ad per licence, so a second ad on the same number answers «in use») ·
 //                            01 -> expired · 02 -> valid until tomorrow (to see the ad retired when it lapses) ·
 //                            03 -> REGA does not answer (publishing blocked) · 04 -> the city does not match ·
-//                            05 -> the type does not match · 06 -> valid, but issued to someone else · 00, 07…09 -> not found
+//                            05 -> the type does not match · 06 -> valid, but issued to someone else ·
+//                            07 -> valid, issued to a company (accepted, not compared) · 00, 08, 09 -> not found
 //   FAL         80000000XX   10…99 -> valid for a year · 01 -> expired · 02 -> valid for 10 days (to see the reminders
 //                            and the lapse) · 03 -> REGA does not answer · 06 -> valid, but issued to someone else ·
-//                            00, 04, 05, 07…09 -> not found
+//                            07 -> valid, issued to a company (accepted, not compared) · 00, 04, 05, 08, 09 -> not found
 //
 // THE HOLDER (0559, legal issue 7; the owner, 8 Dec 2026: «can we compare the ids? the nafath id and the rega id?»). A valid
-// answer names who the licence is issued to: `holder`, the holder's ID number as REGA gives it (a person's national ID, or
-// an establishment's unified number). The route keys it the way Nafath's is keyed and compares it with the asker's own Nafath
-// identity; another's is `not_holder`. The real client MUST give REGA's holder on every valid answer: one without it is
-// treated as REGA not answering. The mock knows no identities, so its valid answers name `ASKER`, «whoever is asking»
-// (today's behaviour, with or without Nafath), except 06, whose holder is the ID `0000000006`: no Saudi ID or unified number
-// starts with 0, so it is nobody's, and the comparison runs for real.
+// answer names who the licence is issued to: `holder`. A PERSON is `{ id }`, their ID number as REGA gives it (a national ID
+// or an iqama): the route keys it the way Nafath's is keyed and compares it with the asker's own Nafath identity; another's
+// is `not_holder`. A COMPANY (an establishment or a company: REGA's licence in its name, under its unified number) is
+// `{ establishment }`, and is ACCEPTED WITHOUT A COMPARISON, FOR NOW: the owner, 8 Dec 2026, first-hand: «if the ad shows a
+// company licence accept always for now but document this we will check it later», and «if the ad licence is a user check
+// if a company override this check». Nobody's Nafath ID is a company's number, so a comparison would refuse every company's
+// licence; who may post one is a question for REGA (legal issue 7, ISSUES.md), and the day it is answered this is where the
+// rule changes. The real client MUST give REGA's holder on every valid answer, and say which of the two it is from what
+// REGA says, never from the digits alone (an old commercial registration number starts with 1 like a national ID): an
+// answer naming neither, or both, or an empty number, is treated as REGA not answering. The mock knows no identities, so
+// its valid answers name `ASKER`, «whoever is asking» (today's behaviour, with or without Nafath), except 06, whose holder
+// is the ID `0000000006`, and 07, whose holder is the company `0000000007`: no Saudi ID or unified number starts with 0,
+// so neither is anybody's, and 06's comparison runs for real.
 
 export type AdAnswer = 'valid' | 'not_found' | 'expired' | 'city_mismatch' | 'type_mismatch';
 export type FalAnswer = 'valid' | 'not_found' | 'expired';
 
-/** Who a valid licence is issued to: REGA's holder ID number (`id`), or, the mock only, «whoever is asking» ([ASKER]).
- *  Absent on every other answer. Data, not a symbol: the route reads it with no import of this module's code. */
-export type Holder = { readonly id: string } | { readonly asker: true };
+/** Who a valid licence is issued to: a person, by REGA's holder ID number (`id`); a company, by its unified number
+ *  (`establishment`, accepted for now, see the header); or, the mock only, «whoever is asking» ([ASKER]). Exactly one of
+ *  the three. Absent on every other answer. Data, not a symbol: the route reads it with no import of this module's code. */
+export type Holder = { readonly id: string } | { readonly establishment: string } | { readonly asker: true };
 /** The mock's holder: «whoever is asking». Only the mock gives it; a real answer names REGA's holder ID. */
 export const ASKER: Holder = Object.freeze({ asker: true });
 /** The mock's holder for tester code 06: a valid licence issued to someone else (no Saudi ID starts with 0). */
 export const SOMEONE_ELSE: Holder = Object.freeze({ id: '0000000006' });
+/** The mock's holder for tester code 07: a valid licence issued to a company (no unified number starts with 0). */
+export const A_COMPANY: Holder = Object.freeze({ establishment: '0000000007' });
 
 /** REGA could not be asked or did not answer: the route's 503, never REGA's own text. */
 export class RegaUnavailableError extends Error {
@@ -79,6 +90,7 @@ export function mockRegaProvider(now: () => number = Date.now): RegaProvider {
         case 4: return { answer: 'city_mismatch', expiresOn: null };
         case 5: return { answer: 'type_mismatch', expiresOn: null };
         case 6: return { answer: 'valid', expiresOn: riyadhDayFrom(now(), 365), holder: SOMEONE_ELSE };
+        case 7: return { answer: 'valid', expiresOn: riyadhDayFrom(now(), 365), holder: A_COMPANY };
         default: return notFound;
       }
     },
@@ -91,6 +103,7 @@ export function mockRegaProvider(now: () => number = Date.now): RegaProvider {
         case 2: return { answer: 'valid', expiresOn: riyadhDayFrom(now(), 10), holder: ASKER };
         case 3: throw new RegaUnavailableError('the mock answers as REGA down');
         case 6: return { answer: 'valid', expiresOn: riyadhDayFrom(now(), 365), holder: SOMEONE_ELSE };
+        case 7: return { answer: 'valid', expiresOn: riyadhDayFrom(now(), 365), holder: A_COMPANY };
         default: return notFound;
       }
     },

@@ -11,7 +11,10 @@
 // (NAFATH_HMAC_KEY) and compared with the asker's own (`rega_holder_is_me`): someone else's is `not_holder`, recorded and
 // told like any answer; an asker with no Nafath identity is 403 `nafath_required`, nothing recorded; a valid answer naming
 // no holder is REGA not answering (503, recorded `unavailable`); no key on this server is 503 `not_configured` `nafath`.
-// The mock's valid answers name the asker (rega-provider.ts), so they are not compared.
+// A licence in a COMPANY's name is accepted without a comparison, FOR NOW (the owner, 8 Dec 2026: «if the ad shows a company
+// licence accept always for now … we will check it later»; «if the ad licence is a user check if a company override this
+// check»): it is valid like any valid answer, «in use» included, Nafath or not. The mock's valid answers name the asker
+// (rega-provider.ts), so they are not compared, except 06 (someone else) and 07 (a company).
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import { identityHmac } from '../../core/src/nafath.ts';
@@ -26,19 +29,27 @@ export interface RegaRouteDeps extends AuthRouteDeps {
   nafathHmacKey?: Buffer | null;
 }
 
+/** The three ways a valid answer names its holder (rega-provider.ts's `Holder`): exactly one of them, or none is read. */
+const HOLDER_KINDS = ['asker', 'id', 'establishment'] as const;
+
 /**
- * 0559: what REGA's answer asks of the asker's identity. Null: nothing (not valid, or the mock's «whoever is asking»); a key: the
- * holder's, to compare; `no_holder`: a valid answer that names nobody (REGA's answer is unusable); `no_key`: this server
- * cannot key it.
+ * 0559: what REGA's answer asks of the asker's identity. Null: nothing (not valid; the mock's «whoever is asking»; or a
+ * company's licence, accepted for now); a key: a person's, to compare; `no_holder`: a valid answer that names nobody, more
+ * than one, or an empty number (REGA's answer is unusable); `no_key`: this server cannot key it.
  */
 function holderKey(asked: { answer: string; holder?: Holder }, key: Buffer | null | undefined): Buffer | null | 'no_holder' | 'no_key' {
   if (asked.answer !== 'valid') return null;
-  const h = asked.holder;
-  if (h !== undefined && 'asker' in h && h.asker === true) return null;
-  const id = h !== undefined && 'id' in h && typeof h.id === 'string' ? h.id.trim() : '';
-  if (id === '') return 'no_holder';
+  const h: Record<string, unknown> | null = typeof asked.holder === 'object' && asked.holder !== null ? asked.holder : null;
+  const named = h === null ? [] : HOLDER_KINDS.filter((k) => k in h);
+  if (h === null || named.length !== 1) return 'no_holder';
+  const kind = named[0];
+  if (kind === 'asker') return h.asker === true ? null : 'no_holder';
+  const value = typeof h[kind] === 'string' ? (h[kind] as string).trim() : '';
+  if (value === '') return 'no_holder';
+  // A company's licence: accepted without a comparison, for now (the owner, 8 Dec 2026; see the header).
+  if (kind === 'establishment') return null;
   if (!key) return 'no_key';
-  return identityHmac(key, id);
+  return identityHmac(key, value);
 }
 
 const FAL_VIEW = {
