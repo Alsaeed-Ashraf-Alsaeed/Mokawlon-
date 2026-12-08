@@ -101,6 +101,29 @@ void main() {
       expect(find.text('نعم، أخذت العقار'), findsNothing);
     });
 
+    // goods PT2b (partial plan §3.2): a good's deal that says how much it takes asks about that amount, accusative after «أخذت» (1 and 2
+    // are the counts whose words change with the case: acc «كيسًا واحدًا», «كيسين»; nom «كيس واحد», «كيسان»), and its yes says
+    // «نعم، هذا صحيح». Written out by hand.
+    testWidgets('A GOOD\'S AMOUNT: «هل أخذت 120 كيسًا من «…»؟», its own yes, and with no title the amount alone', (WidgetTester tester) async {
+      DealTask sacks(double q, {String title = 'أسمنت', String? unitKey = 'كيس', String? unitRaw}) => DealTask(
+          dealId: 'd-1', thing: DealThing.good, title: title, threadId: 'chat-1', at: DateTime.utc(2026, 12, 8, 10),
+          quantity: q, unitKey: unitKey, unitRaw: unitRaw);
+      final List<(DealTask, String)> cases = <(DealTask, String)>[
+        (sacks(120), 'هل أخذت 120\u00A0كيسًا من «أسمنت»؟'),
+        (sacks(1), 'هل أخذت كيسًا واحدًا من «أسمنت»؟'),
+        (sacks(2), 'هل أخذت كيسين من «أسمنت»؟'),
+        (sacks(120, title: ''), 'هل أخذت 120\u00A0كيسًا؟'),
+        (sacks(12, title: 'عصير', unitKey: null, unitRaw: 'كرتونة'), 'هل أخذت 12\u00A0كرتونة من «عصير»؟'),
+      ];
+      for (final (DealTask task, String asked) in cases) {
+        await pump(tester);
+        await serve(tester, DealTasksData(toAnswer: <DealTask>[task]));
+        expect(find.text(asked), findsOneWidget, reason: asked);
+        expect(find.descendant(of: _key('dealTaskYes'), matching: find.text('نعم، هذا صحيح')), findsOneWidget, reason: asked);
+        expect(find.textContaining('السلعة'), findsNothing, reason: 'the amount stands where «السلعة» stood: $asked');
+      }
+    });
+
     testWidgets('a row with no title asks the question without the quotes', (WidgetTester tester) async {
       await pump(tester);
       await serve(tester, DealTasksData(toAnswer: <DealTask>[taskOf('d-1', title: '')]));
@@ -449,6 +472,19 @@ void main() {
           await serve(
               tester,
               DealTasksData(toAnswer: <DealTask>[taskOf('d-1', title: 'شقة فاخرة للإيجار في حي الملقا بالرياض قرب المدارس والخدمات')], toRate: <DealTask>[taskOf('r-1'), taskOf('r-2')]));
+          expect(_key('dealTaskYes'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        });
+
+        testWidgets('a good\'s amount: $width wide, text x$scale, no overflow', (WidgetTester tester) async {
+          await pump(tester, width: width, textScale: scale);
+          await serve(
+              tester,
+              DealTasksData(toAnswer: <DealTask>[
+                DealTask(
+                    dealId: 'd-1', thing: DealThing.good, title: 'أسمنت بورتلاندي مقاوم للأملاح من مصنع اليمامة بالرياض', threadId: 'chat-1',
+                    at: DateTime.utc(2026, 12, 8, 10), quantity: 999999999999.999, unitKey: 'طن'),
+              ], toRate: <DealTask>[taskOf('r-1')]));
           expect(_key('dealTaskYes'), findsOneWidget);
           expect(tester.takeException(), isNull);
         });

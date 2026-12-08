@@ -9,6 +9,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/api_client.dart';
@@ -30,6 +31,11 @@ Deal _deal({
   bool canRate = false,
   DealReview? review,
   DealThing thing = DealThing.property,
+  double? quantity,
+  String? unitKey,
+  String? unitRaw,
+  double? left,
+  bool closes = true,
 }) =>
     Deal(
         id: id,
@@ -40,7 +46,12 @@ Deal _deal({
         mine: mine,
         proposedAt: DateTime.utc(2026, 11, 10, 10),
         canRate: canRate,
-        review: review);
+        review: review,
+        quantity: quantity,
+        unitKey: unitKey,
+        unitRaw: unitRaw,
+        left: left,
+        closes: closes);
 
 DealCandidate _ad(int n, [String? title]) => DealCandidate(advertId: 'a-$n', title: title ?? 'إعلان رقم $n');
 
@@ -530,6 +541,16 @@ void main() {
         ThreadDeal(deal: _deal(title: long, phase: DealPhase.declined)),
         ThreadDeal(deal: _deal(title: long, phase: DealPhase.confirmed, mine: DealSide.taker, canRate: true)),
         ThreadDeal(deal: _deal(title: long, phase: DealPhase.confirmed, review: DealReview(id: 'r', rate: 4.5, body: long * 4))),
+        // goods PT2b: the sentences that say an amount, the longest counts the box takes.
+        ThreadDeal(deal: _deal(title: long, thing: DealThing.good, quantity: 999999999999.999, unitKey: 'طن')),
+        ThreadDeal(deal: _deal(title: long, thing: DealThing.good, quantity: 1250, unitKey: 'كيس', mine: DealSide.taker)),
+        ThreadDeal(deal: _deal(title: long, thing: DealThing.good, quantity: 1250, unitKey: 'كيس', phase: DealPhase.declined)),
+        ThreadDeal(
+            deal: _deal(title: long, thing: DealThing.good, quantity: 1250, unitKey: 'كيس', phase: DealPhase.confirmed, left: 3750, closes: false)),
+        ThreadDeal(deal: _deal(title: long, thing: DealThing.good, quantity: 1250, unitKey: 'كيس', phase: DealPhase.confirmed, left: 0)),
+        ThreadDeal(
+            deal: _deal(
+                title: long, thing: DealThing.good, quantity: 1250, unitKey: 'كيس', phase: DealPhase.confirmed, mine: DealSide.taker, canRate: true, left: 3750, closes: false)),
       ];
       for (final ThreadDeal t in threads) {
         store.thread = t;
@@ -827,6 +848,252 @@ void main() {
         final RichText label = tester.widget<RichText>(find.descendant(of: _key(button), matching: find.byType(RichText)));
         expect(label.text.style?.fontFamily, face, reason: '$button: a bare style drops the family and the engine\'s default face draws it');
       }
+    });
+  });
+
+  // goods PT2b (partial plan §3.2): a good's deal that says how much it takes says THAT AMOUNT where it said «السلعة», and the ad
+  // after it as « من «…»» unless the card's header names that ad already. Every sentence below is written out by hand: 1 and 2 are
+  // the counts whose words change with the case (gen «كيس واحد» / acc «كيسًا واحدًا»; nom «كيسان» / acc and gen «كيسين»), so a
+  // wrong case cannot pass; 120 and 380 keep the number and its unit together (U+00A0).
+  group('A GOOD\'S DEAL THAT SAYS AN AMOUNT (goods PT2b)', () {
+    const Key header = ValueKey<String>('aboutRow');
+    late _Store store;
+    late DealCubit cubit;
+
+    setUp(() => store = _Store());
+
+    Deal sacks({
+      double quantity = 120,
+      DealPhase phase = DealPhase.proposed,
+      DealSide mine = DealSide.owner,
+      double? left,
+      bool closes = false,
+      String title = 'أسمنت',
+    }) =>
+        _deal(
+            ad: 'g-1', title: title, thing: DealThing.good, phase: phase, mine: mine, quantity: quantity, unitKey: 'كيس', left: left, closes: closes);
+
+    /// [withHeader]: the room's header is about 'g-1', the good of [sacks]. [keyboardUp]: the bands are hidden and the quiet line is drawn.
+    Future<void> pumpRoom(WidgetTester tester, {bool withHeader = false, bool keyboardUp = false, double width = 360, double textScale = 1}) async {
+      tester.view.physicalSize = Size(width * 3, 2400);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      cubit = DealCubit(store, _chat);
+      addTearDown(cubit.close);
+      await cubit.load();
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => MaterialApp(
+          builder: (BuildContext context, Widget? child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
+            child: Directionality(textDirection: TextDirection.rtl, child: child!),
+          ),
+          home: Scaffold(
+            body: Column(children: <Widget>[
+              DealStrip(
+                cubit: cubit,
+                otherName: _name,
+                hidden: keyboardUp,
+                keyboardUp: keyboardUp,
+                header: withHeader ? const SizedBox(key: header, height: 30, child: Text('بخصوص السلعة')) : null,
+                aboutAdvertId: withHeader ? 'g-1' : null,
+              ),
+              const Expanded(child: SizedBox()),
+            ]),
+          ),
+        ),
+      ));
+      await tester.pump();
+    }
+
+    testWidgets('EACH BAND, the ad named after the amount: the wait, the question and its yes, the refusal, the two closings, the buyer\'s',
+        (WidgetTester tester) async {
+      // [the deal, the band, the sentence drawn].
+      final List<(Deal, String, String)> cases = <(Deal, String, String)>[
+        (sacks(), 'waiting', 'بانتظار تأكيد \u2068سلطان\u2069 لأخذ 120\u00A0كيسًا من «أسمنت»'),
+        (sacks(quantity: 1), 'waiting', 'بانتظار تأكيد \u2068سلطان\u2069 لأخذ كيس واحد من «أسمنت»'),
+        (sacks(quantity: 2), 'waiting', 'بانتظار تأكيد \u2068سلطان\u2069 لأخذ كيسين من «أسمنت»'),
+        (sacks(mine: DealSide.taker), 'answer', '\u2068سلطان\u2069 يؤكد أنك أخذت 120\u00A0كيسًا من «أسمنت». هل هذا صحيح؟'),
+        (sacks(quantity: 1, mine: DealSide.taker), 'answer', '\u2068سلطان\u2069 يؤكد أنك أخذت كيسًا واحدًا من «أسمنت». هل هذا صحيح؟'),
+        (sacks(quantity: 2, mine: DealSide.taker), 'answer', '\u2068سلطان\u2069 يؤكد أنك أخذت كيسين من «أسمنت». هل هذا صحيح؟'),
+        (sacks(phase: DealPhase.declined), 'declined', '\u2068سلطان\u2069 لم يؤكد أخذ 120\u00A0كيسًا من «أسمنت»'),
+        (sacks(quantity: 1, phase: DealPhase.declined), 'declined', '\u2068سلطان\u2069 لم يؤكد أخذ كيس واحد من «أسمنت»'),
+        (sacks(quantity: 2, phase: DealPhase.declined), 'declined', '\u2068سلطان\u2069 لم يؤكد أخذ كيسين من «أسمنت»'),
+        // All the good had: the ad is closed.
+        (sacks(quantity: 500, phase: DealPhase.confirmed, left: 0, closes: true), 'confirmed',
+            'تم الاتفاق مع \u2068سلطان\u2069 على 500\u00A0كيس من «أسمنت»، وبيعت الكمية كلها فأُغلق الإعلان'),
+        (sacks(quantity: 1, phase: DealPhase.confirmed, left: 0, closes: true), 'confirmed',
+            'تم الاتفاق مع \u2068سلطان\u2069 على كيس واحد من «أسمنت»، وبيعت الكمية كلها فأُغلق الإعلان'),
+        (sacks(quantity: 2, phase: DealPhase.confirmed, left: 0, closes: true), 'confirmed',
+            'تم الاتفاق مع \u2068سلطان\u2069 على كيسين من «أسمنت»، وبيعت الكمية كلها فأُغلق الإعلان'),
+        // A part: what is left, nominative.
+        (sacks(phase: DealPhase.confirmed, left: 380), 'confirmed',
+            'تم الاتفاق مع \u2068سلطان\u2069 على 120\u00A0كيسًا من «أسمنت»، وبقي في إعلانك 380\u00A0كيسًا'),
+        (sacks(phase: DealPhase.confirmed, left: 2), 'confirmed', 'تم الاتفاق مع \u2068سلطان\u2069 على 120\u00A0كيسًا من «أسمنت»، وبقي في إعلانك كيسان'),
+        (sacks(quantity: 1, phase: DealPhase.confirmed, left: 1), 'confirmed',
+            'تم الاتفاق مع \u2068سلطان\u2069 على كيس واحد من «أسمنت»، وبقي في إعلانك كيس واحد'),
+        // A part whose server says nothing of what is left: the agreement alone, never «أُغلق» for an ad still on offer.
+        (sacks(phase: DealPhase.confirmed), 'confirmed', 'تم الاتفاق مع \u2068سلطان\u2069 على 120\u00A0كيسًا من «أسمنت»'),
+        // The buyer's closing, whatever the ad did.
+        (sacks(phase: DealPhase.confirmed, mine: DealSide.taker, left: 380), 'confirmed', 'أكدت أخذ 120\u00A0كيسًا من «أسمنت»'),
+        (sacks(quantity: 1, phase: DealPhase.confirmed, mine: DealSide.taker, left: 0, closes: true), 'confirmed', 'أكدت أخذ كيس واحد من «أسمنت»'),
+        (sacks(quantity: 2, phase: DealPhase.confirmed, mine: DealSide.taker, left: 498), 'confirmed', 'أكدت أخذ كيسين من «أسمنت»'),
+        // The seller's own word for the unit.
+        (_deal(ad: 'g-1', title: 'عصير', thing: DealThing.good, quantity: 12, unitRaw: 'كرتونة'), 'waiting',
+            'بانتظار تأكيد \u2068سلطان\u2069 لأخذ 12\u00A0كرتونة من «عصير»'),
+      ];
+      for (final (Deal deal, String band, String said) in cases) {
+        store.thread = ThreadDeal(deal: deal);
+        await pumpRoom(tester);
+        expect(find.descendant(of: _band(band), matching: find.text(said)), findsOneWidget, reason: said);
+        if (band == 'answer') {
+          expect(find.text('«أسمنت»'), findsNothing, reason: 'the ad is named in the question, not again under it');
+          expect(find.descendant(of: _key('dealYes'), matching: find.text('نعم، هذا صحيح')), findsOneWidget);
+          expect(find.descendant(of: _key('dealNo'), matching: find.text('لا')), findsOneWidget);
+          expect(find.text('نعم، أخذت السلعة'), findsNothing);
+        }
+        expect(find.textContaining('السلعة'), findsNothing, reason: 'the amount stands where «السلعة» stood: $said');
+      }
+    });
+
+    testWidgets('THE HEADER NAMES THE AD: each sentence says the amount alone, and the ad nowhere in the deal', (WidgetTester tester) async {
+      final List<(Deal, String)> cases = <(Deal, String)>[
+        (sacks(), 'بانتظار تأكيد \u2068سلطان\u2069 لأخذ 120\u00A0كيسًا'),
+        (sacks(mine: DealSide.taker), '\u2068سلطان\u2069 يؤكد أنك أخذت 120\u00A0كيسًا. هل هذا صحيح؟'),
+        (sacks(phase: DealPhase.declined), '\u2068سلطان\u2069 لم يؤكد أخذ 120\u00A0كيسًا'),
+        (sacks(quantity: 500, phase: DealPhase.confirmed, left: 0, closes: true), 'تم الاتفاق مع \u2068سلطان\u2069 على 500\u00A0كيس، وبيعت الكمية كلها فأُغلق الإعلان'),
+        (sacks(phase: DealPhase.confirmed, left: 380), 'تم الاتفاق مع \u2068سلطان\u2069 على 120\u00A0كيسًا، وبقي في إعلانك 380\u00A0كيسًا'),
+        (sacks(phase: DealPhase.confirmed), 'تم الاتفاق مع \u2068سلطان\u2069 على 120\u00A0كيسًا'),
+        (sacks(phase: DealPhase.confirmed, mine: DealSide.taker, left: 380), 'أكدت أخذ 120\u00A0كيسًا'),
+      ];
+      for (final (Deal deal, String said) in cases) {
+        store.thread = ThreadDeal(deal: deal);
+        await pumpRoom(tester, withHeader: true);
+        expect(find.descendant(of: _key('dealStrip'), matching: find.text(said)), findsOneWidget, reason: said);
+        expect(find.textContaining('أسمنت'), findsNothing, reason: 'named once, by the header: $said');
+      }
+    });
+
+    testWidgets('THE KEYBOARD UP: the seller\'s quiet line says the band\'s own sentence, amount and ad', (WidgetTester tester) async {
+      // [the deal, the line's key, its words].
+      final List<(Deal, String, String)> cases = <(Deal, String, String)>[
+        (sacks(quantity: 1), 'dealWaitingLine', 'بانتظار تأكيد \u2068سلطان\u2069 لأخذ كيس واحد من «أسمنت»'),
+        (sacks(quantity: 2, phase: DealPhase.declined), 'dealQuietLine-declined', '\u2068سلطان\u2069 لم يؤكد أخذ كيسين من «أسمنت»'),
+        (sacks(phase: DealPhase.confirmed, left: 2), 'dealQuietLine-confirmed', 'تم الاتفاق مع \u2068سلطان\u2069 على 120\u00A0كيسًا من «أسمنت»، وبقي في إعلانك كيسان'),
+        (sacks(quantity: 1, phase: DealPhase.confirmed, left: 0, closes: true), 'dealQuietLine-confirmed',
+            'تم الاتفاق مع \u2068سلطان\u2069 على كيس واحد من «أسمنت»، وبيعت الكمية كلها فأُغلق الإعلان'),
+      ];
+      for (final (Deal deal, String key, String said) in cases) {
+        store.thread = ThreadDeal(deal: deal);
+        await pumpRoom(tester, keyboardUp: true);
+        expect(_key('dealStrip'), findsNothing, reason: 'the bands are away');
+        expect(find.descendant(of: _key(key), matching: find.text(said)), findsOneWidget, reason: said);
+      }
+    });
+
+    testWidgets('A DEAL THAT SAYS NO AMOUNT keeps today\'s sentences, a good taken whole and a property alike', (WidgetTester tester) async {
+      final Deal whole = _deal(ad: 'g-1', title: 'خلاطة خرسانة', thing: DealThing.good, unitKey: 'كيس');
+      final List<(Deal, String)> cases = <(Deal, String)>[
+        (whole, 'بانتظار تأكيد \u2068سلطان\u2069 لأخذ «خلاطة خرسانة»'),
+        (_deal(ad: 'g-1', title: '', thing: DealThing.good), 'بانتظار تأكيد \u2068سلطان\u2069 لأخذ السلعة'),
+        (_deal(ad: 'g-1', title: 'خلاطة خرسانة', thing: DealThing.good, mine: DealSide.taker), '\u2068سلطان\u2069 يؤكد أنك أخذت السلعة. هل هذا صحيح؟'),
+        (_deal(ad: 'g-1', title: 'خلاطة خرسانة', thing: DealThing.good, phase: DealPhase.declined), '\u2068سلطان\u2069 لم يؤكد أخذ السلعة «خلاطة خرسانة»'),
+        (_deal(ad: 'g-1', title: 'خلاطة خرسانة', thing: DealThing.good, phase: DealPhase.confirmed), 'تم الاتفاق مع \u2068سلطان\u2069 وأُغلق الإعلان «خلاطة خرسانة»'),
+        (_deal(ad: 'g-1', title: 'خلاطة خرسانة', thing: DealThing.good, phase: DealPhase.confirmed, mine: DealSide.taker),
+            'أكدت أخذ السلعة وأُغلق الإعلان «خلاطة خرسانة»'),
+        (_deal(mine: DealSide.taker), '\u2068سلطان\u2069 يؤكد أنك أخذت العقار. هل هذا صحيح؟'),
+        (_deal(phase: DealPhase.confirmed), 'تم الاتفاق مع \u2068سلطان\u2069 وأُغلق الإعلان «شقة للإيجار في حي الملقا»'),
+      ];
+      for (final (Deal deal, String said) in cases) {
+        store.thread = ThreadDeal(deal: deal);
+        await pumpRoom(tester);
+        expect(find.text(said), findsOneWidget, reason: said);
+        expect(find.text('نعم، هذا صحيح'), findsNothing, reason: 'today\'s yes: $said');
+      }
+      store.thread = ThreadDeal(deal: _deal(ad: 'g-1', title: 'خلاطة خرسانة', thing: DealThing.good, mine: DealSide.taker));
+      await pumpRoom(tester);
+      expect(find.text('«خلاطة خرسانة»'), findsOneWidget, reason: 'today\'s question names the ad under it');
+      expect(find.descendant(of: _key('dealYes'), matching: find.text('نعم، أخذت السلعة')), findsOneWidget);
+    });
+
+    testWidgets('A CONFIRMED PART, and the good offered again: the closing and «تم الاتفاق» are two rows of the one card',
+        (WidgetTester tester) async {
+      const DealCandidate rest = DealCandidate(
+          thing: DealThing.good, advertId: 'g-1', title: 'أسمنت', wholeOnly: false, free: 380, quantity: 380, unitKey: 'كيس', decimals: 0);
+      store.thread = ThreadDeal(deal: sacks(phase: DealPhase.confirmed, left: 380), candidates: const <DealCandidate>[rest]);
+      await pumpRoom(tester);
+      expect(find.descendant(of: _band('confirmed'), matching: find.text('تم الاتفاق مع \u2068سلطان\u2069 على 120\u00A0كيسًا من «أسمنت»، وبقي في إعلانك 380\u00A0كيسًا')),
+          findsOneWidget);
+      expect(_band('propose'), findsOneWidget);
+      expect(tester.getTopLeft(_band('propose')).dy, greaterThan(tester.getTopLeft(_band('confirmed')).dy), reason: 'the closing first');
+    });
+
+    testWidgets('THE QUESTION\'S DIALOG (E6) asks the band\'s question, names the ad in it, and answers «نعم، هذا صحيح» to this deal',
+        (WidgetTester tester) async {
+      final Deal asked = sacks(quantity: 1, mine: DealSide.taker);
+      store.thread = ThreadDeal(deal: asked);
+      cubit = DealCubit(store, _chat);
+      addTearDown(cubit.close);
+      await cubit.load();
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => MaterialApp(
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: Scaffold(
+              body: Builder(
+                builder: (BuildContext context) => TextButton(
+                  key: const ValueKey<String>('open'),
+                  onPressed: () => showDealAnswerDialog(context, cubit: cubit, deal: asked, name: _name),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(_key('open'));
+      await tester.pumpAndSettle();
+      final Finder dialog = _key('dealAnswerDialog');
+      expect(find.descendant(of: dialog, matching: find.text('\u2068سلطان\u2069 يؤكد أنك أخذت كيسًا واحدًا من «أسمنت». هل هذا صحيح؟')), findsOneWidget);
+      expect(find.descendant(of: dialog, matching: find.text('«أسمنت»')), findsNothing, reason: 'named in the question only');
+      expect(find.descendant(of: _key('dealAnswerYes'), matching: find.text('نعم، هذا صحيح')), findsOneWidget);
+      store.thread = ThreadDeal(deal: sacks(quantity: 1, mine: DealSide.taker, phase: DealPhase.confirmed, left: 499));
+      await tester.tap(_key('dealAnswerYes'));
+      await tester.pumpAndSettle();
+      expect(store.calls, <String>['answer d-1 true']);
+      expect(dialog, findsNothing, reason: 'answered: the dialog closes itself');
+    });
+
+    testWidgets('THE LINE CAP: a closing that ends with the ad keeps today\'s two lines; the seller\'s amount closings have none',
+        (WidgetTester tester) async {
+      const String long = 'أسمنت بورتلاندي مقاوم للأملاح من مصنع اليمامة بالرياض للمشاريع الكبيرة والصغيرة';
+      // [the deal, the sentence, its line cap].
+      final List<(Deal, String, int?)> cases = <(Deal, String, int?)>[
+        (_deal(ad: 'g-1', title: long, thing: DealThing.good, phase: DealPhase.confirmed), 'تم الاتفاق مع \u2068سلطان\u2069 وأُغلق الإعلان «$long»', 2),
+        (_deal(ad: 'g-1', title: long, thing: DealThing.good, phase: DealPhase.confirmed, mine: DealSide.taker), 'أكدت أخذ السلعة وأُغلق الإعلان «$long»', 2),
+        (sacks(phase: DealPhase.confirmed, mine: DealSide.taker, left: 380, title: long), 'أكدت أخذ 120\u00A0كيسًا من «$long»', 2),
+        (sacks(phase: DealPhase.confirmed, left: 380, title: long), 'تم الاتفاق مع \u2068سلطان\u2069 على 120\u00A0كيسًا من «$long»، وبقي في إعلانك 380\u00A0كيسًا', null),
+        (sacks(quantity: 500, phase: DealPhase.confirmed, left: 0, closes: true, title: long),
+            'تم الاتفاق مع \u2068سلطان\u2069 على 500\u00A0كيس من «$long»، وبيعت الكمية كلها فأُغلق الإعلان', null),
+      ];
+      for (final (Deal deal, String said, int? cap) in cases) {
+        store.thread = ThreadDeal(deal: deal);
+        await pumpRoom(tester, width: 320, textScale: 1.6);
+        final Text drawn = tester.widget<Text>(find.text(said));
+        expect(drawn.maxLines, cap, reason: said);
+        expect(drawn.overflow, cap == null ? isNull : TextOverflow.ellipsis, reason: said);
+        expect(tester.takeException(), isNull);
+      }
+    });
+
+    testWidgets('A PHONE\'S WIDTH at a large text size: the part\'s closing is drawn whole, what is left included', (WidgetTester tester) async {
+      const String said = 'تم الاتفاق مع \u2068سلطان\u2069 على 1,250\u00A0كيسًا من «أسمنت بورتلاندي مقاوم للأملاح»، وبقي في إعلانك 3,750\u00A0كيسًا';
+      store.thread = ThreadDeal(deal: sacks(quantity: 1250, phase: DealPhase.confirmed, left: 3750, title: 'أسمنت بورتلاندي مقاوم للأملاح'));
+      await pumpRoom(tester, width: 360, textScale: 1.3);
+      expect(find.text(said), findsOneWidget);
+      expect(tester.renderObject<RenderParagraph>(find.text(said)).didExceedMaxLines, isFalse, reason: 'cut short, «بقي» lost');
+      expect(tester.takeException(), isNull);
     });
   });
 }

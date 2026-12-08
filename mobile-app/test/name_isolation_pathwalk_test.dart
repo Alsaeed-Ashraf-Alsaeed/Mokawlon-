@@ -8,7 +8,7 @@
 // around nothing), and it is never isolated twice: every row below counts EXACTLY one U+2068 and one U+2069 per name it says.
 //
 // The places, in pathwalk's files:
-//   * the property/goods deal in the chat (`deal_strip.dart`): its ten sentences take the name from ONE binding, [dealSaidName], which
+//   * the property/goods deal in the chat (`deal_strip.dart`): its sentences take the name from ONE binding, [dealSaidName], which
 //     the strip's `_name` and the answer dialog use; the builders and the rating sheet (`deal_review_sheet.dart`) say it as handed, so
 //     the binding is held here THROUGH the drawn strip, the drawn dialog and the drawn sheet, and the sheet's title must hold one pair;
 //   * the closed property's trail (`deal_outcome.dart`): «قيّمك … على هذا العقار» and the taker's bold name after «تم البيع إلى»;
@@ -144,7 +144,7 @@ void main() {
       _holds(dealSaidName('الطرف الآخر'), reason: 'a person NAMED «الطرف الآخر» is still a name');
     });
 
-    test('each of the ten sentences, fed by the binding, says one pair per name and keeps its words', () {
+    test('each of the deal\'s sentences, fed by the binding, says one pair per name and keeps its words', () {
       final String who = dealSaidName(_latin);
       final Map<String, String> said = <String, String>{
         'dealProposeTitle': dealProposeTitle(who),
@@ -158,6 +158,14 @@ void main() {
         'dealRatedByMe': dealRatedByMe(who),
         'dealRatedMe': dealRatedMe(who),
         'dealReviewTitle': dealReviewTitle(who),
+        // goods PT2a's dialog and PT2b's amount sentences take the same binding.
+        'dealDialogHowMuch': dealDialogHowMuch(who, 'أسمنت'),
+        'dealDialogPartBody': dealDialogPartBody(who, '380 كيسًا', '120 كيسًا'),
+        'dealWaitingAmount': dealWaitingAmount(who, 'أسمنت', '120 كيسًا'),
+        'dealAnswerAmount': dealAnswerAmount(who, '', '120 كيسًا'),
+        'dealDeclinedAmount': dealDeclinedAmount(who, 'أسمنت', '120 كيسًا'),
+        'dealConfirmedOwnerAll': dealConfirmedOwnerAll(who, 'أسمنت', '500 كيس'),
+        'dealConfirmedOwnerPart': dealConfirmedOwnerPart(who, 'أسمنت', '120 كيسًا', '380 كيسًا'),
       };
       for (final MapEntry<String, String> e in said.entries) {
         _holds(e.value, reason: e.key);
@@ -166,6 +174,9 @@ void main() {
       expect(said['dealAnswerTitle'], '\u2068Al Waha Contracting & Maintenance Est.\u2069 يؤكد أنك أخذت العقار. هل هذا صحيح؟');
       expect(said['dealRatedMe'], '\u2068Al Waha Contracting & Maintenance Est.\u2069 قيّمك');
       expect(said['dealReviewTitle'], 'قيّم \u2068Al Waha Contracting & Maintenance Est.\u2069');
+      expect(said['dealAnswerAmount'], '\u2068Al Waha Contracting & Maintenance Est.\u2069 يؤكد أنك أخذت 120 كيسًا. هل هذا صحيح؟');
+      expect(said['dealConfirmedOwnerPart'],
+          'تم الاتفاق مع \u2068Al Waha Contracting & Maintenance Est.\u2069 على 120 كيسًا من «أسمنت»، وبقي في إعلانك 380 كيسًا');
     });
 
     testWidgets('DRAWN: the publisher\'s question «اتفقت مع …؟» holds the name once', (WidgetTester tester) async {

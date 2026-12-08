@@ -6,10 +6,11 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/api/api_client.dart' show sendMayBeTriedAgain;
 import '../../../data/api/deal_tasks.dart';
+import '../../../data/marketplace/listing_words.dart' show ArCase, listingCountTogether;
 import '../../../logic/push/push_service.dart';
 import '../../../styles/app_theme.dart';
 import '../chat/deal_review_sheet.dart';
-import '../chat/deal_strip.dart' show dealYes, kDealNo, kDealRateButton, kDealRateNote, kDealRateThanks;
+import '../chat/deal_strip.dart' show dealYes, kDealNo, kDealRateButton, kDealRateNote, kDealRateThanks, kDealYesAmount;
 import '../reviews/review_widgets.dart' show kStarGold;
 
 // THE DEAL BANNER (S-H; owner, 12 Nov 2026, to the server's lane: when one party presses «did you sell / take this property» in the
@@ -24,13 +25,21 @@ import '../reviews/review_widgets.dart' show kStarGold;
 
 String _ad(String title) => title.isEmpty ? '' : ' «$title»';
 
-/// The question, by what the deal is about.
-String dealTaskQuestion(DealTask task) => task.thing == DealThing.good ? 'هل أخذت السلعة${_ad(task.title)}؟' : 'هل أخذت العقار${_ad(task.title)}؟';
+/// The question, by what the deal is about. A good's deal that says how much it takes asks about that amount (goods PT2b; partial
+/// plan §3.2), accusative after «أخذت», and the ad after it as « من «…»».
+String dealTaskQuestion(DealTask task) {
+  final double? q = task.quantity;
+  if (q != null) {
+    final String amount = listingCountTogether(q, task.unitKey, task.unitRaw, grammaticalCase: ArCase.acc);
+    return 'هل أخذت $amount${task.title.isEmpty ? '' : ' من «${task.title}»'}؟';
+  }
+  return task.thing == DealThing.good ? 'هل أخذت السلعة${_ad(task.title)}؟' : 'هل أخذت العقار${_ad(task.title)}؟';
+}
 
 /// Under the question: why it is asked now.
 const String kDealTaskWaiting = 'الناشر ينتظر ردك على طلب التأكيد';
 
-String dealTaskYes(DealTask task) => dealYes(task.thing);
+String dealTaskYes(DealTask task) => task.quantity == null ? dealYes(task.thing) : kDealYesAmount;
 
 /// Who is rated, as the rating sheet's «قيّم …» takes it: the publisher of this advert.
 String dealTaskRatee(DealTask task) => task.title.isEmpty ? 'ناشر الإعلان' : 'ناشر «${task.title}»';

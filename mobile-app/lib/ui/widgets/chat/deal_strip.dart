@@ -109,6 +109,74 @@ String dealConfirmedTaker(String title, {DealThing thing = DealThing.property}) 
 String dealDeclinedOwner(String name, String title, {DealThing thing = DealThing.property}) =>
     '$name لم يؤكد أخذ ${dealThingWord(thing)}${_ad(title)}';
 
+// A good's deal that says how much it takes (goods PT2b; partial plan §3.2): the amount stands where «السلعة» stood, and the ad
+// follows it as « من «…»», left out when the card's header names that ad already («لأخذ 120 كيسًا», not «لأخذ 120 كيسًا من
+// السلعة»). [amount] and [left] are listingCountTogether's, each in the case its place needs; the choosers below pick it. A deal
+// that says no amount (a property, a good taken whole, a server before goods PT1c-c) says the sentences above, word for word.
+String _from(String title) => title.isEmpty ? '' : ' من «$title»';
+String dealWaitingAmount(String name, String title, String amount) => 'بانتظار تأكيد $name لأخذ $amount${_from(title)}';
+String dealAnswerAmount(String name, String title, String amount) => '$name يؤكد أنك أخذت $amount${_from(title)}. هل هذا صحيح؟';
+
+/// The yes to a question that says an amount: «نعم، أخذت 120 كيسًا» would say the amount twice on one band.
+const String kDealYesAmount = 'نعم، هذا صحيح';
+String dealDeclinedAmount(String name, String title, String amount) => '$name لم يؤكد أخذ $amount${_from(title)}';
+
+/// The seller's confirmed amount that was all the good had: the ad is closed.
+String dealConfirmedOwnerAll(String name, String title, String amount) =>
+    'تم الاتفاق مع $name على $amount${_from(title)}، وبيعت الكمية كلها فأُغلق الإعلان';
+
+/// The seller's confirmed part: the ad stays on offer with [left]. A server that does not say what is left (none does: a part
+/// confirmed always says it) gets the agreement alone, never «وأُغلق الإعلان» for an ad that was not closed.
+String dealConfirmedOwnerPart(String name, String title, String amount, String? left) =>
+    'تم الاتفاق مع $name على $amount${_from(title)}${left == null ? '' : '، وبقي في إعلانك $left'}';
+String dealConfirmedTakerAmount(String title, String amount) => 'أكدت أخذ $amount${_from(title)}';
+
+/// [deal]'s amount in [grammaticalCase], or null when the deal says none.
+String? _amountOf(Deal deal, ArCase grammaticalCase) {
+  final double? q = deal.quantity;
+  return q == null ? null : listingCountTogether(q, deal.unitKey, deal.unitRaw, grammaticalCase: grammaticalCase);
+}
+
+// ONE chooser per place, over the deal, so no widget decides which sentence it draws. [name] is the binding's ([dealSaidName]);
+// [title] is the ad as the band names it ('' when the card's header names it already).
+String dealWaitingOf(Deal deal, String name, String title) {
+  final String? amount = _amountOf(deal, ArCase.gen);
+  return amount == null ? dealWaitingText(name, title, thing: deal.thing) : dealWaitingAmount(name, title, amount);
+}
+
+/// The question to the person named, and the ad's line under it: today's question names the ad under it, one that says an amount
+/// names it inside the sentence, so the line under it is none.
+({String question, String? ad}) dealAnswerOf(Deal deal, String name, String title) {
+  final String? amount = _amountOf(deal, ArCase.acc);
+  if (amount != null) return (question: dealAnswerAmount(name, title, amount), ad: null);
+  return (question: dealAnswerTitle(name, thing: deal.thing), ad: title.isEmpty ? null : '«$title»');
+}
+
+String dealYesOf(Deal deal) => deal.quantity == null ? dealYes(deal.thing) : kDealYesAmount;
+
+String dealDeclinedOf(Deal deal, String name, String title) {
+  final String? amount = _amountOf(deal, ArCase.gen);
+  return amount == null ? dealDeclinedOwner(name, title, thing: deal.thing) : dealDeclinedAmount(name, title, amount);
+}
+
+String dealConfirmedOwnerOf(Deal deal, String name, String title) {
+  final String? amount = _amountOf(deal, ArCase.gen);
+  if (amount == null) return dealConfirmedOwner(name, title);
+  if (deal.closes) return dealConfirmedOwnerAll(name, title, amount);
+  final double? left = deal.left;
+  return dealConfirmedOwnerPart(
+      name, title, amount, left == null ? null : listingCountTogether(left, deal.unitKey, deal.unitRaw, grammaticalCase: ArCase.nom));
+}
+
+/// Whether the confirmed band's sentence ends with the ad's name, so a line cap cuts that name only: every sentence but the seller's
+/// confirmed amount ([dealConfirmedOwnerAll], [dealConfirmedOwnerPart]), which says what became of the ad after it.
+bool dealConfirmedCanBeCut(Deal deal) => deal.quantity == null || deal.mine != DealSide.owner;
+
+String dealConfirmedTakerOf(Deal deal, String title) {
+  final String? amount = _amountOf(deal, ArCase.gen);
+  return amount == null ? dealConfirmedTaker(title, thing: deal.thing) : dealConfirmedTakerAmount(title, amount);
+}
+
 // The rating (S-B): the person who took the property is asked to rate its publisher; both read the rating after.
 String dealRateTitle(String name) => 'قيّم $name';
 const String kDealRateNote = 'تقييمك يظهر للجميع ويساعدهم على اختيار من يتعاملون معه';
@@ -278,19 +346,19 @@ class DealStrip extends StatelessWidget {
             lineKey: 'dealWaitingLine',
             icon: Icons.hourglass_top_rounded,
             color: AppTheme.accent,
-            text: dealWaitingText(_name, title, thing: deal.thing));
+            text: dealWaitingOf(deal, _name, title));
       case DealBandKind.confirmed:
         return _QuietLine(
             lineKey: 'dealQuietLine-confirmed',
             icon: Icons.task_alt_outlined,
             color: _confirmedInk,
-            text: dealConfirmedOwner(_name, title));
+            text: dealConfirmedOwnerOf(deal, _name, title));
       case DealBandKind.declined:
         return _QuietLine(
             lineKey: 'dealQuietLine-declined',
             icon: Icons.highlight_off_outlined,
             color: _declinedInk,
-            text: dealDeclinedOwner(_name, title, thing: deal.thing));
+            text: dealDeclinedOf(deal, _name, title));
       case DealBandKind.propose:
       case DealBandKind.answer:
         return const SizedBox.shrink();
@@ -316,12 +384,13 @@ class DealStrip extends StatelessWidget {
           },
         );
       case DealBandKind.waiting:
-        return _WaitingBand(name: _name, thing: band.deal!.thing, title: _dealTitle(band.deal!), busy: busy, onWithdraw: cubit.withdraw);
+        return _WaitingBand(text: dealWaitingOf(band.deal!, _name, _dealTitle(band.deal!)), busy: busy, onWithdraw: cubit.withdraw);
       case DealBandKind.answer:
+        final ({String question, String? ad}) asked = dealAnswerOf(band.deal!, _name, _dealTitle(band.deal!));
         return _AnswerBand(
-          name: _name,
-          thing: band.deal!.thing,
-          title: _dealTitle(band.deal!),
+          question: asked.question,
+          ad: asked.ad,
+          yes: dealYesOf(band.deal!),
           busy: busy,
           onYes: () => cubit.answer(true),
           onNo: () => cubit.answer(false),
@@ -358,7 +427,7 @@ class DealStrip extends StatelessWidget {
           kind: band.kind,
           icon: Icons.highlight_off_outlined,
           color: _declinedInk,
-          text: dealDeclinedOwner(_name, _dealTitle(band.deal!), thing: band.deal!.thing),
+          text: dealDeclinedOf(band.deal!, _name, _dealTitle(band.deal!)),
         );
     }
   }
@@ -572,11 +641,10 @@ class _QuietLine extends StatelessWidget {
 }
 
 class _WaitingBand extends StatelessWidget {
-  const _WaitingBand({required this.name, required this.thing, required this.title, required this.busy, required this.onWithdraw});
+  const _WaitingBand({required this.text, required this.busy, required this.onWithdraw});
 
-  final String name;
-  final DealThing thing;
-  final String title;
+  /// «بانتظار تأكيد …» ([dealWaitingOf]).
+  final String text;
   final bool busy;
   final Future<bool> Function() onWithdraw;
 
@@ -588,7 +656,7 @@ class _WaitingBand extends StatelessWidget {
         children: <Widget>[
           Icon(Icons.hourglass_top_rounded, size: _icon, color: AppTheme.accent),
           SizedBox(width: _gap),
-          Expanded(child: Text(dealWaitingText(name, title, thing: thing), maxLines: 3, overflow: TextOverflow.ellipsis, style: _titleStyle)),
+          Expanded(child: Text(text, maxLines: 3, overflow: TextOverflow.ellipsis, style: _titleStyle)),
           SizedBox(width: 8.w),
           OutlinedButton(
             key: const ValueKey<String>('dealWithdraw'),
@@ -604,11 +672,12 @@ class _WaitingBand extends StatelessWidget {
 
 class _AnswerBand extends StatelessWidget {
   const _AnswerBand(
-      {required this.name, required this.thing, required this.title, required this.busy, required this.onYes, required this.onNo});
+      {required this.question, required this.ad, required this.yes, required this.busy, required this.onYes, required this.onNo});
 
-  final String name;
-  final DealThing thing;
-  final String title;
+  /// The question ([dealAnswerOf]), the ad's line under it or none, and the yes ([dealYesOf]).
+  final String question;
+  final String? ad;
+  final String yes;
   final bool busy;
   final Future<bool> Function() onYes;
   final Future<bool> Function() onNo;
@@ -628,8 +697,8 @@ class _AnswerBand extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text(dealAnswerTitle(name, thing: thing), style: _titleStyle),
-                    if (title.isNotEmpty) Text('«$title»', maxLines: 1, overflow: TextOverflow.ellipsis, style: _adStyle),
+                    Text(question, style: _titleStyle),
+                    if (ad != null) Text(ad!, maxLines: 1, overflow: TextOverflow.ellipsis, style: _adStyle),
                   ],
                 ),
               ),
@@ -644,7 +713,7 @@ class _AnswerBand extends StatelessWidget {
                   key: const ValueKey<String>('dealYes'),
                   style: _primary(context),
                   onPressed: busy ? null : () => onYes(),
-                  child: Text(dealYes(thing)),
+                  child: Text(yes),
                 ),
               ),
               SizedBox(width: 8.w),
@@ -693,9 +762,12 @@ class _ConfirmedBand extends StatelessWidget {
               SizedBox(width: _gap),
               Expanded(
                 child: Text(
-                  owner ? dealConfirmedOwner(name, title) : dealConfirmedTaker(title, thing: deal.thing),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                  owner ? dealConfirmedOwnerOf(deal, name, title) : dealConfirmedTakerOf(deal, title),
+                  // Today's closing ends with the ad, so two lines cut nothing but the ad's name; a part's says what is left AFTER
+                  // the ad, and is drawn whole (an 80-letter title at a large text size takes it past three lines).
+                  // (An ellipsis with no line cap would still cut it: the engine ellipsizes the first line.)
+                  maxLines: dealConfirmedCanBeCut(deal) ? 2 : null,
+                  overflow: dealConfirmedCanBeCut(deal) ? TextOverflow.ellipsis : null,
                   style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.w600, color: _confirmedInk, height: 1.35),
                 ),
               ),
@@ -1157,7 +1229,8 @@ class _AnswerDialogState extends State<_AnswerDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final DealThing thing = widget.deal.thing;
+    // The dialog is over the room, and names the ad whatever the card's header says.
+    final ({String question, String? ad}) asked = dealAnswerOf(widget.deal, widget.name, widget.deal.advertTitle);
     return BlocConsumer<DealCubit, DealStripState>(
       bloc: widget.cubit,
       listenWhen: (_, DealStripState s) => !_waits(s),
@@ -1165,17 +1238,15 @@ class _AnswerDialogState extends State<_AnswerDialog> {
       builder: (BuildContext context, DealStripState s) => AlertDialog(
         key: const ValueKey<String>('dealAnswerDialog'),
         icon: Icon(Icons.handshake_outlined, color: AppTheme.accent),
-        title: Text(dealAnswerTitle(widget.name, thing: thing), textAlign: TextAlign.center),
-        content: widget.deal.advertTitle.isEmpty
-            ? null
-            : Text('«${widget.deal.advertTitle}»', textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis),
+        title: Text(asked.question, textAlign: TextAlign.center),
+        content: asked.ad == null ? null : Text(asked.ad!, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis),
         actionsAlignment: MainAxisAlignment.center,
         actions: <Widget>[
           ElevatedButton(
             key: const ValueKey<String>('dealAnswerYes'),
             style: _primary(context),
             onPressed: s.busy ? null : () => widget.cubit.answer(true, dealId: widget.deal.id),
-            child: Text(dealYes(thing)),
+            child: Text(dealYesOf(widget.deal)),
           ),
           OutlinedButton(
             key: const ValueKey<String>('dealAnswerNo'),
