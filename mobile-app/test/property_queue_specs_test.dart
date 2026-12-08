@@ -85,7 +85,9 @@ Map<String, dynamic> _row({String id = _id, String status = 'pending', Map<Strin
       ...more,
     };
 
-ApiClient _client(List<Map<String, dynamic>> Function(String? status) rows) => ApiClient(
+/// [one]: the moderator's one-row door (PQ-NIT3, `GET /admin/properties/:id`), null for «none» (404); absent, that door is a 404 like any path
+/// this fake does not know (an older server). Each of its reads is counted in [said].
+ApiClient _client(List<Map<String, dynamic>> Function(String? status) rows, {Map<String, dynamic>? Function(String id)? one, List<String>? said}) => ApiClient(
       baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android',
       tokens: MemoryTokenStore(Tokens(accountId: 'mod', accessToken: 'acc', accessExpiresAt: DateTime.utc(2030, 12, 31), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027))),
       client: MockClient((http.Request req) async {
@@ -93,6 +95,11 @@ ApiClient _client(List<Map<String, dynamic>> Function(String? status) rows) => A
         if (path == '/places') return http.Response(jsonEncode(_places), 200, headers: _json);
         if (path == '/admin/properties') {
           return http.Response(jsonEncode(<String, dynamic>{'items': rows(req.url.queryParameters['status']), 'nextCursor': null}), 200, headers: _json);
+        }
+        if (one != null && path.startsWith('/admin/properties/')) {
+          said?.add('GET $path');
+          final Map<String, dynamic>? row = one(path.substring('/admin/properties/'.length));
+          if (row != null) return http.Response(jsonEncode(row), 200, headers: _json);
         }
         return http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'not_found'}}), 404, headers: _json);
       }),
@@ -145,6 +152,19 @@ class _Properties extends PropertiesCubit {
   Future<List<Property>> loadSimilar(Property property) async => const <Property>[];
   @override
   Future<bool> ownsOnServer(String id) async => false;
+}
+
+/// The public door answered by hand: each read waits on its own completer, so two may answer out of order (PQ-NIT3).
+class _Slow extends _Properties {
+  final List<Completer<Property?>> waiting = <Completer<Property?>>[];
+
+  @override
+  Future<Property?> loadById(String id) {
+    publicReads++;
+    final Completer<Property?> c = Completer<Property?>();
+    waiting.add(c);
+    return c.future;
+  }
 }
 
 GlobalKey<NavigatorState> _nav = GlobalKey<NavigatorState>();
@@ -417,6 +437,131 @@ void main() {
       // as it came would draw none of the three.
       expectNumbers('after the re-read');
       expect(_drawn(find.byKey(const ValueKey<String>('propertySpecLicence-buildingPermit'))), isTrue, reason: 'the badge, from the copy\'s own list');
+    });
+  });
+
+  // PQ-NIT3 (the PQ delta review's NIT-3): the numbers the page keeps through its re-read are the advert's NOW, read from the moderator's own
+  // door; the row the page opened with may hold one the seller has since changed (a takedown, an edit, a second approval, all while it was open).
+  group('A3b (PQ-NIT3): the re-read keeps the moderator door\'s numbers, not the row\'s', () {
+    const String permitNew = 'PERMIT-6622', extraNew = 'EXTRA-9911', falNew = '1100003333';
+    Map<String, dynamic> listed() => _row(id: _live, status: 'approved', more: <String, dynamic>{..._seven, 'title': 'فيلا منشورة', 'advertiserRole': 'broker', 'falLicenseNumber': _fal});
+    Map<String, dynamic> now({String status = 'approved'}) => _row(id: _live, status: status, more: <String, dynamic>{
+          ..._seven, 'title': 'فيلا منشورة', 'advertiserRole': 'broker', 'falLicenseNumber': falNew, 'extraLicenseNumber': extraNew,
+          'specs': <String, dynamic>{...(_seven['specs'] as Map<String, dynamic>), 'buildingPermit': permitNew},
+        });
+    // Every door the queue opens the page by: a published row's tile (the default), its «عرض» button, and a waiting row's tile.
+    Future<void> openLive(WidgetTester tester, ApiClient c, _Properties doors, {String tab = 'published', bool byView = false}) async {
+      ModeratorSession.instance.standing(listed: true, elevated: true);
+      await _host(tester, PropertyQueueApiPage(queue: PropertyQueueApi(c, PlacesApi(c))), doors);
+      await tester.tap(find.byKey(ValueKey<String>('queue-tab-$tab')));
+      await _frames(tester);
+      await tester.tap(byView ? find.byKey(const ValueKey<String>('queue-row-view')) : find.text('فيلا منشورة'));
+      await _frames(tester);
+    }
+    void expectShown(List<String> shown, List<String> gone, String when) {
+      for (final String n in shown) {
+        expect(_drawn(find.text(n)), isTrue, reason: '$when: «$n» is not on the page');
+      }
+      for (final String n in gone) {
+        expect(_drawn(find.text(n)), isFalse, reason: '$when: the stale «$n» is still on the page');
+      }
+    }
+
+    testWidgets('A NUMBER CHANGED SINCE THE PAGE OPENED: after the re-read the page draws the door\'s FAL, extra licence and building permit, and none of the row\'s', (WidgetTester tester) async {
+      final List<String> said = <String>[];
+      final ApiClient c = _client((String? status) => status == 'published' ? <Map<String, dynamic>>[listed()] : const <Map<String, dynamic>>[],
+          one: (String id) => id == _live ? now() : null, said: said);
+      final _Properties doors = _Properties(publicAnswer: await _publicCopy(PlacesApi(c)));
+      await openLive(tester, c, doors);
+      expectShown(<String>[_permit, _extra, _fal], <String>[permitNew, extraNew, falNew], 'opened from the row');
+      expect(said, isEmpty, reason: 'the page asked the door before it was read again');
+      await _coverAndUncover(tester);
+      expect(said, <String>['GET /admin/properties/$_live'], reason: 'the re-read did not ask the moderator\'s door, once');
+      expect(doors.publicReads, greaterThan(0), reason: 'CONTROL: the public copy was read too, and carries none of them');
+      expectShown(<String>[permitNew, extraNew, falNew], <String>[_permit, _extra, _fal], 'after the re-read');
+    });
+
+    testWidgets('TAKEN DOWN SINCE: the public door answers nothing, the moderator\'s answers the advert as it is now, and the page draws that', (WidgetTester tester) async {
+      final ApiClient c = _client((String? status) => status == 'published' ? <Map<String, dynamic>>[listed()] : const <Map<String, dynamic>>[],
+          one: (String id) => id == _live ? now(status: 'rejected') : null);
+      final _Properties doors = _Properties();
+      await openLive(tester, c, doors);
+      await _coverAndUncover(tester);
+      expect(doors.publicReads, greaterThan(0), reason: 'CONTROL: the public door was asked and answered nothing');
+      expectShown(<String>[permitNew, extraNew, falNew], <String>[_permit, _extra, _fal], 'after the re-read');
+    });
+
+    testWidgets('THE DOOR ANSWERS NOTHING (an older server, gone): the row\'s numbers, as before; the door was asked', (WidgetTester tester) async {
+      final List<String> said = <String>[];
+      final ApiClient c = _client((String? status) => status == 'published' ? <Map<String, dynamic>>[listed()] : const <Map<String, dynamic>>[],
+          one: (String id) => null, said: said);
+      final _Properties doors = _Properties(publicAnswer: await _publicCopy(PlacesApi(c)));
+      await openLive(tester, c, doors);
+      await _coverAndUncover(tester);
+      expect(said, <String>['GET /admin/properties/$_live']);
+      expectShown(<String>[_permit, _extra, _fal], <String>[permitNew, extraNew, falNew], 'after a re-read the door could not answer');
+    });
+
+    testWidgets('OPENED BY «عرض» UNDER A PUBLISHED ROW: the same re-read, through the moderator\'s door', (WidgetTester tester) async {
+      final List<String> said = <String>[];
+      final ApiClient c = _client((String? status) => status == 'published' ? <Map<String, dynamic>>[listed()] : const <Map<String, dynamic>>[],
+          one: (String id) => id == _live ? now() : null, said: said);
+      final _Properties doors = _Properties(publicAnswer: await _publicCopy(PlacesApi(c)));
+      await openLive(tester, c, doors, byView: true);
+      expectShown(<String>[_permit, _extra, _fal], <String>[permitNew, extraNew, falNew], 'opened by «عرض»');
+      await _coverAndUncover(tester);
+      expect(said, <String>['GET /admin/properties/$_live'], reason: 'the page «عرض» opened did not ask the moderator\'s door');
+      expectShown(<String>[permitNew, extraNew, falNew], <String>[_permit, _extra, _fal], 'after the re-read');
+    });
+
+    testWidgets('OPENED FROM «قيد المراجعة»: a waiting advert edited while its page was open draws the new numbers after the re-read', (WidgetTester tester) async {
+      final List<String> said = <String>[];
+      final Map<String, dynamic> waiting = <String, dynamic>{...listed(), 'status': 'pending'};
+      final ApiClient c = _client((String? status) => status == 'pending' ? <Map<String, dynamic>>[waiting] : const <Map<String, dynamic>>[],
+          one: (String id) => id == _live ? now(status: 'pending') : null, said: said);
+      final _Properties doors = _Properties();
+      await openLive(tester, c, doors, tab: 'pending');
+      expectShown(<String>[_permit, _extra, _fal], <String>[permitNew, extraNew, falNew], 'opened from the waiting row');
+      await _coverAndUncover(tester);
+      expect(said, <String>['GET /admin/properties/$_live'], reason: 'the page the waiting row opened did not ask the moderator\'s door');
+      expectShown(<String>[permitNew, extraNew, falNew], <String>[_permit, _extra, _fal], 'after the re-read');
+    });
+
+    testWidgets('A VIEWER WHO IS NOT A MODERATOR asks no moderator door on a re-read; CONTROL: the same page under a review bar asks it once', (WidgetTester tester) async {
+      final List<String> asked = <String>[];
+      Future<Property?> door(String id) async {
+        asked.add(id);
+        return null;
+      }
+      final Property row = Property(
+        id: _live, title: 'فيلا منشورة', ownerPhone: '', ownerName: 'مالك', date: '2099-01-01', propertyType: 'villa', status: PropertyStatus.approved,
+        offerType: PropertyOfferType.sale, adLicenseNumber: '7000000012', adLicenseExpiry: '2099-12-31', servedLive: true,
+      );
+      expect(row.isCard, isFalse, reason: 'CONTROL: a full row, the only kind the moderator\'s door is asked for');
+      final _Properties doors = _Properties(publicAnswer: row);
+      await _host(tester, PropertyPage(property: row, moderatorRow: door), doors);
+      await _coverAndUncover(tester);
+      expect(doors.publicReads, greaterThan(0), reason: 'CONTROL: the page read again');
+      expect(asked, isEmpty, reason: 'a viewer\'s page asked the moderators\' door, which refuses them: a request for nothing on every return');
+      await _host(tester, PropertyPage(property: row, moderatorRow: door, reviewBar: ReviewDecisionBar(onApprove: () async => true, onReject: () async => true)), doors);
+      await _coverAndUncover(tester);
+      expect(asked, <String>[_live], reason: 'CONTROL: under a review bar the page is a moderator\'s, and asks the door once');
+    });
+
+    testWidgets('TWO READS NEVER OVERLAP (the review\'s «out of order» worry): a second return while the first read is out asks nothing, so no older answer can land over a newer', (WidgetTester tester) async {
+      final ApiClient c = _client((String? status) => status == 'published' ? <Map<String, dynamic>>[listed()] : const <Map<String, dynamic>>[],
+          one: (String id) => null);
+      final Property copy = await _publicCopy(PlacesApi(c));
+      copy.title = 'فيلا بعد القراءة';
+      final _Slow doors = _Slow();
+      await openLive(tester, c, doors);
+      await _coverAndUncover(tester);
+      expect(doors.waiting.length, 1, reason: 'CONTROL: the first return read the advert, and the read is still out');
+      await _coverAndUncover(tester);
+      expect(doors.waiting.length, 1, reason: 'a second read went out beside the first: their answers could land out of order');
+      doors.waiting[0].complete(copy);
+      await _frames(tester);
+      expect(_drawn(find.text('فيلا بعد القراءة')), isTrue, reason: 'CONTROL: the read landed');
     });
   });
 

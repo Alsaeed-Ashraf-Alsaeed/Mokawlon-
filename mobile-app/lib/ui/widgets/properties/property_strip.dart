@@ -71,7 +71,7 @@ class PropertyStrip extends StatelessWidget {
 
 /// Pushes the detail page with both cubits carried across — the route builds
 /// outside this subtree, so `context.read` there would find neither.
-void openPropertyPage(BuildContext context, Property property, {Widget? reviewBar}) {
+void openPropertyPage(BuildContext context, Property property, {Widget? reviewBar, Future<Property?> Function(String id)? moderatorRow}) {
   final PropertiesCubit properties = context.read<PropertiesCubit>();
   final UsersCubit users = context.read<UsersCubit>();
   Navigator.of(context).push(
@@ -81,7 +81,7 @@ void openPropertyPage(BuildContext context, Property property, {Widget? reviewBa
           BlocProvider<PropertiesCubit>.value(value: properties),
           BlocProvider<UsersCubit>.value(value: users),
         ],
-        child: PropertyPage(property: property, reviewBar: reviewBar),
+        child: PropertyPage(property: property, reviewBar: reviewBar, moderatorRow: moderatorRow),
       ),
     ),
   );

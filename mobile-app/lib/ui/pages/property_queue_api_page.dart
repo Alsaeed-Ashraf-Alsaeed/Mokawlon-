@@ -409,7 +409,7 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> with ReadsA
                             final Property property = _properties[index - (head != null ? 1 : 0)];
                             return PropertyListTile(
                               property: property,
-                              onTap: () => openPropertyPage(context, property,
+                              onTap: () => openPropertyPage(context, property, moderatorRow: _queue.one,
                                   reviewBar: ReviewDecisionBar(
                                       onApprove: () => _approve(property), onReject: () => _reject(property))),
                               trailing: _reviewFooter(property),
@@ -446,7 +446,7 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> with ReadsA
         tab: _tab,
         read: (QueueTab tab, String? cursor) => _queue.byTab(tab, cursor: cursor),
         tile: (BuildContext ctx, Property p, Widget footer) =>
-            PropertyListTile(property: p, onTap: () => openPropertyPage(context, p), trailing: footer),
+            PropertyListTile(property: p, onTap: () => openPropertyPage(context, p, moderatorRow: _queue.one), trailing: footer),
         person: (Property p) => _who(p, TextStyle(fontSize: 11.r, color: AppTheme.textSecondary)),
         // A sold or rented advert says so (0425), not «منشور»: it is under «المكتملة» and off the board. The takedown stays (an
         // approved advert can still be hidden, closed or not: moderator_takedown.dart's rule, unchanged).
@@ -455,7 +455,7 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> with ReadsA
         isPublished: propertyIsLive,
         isRejected: (Property p) => p.status == PropertyStatus.rejected,
         noteOf: (Property p) => p.reviewNote,
-        open: (Property p) => openPropertyPage(context, p),
+        open: (Property p) => openPropertyPage(context, p, moderatorRow: _queue.one),
         hide: (Property p, String note) => _queue.decide(p.id, approve: false, seen: p.status.name, note: note),
         onLapsed: _stepUp,
       );

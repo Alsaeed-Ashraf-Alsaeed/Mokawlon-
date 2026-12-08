@@ -74,12 +74,16 @@ const String kFalNumberLabel = 'رقم رخصة فال';
 /// review queue's page included (the owner: «every one who sees the listing
 /// should see the badges»): a moderator reads the numbers beside them.
 class PropertyPage extends StatefulWidget {
-  const PropertyPage({super.key, required this.property, this.reviewBar, this.profiles});
+  const PropertyPage({super.key, required this.property, this.reviewBar, this.profiles, this.moderatorRow});
 
   final Property property;
 
   /// Where the publisher's picture and kind are read (the ad's door to their profile); a test hands its own.
   final PublicProfileStore? profiles;
+
+  /// PQ-NIT3: the moderator's own door for this advert (`GET /admin/properties/:id`, [PropertyQueueApi.one]), which the review queue hands
+  /// every page it opens. Null (a page opened anywhere else): no such read, and a moderator's page keeps the row's numbers, as before.
+  final Future<Property?> Function(String id)? moderatorRow;
 
   /// A moderator's approve and reject, when the page is opened from a review queue
   /// ([ReviewDecisionBar]); it stands where the contact bar would.
@@ -101,13 +105,38 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
   /// or «الكل» the only door that answers is the public one, whose copy serves no FAL or extra licence number, no contact number and, since
   /// this batch, no licence number of the specs; the read replaced the row and the numbers vanished ([Property.keepModeratorFields], the
   /// way the seal and «نفاذ» below fall back to the row's word).
+  ///
+  /// PQ-NIT3 (the PQ delta review's NIT-3): the numbers kept are the advert's NOW. With the public copy the page reads the moderator's own door
+  /// ([PropertyPage.moderatorRow]), and keeps ITS numbers: the row the page was opened with may hold one the seller has since changed (a
+  /// takedown, an edit, a second approval, all while the page was open). Where that door answers nothing (an older server, the step-up
+  /// lapsed, no connection) the row's, as before. Where the public door answers nothing (taken down, waiting again) and the moderator's does,
+  /// the page draws the moderator's row: what the advert is now, not what it was. Two reads never overlap: the mixin runs one at a time
+  /// ([ReadsAgainWhenShown]), so no older answer lands over a newer one.
   @override
   Future<void> readAgain() async {
-    final Property? whole = await _readWhole(context.read<PropertiesCubit>());
-    if (whole == null || !mounted) return;
+    final PropertiesCubit cubit = context.read<PropertiesCubit>();
     final Property row = widget.property;
-    if (_moderating && !row.isCard && !identical(row, whole)) whole.keepModeratorFields(row);
+    final bool keeps = _moderating && !row.isCard;
+    final List<Property?> got = await Future.wait(<Future<Property?>>[
+      _readWhole(cubit),
+      if (keeps) _moderatorRead(row.id),
+    ]);
+    if (!mounted) return;
+    final Property? fresh = keeps ? got[1] : null;
+    final Property? whole = got[0] ?? fresh;
+    if (whole == null) return;
+    if (keeps && !identical(whole, fresh) && !identical(row, whole)) whole.keepModeratorFields(fresh ?? row);
     setState(() => _whole = whole);
+  }
+
+  /// The moderator's own door for this advert; null where it answers nothing (none, an older server, a refusal, no connection).
+  Future<Property?> _moderatorRead(String id) async {
+    try {
+      final Future<Property?> Function(String id)? given = widget.moderatorRow;
+      return given == null ? null : await given(id);
+    } catch (_) {
+      return null;
+    }
   }
 
   /// The advert whole: the reader's own first when it can be the viewer's — an advert handed in whole (a notice's), or a row

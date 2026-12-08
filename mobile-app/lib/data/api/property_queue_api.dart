@@ -10,6 +10,7 @@ import 'places_api.dart';
 import 'properties_api.dart' show propertyJsonFromApi;
 import 'property_queue_filter.dart';
 import 'queue_person.dart';
+import 'saved_remote.dart' show isApiId;
 import 'secure_token_store.dart';
 
 /// The moderators' queue of property advertisements over the API (G13, G14),
@@ -73,6 +74,20 @@ class PropertyQueueApi {
     final Map<String, dynamic> json =
         await _client.getJson('/admin/properties', query: queueQuery(tab, pageSize, cursor: cursor), auth: true);
     return queuePageFrom<Property>(json, (Map<String, dynamic> m) => _fromQueue(m, names));
+  }
+
+  /// PQ-NIT3: ONE advertisement as the tabs read it, by id, any status, numbers and all, so the moderator's review page reads it again as it is
+  /// NOW (`GET /admin/properties/:id`). Null when the server has none: 404 (gone, or an older server with no such door), or an id that is not
+  /// the API's. A refusal (403 when the step-up lapsed) or no connection is thrown, as every read here.
+  Future<Property?> one(String id) async {
+    if (!isApiId(id)) return null;
+    final PlaceNames names = await _places.catalogue();
+    try {
+      return _fromQueue(await _client.getJson('/admin/properties/${Uri.encodeComponent(id)}', auth: true), names);
+    } on ApiException catch (e) {
+      if (e.status == 404) return null;
+      rethrow;
+    }
   }
 
   static Property _fromQueue(Map<String, dynamic> a, PlaceNames names) {
