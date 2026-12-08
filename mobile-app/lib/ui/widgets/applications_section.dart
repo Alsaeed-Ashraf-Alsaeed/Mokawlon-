@@ -2719,7 +2719,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                     ? _priceAnswers(_mine!)
                     : null,
                 // «سعر جديد» from the start (plan §6.4; 0489: «… and so on till one agrees»): whenever the contractor may move
-                // (S1, S2, a refusal) and nothing waits on their answer, in the decision step, which is what waits.
+                // (S1, S2, a refusal) and nothing waits on their answer, at the top of the path beside «موعد جديد» (the owner, 8 Dec 2026:
+                // «new price too should be beside new date the button»).
                 newPrice: _mine!.canCounterAs(RoundBy.contractor) &&
                         !(_mine!.awaitingRoundFrom == RoundBy.contractor && _mine!.canAnswer) &&
                         offerActionsLock(_mine!, widget.askedService) == null

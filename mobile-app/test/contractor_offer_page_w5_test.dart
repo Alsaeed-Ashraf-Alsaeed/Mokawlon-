@@ -160,7 +160,10 @@ void main() {
       expect(find.descendant(of: keyed('quoteJourneyPath'), matching: top), findsOneWidget);
       expect(find.descendant(of: top, matching: keyed('visitProposeTop')), findsOneWidget);
       expect(find.descendant(of: top, matching: keyed('scheduleNew')), findsOneWidget);
+      expect(find.descendant(of: top, matching: keyed('priceNewAfterDecline')), findsOneWidget,
+          reason: '«سعر جديد» beside «موعد جديد» (the owner, 8 Dec 2026: «new price too should be beside new date the button»)');
       expect(keyed('scheduleNew'), findsOneWidget, reason: 'once: the decision step draws none');
+      expect(keyed('priceNewAfterDecline'), findsOneWidget, reason: 'once: the decision step draws none');
       expect(find.text('موعد جديد'), findsOneWidget);
       expect(tester.getRect(keyed('scheduleNew')).bottom, lessThan(tester.getTopLeft(keyed('quoteStep0')).dy), reason: 'above the first step');
       expect(tester.getTopLeft(keyed('scheduleNew')).dy, greaterThanOrEqualTo(tester.getTopLeft(keyed('visitProposeTop')).dy),
@@ -171,11 +174,14 @@ void main() {
 
     testWidgets('WHERE THE LINE HAS ROOM the two are side by side, «موعد جديد» after the visit\'s door (to its left in Arabic). The test\'s '
         'face draws each letter a full square, so the room is given here; the phone\'s fit is the render\'s', (WidgetTester tester) async {
-      await pumpOfferPage(tester, OfferTestQuotes()..mine = _offer(), OfferTestEdits(), size: const Size(1680, 2400));
+      await pumpOfferPage(tester, OfferTestQuotes()..mine = _offer(), OfferTestEdits(), size: const Size(2600, 2400));
       final Rect visit = tester.getRect(keyed('visitProposeTop'));
       final Rect dates = tester.getRect(keyed('scheduleNew'));
       expect(dates.center.dy, moreOrLessEquals(visit.center.dy, epsilon: 1), reason: 'on one line');
       expect(dates.right, lessThanOrEqualTo(visit.left), reason: 'beside it, after it in Arabic');
+      final Rect price = tester.getRect(keyed('priceNewAfterDecline'));
+      expect(price.center.dy, moreOrLessEquals(dates.center.dy, epsilon: 1), reason: '«سعر جديد» on the same line');
+      expect(price.right, lessThanOrEqualTo(dates.left), reason: 'beside «موعد جديد», after it');
     });
 
     testWidgets('HIS OWN VISIT PROPOSAL WAITS: no visit door, «موعد جديد» alone at the top', (WidgetTester tester) async {

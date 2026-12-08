@@ -510,11 +510,13 @@ void main() {
 
       await page(_mine());
       expect(newPrice, findsOneWidget, reason: 'S1: priced, nothing said yet');
+      expect(find.descendant(of: find.byKey(const ValueKey<String>('quoteJourneyTopDoors')), matching: newPrice), findsOneWidget,
+          reason: 'at the top of the path, beside «موعد جديد» (the owner, 8 Dec 2026)');
       expect(
           find.descendant(
               of: find.ancestor(of: find.text('قرار العميل'), matching: find.byType(PathStep)), matching: newPrice),
-          findsOneWidget,
-          reason: 'in «قرار العميل», the step that waits');
+          findsNothing,
+          reason: 'no longer in «قرار العميل»');
       await _tap(tester, newPrice);
       expect(find.byKey(const ValueKey<String>('priceSheetTitle')), findsOneWidget, reason: 'the F2b counter sheet opens');
       expect(find.text('السعر الحالي 40,000 ريال'), findsWidgets, reason: 'on the price that stands');

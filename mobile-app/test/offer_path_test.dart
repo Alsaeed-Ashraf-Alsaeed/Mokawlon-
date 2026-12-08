@@ -84,7 +84,6 @@ List<OfferPathItem> _path(ServiceApplication q,
         Widget? answers,
         Widget? visit,
         Widget? outcome,
-        Widget? newPrice,
         VoidCallback? onSetPrice,
         bool projectClosed = false,
         DateTime? now}) =>
@@ -96,7 +95,6 @@ List<OfferPathItem> _path(ServiceApplication q,
         answers: answers,
         visit: visit,
         outcome: outcome,
-        newPrice: newPrice,
         onSetPrice: onSetPrice);
 
 List<String> _titles(List<OfferPathItem> items) => <String>[for (final OfferPathItem i in items) i.title];
@@ -564,14 +562,14 @@ void main() {
   });
 
   group('«سعر جديد» FROM THE START, and the widgets in the step they answer', () {
-    test('the contractor\'s «سعر جديد» sits in the decision step, which is what waits; the customer\'s path never carries it', () {
-      const Widget button = SizedBox(key: ValueKey<String>('theNewPrice'));
-      final OfferPathItem decision = _path(_offer(), customer: false, newPrice: button).last;
+    test('the decision step holds no door on a pending offer, either side\'s (the contractor\'s «سعر جديد» is at the top of his path: the owner, '
+        '8 Dec 2026, «new price too should be beside new date the button»); the contractor\'s accepted offer keeps its commission note there', () {
+      const Widget note = SizedBox(key: ValueKey<String>('theNote'));
+      final OfferPathItem decision = _path(_offer(), customer: false, outcome: note).last;
       expect(decision.kind, OfferPathKind.outcome);
-      expect(decision.child, same(button));
-      expect(_path(_offer(), customer: true, newPrice: button).last.child, isNull);
-      // A closed offer waits for nobody.
-      expect(_path(_offer(status: 'rejected'), customer: false, newPrice: button).last.child, isNull);
+      expect(decision.child, isNull);
+      expect(_path(_offer(), customer: true, outcome: note).last.child, isNull);
+      expect(_path(_offer(status: 'approved'), customer: false, outcome: note).last.child, same(note), reason: 'CONTROL: the step still holds what is its own');
     });
 
     test('the answers sit in the LAST round when the other side\'s price waits on the viewer, and only then', () {
@@ -696,16 +694,18 @@ void main() {
       expect(find.byKey(const ValueKey<String>('quoteSetDates')), findsNothing);
     });
 
-    testWidgets('«سعر جديد» is drawn from the start (a priced offer with no round), in the step that waits, and opens through its callback',
-        (WidgetTester tester) async {
+    testWidgets('«سعر جديد» is drawn from the start (a priced offer with no round), at the top of the path above its first step and in no '
+        'step (the owner, 8 Dec 2026), and opens through its callback', (WidgetTester tester) async {
       int taps = 0;
       await pumpJourney(
         tester,
         _offer(),
         newPrice: ElevatedButton(key: const ValueKey<String>('theNewPrice'), onPressed: () => taps++, child: const Text('سعر جديد')),
       );
-      expect(find.descendant(of: find.byKey(const ValueKey<String>('quoteStep1')), matching: find.byKey(const ValueKey<String>('theNewPrice'))),
-          findsOneWidget, reason: 'in «قرار العميل», the last step');
+      final Finder door = find.byKey(const ValueKey<String>('theNewPrice'));
+      expect(find.descendant(of: find.byKey(const ValueKey<String>('quoteJourneyTopDoors')), matching: door), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey<String>('quoteStep1')), matching: door), findsNothing, reason: 'not in «قرار العميل»');
+      expect(tester.getRect(door).bottom, lessThan(tester.getTopLeft(find.byKey(const ValueKey<String>('quoteStep0'))).dy));
       await tester.tap(find.byKey(const ValueKey<String>('theNewPrice')));
       expect(taps, 1);
     });
