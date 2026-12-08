@@ -442,7 +442,9 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
       ),
       // «مراسلة» only to a customer who has hired this contractor (the owner, 8 Dec 2026, first-hand: «only after the customer has hired the
       // contrctor show hte button»): the hire standing the review already asks for ([standing], B7), drawn once it has come back so the bar
-      // cannot flash into view and vanish. Nobody else gets the bar: a guest, a contractor, a customer who never hired them.
+      // cannot flash into view and vanish. Nobody else gets the bar: a guest, a contractor, a customer who never hired them. The server
+      // does not refuse such a chat (conversation_open, 0436, opens a general thread between any pair), and is not to: the owner, the
+      // same day, asked whether it should, «2-no». The rule is the app's alone.
       bottomNavigationBar: isViewingSelf || !hireChecked || standing == null ? null : _contactBar(),
     );
   }

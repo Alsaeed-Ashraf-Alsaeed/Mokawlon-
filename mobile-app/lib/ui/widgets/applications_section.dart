@@ -3038,7 +3038,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         onTap: () => _openContractorProfile(application),
       ),
       // The hired offer's chat, and no other offer's (the owner, 8 Dec 2026: «this should only work if the user accepts the
-      // offer»; it was on every card since design C). Only where the chat can address the contractor ([_opensChat]).
+      // offer»; it was on every card since design C). Only where the chat can address the contractor ([_opensChat]). The app's rule
+      // alone: the server opens the thread for any pair, as the owner decided the same day («2-no» to a server refusal).
       if (application.isApproved && _opensChat(application) && !messageInBand)
         OfferFooterCell(
           key: ValueKey<String>('offerMessage-$key'),

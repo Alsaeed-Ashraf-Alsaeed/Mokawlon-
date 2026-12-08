@@ -156,7 +156,7 @@ class OffersTopBand extends StatelessWidget {
 
 /// What each of the buttons that end the customer's offer card does, said under its word (the owner, 8 Dec 2026, first-hand: «on
 /// the user offer card, the bottoms at the end make them better in look they should be listed vertical with a hit below each to tell
-/// the user what each button dones»). Drafts, the owner's to change.
+/// the user what each button dones»). Approved as written by the owner, the same day («1-approved»).
 const String kOfferHintProfile = 'اعرض ملف المقاول: تقييماته وأعماله السابقة';
 const String kOfferHintMessage = 'افتح المحادثة مع المقاول بشأن هذا المشروع';
 const String kOfferHintCounter = 'اقترح على المقاول سعرًا آخر، ويرد عليه بالقبول أو الرفض أو بسعر جديد';
