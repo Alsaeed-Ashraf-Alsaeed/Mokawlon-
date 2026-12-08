@@ -535,7 +535,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
     );
     // The 'الكل' sentinel is a filter value, not a place — an account that
     // holds it must not leak it into the form.
-    if (!AllCities.isPlace(_location.city)) _location.city = '';
+    _location.city = AllCities.spelled(_location.city);
 
     if (!_isEditing) _restoreDraft();
     for (final TextEditingController typed in <TextEditingController>[
@@ -681,8 +681,8 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
       if (offer.isNotEmpty) _offer = propertyOfferTypeFrom(offer);
       _title.text = (d['title'] ?? '').toString();
       _description.text = (d['description'] ?? '').toString();
-      final String city = (d['city'] ?? '').toString();
-      if (AllCities.isPlace(city)) _location.city = city;
+      final String city = AllCities.spelled((d['city'] ?? '').toString());
+      if (city.isNotEmpty) _location.city = city;
       _location.district = (d['district'] ?? '').toString();
       _location.lat = (d['lat'] as num?)?.toDouble();
       _location.lng = (d['lng'] as num?)?.toDouble();

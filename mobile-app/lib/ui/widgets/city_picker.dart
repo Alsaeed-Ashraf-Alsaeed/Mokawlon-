@@ -68,10 +68,10 @@ class _CitySheetState extends State<_CitySheet> {
 
   void _onQueryChanged(String query) {
     // Folded through [normalizeArabic] on both sides, like every other search
-    // in the app. A raw `contains` hid two cities that are impossible to type:
-    // 'مكـة المكرمة' and 'الجـوف' are stored with a tatweel (U+0640), so
-    // searching 'مكة' or 'الجوف' returned "لا توجد نتائج" for a city that is
-    // right there in the list. Folding also makes ة/ه and أ/ا interchangeable,
+    // in the app. A raw `contains` once hid two cities that were impossible to
+    // type: 'مكة المكرمة' and 'الجوف' were spelled with a tatweel (U+0640) until
+    // F-sweep F03, so searching 'مكة' returned "لا توجد نتائج" for a city that
+    // was right there in the list. Folding also makes ة/ه and أ/ا interchangeable,
     // so 'مكه' and 'ابها' find their entries too.
     final String needle = normalizeArabic(query);
     setState(() {

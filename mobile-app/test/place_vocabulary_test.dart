@@ -316,10 +316,10 @@ void main() {
 
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
-      // 'مكـة المكرمة' carries a tatweel (U+0640) and is impossible to type.
+      // Typed as a keyboard types it, and found (it was spelled with a tatweel until F-sweep F03).
       await tester.enterText(find.byType(TextField), 'مكة');
       await tester.pumpAndSettle();
-      expect(find.text('مكـة المكرمة'), findsOneWidget);
+      expect(find.text('مكة المكرمة'), findsOneWidget);
     });
   });
 }

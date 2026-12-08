@@ -24,19 +24,25 @@ class PlaceNames {
             .map((Map m) => Map<String, dynamic>.from(m))
             .toList();
     return PlaceNames(
-      regions: <int, String>{for (final Map<String, dynamic> r in rows('regions')) _int(r['id']): '${r['name']}'},
+      regions: <int, String>{for (final Map<String, dynamic> r in rows('regions')) _int(r['id']): bare('${r['name']}')},
       cities: <int, PlaceCity>{
         for (final Map<String, dynamic> c in rows('cities'))
-          _int(c['id']): PlaceCity(id: _int(c['id']), name: '${c['name']}', regionId: _int(c['regionId']), isRegion: c['isRegion'] == true),
+          _int(c['id']): PlaceCity(id: _int(c['id']), name: bare('${c['name']}'), regionId: _int(c['regionId']), isRegion: c['isRegion'] == true),
       },
       districts: <int, PlaceDistrict>{
         for (final Map<String, dynamic> d in rows('districts'))
-          _int(d['id']): PlaceDistrict(id: _int(d['id']), cityId: _int(d['cityId']), name: '${d['name']}'),
+          _int(d['id']): PlaceDistrict(id: _int(d['id']), cityId: _int(d['cityId']), name: bare('${d['name']}')),
       },
     );
   }
 
   static int _int(dynamic v) => v is int ? v : (v is num ? v.toInt() : int.tryParse('$v') ?? 0);
+
+  /// [name] without the tatweel (U+0640). The catalogue spelled «مكة المكرمة» and «الجوف» with one until the
+  /// server's 0564 (F-sweep F03), and the app's own vocabulary now spells them bare; read through this, a catalogue
+  /// of either spelling gives the vocabulary's names, and a name saved by an older build (a draft) still finds its id.
+  /// The tatweel only: the catalogue's names are the canonical ones, so nothing broader is folded.
+  static String bare(String name) => name.replaceAll('\u0640', '');
 
   final Map<int, String> regions;
   final Map<int, PlaceCity> cities;
@@ -51,8 +57,9 @@ class PlaceNames {
   /// row (`isRegion`) is what the API filters on with `region=`, so the caller
   /// asks [isRegion] before choosing the parameter.
   int? cityId(String name) {
+    final String want = bare(name);
     for (final PlaceCity c in cities.values) {
-      if (c.name == name) return c.id;
+      if (c.name == want) return c.id;
     }
     return null;
   }
@@ -60,8 +67,9 @@ class PlaceNames {
   bool isRegion(int cityId) => cities[cityId]?.isRegion == true;
 
   int? districtId(int cityId, String name) {
+    final String want = bare(name);
     for (final PlaceDistrict d in districts.values) {
-      if (d.cityId == cityId && d.name == name) return d.id;
+      if (d.cityId == cityId && d.name == want) return d.id;
     }
     return null;
   }

@@ -57,6 +57,17 @@ void main() {
       expect(jsonDecode(saved)['period'], 'perDay');
     });
 
+    testWidgets('F03: A DRAFT SAVED WITH «مكـة المكرمة» (the old spelling) KEEPS ITS CITY, spelled as the vocabulary now spells it', (WidgetTester tester) async {
+      await openGoodsForm(tester, draft: _draft('excavator', 'rent', extra: <String, dynamic>{'period': 'perDay', 'city': 'مكـة المكرمة'}));
+      await nextStep(tester);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      final String? saved = await _savedDraft();
+      expect(saved, isNotNull, reason: 'CONTROL: the form saved its draft');
+      // WRONG PICK: a city the vocabulary did not recognise is dropped, and the draft is saved with none or the account's.
+      expect(jsonDecode(saved!)['city'], 'مكة المكرمة');
+    });
+
     testWidgets('S19: «أضف عرضك» AFTER A SEND OPENS EMPTY', (WidgetTester tester) async {
       final ApiWrites api = await openGoodsForm(tester, draft: _draft('excavator', 'rent', extra: <String, dynamic>{'period': 'perDay'}));
       await nextStep(tester, 4);

@@ -369,7 +369,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
     _city = existing?.city ?? widget.user.location;
     // The 'الكل' sentinel is a filter value, not a place — an account that
     // holds it must not leak it into the form.
-    if (!AllCities.isPlace(_city)) _city = '';
+    _city = AllCities.spelled(_city);
 
     if (!_isEditing) _restoreDraft();
   }
@@ -637,8 +637,8 @@ class _ListingFormPageState extends State<ListingFormPage> {
       }
       _applyOnlyUnit();
       _negotiable = d['negotiable'] == true;
-      final String city = (d['city'] ?? '').toString();
-      if (AllCities.isPlace(city)) _city = city;
+      final String city = AllCities.spelled((d['city'] ?? '').toString());
+      if (city.isNotEmpty) _city = city;
       _district.text = (d['district'] ?? '').toString();
       // No 'contact': the form asks no number now, and a draft saved before that held the login number the form used to fill in.
       _title.text = (d['title'] ?? '').toString();
@@ -664,7 +664,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
       _family = ListingFamily.materials;
       _group = null;
       _clearFromType();
-      _city = AllCities.isPlace(widget.user.location) ? widget.user.location : '';
+      _city = AllCities.spelled(widget.user.location);
       _district.clear();
       _title.clear();
       _description.clear();

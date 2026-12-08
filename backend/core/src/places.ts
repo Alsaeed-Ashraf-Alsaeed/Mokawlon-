@@ -23,13 +23,18 @@
 //     listing — which is `NO_PLACE` here, never "no filter".
 // A district that is not a listed district of the place is ignored, as there.
 //
-// The names are compared EXACTLY, AND THAT IS A CONTRACT ON THE CALLER. The Firestore
-// board canonicalised inside `placeFilterTag`; this does not, so a raw alias spelling
-// («مكة المكرمة» without its tatweel, «جده») matches nothing here (`mokawlon-3e`:
-// 18 of 18 aliases, an empty board each). The website calls this only through
-// `webapp/src/lib/data/placeCatalogue.ts`, which runs `canonicalCity` first, and its
-// test holds every alias. The seed holds exactly the canonical names
-// (`places.db.test.ts`).
+// The names are compared EXACTLY but for the tatweel, AND THAT IS A CONTRACT ON THE CALLER.
+// The Firestore board canonicalised inside `placeFilterTag`; this does not, so a raw alias
+// spelling («جده», «مكه») matches nothing here (`mokawlon-3e`: 18 of 18 aliases, an empty
+// board each). The website calls this only through `webapp/src/lib/data/placeCatalogue.ts`,
+// which runs `canonicalCity` first, and its test holds every alias. The seed holds exactly
+// the canonical names (`places.db.test.ts`).
+//
+// The one thing ignored is the tatweel (U+0640). The catalogue named «مكة المكرمة» and «الجوف»
+// with one until 0564 (F-sweep F03) and the site's canonical spelling still has it, so a
+// compare that kept it would give the paused site an empty board for both. It cannot join
+// two places: `cities_folded` and `districts_folded` are unique on `ar_fold`, which drops the
+// tatweel and more.
 
 export interface Queryer { query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }> }
 
@@ -90,6 +95,9 @@ export async function tradeCatalogue(db: Queryer): Promise<{ id: number; label: 
   return rows.map((r) => ({ id: Number(r.id), label: String(r.label) }));
 }
 
+/** A name trimmed and without the tatweel (U+0640): the only spelling difference [placeFilter] forgives. */
+const bare = (name: string): string => name.replace(/\u0640/g, '').trim();
+
 /** A filter matching no listing: a place that is not in the catalogue. */
 export const NO_PLACE = Object.freeze({ none: true as const });
 
@@ -105,15 +113,15 @@ export type PlaceFilter =
  * (no place asked for); `NO_PLACE` is a place that matches nothing.
  */
 export function placeFilter(cat: PlaceCatalogue, place?: string | null, district?: string | null): PlaceFilter {
-  const p = (place ?? '').trim();
+  const p = bare(place ?? '');
   if (p === '') return {};
-  const d = (district ?? '').trim();
-  const city = cat.cities.find((c) => c.name === p);
+  const d = bare(district ?? '');
+  const city = cat.cities.find((c) => bare(c.name) === p);
   if (city && d !== '') {
-    const hit = cat.districts.find((x) => x.cityId === city.id && x.name === d);
+    const hit = cat.districts.find((x) => x.cityId === city.id && bare(x.name) === d);
     if (hit) return { district: hit.id };
   }
-  const region = cat.regions.find((r) => r.name === p);
+  const region = cat.regions.find((r) => bare(r.name) === p);
   if (region) return { region: region.id };
   if (city) return { city: city.id };
   return NO_PLACE;

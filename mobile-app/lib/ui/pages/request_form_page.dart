@@ -265,7 +265,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
     _city = existing?.location ?? widget.user.location;
     // The 'الكل' sentinel is a filter value, not a place — an account holding
     // it must not leak it into a document the board filters on.
-    if (!AllCities.isPlace(_city)) _city = '';
+    _city = AllCities.spelled(_city);
 
     if (!_isEditing) _restoreDraft();
   }
@@ -390,8 +390,8 @@ class _RequestFormPageState extends State<RequestFormPage> {
       if (d['specs'] is Map) {
         _specs.addAll(Map<String, dynamic>.from(d['specs'] as Map));
       }
-      final String city = (d['city'] ?? '').toString();
-      if (AllCities.isPlace(city)) _city = city;
+      final String city = AllCities.spelled((d['city'] ?? '').toString());
+      if (city.isNotEmpty) _city = city;
       _locationUrl.text = (d['locationUrl'] ?? '').toString();
       _location.locationUrl = _locationUrl.text;
       if (d['lat'] is num && d['lng'] is num) {
@@ -425,7 +425,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
       _typeKey = null;
       _scope = null;
       _specs.clear();
-      _city = AllCities.isPlace(widget.user.location) ? widget.user.location : '';
+      _city = AllCities.spelled(widget.user.location);
       _locationUrl.text = '';
       _location
         ..lat = null

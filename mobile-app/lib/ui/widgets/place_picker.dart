@@ -191,8 +191,8 @@ class _PlaceSheetState extends State<_PlaceSheet> {
     }
     final String needle = normalizeArabic(_query.trim());
     if (needle.isEmpty) return all;
-    // Folded on both sides, like every search in the app: 'مكـة المكرمة' and
-    // 'الجـوف' carry a tatweel and are otherwise impossible to type.
+    // Folded on both sides, like every search in the app: ة/ه, أ/ا, a mark or a
+    // tatweel never hides a place from what was typed.
     return all
         .where((String v) => normalizeArabic(v).contains(needle))
         .toList(growable: false);

@@ -38,9 +38,9 @@ class Districts {
 
   /// Districts by city, in the order the picker offers them.
   ///
-  /// Keys are [AllCities.cities] entries **verbatim**, including the two
-  /// historical tatweel spellings — a key that is not a real city is
-  /// unreachable, and `place_vocabulary_test.dart` fails on one.
+  /// Keys are [AllCities.cities] entries **verbatim** (no tatweel since
+  /// F-sweep F03, as there) — a key that is not a real city is unreachable,
+  /// and `place_vocabulary_test.dart` fails on one.
   static const Map<String, List<String>> byCity = <String, List<String>>{
     'الرياض': <String>[
       'العليا',
@@ -248,7 +248,7 @@ class Districts {
       'الصالحية',
       'الصفاء',
     ],
-    'مكـة المكرمة': <String>[
+    'مكة المكرمة': <String>[
       'العزيزية',
       'الشوقية',
       'النسيم',
@@ -788,7 +788,7 @@ class PlaceCentres {
   static const Map<String, PlaceCentre> byPlace = <String, PlaceCentre>{
     // ------------------------------------------------------------- the 13
     'الرياض': PlaceCentre(24.7136, 46.6753, 9.2),
-    'مكـة المكرمة': PlaceCentre(21.3891, 39.8579, 9.2),
+    'مكة المكرمة': PlaceCentre(21.3891, 39.8579, 9.2),
     'المدينة المنورة': PlaceCentre(24.4686, 39.6142, 9.2),
     'القصيم': PlaceCentre(26.3260, 43.9750, 8.4),
     'المنطقة الشرقية': PlaceCentre(26.4207, 50.0888, 8.4),
@@ -799,7 +799,7 @@ class PlaceCentres {
     'جازان': PlaceCentre(16.8892, 42.5706, 8.6),
     'نجران': PlaceCentre(17.4917, 44.1322, 9.6),
     'الباحة': PlaceCentre(20.0129, 41.4677, 9.0),
-    'الجـوف': PlaceCentre(29.9697, 40.2064, 8.0),
+    'الجوف': PlaceCentre(29.9697, 40.2064, 8.0),
 
     // -------------------------------------------------- منطقة الرياض
     'الدرعية': PlaceCentre(24.7370, 46.5750, 12.4),

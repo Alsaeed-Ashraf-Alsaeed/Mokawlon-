@@ -386,6 +386,16 @@ void main() {
     expect(wire.requests, isEmpty);
   }
 
+  testWidgets('F03: A DRAFT SAVED WITH «مكـة المكرمة» (the old spelling) KEEPS ITS CITY, spelled as the vocabulary now spells it', (WidgetTester tester) async {
+    await open(tester, draft: <String, Object?>{..._draft('apartment', PropertyOfferType.sale, _flat), 'city': 'مكـة المكرمة', 'district': ''});
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    final String? saved = (await SharedPreferences.getInstance()).getString(_draftKey);
+    expect(saved, isNotNull, reason: 'CONTROL: the form saved its draft as it closed');
+    // WRONG PICK: a city the vocabulary did not recognise is dropped, and the form keeps the account's «الرياض».
+    expect((jsonDecode(saved!) as Map<String, dynamic>)['city'], 'مكة المكرمة');
+  });
+
   group('AREA and PRICE: the digits of every script and «٫» are read, two places are kept, and what cannot be read is named at the step', () {
     testWidgets('«١٢٠٫٥» and «٤٥٠٠٫٤٦» (Arabic-Indic) and «۱۲۰٫۵» (Persian) are 120.5 and 4500.46 in the boxes, and the request carries them', (WidgetTester tester) async {
       final _Wire wire = await open(tester, steps: 2, draft: _draft('apartment', PropertyOfferType.sale, _flat));

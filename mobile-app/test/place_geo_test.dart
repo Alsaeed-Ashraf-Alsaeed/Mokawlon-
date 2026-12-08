@@ -294,15 +294,15 @@ void main() {
       }
     });
 
-    test('A PIN IN ANOTHER PROVINCE IS ASKED ABOUT, for الرياض, مكـة المكرمة and المدينة المنورة as for the rest (review round 2: they had lost the check)', () {
-      // جدة (Makkah province) under الرياض; الدمام (Eastern) under الرياض; الرياض under مكـة المكرمة.
+    test('A PIN IN ANOTHER PROVINCE IS ASKED ABOUT, for الرياض, مكة المكرمة and المدينة المنورة as for the rest (review round 2: they had lost the check)', () {
+      // جدة (Makkah province) under الرياض; الدمام (Eastern) under الرياض; الرياض under مكة المكرمة.
       expect(PlaceGeo.verdict(city: 'الرياض', district: '', lat: 21.4858, lng: 39.1925), PinVerdict.farFromCity);
       expect(PlaceGeo.verdict(city: 'الرياض', district: '', lat: 26.4207, lng: 50.0888), PinVerdict.farFromCity);
-      expect(PlaceGeo.verdict(city: 'مكـة المكرمة', district: '', lat: 24.7136, lng: 46.6753), PinVerdict.farFromCity);
+      expect(PlaceGeo.verdict(city: 'مكة المكرمة', district: '', lat: 24.7136, lng: 46.6753), PinVerdict.farFromCity);
       expect(PlaceGeo.verdict(city: 'المدينة المنورة', district: '', lat: 21.4858, lng: 39.1925), PinVerdict.farFromCity);
       expect(PlaceGeo.verdict(city: 'المنطقة الشرقية', district: '', lat: 24.7136, lng: 46.6753), PinVerdict.farFromCity);
       expect(PlaceGeo.inAnotherProvince('الرياض', 21.4858, 39.1925), isTrue);
-      expect(PlaceGeo.inAnotherProvince('مكـة المكرمة', 21.4858, 39.1925), isFalse);
+      expect(PlaceGeo.inAnotherProvince('مكة المكرمة', 21.4858, 39.1925), isFalse);
     });
 
     test('A pin near a border is given the benefit (the app has centres, not borders): عنيزة\'s outskirts under الرياض are asked about only when clearly Qassim\'s', () {

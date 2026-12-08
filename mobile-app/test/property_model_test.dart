@@ -286,7 +286,7 @@ void main() {
       // spelling that exists nowhere.
       final Property p = Property.fromJson(
           raw(overrides: {'city': 'جدة', 'district': 'النرجس'}), id: 'p');
-      expect(p.placeTags, <String>['جدة', 'مكـة المكرمة']);
+      expect(p.placeTags, <String>['جدة', 'مكة المكرمة']);
     });
 
     test('an unlisted or empty city degrades without throwing', () {

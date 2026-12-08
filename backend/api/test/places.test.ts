@@ -38,6 +38,44 @@ describe('placeFilter keeps the Firestore board\'s meaning', () => {
   }
 });
 
+// F-sweep F03 (0564): the catalogue names «مكة المكرمة» and «الجوف» bare; the paused site's canonical spelling still
+// stretches them with a tatweel (U+0640). The tatweel is the ONE difference forgiven, either way round.
+describe('placeFilter forgives the tatweel and nothing else (F03)', () => {
+  const MECCA: PlaceCatalogue = {
+    regions: [{ id: 2, name: 'مكة المكرمة' }, { id: 13, name: 'الجوف' }],
+    cities: [
+      { id: 30, name: 'مكة المكرمة', regionId: 2, isRegion: true },
+      { id: 31, name: 'جدة', regionId: 2, isRegion: false },
+      { id: 40, name: 'الجوف', regionId: 13, isRegion: true },
+    ],
+    districts: [{ id: 300, cityId: 30, name: 'العزيزية' }, { id: 301, cityId: 31, name: 'الروضة' }],
+  };
+  const cases: [string, string, string | undefined, unknown][] = [
+    ['the bare name is the region', 'مكة المكرمة', undefined, { region: 2 }],
+    ['the site\'s spelling, with the tatweel, is the same region', 'مكـة المكرمة', undefined, { region: 2 }],
+    ['the second one too', 'الجـوف', undefined, { region: 13 }],
+    ['and its district narrows within it', 'مكـة المكرمة', 'العزيزية', { district: 300 }],
+    ['a catalogue still spelling the tatweel answers a bare name', 'جدة', 'الروضة', { district: 301 }],
+    // WRONG PICK: the forgiveness is the tatweel only. An alias spelling is the caller's to canonicalise (canonicalCity),
+    // so a broader fold (ة/ه) here would be a second, drifting copy of it.
+    ['an alias spelling still matches nothing', 'مكه المكرمه', undefined, NO_PLACE],
+    ['a tatweel inside an unknown name does not make it known', 'أتلانـتس', undefined, NO_PLACE],
+  ];
+  for (const [name, place, district, want] of cases) {
+    test(name, () => assert.deepEqual(placeFilter(MECCA, place, district), want));
+  }
+  test('CONTROL: the old catalogue, still spelled with the tatweel, answers the bare name the app now sends', () => {
+    const OLD: PlaceCatalogue = {
+      regions: [{ id: 2, name: 'مكـة المكرمة' }],
+      cities: [{ id: 30, name: 'مكـة المكرمة', regionId: 2, isRegion: true }],
+      districts: [{ id: 300, cityId: 30, name: 'العزيزية' }],
+    };
+    assert.deepEqual(placeFilter(OLD, 'مكة المكرمة'), { region: 2 });
+    // The CITY is found too, not only the region: its district narrows the filter.
+    assert.deepEqual(placeFilter(OLD, 'مكة المكرمة', 'العزيزية'), { district: 300 });
+  });
+});
+
 describe('placeNamesOf prints what a card shows', () => {
   test('ids to names', () => {
     assert.deepEqual(placeNamesOf(CAT, { cityId: 20, districtId: 200 }), { city: 'الدمام', district: 'العزيزية' });

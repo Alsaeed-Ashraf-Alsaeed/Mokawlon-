@@ -43,8 +43,8 @@ void main() {
     test('keeps the tatweel spellings the picker writes', () {
       // Both carry U+0640. They look like typos and are not: 'correcting'
       // either would orphan every account already stored under it.
-      expect(AllCities.places, contains('مكـة المكرمة'));
-      expect(AllCities.places, contains('الجـوف'));
+      expect(AllCities.places, contains('مكة المكرمة'));
+      expect(AllCities.places, contains('الجوف'));
     });
   });
 
@@ -145,25 +145,28 @@ void main() {
       expect(find.text(AllCities.allSentinel), findsNothing);
     });
 
-    testWidgets('finds the tatweel cities from what a person actually types',
+    testWidgets('finds the once-stretched cities from what a person actually types',
         (WidgetTester t) async {
-      // The search was a raw `contains`, so 'مكة' — with no tatweel, which no
-      // keyboard produces — returned "لا توجد نتائج" for a city in the list.
+      // The search was a raw `contains`, so 'مكة' returned "لا توجد نتائج" while
+      // the list spelled it with a tatweel (until F-sweep F03). The rows are
+      // looked for in the list, not anywhere: the box itself now holds the same
+      // text as the row it finds.
+      Finder row(String name) => find.descendant(of: find.byType(ListView), matching: find.text(name));
       await t.pumpWidget(host(includeAll: false));
       await t.tap(find.text('open'));
       await t.pumpAndSettle();
 
       await t.enterText(find.byType(TextField), 'مكة');
       await t.pumpAndSettle();
-      expect(find.text('مكـة المكرمة'), findsOneWidget);
+      expect(row('مكة المكرمة'), findsOneWidget);
 
       await t.enterText(find.byType(TextField), 'مكه');
       await t.pumpAndSettle();
-      expect(find.text('مكـة المكرمة'), findsOneWidget);
+      expect(row('مكة المكرمة'), findsOneWidget);
 
       await t.enterText(find.byType(TextField), 'الجوف');
       await t.pumpAndSettle();
-      expect(find.text('الجـوف'), findsOneWidget);
+      expect(row('الجوف'), findsOneWidget);
     });
 
     testWidgets('still reports nothing for a city that is not listed',

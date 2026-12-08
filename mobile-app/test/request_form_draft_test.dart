@@ -137,6 +137,19 @@ void main() {
     expect(await stored(), isNull, reason: 'the discarded answers were written back on the close');
   });
 
+  testWidgets('F03: A DRAFT SAVED WITH «مكـة المكرمة» (the old spelling) RESTORES THE CITY, spelled as the vocabulary now spells it',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      _key: jsonEncode(<String, dynamic>{...jsonDecode(_draft()) as Map<String, dynamic>, 'city': 'مكـة المكرمة'}),
+    });
+    await pumpHome(tester);
+    expect(find.text(_restored), findsOneWidget, reason: 'CONTROL: the draft was offered back');
+    await tester.tap(find.text('التالي'));
+    await tester.pumpAndSettle();
+    // WRONG PICK: a city the vocabulary did not recognise is dropped, and the form falls back to the account's «الرياض».
+    expect((jsonDecode((await stored())!) as Map<String, dynamic>)['city'], 'مكة المكرمة');
+  });
+
   testWidgets('a project posted is not offered back as a draft: the close after the publish writes nothing',
       (WidgetTester tester) async {
     final _Users users = await pumpHome(tester);

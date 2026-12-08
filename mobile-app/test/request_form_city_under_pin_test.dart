@@ -106,7 +106,7 @@ void main() {
   testWidgets('a city changed under a far pin asks with two answers; «إلغاء» puts الرياض back and keeps the pin, and nothing asks again',
       (WidgetTester tester) async {
     await open(tester);
-    await pickCity(tester, 'مكـة المكرمة', 'جدة');
+    await pickCity(tester, 'مكة المكرمة', 'جدة');
     expect(find.text('الدبوس بعيد عن المكان الجديد'), findsOneWidget);
     expect(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextButton)), findsNWidgets(2));
     expect(find.text('إلغاء'), findsOneWidget);
@@ -126,7 +126,7 @@ void main() {
 
   testWidgets('a tap outside the dialog is «إلغاء»', (WidgetTester tester) async {
     await open(tester);
-    await pickCity(tester, 'مكـة المكرمة', 'جدة');
+    await pickCity(tester, 'مكة المكرمة', 'جدة');
     expect(find.byType(AlertDialog), findsOneWidget);
     await tester.tapAt(const Offset(4, 4));
     await tester.pumpAndSettle();
@@ -138,7 +138,7 @@ void main() {
 
   testWidgets('«إزالة الدبوس» keeps the new city and clears the pin', (WidgetTester tester) async {
     await open(tester);
-    await pickCity(tester, 'مكـة المكرمة', 'جدة');
+    await pickCity(tester, 'مكة المكرمة', 'جدة');
     await tester.tap(find.byKey(const ValueKey<String>('pinRemoveAfterPlaceChange')));
     await tester.pumpAndSettle();
     final PinMap map = tester.widget<PinMap>(find.byType(PinMap));

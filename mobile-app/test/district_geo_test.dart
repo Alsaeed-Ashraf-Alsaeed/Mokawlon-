@@ -387,14 +387,14 @@ void main() {
 
     testWidgets('on the REAL asset: a pin inside جرول\'s own outline stays in جرول, not in the smaller overlapping الطندباوي', (WidgetTester tester) async {
       DistrictGeo.debugSet(DistrictGeoData.parse(File('assets/places/district_geo.json').readAsStringSync()));
-      expect(DistrictGeo.loaded!.districtAt('مكـة المكرمة', 21.42196, 39.81311), 'الطندباوي', reason: 'the premise: two outlines hold the pin');
-      final PropertyLocation v = PropertyLocation(city: 'مكـة المكرمة', district: 'جرول');
+      expect(DistrictGeo.loaded!.districtAt('مكة المكرمة', 21.42196, 39.81311), 'الطندباوي', reason: 'the premise: two outlines hold the pin');
+      final PropertyLocation v = PropertyLocation(city: 'مكة المكرمة', district: 'جرول');
       await _pump(tester, v);
       await _tapNoQuestion(tester, 21.42196, 39.81311);
       expect(v.district, 'جرول');
       expect(find.byKey(const ValueKey<String>('districtFollowsPin')), findsNothing);
       // Nothing picked: the pin picks the smaller, as before.
-      final PropertyLocation none = PropertyLocation(city: 'مكـة المكرمة');
+      final PropertyLocation none = PropertyLocation(city: 'مكة المكرمة');
       await _pump(tester, none);
       await _tapNoQuestion(tester, 21.42196, 39.81311);
       expect(none.district, 'الطندباوي');

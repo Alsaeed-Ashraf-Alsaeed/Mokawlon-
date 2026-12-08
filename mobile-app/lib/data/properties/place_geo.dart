@@ -274,7 +274,7 @@ class PlaceGeo {
   ///
   ///  * a DISTRICT whose spot is known: against the district ([districtRadiusKm]);
   ///  * a city: against its centre ([cityRadiusKm]);
-  ///  * one of the 13 REGION-named places (الرياض, مكـة المكرمة, المدينة المنورة, المنطقة الشرقية…), which are one string
+  ///  * one of the 13 REGION-named places (الرياض, مكة المكرمة, المدينة المنورة, المنطقة الشرقية…), which are one string
   ///    for the province and its seat (see `place_picker.dart`: «الرياض (المدينة)», and a province can be chosen whole).
   ///    With a district chosen it is the CITY (a province has no حي), judged as a city of [seatRadiusKm]. Without one it
   ///    is read the wider way, as the province: the pin is questioned only when it is in ANOTHER province

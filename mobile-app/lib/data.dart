@@ -19,7 +19,7 @@ class AllCities {
   static const cities = [
     'الكل',
     'الرياض',
-    'مكـة المكرمة',
+    'مكة المكرمة',
     'المدينة المنورة',
     'القصيم',
     'المنطقة الشرقية',
@@ -30,7 +30,7 @@ class AllCities {
     'جازان',
     'نجران',
     'الباحة',
-    'الجـوف',
+    'الجوف',
     // منطقة الرياض
     'الدرعية',
     'الخرج',
@@ -204,6 +204,14 @@ class AllCities {
   /// sentinel. What the registration forms must require.
   static bool isPlace(String? value) => places.contains((value ?? '').trim());
 
+  /// [value] as [places] spells it, or '' when it is no place. Until F-sweep F03 «مكة المكرمة» and «الجوف» were
+  /// spelled with a tatweel (U+0640), here and on the server; a draft, a cached profile or an advert read from a server
+  /// not yet migrated can still carry that spelling, and it restores as the place it names. The tatweel only.
+  static String spelled(String? value) {
+    final String v = (value ?? '').trim().replaceAll('\u0640', '');
+    return places.contains(v) ? v : '';
+  }
+
   /// The cities inside each of the 13 launch regions.
   ///
   /// The keys are exactly the region entries of [cities] — the 13 that follow
@@ -250,7 +258,7 @@ class AllCities {
       'مرات',
       'القويعية',
     ],
-    'مكـة المكرمة': <String>[
+    'مكة المكرمة': <String>[
       'جدة',
       'الطائف',
       'رابغ',
@@ -373,7 +381,7 @@ class AllCities {
       'العقيق',
       'القرى',
     ],
-    'الجـوف': <String>[
+    'الجوف': <String>[
       'سكاكا',
       'القريات',
       'دومة الجندل',

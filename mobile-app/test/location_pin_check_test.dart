@@ -401,7 +401,7 @@ void main() {
 
     test('the geocoder\'s city is matched to the vocabulary\'s spelling (the tatweel ones included)', () {
       expect(PlaceSearch.cityIn('الرياض'), 'الرياض');
-      expect(PlaceSearch.cityIn('مكة المكرمة'), 'مكـة المكرمة');
+      expect(PlaceSearch.cityIn('مكة المكرمة'), 'مكة المكرمة');
       expect(PlaceSearch.cityIn('مدينة لا وجود لها'), '');
     });
   });
