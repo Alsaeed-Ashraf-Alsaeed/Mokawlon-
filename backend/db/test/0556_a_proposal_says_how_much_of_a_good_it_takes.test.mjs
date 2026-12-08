@@ -227,7 +227,10 @@ describe('T: the text is 0520\'s with the counted changes; the database runs it,
     const { rows } = await db.query(
       "SELECT p.oid::regprocedure::text AS sig, p.prosrc FROM pg_proc p WHERE p.proname = 'listing_deal_propose' AND p.pronamespace = 'public'::regnamespace");
     assert.deepEqual(rows.map((r) => r.sig), ['listing_deal_propose(uuid,uuid,numeric)'], 'one door, with three arguments');
-    assert.equal(rows[0].prosrc, mine[0], 'the database does not run 0556\'s text');
+    // The LAST migration that states it is the installed one: this file's until a later migration restates it (0561: a rental's
+    // words), and then that one's, whose own test holds it.
+    const last = lastDefinition('listing_deal_propose', FILES);
+    assert.equal(rows[0].prosrc, last.file === FILE ? mine[0] : last.body, `the database does not run ${last.file}'s text`);
     assert.equal((await db.query("SELECT to_regprocedure('listing_deal_propose(uuid,uuid)') AS f")).rows[0].f, null, 'the two-argument door is still there');
     // the DROP took the door's comment with it: restated word for word as 0440 left it.
     assert.equal((await db.query("SELECT obj_description('listing_deal_propose(uuid,uuid,numeric)'::regprocedure, 'pg_proc') AS c")).rows[0].c, DOOR_COMMENT);
@@ -357,11 +360,14 @@ describe('F: listing_free', () => {
 
 // =====================================================================================================================================
 describe('W: a good taken whole', () => {
-  const TODAY = `يفيد صاحب «${TITLE}» بأنكما اتفقتما وأنك أخذت السلعة. أكّد ذلك أو ارفضه من المحادثة؛ تأكيدك يُغلق الإعلان ويتيح لك تقييم صاحبه.`;
-  for (const [what, cols] of [
-    ['a rent', { offer_type: 'monthlyRent', offer_group: 'rent' }],
-    ['a sale with no unit', { unit_key: null }],
-    ['a sale whose own unit words are only spaces', { unit_key: null, unit_raw: '  ' }],
+  // Today's words: a sale's, and since 0561 (goods B10, RT2) a rental's, which says «استأجرت» where a sale says «أخذت».
+  const today = (verb) => `يفيد صاحب «${TITLE}» بأنكما اتفقتما وأنك ${verb} السلعة. أكّد ذلك أو ارفضه من المحادثة؛ تأكيدك يُغلق الإعلان ويتيح لك تقييم صاحبه.`;
+  const SALE = ['هل أخذت هذه السلعة؟', today('أخذت')];
+  const RENT = ['هل استأجرت هذه السلعة؟', today('استأجرت')];
+  for (const [what, cols, TODAY] of [
+    ['a rent', { offer_type: 'monthlyRent', offer_group: 'rent' }, RENT],
+    ['a sale with no unit', { unit_key: null }, SALE],
+    ['a sale whose own unit words are only spaces', { unit_key: null, unit_raw: '  ' }, SALE],
   ]) {
     test(`${what}: an amount other than its own is whole_only; its own, or none, is a whole take with no amount stored, in today's words`, async () => {
       const g = await contacted(cols);
@@ -370,7 +376,7 @@ describe('W: a good taken whole', () => {
       const p = await propose(g, ids.a, '500');
       assert.equal(p.outcome, 'proposed');
       assert.deepEqual(await dealRow(p.deal_id), { state: 'proposed', quantity: null, unit_key: null, unit_raw: null });
-      assert.deepEqual((await asked(ids.a)).map((x) => [x.title, x.body]), [['هل أخذت هذه السلعة؟', TODAY]]);
+      assert.deepEqual((await asked(ids.a)).map((x) => [x.title, x.body]), [TODAY]);
       // one open proposal per GOOD: nobody else, with an amount or without.
       assert.equal(await outcome(g, ids.b), 'already_proposed');
       assert.equal(await outcome(g, ids.b, '500'), 'already_proposed');

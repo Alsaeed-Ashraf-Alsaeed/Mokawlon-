@@ -274,7 +274,10 @@ describe('T: the text is 0454\'s with the counted changes; the database runs it;
     for (const line of comments(earlier.body)) assert.ok(kept.includes(line), `0454's comment line is gone: ${line}`);
     const { rows } = await db.query("SELECT prosrc FROM pg_proc WHERE proname = 'listing_deal_answer' AND pronamespace = 'public'::regnamespace");
     assert.equal(rows.length, 1);
-    assert.equal(rows[0].prosrc, mine[0], 'the database does not run 0555\'s text');
+    // The LAST migration that states it is the installed one: this file's until a later migration restates it (0561: a rental's
+    // words), and then that one's, whose own test holds it.
+    const last = lastDefinition('listing_deal_answer', FILES);
+    assert.equal(rows[0].prosrc, last.file === FILE ? mine[0] : last.body, `the database does not run ${last.file}'s text`);
   });
 
   test('the file holds that one statement and its grants, as 0454 wrote them, and nothing else', () => {

@@ -3306,6 +3306,7 @@ describe('nothing is declared and then forgotten', () => {
       'listing_takes_in_part', 'listing_free',            // 0556: whether a good is taken in parts, and how much of the caller's own is free
       'deal_conversation',                                // the chat a deal is shown in, where its notices open (0450)
       'deal_chat_wake', 'trg_property_deals_move', 'trg_listing_deals_move',      // 0520: a deal that moves tells its chat and reads its question
+      'trg_listing_deals_mode',                           // 0561: a good's deal keeps its own copy of the good's mode (a rental's words)
       'trg_property_reviews_wake', 'trg_listing_reviews_wake',                    // 0520: a rating moves the strip too, so its chat is told
       'notice_cut',                                       // what a notice quotes, cut at a word with «…» (0454)
       'notice_money', 'notice_quote',                     // 0512: a notice's money (two decimals only when not zero) and its quoted message (isolated)

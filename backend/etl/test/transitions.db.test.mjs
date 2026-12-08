@@ -216,7 +216,7 @@ const BODIES = {
   // 0487: ends a hire's open requests when it ends; no loader writes `project_asks`, so a load finds none to end.
   trg_engagement_ends_open_asks: '4f9d9c2f74fc1b1053b7125425634206',
   trg_listings_reopen_deals: '3e62cf355ee37beab679fec825ff1876', // 0447: the twin of 0424
-  trg_listings_void_deals: '51e46b274b5fde3dac9e1cd201f3c19b', // 0434: + the notice to the person named; 0450: it opens the deal's chat; 0454: its title cut at a word, with «…» (excuse re-read each time)
+  trg_listings_void_deals: '47e001c5795d024c7f1cad32dc0018fe', // 0434: + the notice to the person named; 0450: it opens the deal's chat; 0454: its title cut at a word, with «…»; 0561: a rental's notice says «استئجار» (excuse re-read each time)
   trg_messages_immutable: '958ac33bcde268d9983910cf0a7885e9',
   trg_poster_first_name: 'c7227cd246ef0964418d65c2465770e3',
   trg_properties_reopen_deals: '66d7e0aff54bd982924fcfa27e5b4910', // 0424

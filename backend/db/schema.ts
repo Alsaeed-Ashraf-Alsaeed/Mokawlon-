@@ -1200,6 +1200,10 @@ export interface ListingDeals {
   leftAfter: Numeric | null;
   listingId: string;
   listingTitle: string;
+  /**
+   * 0561 (goods B10, rent half): the good's mode when this deal was written (listings.offer_group), copied by trg_listing_deals_mode as listing_title is, so a later edit of the good cannot change what the deal says: a rental's deal and notices say «استئجار», a sale's «أخذ».
+   */
+  offerGroup: string;
   ownerId: string;
   /**
    * 0520: the id of the dealProposed notice this proposal wrote in the taker's inbox, named by listing_deal_propose before either row is written. When the deal leaves proposed, trg_listing_deals_move reads that one notice. NULL for a deal from before 0520 that the backfill could not tie to a single notice. No foreign key: nothing is kept consistent with a notice the taker deleted.
