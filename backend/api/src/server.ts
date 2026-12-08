@@ -503,7 +503,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   registerNafathRoutes(app, { auth: deps.auth, tx: deps.tx, nafath: deps.nafath, nafathHmacKey: deps.nafathHmacKey, nidKey: deps.nidKey });
   registerNafathMfaRoutes(app, { auth: deps.auth, tx: deps.tx, nafathMfa: deps.nafathMfa, nafathHmacKey: deps.nafathHmacKey, nidKey: deps.nidKey,
     report: (name, message) => reportFailure(deps.health, `${name}_mfa`, message) });
-  registerRegaRoutes(app, { auth: deps.auth, tx: deps.tx, rega: deps.rega,
+  registerRegaRoutes(app, { auth: deps.auth, tx: deps.tx, rega: deps.rega, nafathHmacKey: deps.nafathHmacKey,
     report: (name, message) => reportFailure(deps.health, name, message) });
 
   // ---------------------------------------------------------------- C1

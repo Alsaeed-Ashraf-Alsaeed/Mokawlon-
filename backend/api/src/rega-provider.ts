@@ -14,12 +14,28 @@
 //                            standing ad per licence, so a second ad on the same number answers «in use») ·
 //                            01 -> expired · 02 -> valid until tomorrow (to see the ad retired when it lapses) ·
 //                            03 -> REGA does not answer (publishing blocked) · 04 -> the city does not match ·
-//                            05 -> the type does not match · 00, 06…09 -> not found
+//                            05 -> the type does not match · 06 -> valid, but issued to someone else · 00, 07…09 -> not found
 //   FAL         80000000XX   10…99 -> valid for a year · 01 -> expired · 02 -> valid for 10 days (to see the reminders
-//                            and the lapse) · 03 -> REGA does not answer · 00, 04…09 -> not found
+//                            and the lapse) · 03 -> REGA does not answer · 06 -> valid, but issued to someone else ·
+//                            00, 04, 05, 07…09 -> not found
+//
+// THE HOLDER (0559, legal issue 7; the owner, 8 Dec 2026: «can we compare the ids? the nafath id and the rega id?»). A valid
+// answer names who the licence is issued to: `holder`, the holder's ID number as REGA gives it (a person's national ID, or
+// an establishment's unified number). The route keys it the way Nafath's is keyed and compares it with the asker's own Nafath
+// identity; another's is `not_holder`. The real client MUST give REGA's holder on every valid answer: one without it is
+// treated as REGA not answering. The mock knows no identities, so its valid answers name `ASKER`, «whoever is asking»
+// (today's behaviour, with or without Nafath), except 06, whose holder is `0000000006`: no Saudi ID or unified number starts
+// with 0, so it is nobody's, and the comparison runs for real.
 
 export type AdAnswer = 'valid' | 'not_found' | 'expired' | 'city_mismatch' | 'type_mismatch';
 export type FalAnswer = 'valid' | 'not_found' | 'expired';
+
+/** The mock's holder: «whoever is asking». Only the mock gives it; a real answer names REGA's holder ID. */
+export const ASKER: unique symbol = Symbol('mock-rega: whoever is asking');
+/** Who a valid licence is issued to: REGA's holder ID number, or the mock's [ASKER]. Absent on every other answer. */
+export type Holder = string | typeof ASKER;
+/** The mock's holder for tester code 06: a valid licence issued to someone else (no Saudi ID starts with 0). */
+export const SOMEONE_ELSE = '0000000006';
 
 /** REGA could not be asked or did not answer: the route's 503, never REGA's own text. */
 export class RegaUnavailableError extends Error {
@@ -28,9 +44,10 @@ export class RegaUnavailableError extends Error {
 
 export interface RegaProvider {
   readonly name: 'mock-rega' | 'rega';
-  /** The ad licence, compared with the advertisement's property type and city. `expiresOn` is `YYYY-MM-DD`. */
-  adLicence(a: { number: string; propertyType: string; cityId: number | null }): Promise<{ answer: AdAnswer; expiresOn: string | null }>;
-  fal(a: { number: string }): Promise<{ answer: FalAnswer; expiresOn: string | null }>;
+  /** The ad licence, compared with the advertisement's property type and city. `expiresOn` is `YYYY-MM-DD`; `holder` is a
+   *  valid answer's own (see the header). */
+  adLicence(a: { number: string; propertyType: string; cityId: number | null }): Promise<{ answer: AdAnswer; expiresOn: string | null; holder?: Holder }>;
+  fal(a: { number: string }): Promise<{ answer: FalAnswer; expiresOn: string | null; holder?: Holder }>;
 }
 
 /** The tester numbers' prefixes, one per kind (see the header). */
@@ -53,24 +70,26 @@ export function mockRegaProvider(now: () => number = Date.now): RegaProvider {
     async adLicence({ number }) {
       const code = testerCode(number, AD_PREFIX);
       if (code === null) return notFound;
-      if (code >= 10) return { answer: 'valid', expiresOn: riyadhDayFrom(now(), 365) };
+      if (code >= 10) return { answer: 'valid', expiresOn: riyadhDayFrom(now(), 365), holder: ASKER };
       switch (code) {
         case 1: return { answer: 'expired', expiresOn: null };
-        case 2: return { answer: 'valid', expiresOn: riyadhDayFrom(now(), 1) };
+        case 2: return { answer: 'valid', expiresOn: riyadhDayFrom(now(), 1), holder: ASKER };
         case 3: throw new RegaUnavailableError('the mock answers as REGA down');
         case 4: return { answer: 'city_mismatch', expiresOn: null };
         case 5: return { answer: 'type_mismatch', expiresOn: null };
+        case 6: return { answer: 'valid', expiresOn: riyadhDayFrom(now(), 365), holder: SOMEONE_ELSE };
         default: return notFound;
       }
     },
     async fal({ number }) {
       const code = testerCode(number, FAL_PREFIX);
       if (code === null) return notFound;
-      if (code >= 10) return { answer: 'valid', expiresOn: riyadhDayFrom(now(), 365) };
+      if (code >= 10) return { answer: 'valid', expiresOn: riyadhDayFrom(now(), 365), holder: ASKER };
       switch (code) {
         case 1: return { answer: 'expired', expiresOn: null };
-        case 2: return { answer: 'valid', expiresOn: riyadhDayFrom(now(), 10) };
+        case 2: return { answer: 'valid', expiresOn: riyadhDayFrom(now(), 10), holder: ASKER };
         case 3: throw new RegaUnavailableError('the mock answers as REGA down');
+        case 6: return { answer: 'valid', expiresOn: riyadhDayFrom(now(), 365), holder: SOMEONE_ELSE };
         default: return notFound;
       }
     },

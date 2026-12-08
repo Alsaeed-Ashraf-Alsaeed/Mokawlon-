@@ -3,13 +3,13 @@
 // its owner's switch cannot bring back. The provider is the mock's rules (rega-provider.ts) or a stand-in that throws.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync } from 'node:crypto';
+import { createHmac, generateKeyPairSync } from 'node:crypto';
 import pg from 'pg';
 import { buildServer } from '../src/server.ts';
 import { makeSigner, makeVerifier } from '../src/tokens.ts';
 import { jwkSet } from '../src/jwks.ts';
 import type { AuthDeps } from '../src/auth-config.ts';
-import { mockRegaProvider, RegaUnavailableError, type RegaProvider } from '../src/rega-provider.ts';
+import { mockRegaProvider, RegaUnavailableError, type Holder, type RegaProvider } from '../src/rega-provider.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 import { falOf, recordRegaCheck, takeRegaCheck, REGA_CHECKS } from '../../core/src/rega.ts';
 import { withActor } from '../../core/src/actor.ts';
@@ -74,8 +74,10 @@ function needDb(t: { skip(r: string): void }): boolean {
   if (pool) return false;
   t.skip(`no database: ${why}`); return true;
 }
-const server = (rega: RegaProvider | null = mockRegaProvider()) =>
-  buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, rega });
+// 0559: the key Nafath identities are hashed with on this server.
+const NAFATH_KEY = Buffer.alloc(32, 9);
+const server = (rega: RegaProvider | null = mockRegaProvider(), nafathHmacKey: Buffer | null = NAFATH_KEY) =>
+  buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, rega, nafathHmacKey });
 const ad = (app: ReturnType<typeof buildServer>, payload: object, headers = me.headers) =>
   app.inject({ method: 'POST', url: '/api/v1/rega/ad-licence/check', payload, headers });
 /** An advert written straight in, as the loader would, with the three photographs the floor asks for. */
@@ -235,5 +237,146 @@ describe('«تحقق الآن» on FAL, once per account', () => {
     assert.equal(res.statusCode, 422, res.body);
     assert.deepEqual(res.json().error, { code: 'fal_hidden' });
     await app.close();
+  });
+});
+
+// 0559 (legal issue 7; the owner, 8 Dec 2026: «can we compare the ids ? the nafath id and the rega id ?»): a valid licence
+// counts only when REGA's holder, by ID number, is the asker's own Nafath identity. The identities here start with 0, which
+// no Saudi ID does: nobody's. The hash is written out as Nafath's door writes it, not taken from the route's own code.
+const MINE = '0000000101', THEIRS = '0000000202';
+const keyed = (id: string, key = NAFATH_KEY) => createHmac('sha256', key).update(`nafath:${id}`).digest();
+const verifyAs = (id: string | null) => id === null
+  ? owner!.query('DELETE FROM account_identity WHERE account_id = $1', [me.id])
+  : owner!.query(`INSERT INTO account_identity (account_id, national_id_hmac, full_name_ar) VALUES ($1, $2, '')
+                  ON CONFLICT (account_id) DO UPDATE SET national_id_hmac = EXCLUDED.national_id_hmac`, [me.id, keyed(id)]);
+/** REGA answering valid with the given holder, for both kinds. */
+const holding = (holder: Holder | undefined): RegaProvider => ({
+  name: 'rega',
+  async adLicence() { return { answer: 'valid', expiresOn: '2099-01-01', holder }; },
+  async fal() { return { answer: 'valid', expiresOn: '2099-01-01', holder }; },
+});
+const checks = async () => Number((await owner!.query('SELECT count(*) AS n FROM rega_checks WHERE account_id = $1', [me.id])).rows[0].n);
+const lastNotice = async () => (await owner!.query(
+  'SELECT title, body FROM notifications WHERE account_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1', [me.id])).rows[0];
+const falCheck = (app: ReturnType<typeof buildServer>, number: string) =>
+  app.inject({ method: 'POST', url: '/api/v1/rega/fal/check', payload: { number }, headers: me.headers });
+
+describe('0559 the licence is the asker\'s own', () => {
+  test('REGA\'s holder is the asker: valid for the ad licence, verified for FAL', async (t) => {
+    if (needDb(t)) return;
+    await meters(); await verifyAs(MINE);
+    const app = server(holding(MINE));
+    const res = await ad(app, { number: '7300000071', propertyType: 'villa' });
+    assert.equal(res.statusCode, 200, res.body);
+    assert.deepEqual([res.json().status, res.json().expiresOn], ['valid', '2099-01-01']);
+    const fal = await falCheck(app, '8300000071');
+    assert.deepEqual([fal.json().status, fal.json().fal.number], ['verified', '8300000071']);
+    await app.close(); await verifyAs(null);
+  });
+
+  test('REGA\'s holder is someone else: not_holder, recorded, told, never valid; FAL not made the account\'s', async (t) => {
+    if (needDb(t)) return;
+    await meters(); await verifyAs(MINE);
+    await owner!.query('UPDATE accounts SET fal_number = NULL, fal_verified_at = NULL, fal_expires_on = NULL WHERE id = $1', [me.id]);
+    const app = server(holding(THEIRS));
+    const res = await ad(app, { number: '7300000072', propertyType: 'villa' });
+    assert.equal(res.statusCode, 200, res.body);
+    assert.deepEqual([res.json().status, res.json().expiresOn], ['not_holder', null]);
+    const kept = (await owner!.query(
+      "SELECT outcome, expires_on FROM rega_checks WHERE id = $1", [res.json().checkId])).rows[0];
+    assert.deepEqual(kept, { outcome: 'not_holder', expires_on: null });
+    assert.deepEqual(await lastNotice(), { title: 'لم يتم التحقق من ترخيص الإعلان',
+      body: 'ترخيص الإعلان بهذا الرقم صادر لمعلن آخر لدى الهيئة العامة للعقار، ولا يُنشر الإعلان إلا من حساب صاحب الترخيص.' });
+    const fal = await falCheck(app, '8300000072');
+    assert.equal(fal.statusCode, 200, fal.body);
+    assert.deepEqual([fal.json().status, fal.json().expiresOn, fal.json().fal.number, fal.json().fal.current], ['not_holder', null, null, false]);
+    assert.deepEqual(await lastNotice(), { title: 'لم يتم التحقق من رخصة فال',
+      body: 'رخصة فال بهذا الرقم صادرة لشخص آخر لدى الهيئة العامة للعقار، ولا تُضاف إلى حسابك إلا رخصة فال الصادرة باسمك.' });
+    await app.close(); await verifyAs(null);
+  });
+
+  test('a holder keyed with another key is someone else: the comparison is the keyed ID, not the digits', async (t) => {
+    if (needDb(t)) return;
+    await meters(); await verifyAs(MINE);
+    const app = server(holding(MINE), Buffer.alloc(32, 8));
+    assert.equal((await ad(app, { number: '7300000073', propertyType: 'villa' })).json().status, 'not_holder');
+    await app.close(); await verifyAs(null);
+  });
+
+  test('an asker with no Nafath identity, against a real holder: 403 nafath_required, nothing recorded, nobody told', async (t) => {
+    if (needDb(t)) return;
+    await meters(); await verifyAs(null);
+    const app = server(holding(MINE));
+    const before = await checks(), told = (await notices()).length;
+    for (const res of [await ad(app, { number: '7300000074', propertyType: 'villa' }), await falCheck(app, '8300000074')]) {
+      assert.equal(res.statusCode, 403, res.body);
+      assert.deepEqual(res.json().error, { code: 'forbidden', reason: 'nafath_required' });
+    }
+    assert.equal(await checks(), before);
+    assert.equal((await notices()).length, told);
+    await app.close();
+  });
+
+  test('a valid answer naming no holder is REGA not answering: 503, recorded unavailable, for both kinds', async (t) => {
+    if (needDb(t)) return;
+    await meters(); await verifyAs(MINE);
+    for (const holder of [undefined, '', '   ']) {
+      const app = server(holding(holder));
+      const res = await ad(app, { number: '7300000075', propertyType: 'villa' });
+      assert.equal(res.statusCode, 503, `${JSON.stringify(holder)}: ${res.body}`);
+      assert.deepEqual(res.json().error, { code: 'provider_unavailable', reason: 'rega' });
+      const fal = await falCheck(app, '8300000075');
+      assert.equal(fal.statusCode, 503, fal.body);
+      const last = (await owner!.query(
+        'SELECT kind, outcome FROM rega_checks WHERE account_id = $1 ORDER BY id DESC LIMIT 2', [me.id])).rows;
+      assert.deepEqual(last, [{ kind: 'fal', outcome: 'unavailable' }, { kind: 'ad', outcome: 'unavailable' }]);
+      await app.close();
+    }
+    await verifyAs(null);
+  });
+
+  test('no key on this server and a real holder: 503 not_configured nafath, nothing recorded', async (t) => {
+    if (needDb(t)) return;
+    await meters(); await verifyAs(MINE);
+    const app = server(holding(MINE), null);
+    const before = await checks();
+    for (const res of [await ad(app, { number: '7300000076', propertyType: 'villa' }), await falCheck(app, '8300000076')]) {
+      assert.equal(res.statusCode, 503, res.body);
+      assert.deepEqual(res.json().error, { code: 'not_configured', reason: 'nafath' });
+    }
+    assert.equal(await checks(), before);
+    await app.close(); await verifyAs(null);
+  });
+
+  test('the mock: its valid answers are the asker\'s, with or without Nafath and with no key; 06 is someone else\'s', async (t) => {
+    if (needDb(t)) return;
+    await meters(); await verifyAs(null);
+    const keyless = server(mockRegaProvider(), null);
+    assert.equal((await ad(keyless, { number: '7000000077', propertyType: 'villa' })).json().status, 'valid');
+    assert.equal((await falCheck(keyless, '8000000077')).json().status, 'verified');
+    await keyless.close();
+    const app = server();
+    // 06, not verified: Nafath first.
+    assert.deepEqual((await ad(app, { number: '7000000006', propertyType: 'villa' })).json().error, { code: 'forbidden', reason: 'nafath_required' });
+    assert.deepEqual((await falCheck(app, '8000000006')).json().error, { code: 'forbidden', reason: 'nafath_required' });
+    // 06, verified: someone else's. A valid tester number is still the asker's.
+    await verifyAs(MINE);
+    assert.equal((await ad(app, { number: '7000000006', propertyType: 'villa' })).json().status, 'not_holder');
+    assert.equal((await falCheck(app, '8000000006')).json().status, 'not_holder');
+    assert.equal((await ad(app, { number: '7000000078', propertyType: 'villa' })).json().status, 'valid');
+    await app.close(); await verifyAs(null);
+  });
+
+  test('someone else\'s licence is not_holder even where it stands on another advertisement: «in use» is asked only of the asker\'s', async (t) => {
+    if (needDb(t)) return;
+    await meters(); await verifyAs(MINE);
+    await fixture(
+      `INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group, area, ad_license_number,
+                               ad_license_expiry, is_active)
+       VALUES ($1, $2, 'فيلا لغيري', 'villa', 'sale', 'sale', 300, '7000000006', (now() AT TIME ZONE 'Asia/Riyadh')::date + 90, false)
+       RETURNING id`, [me.id, `rega-06-${process.pid}-${Date.now()}`]);
+    const app = server();
+    assert.equal((await ad(app, { number: '7000000006', propertyType: 'villa' })).json().status, 'not_holder');
+    await app.close(); await verifyAs(null);
   });
 });

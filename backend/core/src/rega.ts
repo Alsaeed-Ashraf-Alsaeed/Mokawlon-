@@ -7,7 +7,8 @@
 import type { Queryer } from './properties.ts';
 
 export type RegaKind = 'ad' | 'fal';
-export type RegaOutcome = 'valid' | 'not_found' | 'expired' | 'city_mismatch' | 'type_mismatch' | 'unavailable';
+/** REGA's answers, and `not_holder` (0559, legal issue 7): valid at REGA, but its holder is not the person asking. */
+export type RegaOutcome = 'valid' | 'not_found' | 'expired' | 'city_mismatch' | 'type_mismatch' | 'not_holder' | 'unavailable';
 
 /** Per account and per kind: ten an hour, thirty a day. Every press counts, REGA's silence too (it is a press). */
 export const REGA_CHECKS = { perHour: 10, perDay: 30 } as const;
@@ -32,6 +33,17 @@ export async function recordRegaCheck(tx: Queryer, r: RegaRecord): Promise<strin
     [r.kind, r.number, r.kind === 'ad' ? (r.propertyType ?? null) : null,
      r.kind === 'ad' ? (r.cityId ?? null) : null, r.outcome, r.outcome === 'valid' ? (r.expiresOn ?? null) : null]);
   return String(row.id);
+}
+
+/**
+ * 0559 (legal issue 7; the owner, 8 Dec 2026: «can we compare the ids? the nafath id and the rega id?»): is the licence
+ * REGA answered the caller's own. [holder] is REGA's holder ID keyed the way Nafath's is (`identityHmac`), compared with
+ * the caller's own Nafath identity. True theirs, false someone else's, null: the caller has no Nafath identity to compare
+ * with. Only the yes or no comes back.
+ */
+export async function holderIsMe(tx: Queryer, holder: Buffer): Promise<boolean | null> {
+  const { rows: [r] } = await tx.query('SELECT rega_holder_is_me($1) AS v', [holder]);
+  return r?.v === true ? true : r?.v === false ? false : null;
 }
 
 export interface FalView {
