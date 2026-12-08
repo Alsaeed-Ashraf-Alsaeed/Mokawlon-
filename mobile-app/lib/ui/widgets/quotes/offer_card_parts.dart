@@ -165,10 +165,11 @@ const String kOfferHintVisit = 'اقترح يومًا ووقتًا يزور في
 const String kOfferHintAccept = 'اختر هذا المقاول لتنفيذ المشروع، ويُعتذر عن بقية العروض';
 const String kOfferHintRefuse = 'ارفض هذا العرض، ويُبلَّغ المقاول بذلك';
 
-/// One of the buttons that end an offer, one under the other (the owner, 8 Dec 2026: «listed vertical with a hit below each»): the
-/// icon in its tile, the word, and under it [hint], what the button does; the whole row the button. [onTap] null draws it faded and
-/// inert (its write in flight); [busy] draws a spinner in the icon's place. [filled]: the brand green under a white icon, word and
-/// hint, for the one decision the list holds («قبول»). [danger]: the red of «رفض».
+/// One of the buttons that end an offer, a compact tile (the owner, 8 Dec 2026, first-hand: «listed vertical with a hit below each», then «the
+/// buttons looks very bad make them more compact and two buttons of eeach row and all of the offer card should be look like one card»): the
+/// icon and the word on one line, and under them [hint], what the button does; the whole tile the button, lightly tinted inside the card.
+/// [onTap] null draws it faded and inert (its write in flight); [busy] draws a spinner in the icon's place. [filled]: the brand green under a
+/// white icon, word and hint, for the one decision the card holds («قبول»). [danger]: the red of «رفض».
 class OfferFooterCell extends StatelessWidget {
   const OfferFooterCell({
     super.key,
@@ -192,7 +193,8 @@ class OfferFooterCell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bool faded = onTap == null && !busy;
-    final Color colour = filled ? Colors.white : (danger ? kOfferRefuseColour : AppTheme.accent);
+    final Color tone = danger ? kOfferRefuseColour : AppTheme.accent;
+    final Color colour = filled ? Colors.white : tone;
     final Color shown = faded && !filled ? colour.withValues(alpha: 0.4) : colour;
     final Color hintColour = filled ? Colors.white.withValues(alpha: 0.88) : AppTheme.textSecondary.withValues(alpha: faded ? 0.5 : 1);
     // One node to a screen reader: the word and what it does, as a button, and its tap.
@@ -201,61 +203,83 @@ class OfferFooterCell extends StatelessWidget {
         button: true,
         enabled: onTap != null,
         child: Material(
-          color: filled ? AppTheme.accent.withValues(alpha: faded ? 0.6 : 1) : Colors.transparent,
+          color: filled ? AppTheme.accent.withValues(alpha: faded ? 0.6 : 1) : tone.withValues(alpha: faded ? 0.03 : 0.07),
+          borderRadius: BorderRadius.circular(12.r),
+          clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onTap,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: 58.h),
-              child: Padding(
-                padding: EdgeInsetsDirectional.fromSTEB(14.w, 10.h, 10.w, 10.h),
-                child: Row(
-                  children: <Widget>[
-                    Container(
-                      width: 36.r,
-                      height: 36.r,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: filled ? Colors.white.withValues(alpha: 0.18) : colour.withValues(alpha: faded ? 0.05 : 0.10),
-                        borderRadius: BorderRadius.circular(10.r),
+            child: Padding(
+              padding: EdgeInsetsDirectional.fromSTEB(10.w, 8.h, 10.w, 9.h),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      SizedBox(
+                        width: 16.r,
+                        height: 16.r,
+                        child: busy ? CircularProgressIndicator(strokeWidth: 2, color: colour) : Icon(icon, size: 16.r, color: shown),
                       ),
-                      child: busy
-                          ? SizedBox(
-                              width: 18.r,
-                              height: 18.r,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: colour),
-                            )
-                          : Icon(icon, size: 19.r, color: shown),
-                    ),
-                    SizedBox(width: 12.w),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            label,
-                            key: const ValueKey<String>('offerCellLabel'),
-                            style: TextStyle(fontSize: 13.r, fontWeight: filled ? FontWeight.w800 : FontWeight.bold, color: shown),
-                          ),
-                          SizedBox(height: 2.h),
-                          // Wraps to as many lines as it needs at a large text size on a small phone: never cut.
-                          Text(
-                            hint,
-                            key: const ValueKey<String>('offerCellHint'),
-                            style: TextStyle(fontSize: 11.r, height: 1.35, color: hintColour),
-                          ),
-                        ],
+                      SizedBox(width: 6.w),
+                      Expanded(
+                        child: Text(
+                          label,
+                          key: const ValueKey<String>('offerCellLabel'),
+                          style: TextStyle(fontSize: 12.5.r, fontWeight: filled ? FontWeight.w800 : FontWeight.bold, color: shown),
+                        ),
                       ),
-                    ),
-                    SizedBox(width: 6.w),
-                    // Points the way the row leads: left in Arabic (the icon follows the text direction).
-                    Icon(Icons.chevron_right, size: 18.r, color: filled ? Colors.white : AppTheme.textSecondary.withValues(alpha: 0.6)),
-                  ],
-                ),
+                    ],
+                  ),
+                  SizedBox(height: 3.h),
+                  // Wraps to as many lines as it needs at a large text size on a small phone: never cut.
+                  Text(
+                    hint,
+                    key: const ValueKey<String>('offerCellHint'),
+                    style: TextStyle(fontSize: 10.5.r, height: 1.3, color: hintColour),
+                  ),
+                ],
               ),
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The buttons that end an offer, two to a row (the owner, 8 Dec 2026: «two buttons of eeach row»): [doors] in pairs in their order, then
+/// [decide] («قبول» and «رفض») together on the last row, so the decision is never split across two. A button left alone has its row's
+/// width. The two of a row are as tall as the taller.
+class OfferFooterGrid extends StatelessWidget {
+  const OfferFooterGrid({super.key, required this.doors, required this.decide});
+
+  final List<Widget> doors;
+  final List<Widget> decide;
+
+  @override
+  Widget build(BuildContext context) {
+    final List<List<Widget>> rows = <List<Widget>>[
+      for (int i = 0; i < doors.length; i += 2) doors.sublist(i, i + 2 > doors.length ? doors.length : i + 2),
+      if (decide.isNotEmpty) decide,
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        for (int r = 0; r < rows.length; r++) ...<Widget>[
+          if (r > 0) SizedBox(height: 8.h),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                for (int c = 0; c < rows[r].length; c++) ...<Widget>[
+                  if (c > 0) SizedBox(width: 8.w),
+                  Expanded(child: rows[r][c]),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

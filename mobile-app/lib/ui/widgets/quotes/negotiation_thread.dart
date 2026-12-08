@@ -314,18 +314,16 @@ class NegotiationThread extends StatelessWidget {
     );
 
     // What the reader unfolded stays with its step across the minute redraw and the page's re-read ([StepFolds]).
-    return StepFolds(child: Container(
+    // A section of the offer's card, not a card inside it (the owner, 8 Dec 2026, first-hand: «all of the offer card should be look like one
+    // card»): a thin line above it, as above the card's buttons, and no box of its own.
+    return StepFolds(child: Padding(
       key: const ValueKey<String>('talkBox'),
-      margin: EdgeInsets.only(top: 10.h),
-      padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 10.h),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12.r),
-        border: Border.all(color: const Color(0xFFE3E6E3)),
-      ),
+      padding: EdgeInsets.only(top: 12.h),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
+          const Divider(height: 1, thickness: 1, color: Color(0xFFECEFEC)),
+          SizedBox(height: 12.h),
           Row(children: <Widget>[
             Icon(Icons.route_outlined, size: 17.r, color: AppTheme.accent),
             SizedBox(width: 6.w),

@@ -3030,7 +3030,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     final bool rejecting = _rejectingFor != null && _rejectingFor!.isSameQuoteAs(application);
     final String key = application.quoteKey;
 
-    final List<Widget> cells = <Widget>[
+    final List<Widget> doors = <Widget>[
       OfferFooterCell(
         key: ValueKey<String>('offerProfile-$key'),
         icon: Icons.person_outline,
@@ -3079,6 +3079,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           busy: visitBusy,
           onTap: visitBusy ? null : () => _pickVisit(application),
         ),
+    ];
+    // The decision, «قبول» and «رفض», on the last row of the buttons, together ([OfferFooterGrid]).
+    final List<Widget> decide = <Widget>[
       // «قبول», the one decision the card is for, in the row with the card's other buttons (the owner, 7 Dec 2026, first-hand: «the accept
       // button on the user side in the offer card should be below in the last row with the other buttons»; design C had it beside the
       // price). Filled, so it still reads as the decision. A button that commits someone to a number they have withdrawn is worse than one
@@ -3272,20 +3275,18 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               ],
             ),
           ),
-          SizedBox(height: 12.h),
-          Container(
+          // The buttons that end the card, inside it as the rest of it is (the owner, 8 Dec 2026, first-hand: «the buttons looks very bad make
+          // them more compact and two buttons of eeach row and all of the offer card should be look like one card»): after a thin line, as the
+          // path is, two to a row, a hint under each word.
+          Padding(
             key: ValueKey<String>('offerFooter-$key'),
-            decoration: const BoxDecoration(
-              border: Border(top: BorderSide(color: Color(0xFFECEFEC))),
-            ),
-            // One under the other, a hint under each (the owner, 8 Dec 2026: «they should be listed vertical with a hit below each»).
+            padding: EdgeInsets.fromLTRB(14.w, 12.h, 14.w, 14.h),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                for (int i = 0; i < cells.length; i++) ...<Widget>[
-                  if (i > 0) const Divider(height: 1, thickness: 1, color: Color(0xFFF0F2F0)),
-                  cells[i],
-                ],
+                const Divider(height: 1, thickness: 1, color: Color(0xFFECEFEC)),
+                SizedBox(height: 12.h),
+                OfferFooterGrid(doors: doors, decide: decide),
               ],
             ),
           ),

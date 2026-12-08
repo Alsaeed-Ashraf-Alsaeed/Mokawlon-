@@ -156,17 +156,20 @@ Finder _card(String id) => find.byKey(ValueKey<String>('offerCard-api:$id'));
 Finder _in(String id, Finder what) => find.descendant(of: _card(id), matching: what);
 double _top(WidgetTester tester, String id) => tester.getRect(_card(id)).top;
 
-/// The words of an offer's buttons, from the top down (the owner, 8 Dec 2026: «listed vertical with a hit below each»): each button's word,
-/// not the hint under it ([_hints]).
+/// The words of an offer's buttons in reading order, row by row from the top and, in a row, right to left (the owner, 8 Dec 2026: two to
+/// a row, a hint under each): each button's word, not the hint under it ([_hints]).
 List<String> _footer(WidgetTester tester, String id) => _cells(tester, id, 'offerCellLabel');
 
-/// The hint under each of an offer's buttons, from the top down.
+/// The hint under each of an offer's buttons, in the same order.
 List<String> _hints(WidgetTester tester, String id) => _cells(tester, id, 'offerCellHint');
 
 List<String> _cells(WidgetTester tester, String id, String part) {
   final Finder footer = find.byKey(ValueKey<String>('offerFooter-api:$id'));
   final List<Element> words = find.descendant(of: footer, matching: find.byKey(ValueKey<String>(part))).evaluate().toList()
-    ..sort((Element a, Element b) => tester.getTopLeft(find.byWidget(a.widget)).dy.compareTo(tester.getTopLeft(find.byWidget(b.widget)).dy));
+    ..sort((Element a, Element b) {
+      final Offset pa = tester.getTopRight(find.byWidget(a.widget)), pb = tester.getTopRight(find.byWidget(b.widget));
+      return (pa.dy - pb.dy).abs() > 1 ? pa.dy.compareTo(pb.dy) : pb.dx.compareTo(pa.dx);
+    });
   return <String>[for (final Element e in words) (e.widget as Text).data ?? ''];
 }
 
@@ -309,10 +312,10 @@ void main() {
     expect(find.text('فتح المحادثة'), findsNothing, reason: 'the hire\'s chat is its «مراسلة», not a second door');
   });
 
-  testWidgets('THE BUTTONS THAT END AN OFFER are one under the other, each as wide as the card, each with a line under its word that says '
-      'what it does (the owner, 8 Dec 2026, first-hand: «they should be listed vertical with a hit below each to tell the user what each '
-      'button dones»); «موعد جديد» is among them on an offer with dates (the same message: «move this one to it too»), and the line is '
-      'part of its button', (WidgetTester tester) async {
+  testWidgets('THE BUTTONS THAT END AN OFFER are compact, two to a row, inside the card (the owner, 8 Dec 2026, first-hand: «make them more '
+      'compact and two buttons of eeach row and all of the offer card should be look like one card»), «قبول» and «رفض» together on the last '
+      'row, each with the line under its word that says what it does («listed vertical with a hit below each»; the lines approved: '
+      '«1-approved»); «موعد جديد» among them on an offer with dates; the line is part of its button', (WidgetTester tester) async {
     await _pump(tester, mine: true, offers: true, rows: <ServiceApplication>[
       _offer('d', 36000, extra: <String, dynamic>{'startsOn': '2027-01-10', 'endsOn': '2027-02-10'}),
     ]);
@@ -326,26 +329,50 @@ void main() {
       'ارفض هذا العرض، ويُبلَّغ المقاول بذلك',
     ]);
     final Finder footer = find.byKey(const ValueKey<String>('offerFooter-api:d'));
-    final double width = tester.getSize(footer).width;
-    const List<String> buttons = <String>[
-      'offerProfile-api:d', 'offerCounter-api:d', 'scheduleNew', 'offerVisit-api:d', 'offerAccept-api:d', 'offerReject-api:d',
+    final Rect card = tester.getRect(_card('d'));
+    Rect at(String button) => tester.getRect(find.descendant(of: footer, matching: find.byKey(ValueKey<String>(button))));
+    const List<List<String>> rows = <List<String>>[
+      <String>['offerProfile-api:d', 'offerCounter-api:d'],
+      <String>['scheduleNew', 'offerVisit-api:d'],
+      <String>['offerAccept-api:d', 'offerReject-api:d'],
     ];
+    for (int r = 0; r < rows.length; r++) {
+      final Rect first = at(rows[r][0]), second = at(rows[r][1]);
+      expect(first.top, moreOrLessEquals(second.top, epsilon: 0.5), reason: 'row $r: side by side');
+      expect(first.height, moreOrLessEquals(second.height, epsilon: 0.5), reason: 'row $r: as tall as each other');
+      expect(first.left, greaterThan(second.right - 0.5), reason: 'row $r: the first at the start (the right)');
+      expect(first.width, moreOrLessEquals(second.width, epsilon: 0.5), reason: 'row $r: halves');
+      expect(first.width, lessThan(card.width / 2), reason: 'row $r: two to a row');
+      // Inside the card, never across its edge: the buttons are part of it.
+      expect(<bool>[first.right < card.right - 4, second.left > card.left + 4], <bool>[true, true], reason: 'row $r: inside the card');
+      if (r > 0) expect(first.top, greaterThan(at(rows[r - 1][0]).bottom - 0.5), reason: 'row $r: under row ${r - 1}');
+    }
     Finder part(String button, String key) =>
         find.descendant(of: find.byKey(ValueKey<String>(button)), matching: find.byKey(ValueKey<String>(key)));
-    for (int i = 0; i < buttons.length; i++) {
-      final Rect cell = tester.getRect(find.descendant(of: footer, matching: find.byKey(ValueKey<String>(buttons[i]))));
-      expect(cell.width, moreOrLessEquals(width, epsilon: 0.5), reason: '${buttons[i]}: as wide as the card');
-      if (i > 0) {
-        expect(cell.top, greaterThanOrEqualTo(tester.getRect(find.byKey(ValueKey<String>(buttons[i - 1]))).bottom - 0.5),
-            reason: '${buttons[i]}: under ${buttons[i - 1]}');
-      }
-      expect(tester.getTopLeft(part(buttons[i], 'offerCellHint')).dy, greaterThan(tester.getBottomLeft(part(buttons[i], 'offerCellLabel')).dy - 0.5),
-          reason: '${buttons[i]}: the line under its word');
+    for (final String b in rows.expand((List<String> r) => r)) {
+      expect(tester.getTopLeft(part(b, 'offerCellHint')).dy, greaterThan(tester.getBottomLeft(part(b, 'offerCellLabel')).dy - 0.5),
+          reason: '$b: the line under its word');
     }
     // A press on the line under «موعد جديد» is a press on the button: the sheet of new dates opens.
     await tester.tap(part('scheduleNew', 'offerCellHint'));
     await _frames(tester);
     expect(find.byKey(const ValueKey<String>('scheduleSend')), findsOneWidget);
+  });
+
+  testWidgets('THE DECISION IS NEVER SPLIT: with an odd number of other buttons the last of them has its row alone, and «قبول» and «رفض» '
+      'still share the last; a card with «الملف» alone draws it across its row', (WidgetTester tester) async {
+    await _pump(tester, mine: true, offers: true, rows: <ServiceApplication>[
+      _offer('a', 36000), _offer('w', 30000, hoursAgo: 3, status: 'withdrawn'),
+    ]);
+    expect(_footer(tester, 'a'), <String>['الملف', 'سعر مقابل', 'معاينة', 'قبول', 'رفض'], reason: 'CONTROL: three doors, then the decision');
+    final Finder footer = find.byKey(const ValueKey<String>('offerFooter-api:a'));
+    Rect at(String button) => tester.getRect(find.descendant(of: footer, matching: find.byKey(ValueKey<String>(button))));
+    final Rect profile = at('offerProfile-api:a'), visit = at('offerVisit-api:a'), accept = at('offerAccept-api:a'), refuse = at('offerReject-api:a');
+    expect(visit.width, moreOrLessEquals(profile.width * 2 + 8.w, epsilon: 1), reason: '«معاينة» alone: its row\'s width');
+    expect(accept.top, moreOrLessEquals(refuse.top, epsilon: 0.5), reason: '«قبول» and «رفض» on one row');
+    expect(accept.top, greaterThan(visit.bottom - 0.5), reason: 'under «معاينة»');
+    final Rect alone = tester.getRect(find.byKey(const ValueKey<String>('offerProfile-api:w')));
+    expect(alone.width, moreOrLessEquals(visit.width, epsilon: 1), reason: 'the withdrawn card\'s «الملف» across its row');
   });
 
   // price talks (owner 18 Nov): a contractor's price that waits on the customer is answered ON THE CARD — «قبول السعر X ريال»,
