@@ -5,7 +5,16 @@ an advertisement or an advertiser, the platform hands over what it holds **withi
 It closes B-10 and E-1 in [REGA_LAUNCH_CHECKLIST.md](REGA_LAUNCH_CHECKLIST.md) and P2-16 in
 [REGA_MASTER_PLAN.md](REGA_MASTER_PLAN.md).
 
-**Who handles it:** the owner (decided 8 Dec 2026). Put the owner's name and contact in the file given to REGA.
+**Who handles it:** the owner (decided 8 Dec 2026). The contact for the file given to REGA, taken from this repository's
+documents (the owner, 8 Dec 2026: «you can find the company details in the docs of this project»):
+
+| | |
+|---|---|
+| المنشأة | مؤسسة فوز المدنية ([docs/company/](company/README.md)) |
+| الرقم الوطني الموحد | 7055348895 |
+| المسؤول عن طلبات الهيئة | السيد بدير (المالك) |
+| البريد الإلكتروني | alsaidbedir@gmail.com (the contact email in [APPLE_DEPLOY.md](APPLE_DEPLOY.md)) |
+| الجوال | +966559020008، +966539783865 (the support numbers the app's «تواصل معنا» lists) |
 
 ## The steps
 
@@ -47,8 +56,8 @@ It closes B-10 and E-1 in [REGA_LAUNCH_CHECKLIST.md](REGA_LAUNCH_CHECKLIST.md) a
   looked up, which account it returned, and when. The log is never edited or deleted.
 * Only the database owner can run the lookup or read the log. The app, the worker and analytics cannot.
 * The ID number is opened only on the server, by the key the API holds; it is never stored opened anywhere.
-* The person is **not** told that their details went to REGA (a request can be part of REGA's inquiry). This is
-  the owner's call; asked 8 Dec 2026.
+* The person is **not** told that their details went to REGA: a request can be part of REGA's inquiry (the owner,
+  8 Dec 2026, asked whether the person is told: «no»).
 
 ## If something goes wrong
 

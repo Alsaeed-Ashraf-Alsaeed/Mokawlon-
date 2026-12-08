@@ -165,9 +165,10 @@ Everything here can be done now, in parallel with Phase 0's queues.
 
 ### Operational commitments — write them down
 
-- [ ] **P2-16** (٨/١٠) A named contact and a procedure to answer REGA requests
+- [x] **P2-16** (٨/١٠) A named contact and a procedure to answer REGA requests
       **within two working days** (written 8 Dec 2026:
-      [REGA_INFORMATION_REQUESTS.md](REGA_INFORMATION_REQUESTS.md); the contact is the owner)
+      [REGA_INFORMATION_REQUESTS.md](REGA_INFORMATION_REQUESTS.md), with the contact for the REGA file; the contact is
+      the owner)
 - [ ] **P2-17** (٨/١٢) A procedure to notify REGA **10 working days before**
       suspending the platform
 - [ ] **P2-18** (٨/١٣) A data-deletion procedure for ceasing activity
