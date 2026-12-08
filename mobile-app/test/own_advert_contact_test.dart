@@ -130,6 +130,15 @@ class _NoHire implements ContractorReviews {
 
 /// The viewer hired this contractor once (B7 answers a standing): the profile's «مراسلة» is theirs (the owner, 8 Dec 2026: «only after the
 /// customer has hired the contrctor show hte button»).
+/// The page asks, and the customer never hired this contractor (B7 answers no standing): no «مراسلة» (8 Dec 2026). Unlike [_NoHire], the
+/// question is asked and answered, so the bar is hidden by the answer and not by a question never put.
+class _NeverHired extends _NoHire {
+  @override
+  bool canAsk(UserModel contractor) => true;
+  @override
+  Future<HireStanding?> standingWith(UserModel contractor) async => null;
+}
+
 class _Hired extends _NoHire {
   @override
   bool canAsk(UserModel contractor) => true;
@@ -138,10 +147,10 @@ class _Hired extends _NoHire {
 }
 
 /// The signed-in viewer — account [account], signing in with [_customer] — or nobody, for a
-/// guest. [hired]: they hired the contractor whose profile they open.
+/// guest. [hired]: true, they hired the contractor whose profile they open; false, asked and never; null, nobody the store can ask about.
 class _Viewer extends UsersCubit {
-  _Viewer({required bool guest, String account = _me, bool hired = false}) : _guest = guest, super() {
-    contractorReviews = hired ? _Hired() : _NoHire();
+  _Viewer({required bool guest, String account = _me, bool? hired}) : _guest = guest, super() {
+    contractorReviews = switch (hired) { true => _Hired(), false => _NeverHired(), null => _NoHire() };
     if (!guest) {
       currentUserModel = UserModel.fromJson(<String, dynamic>{
         'apiId': account, 'name': 'مستخدم', 'phone': _customer, 'wasCustomer': false,
@@ -208,7 +217,7 @@ Future<void> _settle(WidgetTester tester) async {
 
 /// The page, signed in as [_me] (or as a guest), with each cubit asking [check] — and each cubit's
 /// phone what home_page binds: the viewer's, or `''` for a guest.
-Future<void> _pump(WidgetTester tester, Widget page, {OwnAdvertCheck? check, bool guest = false, String account = _me, bool hired = false}) async {
+Future<void> _pump(WidgetTester tester, Widget page, {OwnAdvertCheck? check, bool guest = false, String account = _me, bool? hired}) async {
   isGuestUser = guest;
   userPhone = guest ? null : _customer;
   final String phone = guest ? '' : _customer;
@@ -470,7 +479,7 @@ void main() {
         Widget profile() => EachWorkerPage(key: UniqueKey(), worker: UserModel.fromJson(<String, dynamic>{
               ...worker, 'name': 'مقاول الاختبار', 'wasCustomer': false,
             }));
-        await _pump(tester, profile());
+        await _pump(tester, profile(), hired: false);
         expect(_bar(), <int>[0, 0, 0], reason: 'never hired (8 Dec 2026)');
         if (mine) return;
         await _pump(tester, profile(), hired: true);
@@ -540,7 +549,7 @@ void main() {
     testWidgets("A CONTRACTOR'S PROFILE seen by a guest: no contact bar (a guest has hired nobody: the owner, 8 Dec 2026)", (WidgetTester tester) async {
       await _pump(tester, EachWorkerPage(worker: UserModel.fromJson(<String, dynamic>{
         'apiId': _me, 'phone': _customer, 'name': 'مقاول الاختبار', 'wasCustomer': false,
-      })), guest: true);
+      })), guest: true, hired: false);
       expect(find.text('مقاول الاختبار'), findsWidgets, reason: 'CONTROL: the profile is drawn');
       expect(_bar(), <int>[0, 0, 0]);
     });

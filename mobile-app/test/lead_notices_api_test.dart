@@ -78,6 +78,15 @@ class _NoHire implements ContractorReviews {
 
 /// The viewer hired this contractor once (B7 answers a standing): the profile's «مراسلة» is theirs (the owner, 8 Dec 2026: «only after the
 /// customer has hired the contrctor show hte button»).
+/// The page asks, and the customer never hired this contractor (B7 answers no standing): no «مراسلة» (8 Dec 2026). Unlike [_NoHire], the
+/// question is asked and answered, so the bar is hidden by the answer and not by a question never put.
+class _NeverHired extends _NoHire {
+  @override
+  bool canAsk(UserModel contractor) => true;
+  @override
+  Future<HireStanding?> standingWith(UserModel contractor) async => null;
+}
+
 class _Hired extends _NoHire {
   @override
   bool canAsk(UserModel contractor) => true;
@@ -85,10 +94,11 @@ class _Hired extends _NoHire {
   Future<HireStanding?> standingWith(UserModel contractor) async => const HireStanding(project: 'p-hired');
 }
 
-/// A signed-in viewer whose profile read answers nothing (the page keeps the card it was given). [hired]: they hired this contractor.
+/// A signed-in viewer whose profile read answers nothing (the page keeps the card it was given). [hired]: true, they hired this contractor;
+/// false, asked and never; null, nobody the store can ask about.
 class _Viewer extends UsersCubit {
-  _Viewer(UserModel me, {bool hired = false}) : super() {
-    contractorReviews = hired ? _Hired() : _NoHire();
+  _Viewer(UserModel me, {bool? hired}) : super() {
+    contractorReviews = switch (hired) { true => _Hired(), false => _NeverHired(), null => _NoHire() };
     currentUserModel = me;
   }
 
@@ -198,7 +208,7 @@ void main() {
     await _pump(tester, _Told(leads), _Viewer(_me(), hired: true), _apiProfile());
     expect(bar(), <int>[1, 0, 0], reason: 'hired');
     expect(leads.asked, 0);
-    await _pump(tester, _Told(leads), _Viewer(_me()), _apiProfile());
+    await _pump(tester, _Told(leads), _Viewer(_me(), hired: false), _apiProfile());
     expect(bar(), <int>[0, 0, 0], reason: 'never hired: no bar');
     expect(leads.asked, 0);
 

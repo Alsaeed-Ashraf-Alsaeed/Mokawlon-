@@ -155,6 +155,15 @@ class _NoHire implements ContractorReviews {
 
 /// The customer hired this contractor once (B7 answers a standing): the profile's «مراسلة» is theirs (the owner, 8 Dec 2026: «only after
 /// the customer has hired the contrctor show hte button»).
+/// The page asks, and the customer never hired this contractor (B7 answers no standing): no «مراسلة» (8 Dec 2026). Unlike [_NoHire], the
+/// question is asked and answered, so the bar is hidden by the answer and not by a question never put.
+class _NeverHired extends _NoHire {
+  @override
+  bool canAsk(UserModel contractor) => true;
+  @override
+  Future<HireStanding?> standingWith(UserModel contractor) async => null;
+}
+
 class _Hired extends _NoHire {
   @override
   bool canAsk(UserModel contractor) => true;
@@ -164,8 +173,9 @@ class _Hired extends _NoHire {
 
 /// A signed-in customer whose profile read answers nothing (the page keeps the card it was given).
 class _Viewer extends UsersCubit {
-  _Viewer({bool hired = false}) : super() {
-    contractorReviews = hired ? _Hired() : _NoHire();
+  /// [hired]: true, they hired the contractor; false, asked and never; null, nobody the store can ask about.
+  _Viewer({bool? hired}) : super() {
+    contractorReviews = switch (hired) { true => _Hired(), false => _NeverHired(), null => _NoHire() };
     currentUserModel = UserModel.fromJson(<String, dynamic>{
       'apiId': '01a0c1d2-0000-7000-8000-00000000cc53', 'name': 'عميل', 'phone': _customer, 'wasCustomer': true,
     });
@@ -237,7 +247,7 @@ Future<void> _settle(WidgetTester tester) async {
   }
 }
 
-Future<void> _pump(WidgetTester tester, ChatCubit chat, Widget page, {_Properties? properties, _Listings? listings, bool hired = false}) async {
+Future<void> _pump(WidgetTester tester, ChatCubit chat, Widget page, {_Properties? properties, _Listings? listings, bool? hired}) async {
   await tester.pumpWidget(const SizedBox.shrink());
   await tester.pumpWidget(ScreenUtilInit(
     designSize: const Size(400, 800),
@@ -310,7 +320,7 @@ void main() {
     final ChatCubit chat = ChatCubit(store: store);
     addTearDown(chat.close);
     UserModel worker() => UserModel.fromJson(<String, dynamic>{'apiId': _c1, 'name': 'مقاول الاختبار', 'phone': _contractor, 'wasCustomer': false});
-    await _pump(tester, chat, EachWorkerPage(worker: worker()));
+    await _pump(tester, chat, EachWorkerPage(worker: worker()), hired: false);
     expect(find.text('مراسلة'), findsNothing, reason: 'a customer who never hired this contractor: no «مراسلة»');
     expect(find.byIcon(Icons.forum_outlined), findsNothing, reason: 'nor its icon: the bar is not drawn');
     expect(store.opened, isEmpty);
