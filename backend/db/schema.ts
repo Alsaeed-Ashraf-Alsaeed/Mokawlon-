@@ -545,6 +545,17 @@ export interface AppVersion {
   updateUrl: Generated<string>;
 }
 
+export interface AuthorityRequests {
+  accountId: string | null;
+  authority: string;
+  handledBy: string;
+  id: Generated<string>;
+  lookedAt: Generated<Timestamp>;
+  lookedUp: string;
+  lookedUpBy: string;
+  reference: string;
+}
+
 export interface Blocks {
   at: Generated<Timestamp>;
   blockedId: string;
@@ -2619,6 +2630,7 @@ export interface DB {
   appConfigPublic: AppConfigPublic;
   applications: Applications;
   appVersion: AppVersion;
+  authorityRequests: AuthorityRequests;
   blocks: Blocks;
   chatThreads: ChatThreads;
   chatThreadsOpen: ChatThreadsOpen;

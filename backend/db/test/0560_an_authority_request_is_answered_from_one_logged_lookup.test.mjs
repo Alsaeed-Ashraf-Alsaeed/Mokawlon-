@@ -160,20 +160,24 @@ describe('0560 what the record holds', () => {
       await db.query("SELECT set_config('app.role', 'etl', true)");
       const id = (await db.query('INSERT INTO accounts (legacy_phone, name, is_canary) VALUES ($1, $1, true) RETURNING id', [`${TAG}-${i}`])).rows[0].id;
       await db.query('COMMIT');
-      await property(id, { licence: CROWDED });
-      crowd.push(id);
+      crowd.push({ id, first: (await property(id, { licence: CROWDED })).id });
     }
     const r = await lookup('ad_licence', CROWDED);
     assert.equal(r.accounts.length, 20);
     assert.equal(r.accounts_more, true);
-    assert.ok(!ids(r).includes(crowd[0]), 'the oldest poster is the one left out');
-    const busy = crowd[20];
+    assert.ok(!ids(r).includes(crowd[0].id), 'the oldest poster is the one left out');
+    const busy = crowd[20].id;
     for (let i = 0; i < 200; i++) await property(busy, { licence: CROWDED });
     await db.query(`INSERT INTO rega_checks (account_id, kind, number, property_type, outcome)
                     SELECT $1, 'ad', $2, 'apartment', 'not_found' FROM generate_series(1, 201)`, [busy, CROWDED]);
+    // The first check, made a day earlier: the oldest of the 202.
+    const { rows: [oldest] } = await db.query(
+      "UPDATE rega_checks SET checked_at = checked_at - interval '1 day' WHERE id = (SELECT min(id::text)::uuid FROM rega_checks WHERE account_id = $1) RETURNING id", [busy]);
     const b = (await lookup('account', busy)).accounts[0];
     assert.deepEqual([b.properties.length, b.properties_more, b.rega_checks.length, b.rega_checks_more], [200, true, 200, true]);
-    const c = (await lookup('account', crowd[1])).accounts[0];
+    assert.ok(!b.properties.some((p) => p.id === crowd[20].first), 'the oldest advertisement is the one left out');
+    assert.ok(!b.rega_checks.some((k) => k.id === oldest.id), 'the oldest check is the one left out');
+    const c = (await lookup('account', crowd[1].id)).accounts[0];
     assert.deepEqual([c.properties.length, c.properties_more, c.rega_checks_more], [1, false, false], 'CONTROL: under the caps');
   });
 });

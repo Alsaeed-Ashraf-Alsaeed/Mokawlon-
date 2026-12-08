@@ -30,15 +30,16 @@
 
 CREATE TABLE authority_requests (
   id            uuid PRIMARY KEY DEFAULT uuidv7(),
-  -- Who asked. Only REGA today; another authority is a new value and a decision, not a free text.
-  authority     text NOT NULL CHECK (authority IN ('rega')),
+  -- Who asked. Only REGA today; another authority is a new value and a decision, not a free text. Spelled as ANY: Postgres
+  -- prints a one-value IN as `= 'rega'`, which bounds it just the same but does not read as a list.
+  authority     text NOT NULL CHECK (authority = ANY (ARRAY['rega'])),
   -- The Authority's own reference: its letter's or its email's number, as the request gives it.
-  reference     text NOT NULL CHECK (length(reference) BETWEEN 1 AND 200 AND btrim(reference) <> ''),
+  reference     text NOT NULL CHECK (length(reference) BETWEEN 1 AND 200 AND app_trim(reference) <> ''),
   -- Who ran the lookup, by name, as they typed it.
-  handled_by    text NOT NULL CHECK (length(handled_by) BETWEEN 1 AND 100 AND btrim(handled_by) <> ''),
+  handled_by    text NOT NULL CHECK (length(handled_by) BETWEEN 1 AND 100 AND app_trim(handled_by) <> ''),
   looked_up_by  text NOT NULL CHECK (looked_up_by IN ('phone', 'ad_licence', 'fal', 'ad', 'account')),
   -- What was typed, trimmed, Arabic-Indic digits read as digits.
-  looked_up     text NOT NULL CHECK (length(looked_up) BETWEEN 1 AND 200 AND btrim(looked_up) <> ''),
+  looked_up     text NOT NULL CHECK (length(looked_up) BETWEEN 1 AND 200 AND app_trim(looked_up) <> ''),
   -- The account the lookup returned; NULL: it found nobody. NO ACTION on delete: an account is never erased (soft delete,
   -- the owner, 17 Sep 2026), and erasing one the Authority asked about is refused rather than losing the record of it.
   account_id    uuid REFERENCES accounts,
@@ -52,8 +53,9 @@ REVOKE ALL ON authority_requests FROM PUBLIC, mokawlon_app, mokawlon_ro, mokawlo
 CREATE FUNCTION authority_lookup(p_kind text, p_value text, p_reference text, p_handled_by text)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SET search_path = public AS $$
 DECLARE
-  -- Arabic-Indic and Persian digits read as digits, then trimmed: what was typed is what is logged.
-  v text := btrim(translate(coalesce(p_value, ''), '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789'));
+  -- Arabic-Indic and Persian digits read as digits, then trimmed as either client trims (app_trim, 0339): what was typed is
+  -- what is logged.
+  v text := app_trim(translate(coalesce(p_value, ''), '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789'));
   digits text;
   v_phone text;
   v_slug text;
@@ -66,10 +68,10 @@ BEGIN
   IF v = '' OR length(v) > 200 THEN
     RAISE EXCEPTION 'a lookup names what it looks for' USING ERRCODE = '22023';
   END IF;
-  IF p_reference IS NULL OR btrim(p_reference) = '' OR length(btrim(p_reference)) > 200 THEN
+  IF p_reference IS NULL OR app_trim(p_reference) = '' OR length(app_trim(p_reference)) > 200 THEN
     RAISE EXCEPTION 'a request carries the Authority''s reference' USING ERRCODE = '22023';
   END IF;
-  IF p_handled_by IS NULL OR btrim(p_handled_by) = '' OR length(btrim(p_handled_by)) > 100 THEN
+  IF p_handled_by IS NULL OR app_trim(p_handled_by) = '' OR length(app_trim(p_handled_by)) > 100 THEN
     RAISE EXCEPTION 'a request names who handled it' USING ERRCODE = '22023';
   END IF;
 
@@ -115,11 +117,11 @@ BEGIN
   ids := coalesce(ids[1:20], '{}');
 
   INSERT INTO authority_requests (authority, reference, handled_by, looked_up_by, looked_up, account_id)
-  SELECT 'rega', btrim(p_reference), btrim(p_handled_by), p_kind, v, x
+  SELECT 'rega', app_trim(p_reference), app_trim(p_handled_by), p_kind, v, x
     FROM unnest(CASE WHEN cardinality(ids) = 0 THEN ARRAY[NULL::uuid] ELSE ids END) AS x;
 
   RETURN jsonb_build_object(
-    'authority', 'rega', 'reference', btrim(p_reference), 'handled_by', btrim(p_handled_by),
+    'authority', 'rega', 'reference', app_trim(p_reference), 'handled_by', app_trim(p_handled_by),
     'looked_up_by', p_kind, 'looked_up', v, 'looked_at', now(), 'accounts_more', more,
     'accounts', coalesce((
       SELECT jsonb_agg(jsonb_build_object(
