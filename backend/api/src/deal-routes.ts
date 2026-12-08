@@ -169,8 +169,10 @@ export function registerDealRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
               items: {
                 type: 'object', additionalProperties: false,
                 properties: { kind: { type: 'string', enum: [...DEAL_KINDS] }, propertyId: { type: 'string' }, goodId: { type: 'string' }, title: { type: 'string' },
-                  // A good's amount question (goods PT1c-c; core's DealCandidate says each): sent with a good only.
-                  wholeOnly: { type: 'boolean' }, free: { type: ['number', 'null'] }, unitKey: { type: ['string', 'null'] },
+                  // A good's amount question (goods PT1c-c; its stock, `quantity`, goods PT2a; core's DealCandidate says each): sent with a
+                  // good only.
+                  wholeOnly: { type: 'boolean' }, free: { type: ['number', 'null'] }, quantity: { type: ['number', 'null'] },
+                  unitKey: { type: ['string', 'null'] },
                   unitRaw: { type: ['string', 'null'] }, decimals: { type: ['integer', 'null'] }, priceClears: { type: 'boolean' },
                   priceIsText: { type: 'boolean' } },
                 required: ['kind', 'title'],

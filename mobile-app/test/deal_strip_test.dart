@@ -63,8 +63,8 @@ class _Store implements DealStore {
   }
 
   @override
-  Future<Deal> propose({required DealCandidate pick, required String chatId}) =>
-      _write('propose ${pick.thing == DealThing.good ? 'good ' : ''}${pick.advertId} $chatId', () => _deal(ad: pick.advertId, thing: pick.thing));
+  Future<Deal> propose({required DealCandidate pick, required String chatId, num? quantity}) =>
+      _write('propose ${pick.thing == DealThing.good ? 'good ' : ''}${pick.advertId} $chatId${quantity == null ? '' : ' x$quantity'}', () => _deal(ad: pick.advertId, thing: pick.thing));
 
   @override
   Future<Deal> answer(String dealId, {required bool accept}) => _write(
@@ -323,6 +323,37 @@ void main() {
       await tester.pumpAndSettle();
       expect(store.calls, <String>['propose good g-1 $_chat']);
       expect(find.text('بانتظار تأكيد \u2068سلطان\u2069 لأخذ السلعة'), findsOneWidget, reason: 'a good with no title is named by what it is');
+    });
+
+    // goods PT2a (partial plan §3.1): a good taken in parts is proposed with the amount the dialog said, at its own door.
+    const DealCandidate sacks = DealCandidate(
+        thing: DealThing.good, advertId: 'g-1', title: 'أسمنت', wholeOnly: false, free: 380, quantity: 500, unitKey: 'كيس', decimals: 0);
+
+    testWidgets('A GOOD TAKEN IN PARTS: all that is free is proposed as 380, a part as what the box says', (WidgetTester tester) async {
+      store.thread = const ThreadDeal(candidates: <DealCandidate>[sacks]);
+      await pumpStrip(tester);
+      await tester.tap(_key('dealPropose'));
+      await tester.pumpAndSettle();
+      expect(find.text('كم أخذ \u2068سلطان\u2069 من «أسمنت»؟'), findsOneWidget);
+      store.thread = ThreadDeal(deal: _deal(ad: 'g-1', title: 'أسمنت', thing: DealThing.good));
+      await tester.tap(_key('dealDialogConfirm'));
+      await tester.pumpAndSettle();
+      expect(store.calls, <String>['propose good g-1 $_chat x380.0']);
+
+      store.calls.clear();
+      store.thread = const ThreadDeal(candidates: <DealCandidate>[sacks]);
+      await cubit.load();
+      await tester.pumpAndSettle();
+      await tester.tap(_key('dealPropose'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('dealDialogAmountPart'));
+      await tester.pump();
+      await tester.enterText(find.descendant(of: _key('dealDialogAmount'), matching: find.byType(EditableText)), '25');
+      await tester.pump();
+      store.thread = ThreadDeal(deal: _deal(ad: 'g-1', title: 'أسمنت', thing: DealThing.good));
+      await tester.tap(_key('dealDialogConfirm'));
+      await tester.pumpAndSettle();
+      expect(store.calls, <String>['propose good g-1 $_chat x25']);
     });
 
     testWidgets('A GOOD, to the person named: «أخذت السلعة», «نعم، أخذت السلعة» says yes, and the confirmation names the good',

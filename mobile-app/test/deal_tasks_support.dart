@@ -51,7 +51,7 @@ class FakeDealStore implements DealStore {
   Future<ThreadDeal> threadDeal(String chatId) => throw UnimplementedError();
 
   @override
-  Future<Deal> propose({required DealCandidate pick, required String chatId}) => throw UnimplementedError();
+  Future<Deal> propose({required DealCandidate pick, required String chatId, num? quantity}) => throw UnimplementedError();
 
   @override
   Future<Deal> withdraw(String dealId) => throw UnimplementedError();

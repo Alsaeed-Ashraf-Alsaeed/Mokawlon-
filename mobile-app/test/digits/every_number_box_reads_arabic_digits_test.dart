@@ -113,13 +113,15 @@ const String _formatterFile = 'ui/widgets/marketplace/form_number_formatter.dart
 /// The static members of [FormNumberFormatter] a line may name: they build no formatter.
 const Set<String> _formatterStatics = <String>{'normalise'};
 
-/// Every FormNumberFormatter a box in lib builds, by file, written out (goods E15, 6 Dec 2026: 5). A new box that builds one adds itself here, with
+/// Every FormNumberFormatter a box in lib builds, by file, written out (goods E15, 6 Dec 2026: 5; goods PT2a, 8 Dec: 6, the seller's amount box in the
+/// deal dialog). A new box that builds one adds itself here, with
 /// `keepsMarks: true`; a box taken out takes itself out.
 const Map<String, int> _formatterBuildsToday = <String, int>{
   'ui/pages/listing_form_page.dart': 1,
   'ui/pages/property_form_page.dart': 2,
   'ui/widgets/properties/spec_field_input.dart': 1,
   'ui/widgets/properties/board_filters_sheet.dart': 1,
+  'ui/widgets/chat/deal_strip.dart': 1,
 };
 
 /// One place that builds a [FormNumberFormatter], or could: `where` is `file:line`, and `gap` says what is wrong with it (null: it builds the box with
@@ -854,7 +856,7 @@ void main() {
       expect(third.gap, allOf(startsWith('x.dart:3: FormNumberFormatter(places: 3) builds the box without'), contains('Add `keepsMarks: true`')));
     });
 
-    test('every FormNumberFormatter in lib is built with `keepsMarks: true`, in the files written out here (5 today), and its own file declares it once and builds none', () {
+    test('every FormNumberFormatter in lib is built with `keepsMarks: true`, in the files written out here (6 today), and its own file declares it once and builds none', () {
       final Map<String, String> lib = _lib();
       final Map<String, int> perFile = <String, int>{};
       final Map<String, int> declarations = <String, int>{};
@@ -873,7 +875,7 @@ void main() {
       expect(perFile, _formatterBuildsToday,
           reason: 'each file whose boxes build a FormNumberFormatter, and how many: a new box adds itself to _formatterBuildsToday (with keepsMarks: true), a box '
               'taken out takes itself out. A scan that finds none is green for the wrong reason.');
-      expect(perFile.values.fold<int>(0, (int a, int b) => a + b), 5);
+      expect(perFile.values.fold<int>(0, (int a, int b) => a + b), 6);
       expect(declarations, <String, int>{_formatterFile: 1}, reason: 'the constructor is declared once, in its own file, and read as a declaration, not a build');
     });
 

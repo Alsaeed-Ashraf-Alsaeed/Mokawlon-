@@ -58,7 +58,7 @@ class _Deals implements DealStore {
   Future<ThreadDeal> threadDeal(String chatId) async => thread;
 
   @override
-  Future<Deal> propose({required DealCandidate pick, required String chatId}) async {
+  Future<Deal> propose({required DealCandidate pick, required String chatId, num? quantity}) async {
     proposed++;
     final Deal made = _made(DealPhase.proposed);
     thread = ThreadDeal(deal: made);

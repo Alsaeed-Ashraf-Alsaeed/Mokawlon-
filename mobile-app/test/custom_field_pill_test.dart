@@ -53,7 +53,7 @@ void main() {
     expect(tester.widget<AnimatedOpacity>(opacity.first).opacity, 0.0, reason: 'a prefix text of an empty, unfocused field is drawn at opacity 0');
   });
 
-  test('NO FILE BUT THE GOODS FORM PASSES A PILL: the property form, the project form, the sponsored-ad form and the sheets are as they were', () {
+  test('NO FILE BUT THE GOODS FORM AND THE GOODS DEAL DIALOG PASSES A PILL: the property form, the project form, the sponsored-ad form and the sheets are as they were', () {
     final List<String> asked = <String>[];
     int scanned = 0;
     for (final FileSystemEntity f in Directory('lib').listSync(recursive: true)) {
@@ -62,7 +62,11 @@ void main() {
       final String src = f.readAsStringSync();
       if (!src.contains('CustomField(')) continue;
       asked.add(f.path);
-      if (f.path.endsWith('lib/ui/pages/listing_form_page.dart') || f.path.endsWith('lib/ui/widgets/custom_textformfield.dart')) continue;
+      // The goods form's unit, and the same unit on the seller's amount box in the deal dialog (goods PT2a): both a good's.
+      if (f.path.endsWith('lib/ui/pages/listing_form_page.dart') || f.path.endsWith('lib/ui/widgets/custom_textformfield.dart') ||
+          f.path.endsWith('lib/ui/widgets/chat/deal_strip.dart')) {
+        continue;
+      }
       expect(RegExp(r'\bpill\s*:').hasMatch(src), isFalse, reason: '${f.path} gives a CustomField a pill');
     }
     expect(scanned, greaterThan(100), reason: 'the scan read the app');

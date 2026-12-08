@@ -73,11 +73,11 @@ class DealCubit extends Cubit<DealStripState> {
     await load();
   }
 
-  /// The publisher proposes [pick] (a property ad or a goods listing) to the other party of this thread. True when the server
-  /// took it.
-  Future<bool> propose(DealCandidate pick) => _call(
+  /// The publisher proposes [pick] (a property ad or a goods listing) to the other party of this thread, with how much of a good taken
+  /// in parts was taken ([quantity], goods PT2a; null for the whole). True when the server took it.
+  Future<bool> propose(DealCandidate pick, {num? quantity}) => _call(
         pick.thing,
-        () => _store.propose(pick: pick, chatId: chatId),
+        () => _store.propose(pick: pick, chatId: chatId, quantity: quantity),
         (ThreadDeal before, Deal made) => ThreadDeal(
           deal: made,
           // The ad just proposed leaves the list; an ad of the OTHER kind with the same id is another ad and stays.

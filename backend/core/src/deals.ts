@@ -66,13 +66,15 @@ export interface Deal {
  *    wholeOnly    the good closes whole at a deal (listing_takes_in_part false: not for sale, no amount, or no unit), as before 0556;
  *    free         a good taken in parts: how much of it no open proposal holds (listing_free, the propose door's own number); null
  *                 for a good taken whole;
+ *    quantity     a good taken in parts: how much of it the ad has now (listings.quantity), so the dialog can say whether the amount
+ *                 is all of it (its yes closes the ad) and what is left; null for a good taken whole (goods PT2a);
  *    unitKey, unitRaw, decimals   the good's unit, its written word, and the places an amount of it may have (listing_units: 0
  *                 for a counted unit, 3 for a measured one; null for a unit not in the list);
  *    priceClears  a part take of it clears its price to «السعر عند الطلب» (0555's rule: a total, unstated or unit-less price, or one
  *                 in words); false for a good taken whole;
  *    priceIsText  its price is written in words. */
 export type DealCandidate = { kind: 'property'; propertyId: string; title: string } | {
-  kind: 'good'; goodId: string; title: string; wholeOnly: boolean; free: number | null; unitKey: string | null;
+  kind: 'good'; goodId: string; title: string; wholeOnly: boolean; free: number | null; quantity: number | null; unitKey: string | null;
   unitRaw: string | null; decimals: number | null; priceClears: boolean; priceIsText: boolean;
 };
 
@@ -117,13 +119,15 @@ const dealThreadOf = (k: DealKind, a: string): string => dealThreadSql(
  */
 const OFFER_EXTRA: Record<DealKind, { columns: string; join: string; open: string }> = {
   property: {
-    columns: `NULL::boolean AS part, NULL::numeric AS free, NULL::text AS unit_key, NULL::text AS unit_raw, NULL::smallint AS decimals,
+    columns: `NULL::boolean AS part, NULL::numeric AS free, NULL::numeric AS stock, NULL::text AS unit_key, NULL::text AS unit_raw,
+           NULL::smallint AS decimals,
            NULL::boolean AS price_clears, NULL::boolean AS price_is_text`,
     join: '',
     open: `NOT EXISTS (SELECT 1 FROM property_deals o WHERE o.property_id = l.id AND o.state = 'proposed')`,
   },
   good: {
-    columns: `p.part, CASE WHEN p.part THEN listing_free(l.id) END AS free, l.unit_key, nullif(l.unit_raw, '') AS unit_raw,
+    columns: `p.part, CASE WHEN p.part THEN listing_free(l.id) END AS free, CASE WHEN p.part THEN l.quantity END AS stock,
+           l.unit_key, nullif(l.unit_raw, '') AS unit_raw,
            (SELECT u.decimals FROM listing_units u WHERE u.key = l.unit_key) AS decimals,
            coalesce(p.part AND (coalesce(l.price > 0 AND (l.price_unit IS NULL OR l.price_unit IN ('total', 'unstated')), false)
                                 OR l.price_text <> ''), false) AS price_clears,
@@ -277,7 +281,7 @@ export async function threadDeal(tx: Queryer, threadId: string): Promise<ThreadD
     candidates: cands.map((r): DealCandidate => (r.kind === 'good'
       ? {
         kind: 'good', goodId: String(r.advert_id), title: String(r.title), wholeOnly: r.part !== true, free: numOrNull(r.free),
-        unitKey: textOrNull(r.unit_key), unitRaw: textOrNull(r.unit_raw), decimals: numOrNull(r.decimals),
+        quantity: numOrNull(r.stock), unitKey: textOrNull(r.unit_key), unitRaw: textOrNull(r.unit_raw), decimals: numOrNull(r.decimals),
         priceClears: r.price_clears === true, priceIsText: r.price_is_text === true,
       }
       : { kind: 'property', propertyId: String(r.advert_id), title: String(r.title) })),

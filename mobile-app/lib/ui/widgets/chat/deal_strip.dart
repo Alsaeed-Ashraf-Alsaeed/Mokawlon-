@@ -2,14 +2,21 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/api/deals_api.dart';
+import '../../../data/form_number_text.dart';
+import '../../../data/marketplace/listing_words.dart' show ArCase, listingCountTogether, listingUnitPill;
 import '../../../logic/deal_cubit/deal_cubit.dart';
 import '../../../styles/app_theme.dart';
 import '../../../styles/my_style.dart';
 import '../quotes/step_comment.dart' show isolatedPersonName;
+import '../custom_textformfield.dart';
+import '../marked_field.dart';
+import '../marketplace/form_number_formatter.dart';
+import '../number_box_fit.dart' show widestLegalNumberText;
 import '../reviews/review_widgets.dart' show ReviewStars, kStarGold;
 import 'deal_review_sheet.dart';
 
@@ -57,6 +64,32 @@ String dealDialogBody(String name) =>
 const String kDealDialogPick = 'اختر الإعلان الذي اتفقتما عليه';
 const String kDealDialogConfirm = 'تأكيد';
 const String kDealDialogBack = 'رجوع';
+
+// A good taken in parts (goods PT2a; partial plan §3.1): the seller says how much the person named took. Each count is said by
+// `listingCountTogether` in the case its place in the sentence needs (nominative in a bracket, accusative after «أخذ»).
+String dealDialogHowMuch(String name, String title) => 'كم أخذ $name من «$title»؟';
+
+/// The first choice: all that is free. «كل المتوفر الآن» when some of the good is held by another buyer's open proposal ([reserved]):
+/// then what is free is not all the good has.
+String dealDialogAll(String free, {required bool reserved}) => reserved ? 'كل المتوفر الآن ($free)' : 'الكمية كلها ($free)';
+const String kDealDialogPart = 'جزء منها';
+const String kDealDialogAmountLabel = 'الكمية التي أخذها';
+String dealDialogAmountHint(String free) => 'المتوفر الآن $free، ويبقى الباقي معروضًا في إعلانك.';
+
+/// The body for an amount that leaves some of the good on offer ([left], nominative; [taken], accusative). An amount that is all the good
+/// has closes the ad, and says [dealDialogBody].
+String dealDialogPartBody(String name, String left, String taken) =>
+    'يبقى إعلانك معروضًا بالباقي ($left)، ويُطلب من $name تأكيد أنه أخذ $taken ثم تقييمك. التقييمات تظهر للآخرين على إعلاناتك وتزيد ثقة الناس بك.';
+
+/// What a part take does to the price (0555's rule, the candidate's `priceClears` / `priceIsText`): said under the part body only.
+const String kDealDialogPriceClears = 'سعرك الحالي لا يُحسب لكل وحدة، فسيظهر الباقي بـ«السعر عند الطلب» حتى تعدّل السعر من «عروضي».';
+const String kDealDialogPriceIsText = 'سعرك مكتوب بكلماتك، فسيظهر الباقي بـ«السعر عند الطلب» حتى تعدّل السعر من «عروضي».';
+
+// The amount box's sentences, under it in the form's red frame (a mark, a second point and «a.bc0» say the form's own, `numberBoxSentence`).
+const String kDealAmountEmpty = 'اكتب الكمية التي أخذها';
+const String kDealAmountZero = 'اكتب كمية أكبر من صفر';
+const String kDealAmountWhole = 'اكتب العدد بلا كسور';
+String dealAmountAboveFree(String free) => 'الكمية أكبر من المتوفر الآن ($free)';
 
 String dealWaitingText(String name, String title, {DealThing thing = DealThing.property}) =>
     title.isEmpty ? 'بانتظار تأكيد $name لأخذ ${dealThingWord(thing)}' : 'بانتظار تأكيد $name لأخذ «$title»';
@@ -278,8 +311,8 @@ class DealStrip extends StatelessWidget {
             // rises again, over the band that now says «بانتظار تأكيد …», which the room draws no part of while the keyboard is up
             // (pathwalk F33: «the agreement banner disappears and nothing says …»). Unfocusing the field itself is what stops it.
             FocusManager.instance.primaryFocus?.unfocus();
-            final DealCandidate? pick = await showDealProposeDialog(context, name: _name, candidates: band.candidates);
-            if (pick != null) await cubit.propose(pick);
+            final DealProposal? said = await showDealProposeDialog(context, name: _name, candidates: band.candidates);
+            if (said != null) await cubit.propose(said.pick, quantity: said.quantity);
           },
         );
       case DealBandKind.waiting:
@@ -760,15 +793,26 @@ class _ResultBand extends StatelessWidget {
   }
 }
 
+/// What the publisher confirmed in the dialog: the ad picked and, for a good taken in parts, how much the person named took, in the
+/// good's unit (goods PT2a). [quantity] is null for an ad that takes no amount: a property, a good taken whole.
+typedef DealProposal = ({DealCandidate pick, num? quantity});
+
+/// Whether the dialog asks how much of [ad] was taken (goods PT2a, partial plan §3.1): a good taken in parts whose server says what is
+/// free of it and what it has now, with some of it free. Anything else (a property, a good taken whole, a server before goods PT2a that
+/// sends no stock) is asked as before, word for word.
+bool dealAsksHowMuch(DealCandidate ad) =>
+    ad.thing == DealThing.good && !ad.wholeOnly && (ad.free ?? 0) > 0 && (ad.quantity ?? 0) > 0;
+
 /// «تأكيد أخذ العقار» (or «السلعة»): the publisher confirms before the person named is asked. With several ads this person contacted, the
-/// publisher says which one first. Answers the ad confirmed, or null for «رجوع» (and for tapping outside).
-Future<DealCandidate?> showDealProposeDialog(
+/// publisher says which one first; for a good taken in parts, how much of it was taken. Answers what was confirmed, or null for «رجوع»
+/// (and for tapping outside).
+Future<DealProposal?> showDealProposeDialog(
   BuildContext context, {
   required String name,
   required List<DealCandidate> candidates,
 }) {
   assert(candidates.isNotEmpty, 'a proposal is made for an ad');
-  return showDialog<DealCandidate>(
+  return showDialog<DealProposal>(
     context: context,
     builder: (BuildContext ctx) => _ProposeDialog(name: name, candidates: candidates),
   );
@@ -788,16 +832,83 @@ class _ProposeDialogState extends State<_ProposeDialog> {
   /// The newest contact first, as the server sends them, so the likeliest ad is already chosen.
   int _picked = 0;
 
+  /// A good taken in parts: «جزء منها» chosen, so the amount is what the box says (else all that is free).
+  bool _part = false;
+
+  final TextEditingController _amount = TextEditingController();
+
+  /// The box's sentence, set by «تأكيد» while the box cannot be sent, and cleared when its text changes (the form's B7 rule).
+  String? _mark;
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    super.dispose();
+  }
+
+  DealCandidate get _ad => widget.candidates[_picked];
+
+  String _count(DealCandidate ad, num n, ArCase grammaticalCase) =>
+      listingCountTogether(n, ad.unitKey, ad.unitRaw, grammaticalCase: grammaticalCase);
+
+  /// A counted unit takes a whole number; a measured one, or a unit the list does not know, three places (the propose door's rule).
+  NumberBoxKind _kind(DealCandidate ad) => ad.decimals == 0 ? NumberBoxKind.whole : NumberBoxKind.measure;
+
+  /// What the box says about its text, or null when it holds an amount that can be sent: the form's own reader ([readFormNumber]), so the
+  /// dialog and the goods form cannot disagree about «4,5», «1.2.3» or «2.500». A fourth decimal never reaches here: the box refuses it.
+  String? _amountProblem(DealCandidate ad) {
+    final NumberBoxKind kind = _kind(ad);
+    final FormNumberReading r = readFormNumber(_amount.text, kind);
+    final NumberTextProblem? problem = r.problem;
+    if (problem == NumberTextProblem.fraction) return kDealAmountWhole;
+    if (problem != null) return numberBoxSentence(problem, kind) ?? kDealAmountEmpty;
+    // No reading at all: an empty box (or a lone point) says what to write.
+    final num? value = r.value;
+    if (value == null) return kDealAmountEmpty;
+    if (value <= 0) return kDealAmountZero;
+    if (value > ad.free!) return dealAmountAboveFree(_count(ad, ad.free!, ArCase.nom));
+    return null;
+  }
+
+  /// The amount «تأكيد» would send for [ad] now: all that is free, or the box's when it can be sent; null while it cannot.
+  num? _amountNow(DealCandidate ad) {
+    if (!_part) return ad.free;
+    return _amountProblem(ad) == null ? readFormNumber(_amount.text, _kind(ad)).value : null;
+  }
+
+  /// A new pick starts again from all that is free, with an empty box. (Its mark needs no clearing: the box is drawn only after
+  /// «جزء منها», whose tap clears it.)
+  void _pick(int index) => setState(() {
+        _picked = index;
+        _part = false;
+        _amount.clear();
+      });
+
+  void _confirm() {
+    final DealCandidate ad = _ad;
+    if (!dealAsksHowMuch(ad)) {
+      Navigator.of(context).pop((pick: ad, quantity: null));
+      return;
+    }
+    final String? problem = _part ? _amountProblem(ad) : null;
+    if (problem != null) {
+      setState(() => _mark = problem);
+      return;
+    }
+    Navigator.of(context).pop((pick: ad, quantity: _amountNow(ad)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final List<DealCandidate> ads = widget.candidates;
-    final DealCandidate only = ads.first;
+    final DealCandidate ad = _ad;
+    final bool asks = dealAsksHowMuch(ad);
     return AlertDialog(
       key: const ValueKey<String>('dealDialog'),
       backgroundColor: Colors.white,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20.r)),
       title: Text(
-        dealDialogTitle(ads[_picked].thing),
+        dealDialogTitle(ad.thing),
         textAlign: TextAlign.start,
         style: MyStyles.textMedium.copyWith(color: MyStyles.c2, fontSize: 16.r),
       ),
@@ -806,8 +917,9 @@ class _ProposeDialogState extends State<_ProposeDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            if (ads.length == 1 && only.title.isNotEmpty) ...<Widget>[
-              Text('«${only.title}»', style: _adStyle.copyWith(fontSize: 13.r)),
+            // The question names the ad itself; an ad asked as before is named on a line of its own.
+            if (ads.length == 1 && !asks && ad.title.isNotEmpty) ...<Widget>[
+              Text('«${ad.title}»', style: _adStyle.copyWith(fontSize: 13.r)),
               SizedBox(height: 8.h),
             ],
             if (ads.length > 1) ...<Widget>[
@@ -816,10 +928,7 @@ class _ProposeDialogState extends State<_ProposeDialog> {
               for (int i = 0; i < ads.length; i++) _choice(i, ads[i]),
               SizedBox(height: 8.h),
             ],
-            Text(
-              dealDialogBody(widget.name),
-              style: MyStyles.textsmall.copyWith(color: Colors.black87, fontSize: 13.r),
-            ),
+            if (asks) ..._howMuch(ad) else _body(dealDialogBody(widget.name)),
           ],
         ),
       ),
@@ -832,7 +941,7 @@ class _ProposeDialogState extends State<_ProposeDialog> {
             foregroundColor: Colors.white,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10.r)),
           ),
-          onPressed: () => Navigator.of(context).pop(ads[_picked]),
+          onPressed: _confirm,
           child: Text(kDealDialogConfirm, style: MyStyles.textsmall.copyWith(fontSize: 13.r)),
         ),
         OutlinedButton(
@@ -848,6 +957,120 @@ class _ProposeDialogState extends State<_ProposeDialog> {
     );
   }
 
+  Widget _body(String text, {Key key = const ValueKey<String>('dealDialogBody')}) => Text(
+        text,
+        key: key,
+        style: MyStyles.textsmall.copyWith(color: Colors.black87, fontSize: 13.r),
+      );
+
+  /// How much of a good taken in parts was taken (partial plan §3.1): all that is free, or a part the box says; then what the yes does,
+  /// for an amount that can be sent (none is said for a box not yet readable: its grey line says the rest stays on offer).
+  List<Widget> _howMuch(DealCandidate ad) {
+    final double free = ad.free!, stock = ad.quantity!;
+    final num? amount = _amountNow(ad);
+    final bool closes = amount != null && amount >= stock;
+    final String? note = amount == null || closes
+        ? null
+        : ad.priceIsText
+            ? kDealDialogPriceIsText
+            : ad.priceClears
+                ? kDealDialogPriceClears
+                : null;
+    return <Widget>[
+      Text(
+        dealDialogHowMuch(widget.name, ad.title.isEmpty ? 'إعلان بلا عنوان' : ad.title),
+        key: const ValueKey<String>('dealDialogHowMuch'),
+        style: _titleStyle.copyWith(fontSize: 13.r),
+      ),
+      SizedBox(height: 4.h),
+      _amountChoice(false, dealDialogAll(_count(ad, free, ArCase.nom), reserved: free < stock)),
+      _amountChoice(true, kDealDialogPart),
+      if (_part) _amountBox(ad, free),
+      if (amount != null) ...<Widget>[
+        SizedBox(height: 8.h),
+        _body(closes
+            ? dealDialogBody(widget.name)
+            : dealDialogPartBody(widget.name, _count(ad, stock - amount, ArCase.nom), _count(ad, amount, ArCase.acc))),
+      ],
+      if (note != null) ...<Widget>[
+        SizedBox(height: 6.h),
+        Text(note, key: const ValueKey<String>('dealDialogPriceNote'), style: _noteStyle),
+      ],
+    ];
+  }
+
+  Widget _amountChoice(bool part, String text) {
+    final bool on = _part == part;
+    return Semantics(
+      inMutuallyExclusiveGroup: true,
+      selected: on,
+      child: InkWell(
+        key: ValueKey<String>(part ? 'dealDialogAmountPart' : 'dealDialogAmountAll'),
+        borderRadius: BorderRadius.circular(8.r),
+        onTap: () => setState(() {
+          _part = part;
+          _mark = null;
+        }),
+        child: Padding(
+          padding: EdgeInsets.symmetric(vertical: 6.h),
+          child: Row(
+            children: <Widget>[
+              Icon(on ? Icons.radio_button_checked : Icons.radio_button_off, size: 20.r, color: on ? MyStyles.c2 : Colors.black38),
+              SizedBox(width: 8.w),
+              Expanded(
+                child: Text(
+                  text,
+                  style: TextStyle(fontSize: 13.r, color: AppTheme.textPrimary, fontWeight: on ? FontWeight.bold : FontWeight.normal),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The amount box: the goods form's number box (its formatter, its reader, its red frame with the sentence under it), the unit as its
+  /// pill, the keyboard the unit takes, and what is free said under it.
+  Widget _amountBox(DealCandidate ad, double free) {
+    final String key = (ad.unitKey ?? '').trim();
+    final String pill = key.isNotEmpty ? listingUnitPill(key) : (ad.unitRaw ?? '').trim();
+    final bool whole = _kind(ad) == NumberBoxKind.whole;
+    return Padding(
+      padding: EdgeInsets.only(top: 6.h),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Text(kDealDialogAmountLabel, style: _titleStyle.copyWith(fontSize: 12.5.r)),
+          SizedBox(height: 4.h),
+          MarkedFrame(
+            message: _mark,
+            errorKey: const ValueKey<String>('dealDialogAmountError'),
+            child: CustomField(
+              key: const ValueKey<String>('dealDialogAmount'),
+              width: double.infinity,
+              height: 48.h,
+              questionBorder: true,
+              controller: _amount,
+              pill: pill.isEmpty ? null : pill,
+              wholeText: widestLegalNumberText(places: whole ? 0 : 3, max: free.ceil()),
+              keyType: TextInputType.numberWithOptions(decimal: !whole),
+              inputFormatters: <TextInputFormatter>[FormNumberFormatter(places: 3, maxLength: 15, keepsMarks: true)],
+              textDirection: TextDirection.ltr,
+              textAlign: TextAlign.left,
+              hint: '',
+              onChanged: (String _) => setState(() => _mark = null),
+              onTap: () {},
+            ),
+          ),
+          SizedBox(height: 4.h),
+          Text(dealDialogAmountHint(_count(ad, free, ArCase.nom)), key: const ValueKey<String>('dealDialogAmountHint'), style: _noteStyle),
+        ],
+      ),
+    );
+  }
+
   Widget _choice(int index, DealCandidate ad) {
     final bool on = index == _picked;
     return Semantics(
@@ -856,7 +1079,7 @@ class _ProposeDialogState extends State<_ProposeDialog> {
       child: InkWell(
         key: ValueKey<String>('dealDialogPick-$index'),
         borderRadius: BorderRadius.circular(8.r),
-        onTap: () => setState(() => _picked = index),
+        onTap: () => _pick(index),
         child: Padding(
           padding: EdgeInsets.symmetric(vertical: 6.h),
           child: Row(

@@ -68,8 +68,8 @@ class _Store implements DealStore {
   }
 
   @override
-  Future<Deal> propose({required DealCandidate pick, required String chatId}) =>
-      _write('propose ${pick.thing == DealThing.good ? 'good ' : ''}${pick.advertId} $chatId', _deal(ad: pick.advertId, thing: pick.thing));
+  Future<Deal> propose({required DealCandidate pick, required String chatId, num? quantity}) =>
+      _write('propose ${pick.thing == DealThing.good ? 'good ' : ''}${pick.advertId} $chatId${quantity == null ? '' : ' x$quantity'}', _deal(ad: pick.advertId, thing: pick.thing));
 
   @override
   Future<Deal> answer(String dealId, {required bool accept}) =>
@@ -445,6 +445,28 @@ void main() {
       expect(store.calls, <String>['read $_chat', 'propose good a-1 $_chat', 'read $_chat']);
       expect(cubit.state.data!.deal!.thing, DealThing.good);
       expect(<String>[for (final DealCandidate c in cubit.state.data!.candidates) '${c.thing.name} ${c.advertId}'], <String>['property a-1', 'property a-2']);
+    });
+
+    test('goods PT2a: the amount the dialog said reaches the store with the good; none is sent when none is given', () async {
+      store.thread = const ThreadDeal(candidates: <DealCandidate>[goodA1]);
+      await cubit.load();
+      expect(await cubit.propose(goodA1, quantity: 2.5), isTrue);
+      await _settle();
+      store.thread = const ThreadDeal(candidates: <DealCandidate>[goodA1]);
+      await cubit.load();
+      expect(await cubit.propose(goodA1), isTrue);
+      expect(store.calls.where((String c) => c.startsWith('propose')).toList(), <String>['propose good a-1 $_chat x2.5', 'propose good a-1 $_chat']);
+    });
+
+    test('a stock refusal (stock_short) is said, and the strip reads again for what is free now', () async {
+      store.thread = const ThreadDeal(candidates: <DealCandidate>[goodA1]);
+      await cubit.load();
+      store.writeFails = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'stock_short'});
+      final int reads = store.calls.where((String c) => c.startsWith('read')).length;
+      expect(await cubit.propose(goodA1, quantity: 9), isFalse);
+      expect(cubit.state.error, 'الكمية المتوفرة الآن أقل مما كتبت، افتح «تم الاتفاق» من جديد لترى المتوفر الآن');
+      await _settle();
+      expect(store.calls.where((String c) => c.startsWith('read')).length, reads + 1, reason: 'read again');
     });
 
     test('a refusal about a GOOD is said in the good\'s words; the same refusal about a property keeps the property\'s', () async {

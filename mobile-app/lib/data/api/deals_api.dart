@@ -205,6 +205,7 @@ class DealCandidate {
     required this.title,
     this.wholeOnly = true,
     this.free,
+    this.quantity,
     this.unitKey,
     this.unitRaw,
     this.decimals,
@@ -222,6 +223,10 @@ class DealCandidate {
 
   /// A good taken in parts: how much of it no open proposal holds; null for one taken whole.
   final double? free;
+
+  /// A good taken in parts: how much of it the ad has now (goods PT2a), so the seller's dialog says whether an amount is all of it (its
+  /// yes closes the ad) and what is left; null for one taken whole, and from a server before PT2a (the dialog is then today's).
+  final double? quantity;
 
   /// The good's unit ([unitKey] from the units list, or [unitRaw], the seller's own word), and the places an amount of it may
   /// have: 0 for a counted unit, 3 for a measured one, null for a unit the list does not know.
@@ -267,6 +272,7 @@ class ThreadDeal {
           title: title is String ? title.trim() : '',
           wholeOnly: !good || row['wholeOnly'] != false,
           free: good ? _amountOrZero(row['free']) : null,
+          quantity: good ? _amount(row['quantity']) : null,
           unitKey: good ? _word(row['unitKey']) : null,
           unitRaw: good ? _word(row['unitRaw']) : null,
           decimals: good && decimals is int && decimals >= 0 ? decimals : null,
@@ -284,8 +290,9 @@ class ThreadDeal {
 abstract class DealStore {
   Future<ThreadDeal> threadDeal(String chatId);
 
-  /// The publisher proposes [pick] (a property ad or a goods listing) to the other party of [chatId]; answers the new deal.
-  Future<Deal> propose({required DealCandidate pick, required String chatId});
+  /// The publisher proposes [pick] (a property ad or a goods listing) to the other party of [chatId]; answers the new deal. [quantity]:
+  /// how much of a good taken in parts the other party took, in its unit (goods PT2a); null is the whole good, and a property sends none.
+  Future<Deal> propose({required DealCandidate pick, required String chatId, num? quantity});
 
   /// The person named answers; answers the deal as it now stands (confirmed or declined).
   Future<Deal> answer(String dealId, {required bool accept});
@@ -309,9 +316,10 @@ class DealApi implements DealStore {
   Future<ThreadDeal> threadDeal(String chatId) async =>
       ThreadDeal.fromJson(await _client.getJson('/chats/${Uri.encodeComponent(chatId)}/deal', auth: true));
 
-  /// Each kind has its own door, with the same body and the same answers.
+  /// Each kind has its own door, with the same body and the same answers. A good's door also takes how much of it was taken
+  /// (`quantity`, sent only when there is one: without it the take is the whole good, as before goods PT1c-b).
   @override
-  Future<Deal> propose({required DealCandidate pick, required String chatId}) async => _deal(switch (pick.thing) {
+  Future<Deal> propose({required DealCandidate pick, required String chatId, num? quantity}) async => _deal(switch (pick.thing) {
         DealThing.property => await _client.postJson(
             '/properties/${Uri.encodeComponent(pick.advertId)}/deal',
             <String, dynamic>{'threadId': chatId},
@@ -319,7 +327,7 @@ class DealApi implements DealStore {
           ),
         DealThing.good => await _client.postJson(
             '/goods/${Uri.encodeComponent(pick.advertId)}/deal',
-            <String, dynamic>{'threadId': chatId},
+            <String, dynamic>{'threadId': chatId, if (quantity != null) 'quantity': quantity},
             auth: true,
           ),
       });

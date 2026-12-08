@@ -140,8 +140,8 @@ void main() {
     }
     // The ads offered: every field but the kind (read through _kindOf, above) is read from the row.
     final List<String> offered = _declared(_between(_routes, 'candidates: {', "required: ['kind', 'title']"));
-    expect(offered, <String>['kind', 'propertyId', 'goodId', 'title', 'wholeOnly', 'free', 'unitKey', 'unitRaw', 'decimals', 'priceClears',
-      'priceIsText']);
+    expect(offered, <String>['kind', 'propertyId', 'goodId', 'title', 'wholeOnly', 'free', 'quantity', 'unitKey', 'unitRaw', 'decimals',
+      'priceClears', 'priceIsText']);
     for (final String f in offered.where((String f) => f != 'kind')) {
       expect(_client, contains("row['$f']"), reason: 'the client never reads the offered ad\'s `$f`');
     }

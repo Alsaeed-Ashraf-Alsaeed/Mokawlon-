@@ -633,6 +633,11 @@ String listingErrorMinOrder(num minOrder, num quantity, String unit) =>
 /// [count] with the space after its leading number (and only that one) a no-break space; a count with no number («طنان», «طن واحد») is returned as it is.
 String _numberAndUnitTogether(String count) => count.replaceFirstMapped(RegExp(r'^(\d\S*) '), (Match m) => '${m[1]}\u00A0');
 
+/// [listingCount], with its number and its unit kept on one line (a no-break space between them, as [listingErrorMinOrder]'s): for a count
+/// said inside a sentence or a bracket that a narrow dialog may break («(380 كيسًا)», goods PT2a's seller's dialog).
+String listingCountTogether(num n, String? unitKey, String? unitRaw, {required ArCase grammaticalCase}) =>
+    _numberAndUnitTogether(listingCount(n, unitKey, unitRaw, grammaticalCase: grammaticalCase));
+
 String listingErrorPeriod(ListingMode mode) => mode == ListingMode.wantedRent ? 'اختر مدة الاستئجار' : 'اختر مدة التسعير';
 
 const String kFormErrorPrice = 'اكتب السعر بالأرقام بالريال، أو اتركه فارغًا ليظهر «السعر عند الطلب»';

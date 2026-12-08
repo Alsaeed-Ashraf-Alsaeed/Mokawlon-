@@ -856,7 +856,7 @@ describe('S-G2: a good\'s deal and rating, through the routes a property\'s use'
       const { good, thread } = await goodContacted(app);
       // A good with no stated quantity or unit is taken whole (goods PT1c-c: wholeOnly, nothing free to count, no price to clear).
       assert.equal((await strip(app, o, thread)).body, JSON.stringify({ deal: null, candidates: [{ kind: 'good', title: GOOD, goodId: good,
-        wholeOnly: true, free: null, unitKey: null, unitRaw: null, decimals: null, priceClears: false, priceIsText: false }] }));
+        wholeOnly: true, free: null, quantity: null, unitKey: null, unitRaw: null, decimals: null, priceClears: false, priceIsText: false }] }));
       const p = await proposeGood(app, o, good, thread);
       assert.equal(p.statusCode, 200, p.body);
       const id = p.json().deal.id as string;
@@ -1029,7 +1029,8 @@ describe('S-G2: a good\'s deal and rating, through the routes a property\'s use'
         .map((x: Record<string, unknown>) => ({ ...x, goodId: x.goodId === good ? 'GOOD' : x.goodId }));
       const SACKS = { kind: 'good', title: GOOD, goodId: 'GOOD', wholeOnly: false, unitKey: 'كيس', unitRaw: null, decimals: 0, priceClears: false,
         priceIsText: false };
-      assert.deepEqual(await offered(thread), [{ ...SACKS, free: 500 }], 'nothing asked: all 500 are free');
+      // `quantity` is what the good has now (goods PT2a: the seller's dialog says whether an amount is all of it, and what is left).
+      assert.deepEqual(await offered(thread), [{ ...SACKS, free: 500, quantity: 500 }], 'nothing asked: all 500 are free');
       const send = async (th: string, quantity?: number) => {
         await inEtl("DELETE FROM rate_limits WHERE scope IN ('deal_propose', 'deal_propose_pair')");
         const r = await app.inject({ method: 'POST', url: `/api/v1/goods/${good}/deal`, headers: o.headers,
@@ -1045,7 +1046,7 @@ describe('S-G2: a good\'s deal and rating, through the routes a property\'s use'
       assert.deepEqual(amount((await strip(app, t, thread)).json().deal), ['proposed', 120, 'كيس', null, null, false], 'the buyer reads the same');
       // t's own thread offers it no more (the pair's proposal is open); s's and g's offer what is free.
       assert.deepEqual(await offered(thread), []);
-      assert.deepEqual(await offered(sThread), [{ ...SACKS, free: 380 }]);
+      assert.deepEqual(await offered(sThread), [{ ...SACKS, free: 380, quantity: 500 }], 'a proposal holds 120 of the 500 the good still has');
       // all 380 to s: free is 0, so g's thread offers nothing. s's deal takes 380 of the 500 the good has, so its yes alone closes nothing.
       const b = await send(sThread, 380);
       assert.deepEqual(amount(b), ['proposed', 380, 'كيس', null, null, false]);
@@ -1057,7 +1058,7 @@ describe('S-G2: a good\'s deal and rating, through the routes a property\'s use'
       // s's withdrawn by the seller: it took nothing, it closes nothing; 380 free again, offered to g, and to s again.
       const back = (await withdraw(app, o, b.id as string)).json().deal;
       assert.deepEqual(amount(back), ['withdrawn', 380, 'كيس', null, null, false]);
-      assert.deepEqual(await offered(gThread), [{ ...SACKS, free: 380 }]);
+      assert.deepEqual(await offered(gThread), [{ ...SACKS, free: 380, quantity: 380 }], 't\'s confirmed 120 left the good 380, all of it free');
       // a whole proposal (an app before goods PT2 sends no amount) while nothing is asked: it closes the good; nothing is free beside it.
       const whole = await send(gThread);
       assert.deepEqual(amount(whole), ['proposed', null, null, null, null, true]);
@@ -1077,9 +1078,9 @@ describe('S-G2: a good\'s deal and rating, through the routes a property\'s use'
       await withdraw(app, o, over.id as string);
       // The price a part take clears (0555): a total price, and a price in words, which also says so.
       await inEtl("UPDATE listings SET price_unit = 'total' WHERE id = $1", [good]);
-      assert.deepEqual(await offered(sThread), [{ ...SACKS, free: 380, priceClears: true }]);
+      assert.deepEqual(await offered(sThread), [{ ...SACKS, free: 380, quantity: 380, priceClears: true }]);
       await inEtl("UPDATE listings SET price = NULL, price_unit = NULL, price_text = 'حسب الكمية' WHERE id = $1", [good]);
-      assert.deepEqual(await offered(sThread), [{ ...SACKS, free: 380, priceClears: true, priceIsText: true }]);
+      assert.deepEqual(await offered(sThread), [{ ...SACKS, free: 380, quantity: 380, priceClears: true, priceIsText: true }]);
       // A measured unit has three places; the seller's own word for a unit, none known.
       await inEtl("UPDATE listings SET unit_key = 'طن' WHERE id = $1", [good]);
       assert.deepEqual((await offered(sThread)).map((x: Record<string, unknown>) => [x.unitKey, x.unitRaw, x.decimals]), [['طن', null, 3]]);
@@ -1087,7 +1088,8 @@ describe('S-G2: a good\'s deal and rating, through the routes a property\'s use'
       assert.deepEqual((await offered(sThread)).map((x: Record<string, unknown>) => [x.unitKey, x.unitRaw, x.decimals]), [[null, 'شوال', null]]);
       // an empty word is no unit: the good is taken whole, and no word is sent.
       await inEtl("UPDATE listings SET unit_raw = '' WHERE id = $1", [good]);
-      assert.deepEqual((await offered(sThread)).map((x: Record<string, unknown>) => [x.wholeOnly, x.free, x.unitKey, x.unitRaw]), [[true, null, null, null]]);
+      assert.deepEqual((await offered(sThread)).map((x: Record<string, unknown>) => [x.wholeOnly, x.free, x.quantity, x.unitKey, x.unitRaw]),
+        [[true, null, null, null, null]], 'a good taken whole sends no stock');
     } finally { await app.close(); }
   });
 

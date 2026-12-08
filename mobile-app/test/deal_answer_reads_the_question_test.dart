@@ -114,7 +114,7 @@ class _World implements NotificationsInbox, DealStore {
   @override
   Future<ThreadDeal> threadDeal(String chatId) async => thread;
   @override
-  Future<Deal> propose({required DealCandidate pick, required String chatId}) async => throw UnimplementedError();
+  Future<Deal> propose({required DealCandidate pick, required String chatId, num? quantity}) async => throw UnimplementedError();
   @override
   Future<Deal> withdraw(String dealId) async => throw UnimplementedError();
   @override

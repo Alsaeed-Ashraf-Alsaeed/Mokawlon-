@@ -482,6 +482,43 @@ void main() {
       expect(w.candidates.map(line).toList(), <String>['g-5 false 2.5 null شوال null false false', 'g-6 false null كيس null null false false']);
     });
 
+    test('goods PT2a: an offered good taken in parts says what it has now (`quantity`); one taken whole, a property and a server before say none', () {
+      final ThreadDeal t = ThreadDeal.fromJson(<String, dynamic>{
+        'candidates': <Object?>[
+          <String, dynamic>{'kind': 'good', 'goodId': 'g-1', 'title': 'x', 'wholeOnly': false, 'free': 380, 'quantity': 500, 'unitKey': 'كيس'},
+          <String, dynamic>{'kind': 'good', 'goodId': 'g-2', 'title': 'x', 'wholeOnly': false, 'free': 0.7, 'quantity': 2.5, 'unitKey': 'طن'},
+          <String, dynamic>{'kind': 'good', 'goodId': 'g-3', 'title': 'x', 'wholeOnly': true, 'free': null, 'quantity': null},
+          <String, dynamic>{'kind': 'good', 'goodId': 'g-4', 'title': 'x', 'wholeOnly': false, 'free': 3},
+          <String, dynamic>{'kind': 'good', 'goodId': 'g-5', 'title': 'x', 'wholeOnly': false, 'free': 3, 'quantity': '5'},
+        ],
+      });
+      expect(t.candidates.map((DealCandidate c) => '${c.advertId} ${c.quantity}').toList(),
+          <String>['g-1 500.0', 'g-2 2.5', 'g-3 null', 'g-4 null', 'g-5 null']);
+      // (five at most in one answer, ThreadDeal.maxCandidates)
+      final ThreadDeal u = ThreadDeal.fromJson(<String, dynamic>{
+        'candidates': <Object?>[
+          <String, dynamic>{'kind': 'good', 'goodId': 'g-6', 'title': 'x', 'wholeOnly': false, 'free': 3, 'quantity': 0},
+          <String, dynamic>{'kind': 'property', 'propertyId': 'a-1', 'title': 'x', 'quantity': 4},
+        ],
+      });
+      expect(u.candidates.map((DealCandidate c) => '${c.advertId} ${c.quantity}').toList(), <String>['g-6 null', 'a-1 null']);
+    });
+
+    test('goods PT2a: a good proposed with an amount sends it; without one, and a property whatever it is given, sends none', () async {
+      final _Wire w = _Wire((http.Request _) => _ok(<String, dynamic>{'deal': goodRow()}));
+      const DealCandidate good = DealCandidate(thing: DealThing.good, advertId: 'g-1', title: 'أسمنت');
+      await w.api.propose(pick: good, chatId: _chat, quantity: 2.5);
+      expect(jsonDecode(w.requests.last.body), <String, dynamic>{'threadId': _chat, 'quantity': 2.5});
+      await w.api.propose(pick: good, chatId: _chat, quantity: 380);
+      expect(jsonDecode(w.requests.last.body), <String, dynamic>{'threadId': _chat, 'quantity': 380});
+      await w.api.propose(pick: good, chatId: _chat);
+      expect(jsonDecode(w.requests.last.body), <String, dynamic>{'threadId': _chat});
+      w.answer = (http.Request _) => _ok(<String, dynamic>{'deal': _row()});
+      await w.api.propose(pick: const DealCandidate(advertId: 'a-1', title: 'فيلا'), chatId: _chat, quantity: 3);
+      expect(w.requests.last.url.path, '/api/v1/properties/a-1/deal');
+      expect(jsonDecode(w.requests.last.body), <String, dynamic>{'threadId': _chat}, reason: 'a property takes no amount');
+    });
+
     test('a good is proposed at POST /goods/:id/deal with the same body, and a property still at /properties/:id/deal', () async {
       final _Wire w = _Wire((http.Request _) => _ok(<String, dynamic>{'deal': goodRow()}));
       final Deal d = await w.api.propose(pick: const DealCandidate(thing: DealThing.good, advertId: 'g 1', title: 'خلاطة'), chatId: _chat);
