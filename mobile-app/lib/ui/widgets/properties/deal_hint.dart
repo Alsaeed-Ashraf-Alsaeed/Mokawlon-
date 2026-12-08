@@ -10,7 +10,8 @@ import '../../../styles/app_theme.dart';
 
 // THE PROPERTY DEAL IN «عقاراتي» (A-1; owner, 10 Nov 2026: the publisher is told that closing the deal in the chat is what earns
 // a rating, which the people who read the ad see). The words are the contract's (contract-deal-rating-profile.md, A-1), pointed
-// at the chat: closing the ad by the switch in the menu rates nobody, so the line says where the deal is closed.
+// at the chat: a sale or a rental is closed only there (the owner, 8 Dec 2026, first-hand: «1-yes remove it», to taking the menu's
+// «تم البيع / تم التأجير» away as goods' D5 did), so the line says where the deal is closed.
 
 /// Under an ad of the owner's that can still be taken.
 const String kDealHint = 'تم الاتفاق؟ أغلق الإعلان من محادثة المهتم لتحصل على تقييم';
@@ -25,6 +26,16 @@ const String kDealTipSeenKey = 'dealTipSeen';
 /// An ad that carries the hint: one still on the board (the admin's yes, the switch on, not closed, not run out, the licence
 /// good: the model's own `isLive`) and not a «مطلوب» post, which has no deal and no rating.
 bool showsDealHint(Property p) => p.isLive && p.offerGroup != PropertyOfferGroup.wanted;
+
+/// What «حالة الصفقة» offers [p] (WALK-9 item 6; the owner, 8 Dec 2026: «1-yes remove it»). «متاح» and «محجوز» on every ad: neither
+/// closes it. The closed choice only where nothing else can close the ad, a «مطلوب» post (the chat's «تم الاتفاق؟» refuses one:
+/// «أغلقه من إعلاناتي», 0520), and on an ad that is closed already, as the state it is in, which a tap leaves as it is. A sale or a
+/// rental closes through «تم الاتفاق؟» in the chat, which names who took it, so that person can rate the deal; the menu named nobody.
+List<PropertyDealStatus> dealChoicesFor(Property p) => <PropertyDealStatus>[
+      PropertyDealStatus.available,
+      PropertyDealStatus.reserved,
+      if (p.offerGroup == PropertyOfferGroup.wanted || p.dealStatus == PropertyDealStatus.closed) PropertyDealStatus.closed,
+    ];
 
 /// One line under such an ad's card.
 class DealHint extends StatelessWidget {

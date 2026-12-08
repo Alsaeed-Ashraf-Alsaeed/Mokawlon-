@@ -533,8 +533,8 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhen
                     style: TextStyle(
                         fontSize: 14.r, fontWeight: FontWeight.bold)),
                 SizedBox(height: 6.h),
-                for (final PropertyDealStatus status
-                    in PropertyDealStatus.values)
+                // No «تم البيع / تم التأجير» on a sale or a rental: the chat closes those (dealChoicesFor says which).
+                for (final PropertyDealStatus status in dealChoicesFor(property))
                   ListTile(
                     // The closed choice says the offer's own verb, as the pill it leads to will («تم التأجير» on a rental).
                     title: Text(status == PropertyDealStatus.closed ? closedAdWord(property.offerGroup) : status.label,

@@ -62,6 +62,17 @@ class _Writes implements PropertiesWrites {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// Every deal state the menu sent, in order.
+class _Recording implements PropertiesWrites {
+  final List<PropertyDealStatus?> deals = <PropertyDealStatus?>[];
+
+  @override
+  Future<void> setOwnerFlags({required String id, bool? isActive, PropertyDealStatus? dealStatus}) async => deals.add(dealStatus);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _Owner implements PropertiesOwnerReads {
   _Owner(this.mine);
   final List<Property> mine;
@@ -90,11 +101,11 @@ class _Owner implements PropertiesOwnerReads {
 
 /// [height] past the 800 a phone shows: a list builds only what is near the screen, so four cards need a taller one.
 Future<_Owner> _open(WidgetTester tester, List<Property> mine,
-    {double width = 400, double height = 800, double textScale = 1}) async {
+    {double width = 400, double height = 800, double textScale = 1, PropertiesWrites? writes}) async {
   userPhone = _seller;
   isGuestUser = false;
   final _Owner owner = _Owner(mine);
-  final PropertiesCubit properties = PropertiesCubit(propertiesWrites: _Writes(), propertiesOwner: owner);
+  final PropertiesCubit properties = PropertiesCubit(propertiesWrites: writes ?? _Writes(), propertiesOwner: owner);
   final UsersCubit users = UsersCubit();
   properties.bind(_seller);
   addTearDown(properties.close);
@@ -282,24 +293,77 @@ void main() {
     ], <int>[1, 0, 1, 0, 0, 0]);
   });
 
-  for (final (String name, PropertyOfferType offer, String word, String other) in <(String, PropertyOfferType, String, String)>[
-    ('a rental', PropertyOfferType.yearlyRent, 'تم التأجير', 'تم البيع'),
-    ('a sale', PropertyOfferType.sale, 'تم البيع', 'تم التأجير'),
-  ]) {
-    testWidgets('«حالة الصفقة» of $name offers «$word» as its closed choice, the verb its pill will say', (WidgetTester tester) async {
-      await _open(tester, <Property>[_p('a', offer: offer)]);
-      await tester.tap(_in('a', _menu));
+  // WALK-9 item 6 (the owner, 8 Dec 2026, first-hand: «1-yes remove it», to taking the menu's «تم البيع / تم التأجير» away as goods'
+  // D5 did): a sale or a rental closes through «تم الاتفاق؟» in the chat, which names who took it so they can rate it; the menu named
+  // nobody. A «مطلوب» post keeps the closed choice: the chat refuses to close one («أغلقه من إعلاناتي»).
+  group('«حالة الصفقة» (dealChoicesFor)', () {
+    Finder inSheet(Finder what) => find.descendant(of: find.byType(BottomSheet), matching: what);
+    const List<String> closedWords = <String>['تم البيع', 'تم التأجير', 'تمت الصفقة', 'تم البيع / التأجير'];
+
+    Future<void> openSheet(WidgetTester tester, Property p, {PropertiesWrites? writes}) async {
+      await _open(tester, <Property>[p], writes: writes);
+      await tester.tap(_in(p.id, _menu));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.text('تحديث حالة الصفقة'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      expect(find.text('حالة الصفقة'), findsOneWidget, reason: 'CONTROL: the sheet is open');
-      expect(<int>[find.text('متاح').evaluate().length, find.text('محجوز').evaluate().length], <int>[1, 1], reason: 'CONTROL: the other choices');
-      expect(<int>[find.text(word).evaluate().length, find.text(other).evaluate().length, find.text('تم البيع / التأجير').evaluate().length],
-          <int>[1, 0, 0]);
+      expect(inSheet(find.text('حالة الصفقة')), findsOneWidget, reason: 'CONTROL: the sheet is open');
+    }
+
+    for (final (String name, PropertyOfferType offer) in <(String, PropertyOfferType)>[
+      ('a sale', PropertyOfferType.sale),
+      ('a rental', PropertyOfferType.yearlyRent),
+    ]) {
+      for (final PropertyDealStatus deal in <PropertyDealStatus>[PropertyDealStatus.available, PropertyDealStatus.reserved]) {
+        testWidgets('$name, ${deal.name}: «متاح» and «محجوز» only, no closed choice', (WidgetTester tester) async {
+          await openSheet(tester, _p('a', offer: offer, deal: deal));
+          expect(<int>[inSheet(find.text('متاح')).evaluate().length, inSheet(find.text('محجوز')).evaluate().length], <int>[1, 1],
+              reason: 'CONTROL: the choices that stay');
+          expect(<int>[for (final String w in closedWords) inSheet(find.text(w)).evaluate().length], <int>[0, 0, 0, 0]);
+        });
+      }
+    }
+
+    testWidgets('a «مطلوب» post keeps its closed choice «تمت الصفقة», and it is sent', (WidgetTester tester) async {
+      final _Recording writes = _Recording();
+      await openSheet(tester, _p('w', offer: PropertyOfferType.wantedBuy), writes: writes);
+      expect(<int>[for (final String w in <String>['متاح', 'محجوز', ...closedWords]) inSheet(find.text(w)).evaluate().length],
+          <int>[1, 1, 0, 0, 1, 0]);
+      await tester.tap(inSheet(find.text('تمت الصفقة')));
+      for (int i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(writes.deals, <PropertyDealStatus?>[PropertyDealStatus.closed]);
     });
-  }
+
+    testWidgets('a sale closed already (by the chat) shows «تم البيع» as the state it is in, and a tap on it sends nothing',
+        (WidgetTester tester) async {
+      final _Recording writes = _Recording();
+      await openSheet(tester, _p('s', deal: PropertyDealStatus.closed), writes: writes);
+      expect(<int>[for (final String w in <String>['متاح', 'محجوز', ...closedWords]) inSheet(find.text(w)).evaluate().length],
+          <int>[1, 1, 1, 0, 0, 0]);
+      final Text current = tester.widget<Text>(inSheet(find.text('تم البيع')));
+      expect(current.style?.fontWeight, FontWeight.bold, reason: 'drawn as the current state');
+      await tester.tap(inSheet(find.text('تم البيع')));
+      for (int i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(writes.deals, isEmpty);
+      expect(inSheet(find.text('حالة الصفقة')), findsNothing, reason: 'CONTROL: the tap reached the sheet and closed it');
+    });
+
+    test('the rule itself, every offer group and state', () {
+      for (final PropertyOfferType offer in PropertyOfferType.values) {
+        for (final PropertyDealStatus deal in PropertyDealStatus.values) {
+          final bool closedOffered = dealChoicesFor(_p('x', offer: offer, deal: deal)).contains(PropertyDealStatus.closed);
+          expect(closedOffered, offer.group == PropertyOfferGroup.wanted || deal == PropertyDealStatus.closed,
+              reason: '${offer.name} ${deal.name}');
+          expect(dealChoicesFor(_p('x', offer: offer, deal: deal)).take(2), <PropertyDealStatus>[PropertyDealStatus.available, PropertyDealStatus.reserved]);
+        }
+      }
+    });
+  });
 
   group('F39: the floating «إضافة عقار» leaves the last card clear', () {
     final Finder button = find.byType(FloatingActionButton);
