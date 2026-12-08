@@ -78,6 +78,18 @@ case "${1:?subcommand}" in
          # The platform account (S3) is PLATFORM_PHONES, handed in the same way as mokawlon.platform_phones; an absent line marks nobody.
     docker exec -i -e PGOPTIONS="-c mokawlon.moderator_phones=$(get MODERATOR_PHONES | tr -d ' \r') -c mokawlon.platform_phones=$(get PLATFORM_PHONES | tr -d ' \r')" mkstage-db psql -U mokawlon_owner -d mokawlon -v ON_ERROR_STOP=1 -1 ;;
 
+  authority-lookup)  # legal issue 8 (migration 0560; docs/REGA_INFORMATION_REQUESTS.md): what REGA asked about one advertiser, as a report.
+                     #   bash box.sh authority-lookup '<REGA reference>' '<who handles it>' <phone|ad_licence|fal|ad|account> '<value>'
+                     # The lookup runs as the owner role over the database container's socket (no password on a command line); the
+                     # four values reach it as psql variables, which :'v' quotes, so nothing typed becomes SQL. The database logs the
+                     # lookup (authority_requests) in the same statement. The record then goes to the API container, whose
+                     # NID_ENC_KEY opens the ID number; the report is stdout, so `> file` on the Mac keeps it there and nowhere here.
+    [ $# -eq 5 ] || { echo "usage: bash box.sh authority-lookup '<REGA reference>' '<who handles it>' <phone|ad_licence|fal|ad|account> '<value>'" >&2; exit 2; }
+    printf '%s\n' "SELECT authority_lookup(:'kind', :'value', :'ref', :'by');" \
+      | docker exec -i mkstage-db psql -U mokawlon_owner -d mokawlon -X -q -tA -v ON_ERROR_STOP=1 \
+          -v ref="$2" -v by="$3" -v kind="$4" -v value="$5" \
+      | DC exec -T api node src/authority-report.ts ;;
+
   seed)  # SQL on stdin, as the owner role (the reference seed)
     docker exec -i mkstage-db psql -U mokawlon_owner -d mokawlon -q -v ON_ERROR_STOP=1 ;;
 

@@ -3335,6 +3335,7 @@ describe('nothing is declared and then forgotten', () => {
       'rega_check_record', 'rega_ad_check_fits', 'ad_licence_in_use', 'account_fal_current', 'account_fal_lapsed',
       'trg_properties_ad_licence_check', 'fal_expiry_sweep', 'property_licence_remind_sweep',
       'rega_holder_is_me',                               // 0559: a licence counts only when it is the poster's own
+      'authority_lookup',                                // 0560: REGA's request for an advertiser's details (owner only)
       // 0498: nobody publishes or contacts anyone without Nafath: the switch, the badge, the caller's stop, the refusal and
       // the one guard every publication and contact table fires.
       'nafath_required', 'account_nafath_verified', 'nafath_stops_me', 'nafath_gate', 'trg_needs_nafath',
@@ -4137,6 +4138,9 @@ describe('a grant cannot be talked into anything', () => {
         'account_fal_current', 'ad_licence_in_use', 'rega_check_record', 'fal_expiry_sweep', 'property_licence_remind_sweep',
         // 0559: whether REGA's holder is the caller answers a boolean nothing stores; the route records it through the door.
         'rega_holder_is_me',
+        // 0560: the owner's lookup for REGA's request writes its own log rows (authority_requests) and answers the record,
+        // which the report prints and nothing stores. The owner role only: no app, worker or analytics grant.
+        'authority_lookup',
         // F (0431): the stuck-complaint alert writes its outbox rows, and the owner-alert sweep writes the notices and marks each
         // event done; each answers a count the worker logs and never stores.
         'complaints_undecided_alert', 'owner_alerts_sweep',

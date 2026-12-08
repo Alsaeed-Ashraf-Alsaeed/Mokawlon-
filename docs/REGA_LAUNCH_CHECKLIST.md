@@ -141,7 +141,8 @@ moderators, and only the advertiser's own free text is editable.
 
 ### ⬜ B-10 — الاستجابة لطلبات الهيئة خلال يومي عمل
 
-**Operational, not code.** See E-1.
+**Operational, not code.** See E-1. The procedure and the lookup it uses are in
+[REGA_INFORMATION_REQUESTS.md](REGA_INFORMATION_REQUESTS.md) (8 Dec 2026, migration 0560).
 
 ### 🚨 B-11 — أن يكون مقر استضافة خادم المنصة في المملكة
 
@@ -333,6 +334,8 @@ REGA will expect these as documented procedures, not intentions.
 
 - [ ] **E-1** A named contact and an internal procedure to answer REGA requests
   **within two working days** (B-10). Put the contact in the REGA file.
+  Written 8 Dec 2026: [REGA_INFORMATION_REQUESTS.md](REGA_INFORMATION_REQUESTS.md); the contact is the owner. Still
+  to do: put the owner's name and contact in the REGA file.
 - [ ] **E-2** A written procedure to notify REGA **10 working days before**
   suspending the platform (B-12).
 - [ ] **E-3** A written data-deletion procedure for ceasing activity (B-13).
