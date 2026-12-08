@@ -135,9 +135,14 @@ class BoardFilters {
         copyWith(ranges: _ranges(areaMin: null, areaMax: null)),
       ));
     }
-    if (hasRooms) out.add(BoardFilterTag('rooms', 'الغرف: ${ranges.rooms} فأكثر', copyWith(ranges: _ranges(rooms: null))));
+    // The drawer's own word for the row (boardCountLabel): «غرف النوم» under a home or a chalet, «الغرف» under an office or a group.
+    if (hasRooms) {
+      out.add(BoardFilterTag('rooms', '${boardCountPillWord(typeFilter, offerGroup, 'rooms')}: ${ranges.rooms} فأكثر',
+          copyWith(ranges: _ranges(rooms: null))));
+    }
     if (hasBaths) {
-      out.add(BoardFilterTag('baths', 'دورات المياه: ${ranges.baths} فأكثر', copyWith(ranges: _ranges(baths: null))));
+      out.add(BoardFilterTag('baths', '${boardCountPillWord(typeFilter, offerGroup, 'baths')}: ${ranges.baths} فأكثر',
+          copyWith(ranges: _ranges(baths: null))));
     }
     // The type's own filters, in the drawer's order.
     for (final TypeFilter f in typeFiltersFor(typeFilter, offerGroup)) {
@@ -246,6 +251,24 @@ bool boardTypeHasCount(String filter, PropertyOfferGroup offer, String param) {
 
 /// The catalogue is constant, so each (filter, offer, param) is derived once: the drawer asks on every build.
 final Map<String, bool> _hasCountMemo = <String, bool>{};
+
+/// The title of the drawer's count row for [param] (`rooms` or `baths`) under [typeFilter] and [offer]: ONE type says its
+/// form's own word (a home's and a chalet's «عدد غرف النوم», since Saudi listings count bedrooms; an office's «عدد الغرف»;
+/// «عدد دورات المياه»), a group or every type the board's own («عدد الغرف», «دورات المياه»). The row and the applied pill
+/// both read it, so a pick is named the same in the drawer and on the board (pathwalk N5-1: the pill said «الغرف» under
+/// a chalet's «عدد غرف النوم»).
+String boardCountLabel(String typeFilter, PropertyOfferGroup offer, String param) {
+  for (final TypeFilter f in typeFiltersFor(typeFilter, offer)) {
+    if (f.countParam == param) return f.field.label;
+  }
+  return param == 'baths' ? 'دورات المياه' : 'عدد الغرف';
+}
+
+/// The pill's word for that row: its title without the leading «عدد» — «غرف النوم», «الغرف», «دورات المياه».
+String boardCountPillWord(String typeFilter, PropertyOfferGroup offer, String param) {
+  final String label = boardCountLabel(typeFilter, offer, param);
+  return label.startsWith('عدد ') ? label.substring('عدد '.length) : label;
+}
 
 /// The steps the drawer's count chips offer for [param] — `rooms` («عدد الغرف»; a chalet's «عدد غرف النوم») or `baths`
 /// («دورات المياه») — under [typeFilter] and [group]; none when the chips are not shown. ONE type reads its own filters

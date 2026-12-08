@@ -901,7 +901,9 @@ void main() {
       expect(reads.asked.last.types, <String>['chalet']);
       expect(reads.asked.last.ranges, const BoardRanges(rooms: 3, baths: 2), reason: 'sent as `rooms`, the one G1 takes');
       expect(reads.asked.last.specs, TypeSpecFilters.none, reason: 'never as `bedrooms` inside `spec`: G1 refuses a count there');
-      expect(find.text('الغرف: 3 فأكثر'), findsOneWidget);
+      // The pill names the row's own word (pathwalk N5-1): the drawer said «عدد غرف النوم», so the board says «غرف النوم».
+      expect(find.text('غرف النوم: 3 فأكثر'), findsOneWidget);
+      expect(find.text('الغرف: 3 فأكثر'), findsNothing);
       expect(find.text('دورات المياه: 2 فأكثر'), findsOneWidget);
     });
 
@@ -1010,6 +1012,51 @@ void main() {
       await tester.pumpAndSettle();
       expect(_key('boardFiltersCount'), findsNothing);
       expect(_applyWords(tester), <String?>['عرض النتائج']);
+    });
+  });
+
+  // pathwalk N5-1 (device walk, 9 Dec 2026): a chalet's row reads «عدد غرف النوم» and its pill read «الغرف: 1 فأكثر». The pill now
+  // names the row's own word. Every expectation below is written out, not read back from the catalogue.
+  group("N5-1: the count pill names the drawer row's own word", () {
+    String pill(String type, PropertyOfferGroup offer, String id) => BoardFilters(offerGroup: offer, typeFilter: type)
+        .copyWith(ranges: const BoardRanges(rooms: 2, baths: 1))
+        .tags
+        .firstWhere((BoardFilterTag t) => t.id == id)
+        .label;
+
+    test('a home and a chalet count bedrooms: «غرف النوم», as their row «عدد غرف النوم»', () {
+      expect(pill('apartment', PropertyOfferGroup.sale, 'rooms'), 'غرف النوم: 2 فأكثر');
+      expect(pill('villa', PropertyOfferGroup.sale, 'rooms'), 'غرف النوم: 2 فأكثر');
+      expect(pill('chalet', PropertyOfferGroup.rent, 'rooms'), 'غرف النوم: 2 فأكثر');
+      expect(boardCountLabel('chalet', PropertyOfferGroup.rent, 'rooms'), 'عدد غرف النوم');
+    });
+
+    test("an office counts rooms, and a group or every type keeps the board's «الغرف»", () {
+      expect(pill('office', PropertyOfferGroup.rent, 'rooms'), 'الغرف: 2 فأكثر');
+      expect(pill(PropertyGroup.residential.name, PropertyOfferGroup.sale, 'rooms'), 'الغرف: 2 فأكثر');
+      expect(pill(PropertyGroup.leisure.name, PropertyOfferGroup.rent, 'rooms'), 'الغرف: 2 فأكثر');
+      expect(pill('', PropertyOfferGroup.sale, 'rooms'), 'الغرف: 2 فأكثر');
+      expect(boardCountLabel('', PropertyOfferGroup.sale, 'rooms'), 'عدد الغرف');
+    });
+
+    test('bathrooms keep «دورات المياه» under one type and under a group', () {
+      expect(pill('apartment', PropertyOfferGroup.sale, 'baths'), 'دورات المياه: 1 فأكثر');
+      expect(pill('chalet', PropertyOfferGroup.rent, 'baths'), 'دورات المياه: 1 فأكثر');
+      expect(pill(PropertyGroup.residential.name, PropertyOfferGroup.sale, 'baths'), 'دورات المياه: 1 فأكثر');
+      expect(boardCountLabel('apartment', PropertyOfferGroup.sale, 'baths'), 'عدد دورات المياه');
+    });
+
+    test('no pill, under any type and offer, starts with «عدد» or names a row the drawer does not', () {
+      for (final PropertyOfferGroup offer in PropertyOfferGroup.values) {
+        for (final String type in kPropertyTypes.keys) {
+          for (final String id in <String>['rooms', 'baths']) {
+            final String word = boardCountPillWord(type, offer, id);
+            expect(word.startsWith('عدد'), isFalse, reason: '$type $offer $id');
+            expect('عدد $word' == boardCountLabel(type, offer, id) || word == boardCountLabel(type, offer, id), isTrue,
+                reason: "$type $offer $id: the pill is the row's title without «عدد»");
+          }
+        }
+      }
     });
   });
 }

@@ -840,7 +840,7 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
     final List<int> steps = _roomSteps;
     if (steps.isEmpty) return const SizedBox.shrink();
     return _block(
-      _countFilter('rooms')?.field.label ?? 'عدد الغرف',
+      boardCountLabel(_draft.typeFilter, _draft.offerGroup, 'rooms'),
       Icons.bed_outlined,
       _countWithHint(
         _countChoice(_rooms, (int? v) => _rooms = v, 'rooms', steps),
@@ -910,7 +910,7 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
           SizedBox(height: 6.h),
           if (bathSteps.isNotEmpty)
             _block(
-              _countFilter('baths')?.field.label ?? 'دورات المياه',
+              boardCountLabel(_draft.typeFilter, _draft.offerGroup, 'baths'),
               Icons.bathtub_outlined,
               _countWithHint(
                 _countChoice(_baths, (int? v) => _baths = v, 'baths', bathSteps),
