@@ -66,9 +66,17 @@ const num = (v) => (v === null || v === undefined ? 'NULL' : String(v));
 const bool = (v) => (v ? 'true' : 'false');
 const arr = (v) => (v === null || v === undefined ? 'NULL'
   : `ARRAY[${v.map(lit).join(', ')}]::text[]`);
+/**
+ * A place's name as the database stores it: without the tatweel (U+0640). The site's generated mirrors still spell
+ * «مكـة المكرمة» and «الجـوف» with one, as the Firestore data did; the app and the server name them bare (0569, F-sweep
+ * F03). Stripped here, at every place name this file writes, and nowhere else: the mirrors' own keys (`CENTRES`, `REGIONS`,
+ * `DISTRICTS`) are still looked up in their spelling.
+ */
+const bare = (name) => String(name).replace(/\u0640/g, '');
+const place = (name) => lit(bare(name));
 /** A city's surrogate id, looked up by the name the catalogue calls it. */
-const cityId = (name) => `(SELECT id FROM cities WHERE name_ar = ${lit(name)})`;
-const regionId = (name) => `(SELECT id FROM regions WHERE name_ar = ${lit(name)})`;
+const cityId = (name) => `(SELECT id FROM cities WHERE name_ar = ${place(name)})`;
+const regionId = (name) => `(SELECT id FROM regions WHERE name_ar = ${place(name)})`;
 const tradeId = (label) => `(SELECT id FROM trades WHERE label = ${lit(label)})`;
 
 const chunks = [];
@@ -96,7 +104,7 @@ table('countries', ['iso', 'name_ar', 'dial', 'flag', 'ordinal'],
 
 const regionNames = Object.keys(REGIONS);
 table('regions', ['name_ar', 'ordinal'],
-  regionNames.map((r, i) => [lit(r), num(i + 1)]), ['name_ar']);
+  regionNames.map((r, i) => [place(r), num(i + 1)]), ['name_ar']);
 
 // Every city belongs to exactly one region: a region key is its own region,
 // and every member city maps to the group that lists it. Verified — no city in
@@ -115,14 +123,14 @@ if (missing.length) throw new Error(`cities outside every region: ${missing.join
 table('cities', ['region_id', 'name_ar', 'lat', 'lng', 'zoom', 'is_region', 'ordinal'],
   cities.map((c, i) => {
     const centre = CENTRES[c];
-    return [regionId(regionOf.get(c)), lit(c),
+    return [regionId(regionOf.get(c)), place(c),
             num(centre?.[0]), num(centre?.[1]), num(centre?.[2]),
             bool(Object.hasOwn(REGIONS, c)), num(i + 1)];
   }), ['name_ar']);
 
 table('districts', ['city_id', 'name_ar', 'ordinal'],
   Object.entries(DISTRICTS).flatMap(([city, names]) =>
-    names.map((d, i) => [cityId(city), lit(d), num(i + 1)])),
+    names.map((d, i) => [cityId(city), place(d), num(i + 1)])),
   ['city_id', 'name_ar']);
 
 // Keyed on the FOLDED alias so one row covers every way the harakat and hamza
@@ -148,7 +156,7 @@ chunks.push(
   `-- place_aliases: ${aliases.length} spellings, folded and merged by the database\n` +
   `CREATE TEMP TABLE _alias_in (alias text, city text, listed boolean) ON COMMIT DROP;\n` +
   `INSERT INTO _alias_in VALUES\n` +
-  aliases.map(([a, c, l]) => `  (${lit(a)}, ${lit(c)}, ${bool(l)})`).join(',\n') + ';\n' +
+  aliases.map(([a, c, l]) => `  (${lit(a)}, ${place(c)}, ${bool(l)})`).join(',\n') + ';\n' +
   `DO $seed$\n` +
   `DECLARE clash text;\n` +
   `BEGIN\n` +

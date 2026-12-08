@@ -77,14 +77,28 @@ describe("every place the website can ask for resolves", () => {
     const places = CITIES.filter((c) => c !== 'الكل');
     assert.ok(places.length >= 100, `CONTROL: only ${places.length} website places`);
     const lost = places.filter((p) => placeFilter(cat, p) === NO_PLACE);
-    assert.deepEqual(lost, [], 'the website offers a place the database does not hold by that exact name');
+    assert.deepEqual(lost, [], 'the website offers a place the database does not hold by that name (the tatweel aside)');
+  });
+  test('F03 (0569): the catalogue names every place without a tatweel, and the site\'s two stretched spellings still resolve', (t) => {
+    if (needDb(t)) return;
+    const stretched = [...cat.regions.map((r) => r.name), ...cat.cities.map((c) => c.name), ...cat.districts.map((d) => d.name)]
+      .filter((n) => n.includes('\u0640'));
+    assert.deepEqual(stretched, [], 'a place in the catalogue is still spelled with a tatweel');
+    for (const name of ['مكة المكرمة', 'الجوف']) {
+      assert.ok(cat.regions.some((r) => r.name === name), `CONTROL: the region ${name} is in the catalogue, bare`);
+    }
+    // The spellings the paused site still sends (its generated geo.ts, until the site lane regenerates it), written out
+    // here so this test does not change when that file does.
+    for (const s of ['مكـة المكرمة', 'الجـوف']) {
+      assert.deepEqual(placeFilter(cat, s), { region: cat.regions.find((r) => r.name === s.replace(/\u0640/g, ''))!.id }, `${s}`);
+    }
   });
   test('every DISTRICTS entry resolves to a district of its own city', (t) => {
     if (needDb(t)) return;
     const lost: string[] = [];
     let checked = 0;
     for (const [city, names] of Object.entries(DISTRICTS)) {
-      const cityRow = cat.cities.find((c) => c.name === city);
+      const cityRow = cat.cities.find((c) => c.name === city.replace(/\u0640/g, ''));
       for (const d of names) {
         checked++;
         const f = placeFilter(cat, city, d) as { district?: number };

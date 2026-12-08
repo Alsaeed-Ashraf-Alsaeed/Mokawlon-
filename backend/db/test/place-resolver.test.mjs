@@ -103,13 +103,13 @@ describe('a location string becomes a city, or says why not', () => {
     // when that landed, which is what it was for, and it landed red because the
     // push hook does not run this suite.
     const id = {};
-    for (const name of ['جدة', 'مكـة المكرمة', 'الدمام', 'الخبر', 'الرياض', 'الخرج']) {
+    for (const name of ['جدة', 'مكة المكرمة', 'الدمام', 'الخبر', 'الرياض', 'الخرج']) {
       id[name] = await cityId(name);
       assert.ok(id[name] != null, `the catalogue has no ${name}`);
     }
     for (const [s, want] of [
-      ['جده ومكه', ['جدة', 'مكـة المكرمة']], ['الدمام الخبر', ['الدمام', 'الخبر']],
-      ['الرياض الخرج', ['الرياض', 'الخرج']], ['مكه جده', ['مكـة المكرمة', 'جدة']],
+      ['جده ومكه', ['جدة', 'مكة المكرمة']], ['الدمام الخبر', ['الدمام', 'الخبر']],
+      ['الرياض الخرج', ['الرياض', 'الخرج']], ['مكه جده', ['مكة المكرمة', 'جدة']],
     ]) {
       const hit = await place.city(s);
       assert.equal(hit.city, id[want[0]], `${s} leads with the first city it names`);

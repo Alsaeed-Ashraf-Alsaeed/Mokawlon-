@@ -174,7 +174,7 @@ describe('an account is what it claims to be', () => {
   test('a city and its region must agree', async () => {
     const jeddah = await one("SELECT id AS v FROM cities WHERE name_ar = 'جدة'");
     const wrong = await one("SELECT id AS v FROM regions WHERE name_ar = 'الرياض'");
-    // جدة is in مكـة المكرمة, so claiming الرياض must fail on the composite key.
+    // جدة is in مكة المكرمة, so claiming الرياض must fail on the composite key.
     await assert.rejects(() => mk({ city_id: jeddah, region_id: wrong }),
       (e) => e.code === '23503');
   });
