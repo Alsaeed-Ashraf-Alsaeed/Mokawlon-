@@ -84,6 +84,7 @@ class Deal {
     this.unitRaw,
     this.left,
     this.closes = true,
+    this.rent = false,
   });
 
   final String id;
@@ -124,6 +125,11 @@ class Deal {
   /// A server from before goods PT1c-c does not say, and then every deal closes its ad, so absent reads as yes.
   final bool closes;
 
+  /// A good's deal (goods B10, the rent half, RT2): it was a RENTAL when it was proposed (the server's `goodRent`, the deal's own
+  /// copy of its good's mode, 0561), so its words say «استئجار» where a sale's say «أخذ». A property's is never one, and a server
+  /// from before RT2 does not say, so absent reads as a sale: today's words.
+  final bool rent;
+
   /// The server's DEAL object, or null for anything that is not one: a deal with no id, a kind this build cannot name, no ad
   /// of its kind, or a side that is neither, is not something to draw a question about.
   static Deal? tryParse(Object? json) {
@@ -156,6 +162,7 @@ class Deal {
       unitRaw: good ? _word(json['goodUnitRaw']) : null,
       left: good ? _amountOrZero(json['goodLeft']) : null,
       closes: !good || json['goodCloses'] != false,
+      rent: good && json['goodRent'] == true,
     );
   }
 }
@@ -211,6 +218,7 @@ class DealCandidate {
     this.decimals,
     this.priceClears = false,
     this.priceIsText = false,
+    this.rent = false,
   });
 
   final DealThing thing;
@@ -239,6 +247,10 @@ class DealCandidate {
 
   /// The good's price is written in words.
   final bool priceIsText;
+
+  /// The good is on offer for RENT (goods B10, RT2), so the seller's dialog asks «تأكيد استئجار السلعة». A property is never one, and
+  /// a server from before RT2 does not say, so absent reads as a sale: today's words.
+  final bool rent;
 }
 
 /// What the chat strip needs about one thread.
@@ -278,6 +290,7 @@ class ThreadDeal {
           decimals: good && decimals is int && decimals >= 0 ? decimals : null,
           priceClears: good && row['priceClears'] == true,
           priceIsText: good && row['priceIsText'] == true,
+          rent: good && row['rent'] == true,
         ));
         if (candidates.length == maxCandidates) break;
       }

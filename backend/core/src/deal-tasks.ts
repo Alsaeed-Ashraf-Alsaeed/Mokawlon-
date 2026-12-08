@@ -43,6 +43,9 @@ export interface DealTask {
   goodQuantity?: number | null;
   goodUnitKey?: string | null;
   goodUnitRaw?: string | null;
+  /** A good's task (goods B10, the rent half, RT2): whether the deal was a RENTAL (0561's listing_deals.offer_group), for the banner
+   *  to ask «هل استأجرت السلعة؟». Absent for a property. */
+  goodRent?: boolean;
 }
 
 export interface DealTasks {
@@ -68,6 +71,7 @@ const task = (r: Record<string, unknown>): DealTask => {
         goodQuantity: r.quantity === null || r.quantity === undefined ? null : Number(r.quantity),
         goodUnitKey: r.unit_key === null || r.unit_key === undefined ? null : String(r.unit_key),
         goodUnitRaw: r.unit_raw === null || r.unit_raw === undefined ? null : String(r.unit_raw),
+        goodRent: r.rent === true,
       }
       : {}),
   };
@@ -76,12 +80,13 @@ const task = (r: Record<string, unknown>): DealTask => {
 /** One kind's branch: its deal table, the advert it names, the live view that advert must be in, and its rating question. */
 const KINDS = [
   { kind: 'property', deals: 'property_deals', advert: 'property_id', title: 'property_title', live: 'properties_live', canRate: 'property_review_can_write(d.id)', thread: 'property',
-    amount: 'NULL::numeric AS quantity, NULL::text AS unit_key, NULL::text AS unit_raw' },
+    amount: 'NULL::numeric AS quantity, NULL::text AS unit_key, NULL::text AS unit_raw, NULL::boolean AS rent' },
   // A good's amount (goods PT1c-c): the deal's own quantity and unit (0556), for the banner to say how much it asks about.
   // 0558 (goods PT1d): a good asks once of each buyer, on the newest of their deals on it that may still be rated (listing_review_asks:
   // the button's question, listing_review_can_write, and that); a rental asks on each deal. The strip keeps the button's question.
+  // goods RT2: whether the deal was a rental (0561, the deal's own copy of its good's mode), for the banner's words.
   { kind: 'good', deals: 'listing_deals', advert: 'listing_id', title: 'listing_title', live: 'listings_live', canRate: 'listing_review_asks(d.id)', thread: 'listing',
-    amount: 'd.quantity, d.unit_key, d.unit_raw' },
+    amount: `d.quantity, d.unit_key, d.unit_raw, d.offer_group = 'rent' AS rent` },
 ] as const;
 
 /** The thread deal `d` of one kind is shown in (chat.ts's one rule, which the strip and «عقاراتي» read too). */
@@ -110,9 +115,9 @@ export async function myDealTasks(tx: Queryer): Promise<DealTasks> {
        AND ${k.canRate}
      ORDER BY d.proposed_at DESC, d.id DESC
      LIMIT $1)`);
-  const { rows: a } = await tx.query(`SELECT x.id, x.kind, x.title, x.thread_id, x.at, x.quantity, x.unit_key, x.unit_raw FROM (${answer.join(' UNION ALL ')}) x
+  const { rows: a } = await tx.query(`SELECT x.id, x.kind, x.title, x.thread_id, x.at, x.quantity, x.unit_key, x.unit_raw, x.rent FROM (${answer.join(' UNION ALL ')}) x
     ORDER BY x.sort_at DESC, x.id DESC LIMIT $1`, [DEAL_TASKS_EACH]);
-  const { rows: r } = await tx.query(`SELECT x.id, x.kind, x.title, x.thread_id, x.at, x.quantity, x.unit_key, x.unit_raw FROM (${rate.join(' UNION ALL ')}) x
+  const { rows: r } = await tx.query(`SELECT x.id, x.kind, x.title, x.thread_id, x.at, x.quantity, x.unit_key, x.unit_raw, x.rent FROM (${rate.join(' UNION ALL ')}) x
     ORDER BY x.sort_at DESC, x.id DESC LIMIT $1`, [DEAL_TASKS_EACH]);
   return { toAnswer: a.map(task), toRate: r.map(task) };
 }

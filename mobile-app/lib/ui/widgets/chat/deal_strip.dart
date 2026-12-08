@@ -46,11 +46,35 @@ DealThing? dealThingOfAll(List<DealCandidate> candidates) {
   return kinds.length == 1 ? kinds.single : null;
 }
 
+// A RENTAL (goods B10, the rent half, RT2; owner, 25 Nov 2026, D3: a rental is rated once per rental, and a rented good is closed
+// until its owner makes it «متاح للتأجير مرة أخرى»): a good on offer for rent is agreed in a rental's words, «استئجار السلعة» where a
+// sale says «أخذ السلعة», on the strip, in the dialog and on the banner, as the server's notices are (0561). A rental is taken whole,
+// so only the whole-take sentences have a rental's; a property's, and a deal from a server before RT2, say today's words.
+
+/// What the deal does: «أخذ العقار», «أخذ السلعة», or a rental's «استئجار السلعة».
+String _taking(DealThing thing, bool rent) => rent && thing == DealThing.good ? 'استئجار السلعة' : 'أخذ ${dealThingWord(thing)}';
+
+/// The same, said of the person named: «أخذت العقار», «أخذت السلعة», or «استأجرت السلعة».
+String _took(DealThing thing, bool rent) => rent && thing == DealThing.good ? 'استأجرت السلعة' : 'أخذت ${dealThingWord(thing)}';
+
+/// Whether every one of [candidates] is a good on offer for rent. A list with a sale in it, or a property, is not.
+bool dealRentOfAll(List<DealCandidate> candidates) =>
+    candidates.isNotEmpty && candidates.every((DealCandidate c) => c.thing == DealThing.good && c.rent);
+
 String dealProposeTitle(String name) => 'اتفقت مع $name؟';
 
-/// Under the publisher's button; [thing] null when the ads offered are of both kinds.
-String dealProposeSubtitle(DealThing? thing) =>
-    '${thing == null ? 'تأكيد الاتفاق' : 'تأكيد أخذ ${dealThingWord(thing)}'} يتيح له تقييمك، وتقييمك يظهر للجميع فيزيد ثقتهم بك';
+/// Under the publisher's button; [thing] null when the ads offered are of both kinds. [rent]: every ad offered is a good for rent.
+String dealProposeSubtitle(DealThing? thing, {bool rent = false}) =>
+    '${thing == null ? 'تأكيد الاتفاق' : 'تأكيد ${_taking(thing, rent)}'} يتيح له تقييمك، وتقييمك يظهر للجميع فيزيد ثقتهم بك';
+
+/// The publisher's subtitle over the ads offered: one kind and one mode names the taking; goods for sale and for rent together, like
+/// a property and a good together, say «تأكيد الاتفاق».
+String dealProposeSubtitleOf(List<DealCandidate> candidates) {
+  final DealThing? thing = dealThingOfAll(candidates);
+  final bool rent = dealRentOfAll(candidates);
+  final bool mixedModes = thing == DealThing.good && !rent && candidates.any((DealCandidate c) => c.rent);
+  return dealProposeSubtitle(mixedModes ? null : thing, rent: rent);
+}
 const String kDealProposeButton = 'تم الاتفاق';
 
 /// Which ads, when more than one of the publisher's was contacted by this person (at most five).
@@ -58,9 +82,11 @@ String dealSeveralAds(int count) =>
     count == 2 ? 'تواصل معك بشأن إعلانين من إعلاناتك' : 'تواصل معك بشأن $count إعلانات من إعلاناتك';
 
 /// The dialog's title, by the kind of the ad picked in it.
-String dealDialogTitle(DealThing thing) => 'تأكيد أخذ ${dealThingWord(thing)}';
-String dealDialogBody(String name) =>
-    'سيُغلق الإعلان، ويُطلب من $name تأكيد الأمر ثم تقييمك. التقييمات تظهر للآخرين على إعلاناتك وتزيد ثقة الناس بك.';
+String dealDialogTitle(DealThing thing, {bool rent = false}) => 'تأكيد ${_taking(thing, rent)}';
+
+/// [rent]: the ad is a good for rent, closed until its owner puts it back on offer (D3).
+String dealDialogBody(String name, {bool rent = false}) =>
+    '${rent ? 'سيُغلق الإعلان حتى تختار «متاح للتأجير مرة أخرى» في «عروضي»' : 'سيُغلق الإعلان'}، ويُطلب من $name تأكيد الأمر ثم تقييمك. التقييمات تظهر للآخرين على إعلاناتك وتزيد ثقة الناس بك.';
 const String kDealDialogPick = 'اختر الإعلان الذي اتفقتما عليه';
 const String kDealDialogConfirm = 'تأكيد';
 const String kDealDialogBack = 'رجوع';
@@ -91,23 +117,27 @@ const String kDealAmountZero = 'اكتب كمية أكبر من صفر';
 const String kDealAmountWhole = 'اكتب العدد بلا كسور';
 String dealAmountAboveFree(String free) => 'الكمية أكبر من المتوفر الآن ($free)';
 
-String dealWaitingText(String name, String title, {DealThing thing = DealThing.property}) =>
-    title.isEmpty ? 'بانتظار تأكيد $name لأخذ ${dealThingWord(thing)}' : 'بانتظار تأكيد $name لأخذ «$title»';
+String dealWaitingText(String name, String title, {DealThing thing = DealThing.property, bool rent = false}) {
+  final bool renting = rent && thing == DealThing.good;
+  return title.isEmpty
+      ? 'بانتظار تأكيد $name ل${_taking(thing, rent)}'
+      : 'بانتظار تأكيد $name ${renting ? 'لاستئجار' : 'لأخذ'} «$title»';
+}
 const String kDealWithdraw = 'سحب الطلب';
 
-String dealAnswerTitle(String name, {DealThing thing = DealThing.property}) =>
-    '$name يؤكد أنك أخذت ${dealThingWord(thing)}. هل هذا صحيح؟';
-String dealYes(DealThing thing) => 'نعم، أخذت ${dealThingWord(thing)}';
+String dealAnswerTitle(String name, {DealThing thing = DealThing.property, bool rent = false}) =>
+    '$name يؤكد أنك ${_took(thing, rent)}. هل هذا صحيح؟';
+String dealYes(DealThing thing, {bool rent = false}) => 'نعم، ${_took(thing, rent)}';
 const String kDealNo = 'لا';
 /// The dialog's third answer (E6): not now. The band in the top card keeps asking.
 const String kDealLater = 'لاحقًا';
 
 String _ad(String title) => title.isEmpty ? '' : ' «$title»';
 String dealConfirmedOwner(String name, String title) => 'تم الاتفاق مع $name وأُغلق الإعلان${_ad(title)}';
-String dealConfirmedTaker(String title, {DealThing thing = DealThing.property}) =>
-    'أكدت أخذ ${dealThingWord(thing)} وأُغلق الإعلان${_ad(title)}';
-String dealDeclinedOwner(String name, String title, {DealThing thing = DealThing.property}) =>
-    '$name لم يؤكد أخذ ${dealThingWord(thing)}${_ad(title)}';
+String dealConfirmedTaker(String title, {DealThing thing = DealThing.property, bool rent = false}) =>
+    'أكدت ${_taking(thing, rent)} وأُغلق الإعلان${_ad(title)}';
+String dealDeclinedOwner(String name, String title, {DealThing thing = DealThing.property, bool rent = false}) =>
+    '$name لم يؤكد ${_taking(thing, rent)}${_ad(title)}';
 
 // A good's deal that says how much it takes (goods PT2b; partial plan §3.2): the amount stands where «السلعة» stood, and the ad
 // follows it as « من «…»», left out when the card's header names that ad already («لأخذ 120 كيسًا», not «لأخذ 120 كيسًا من
@@ -141,7 +171,7 @@ String? _amountOf(Deal deal, ArCase grammaticalCase) {
 // [title] is the ad as the band names it ('' when the card's header names it already).
 String dealWaitingOf(Deal deal, String name, String title) {
   final String? amount = _amountOf(deal, ArCase.gen);
-  return amount == null ? dealWaitingText(name, title, thing: deal.thing) : dealWaitingAmount(name, title, amount);
+  return amount == null ? dealWaitingText(name, title, thing: deal.thing, rent: deal.rent) : dealWaitingAmount(name, title, amount);
 }
 
 /// The question to the person named, and the ad's line under it: today's question names the ad under it, one that says an amount
@@ -149,14 +179,14 @@ String dealWaitingOf(Deal deal, String name, String title) {
 ({String question, String? ad}) dealAnswerOf(Deal deal, String name, String title) {
   final String? amount = _amountOf(deal, ArCase.acc);
   if (amount != null) return (question: dealAnswerAmount(name, title, amount), ad: null);
-  return (question: dealAnswerTitle(name, thing: deal.thing), ad: title.isEmpty ? null : '«$title»');
+  return (question: dealAnswerTitle(name, thing: deal.thing, rent: deal.rent), ad: title.isEmpty ? null : '«$title»');
 }
 
-String dealYesOf(Deal deal) => deal.quantity == null ? dealYes(deal.thing) : kDealYesAmount;
+String dealYesOf(Deal deal) => deal.quantity == null ? dealYes(deal.thing, rent: deal.rent) : kDealYesAmount;
 
 String dealDeclinedOf(Deal deal, String name, String title) {
   final String? amount = _amountOf(deal, ArCase.gen);
-  return amount == null ? dealDeclinedOwner(name, title, thing: deal.thing) : dealDeclinedAmount(name, title, amount);
+  return amount == null ? dealDeclinedOwner(name, title, thing: deal.thing, rent: deal.rent) : dealDeclinedAmount(name, title, amount);
 }
 
 String dealConfirmedOwnerOf(Deal deal, String name, String title) {
@@ -174,7 +204,7 @@ bool dealConfirmedCanBeCut(Deal deal) => deal.quantity == null || deal.mine != D
 
 String dealConfirmedTakerOf(Deal deal, String title) {
   final String? amount = _amountOf(deal, ArCase.gen);
-  return amount == null ? dealConfirmedTaker(title, thing: deal.thing) : dealConfirmedTakerAmount(title, amount);
+  return amount == null ? dealConfirmedTaker(title, thing: deal.thing, rent: deal.rent) : dealConfirmedTakerAmount(title, amount);
 }
 
 // The rating (S-B): the person who took the property is asked to rate its publisher; both read the rating after.
@@ -606,7 +636,7 @@ class _ProposeBand extends StatelessWidget {
           ),
           Padding(
             padding: EdgeInsetsDirectional.only(start: _indent, top: 2.h),
-            child: Text(dealProposeSubtitle(dealThingOfAll(candidates)), style: _noteStyle),
+            child: Text(dealProposeSubtitleOf(candidates), style: _noteStyle),
           ),
         ],
       ),
@@ -980,7 +1010,7 @@ class _ProposeDialogState extends State<_ProposeDialog> {
       backgroundColor: Colors.white,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20.r)),
       title: Text(
-        dealDialogTitle(ad.thing),
+        dealDialogTitle(ad.thing, rent: ad.rent),
         textAlign: TextAlign.start,
         style: MyStyles.textMedium.copyWith(color: MyStyles.c2, fontSize: 16.r),
       ),
@@ -1000,7 +1030,7 @@ class _ProposeDialogState extends State<_ProposeDialog> {
               for (int i = 0; i < ads.length; i++) _choice(i, ads[i]),
               SizedBox(height: 8.h),
             ],
-            if (asks) ..._howMuch(ad) else _body(dealDialogBody(widget.name)),
+            if (asks) ..._howMuch(ad) else _body(dealDialogBody(widget.name, rent: ad.rent)),
           ],
         ),
       ),
@@ -1061,7 +1091,7 @@ class _ProposeDialogState extends State<_ProposeDialog> {
       if (amount != null) ...<Widget>[
         SizedBox(height: 8.h),
         _body(closes
-            ? dealDialogBody(widget.name)
+            ? dealDialogBody(widget.name, rent: ad.rent)
             : dealDialogPartBody(widget.name, _count(ad, stock - amount, ArCase.nom), _count(ad, amount, ArCase.acc))),
       ],
       if (note != null) ...<Widget>[

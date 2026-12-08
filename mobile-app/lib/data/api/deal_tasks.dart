@@ -34,6 +34,7 @@ class DealTask {
     this.quantity,
     this.unitKey,
     this.unitRaw,
+    this.rent = false,
   });
 
   final String dealId;
@@ -52,6 +53,10 @@ class DealTask {
   final String? unitKey;
   final String? unitRaw;
 
+  /// A good's task (goods B10, RT2): the deal was a RENTAL (the server's `goodRent`, 0561), so the banner asks «هل استأجرت السلعة؟».
+  /// A property's is never one, and a server from before RT2 does not say, so absent reads as a sale: today's words.
+  final bool rent;
+
   /// Null for anything that is not a row to act on: no deal id, no chat, or a kind this build cannot name.
   static DealTask? tryParse(Object? json) {
     if (json is! Map) return null;
@@ -69,6 +74,7 @@ class DealTask {
       quantity: good && quantity is num && quantity > 0 ? quantity.toDouble() : null,
       unitKey: good ? _word(json['goodUnitKey']) : null,
       unitRaw: good ? _word(json['goodUnitRaw']) : null,
+      rent: good && json['goodRent'] == true,
     );
   }
 }

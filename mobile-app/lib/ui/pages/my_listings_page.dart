@@ -404,8 +404,9 @@ class _MyListingsPageState extends State<MyListingsPage> with ReadsAgainWhenShow
                 for (final ListingDealStatus status in listing.dealChoices)
                   ListTile(
                     title: Text(
-                      // The words of what is offered: «تم البيع» on a sale, «تم التأجير» on a rent, «تمت تلبية الطلب» on a wish (goods plan §4.3).
-                      listing.dealWord(status, forChoice: true),
+                      // The words of what is offered: «تم البيع» on a sale, «تم التأجير» on a rent, «تمت تلبية الطلب» on a wish (goods plan §4.3);
+                      // a rent rented out offers «متاح للتأجير مرة أخرى» (goods RT2, D3).
+                      listing.dealChoiceWord(status),
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 13.r,

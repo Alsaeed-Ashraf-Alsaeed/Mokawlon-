@@ -47,6 +47,8 @@ export const DEAL_SCHEMA = {
     // left once confirmed, and whether its «نعم» closes the good (core's deals.ts, goodClosesSql).
     goodQuantity: { type: ['number', 'null'] }, goodUnitKey: { type: ['string', 'null'] }, goodUnitRaw: { type: ['string', 'null'] },
     goodLeft: { type: ['number', 'null'] }, goodCloses: { type: 'boolean' },
+    // A good's deal only (goods B10, RT2): it was a rental when proposed (0561's copy on the deal), for the strip's «استئجار».
+    goodRent: { type: 'boolean' },
     state: { type: 'string', enum: [...DEAL_STATES] }, mine: { type: 'string', enum: ['owner', 'taker'] },
     proposedAt: { type: 'string' }, answeredAt: { type: ['string', 'null'] },
     review: {
@@ -174,7 +176,9 @@ export function registerDealRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
                   wholeOnly: { type: 'boolean' }, free: { type: ['number', 'null'] }, quantity: { type: ['number', 'null'] },
                   unitKey: { type: ['string', 'null'] },
                   unitRaw: { type: ['string', 'null'] }, decimals: { type: ['integer', 'null'] }, priceClears: { type: 'boolean' },
-                  priceIsText: { type: 'boolean' } },
+                  priceIsText: { type: 'boolean' },
+                  // goods B10, RT2: the good is on offer for rent (its dialog asks «تأكيد استئجار السلعة»).
+                  rent: { type: 'boolean' } },
                 required: ['kind', 'title'],
               },
             },

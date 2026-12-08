@@ -36,6 +36,7 @@ Deal _deal({
   String? unitRaw,
   double? left,
   bool closes = true,
+  bool rent = false,
 }) =>
     Deal(
         id: id,
@@ -51,7 +52,8 @@ Deal _deal({
         unitKey: unitKey,
         unitRaw: unitRaw,
         left: left,
-        closes: closes);
+        closes: closes,
+        rent: rent);
 
 DealCandidate _ad(int n, [String? title]) => DealCandidate(advertId: 'a-$n', title: title ?? 'إعلان رقم $n');
 
@@ -386,6 +388,62 @@ void main() {
       store.thread = ThreadDeal(deal: _deal(ad: 'g-1', title: 'خلاطة خرسانة', phase: DealPhase.declined, thing: DealThing.good));
       await pumpStrip(tester);
       expect(find.text('\u2068سلطان\u2069 لم يؤكد أخذ السلعة «خلاطة خرسانة»'), findsOneWidget);
+    });
+
+    // goods B10, the rent half (RT2; D3): a good for rent is agreed in a rental's words, and closed until «متاح للتأجير مرة أخرى».
+    const DealCandidate rental = DealCandidate(thing: DealThing.good, advertId: 'g-2', title: 'حفارة كاتربيلر', rent: true);
+
+    testWidgets('A RENTAL: the publisher is asked in a rental\'s words, the dialog says the ad stays closed until «متاح للتأجير مرة أخرى», and the wait says «لاستئجار»',
+        (WidgetTester tester) async {
+      store.thread = const ThreadDeal(candidates: <DealCandidate>[rental]);
+      await pumpStrip(tester);
+      expect(find.text('تأكيد استئجار السلعة يتيح له تقييمك، وتقييمك يظهر للجميع فيزيد ثقتهم بك'), findsOneWidget);
+      await tester.tap(_key('dealPropose'));
+      await tester.pumpAndSettle();
+      expect(find.text('تأكيد استئجار السلعة'), findsOneWidget, reason: 'the dialog\'s title');
+      expect(tester.widget<Text>(_key('dealDialogBody')).data,
+          'سيُغلق الإعلان حتى تختار «متاح للتأجير مرة أخرى» في «عروضي»، ويُطلب من \u2068سلطان\u2069 تأكيد الأمر ثم تقييمك. التقييمات تظهر للآخرين على إعلاناتك وتزيد ثقة الناس بك.');
+      store.thread = ThreadDeal(deal: _deal(ad: 'g-2', title: '', thing: DealThing.good, rent: true));
+      await tester.tap(_key('dealDialogConfirm'));
+      await tester.pumpAndSettle();
+      expect(store.calls, <String>['propose good g-2 $_chat'], reason: 'a rental is proposed at the good\'s own door, whole');
+      expect(find.text('بانتظار تأكيد \u2068سلطان\u2069 لاستئجار السلعة'), findsOneWidget);
+    });
+
+    testWidgets('A RENTAL, to the person named: «استأجرت السلعة», «نعم، استأجرت السلعة» says yes, and the confirmation says «أكدت استئجار السلعة»',
+        (WidgetTester tester) async {
+      store.thread = ThreadDeal(deal: _deal(ad: 'g-2', title: 'حفارة كاتربيلر', mine: DealSide.taker, thing: DealThing.good, rent: true));
+      await pumpStrip(tester);
+      expect(find.text('\u2068سلطان\u2069 يؤكد أنك استأجرت السلعة. هل هذا صحيح؟'), findsOneWidget);
+      expect(find.text('نعم، استأجرت السلعة'), findsOneWidget);
+      expect(find.text('نعم، أخذت السلعة'), findsNothing);
+      store.thread = ThreadDeal(
+          deal: _deal(ad: 'g-2', title: 'حفارة كاتربيلر', mine: DealSide.taker, phase: DealPhase.confirmed, thing: DealThing.good, rent: true));
+      await tester.tap(_key('dealYes'));
+      await tester.pumpAndSettle();
+      expect(store.calls, <String>['answer d-1 true']);
+      expect(find.text('أكدت استئجار السلعة وأُغلق الإعلان «حفارة كاتربيلر»'), findsOneWidget);
+    });
+
+    testWidgets('A RENTAL said no to is told to its publisher in a rental\'s words', (WidgetTester tester) async {
+      store.thread = ThreadDeal(deal: _deal(ad: 'g-2', title: 'حفارة كاتربيلر', phase: DealPhase.declined, thing: DealThing.good, rent: true));
+      await pumpStrip(tester);
+      expect(find.text('\u2068سلطان\u2069 لم يؤكد استئجار السلعة «حفارة كاتربيلر»'), findsOneWidget);
+    });
+
+    testWidgets('A RENTAL BESIDE A SALE: the note says «تأكيد الاتفاق», and the dialog\'s title and body follow the ad picked',
+        (WidgetTester tester) async {
+      store.thread = const ThreadDeal(candidates: <DealCandidate>[good, rental]);
+      await pumpStrip(tester);
+      expect(find.text('تأكيد الاتفاق يتيح له تقييمك، وتقييمك يظهر للجميع فيزيد ثقتهم بك'), findsOneWidget);
+      await tester.tap(_key('dealPropose'));
+      await tester.pumpAndSettle();
+      expect(find.text('تأكيد أخذ السلعة'), findsOneWidget, reason: 'the first ad, a sale, is chosen');
+      expect(tester.widget<Text>(_key('dealDialogBody')).data, startsWith('سيُغلق الإعلان، '));
+      await tester.tap(_key('dealDialogPick-1'));
+      await tester.pump();
+      expect(find.text('تأكيد استئجار السلعة'), findsOneWidget, reason: 'the rental is chosen now');
+      expect(tester.widget<Text>(_key('dealDialogBody')).data, startsWith('سيُغلق الإعلان حتى تختار «متاح للتأجير مرة أخرى» في «عروضي»، '));
     });
 
     testWidgets('BOTH KINDS offered: the note says «تأكيد الاتفاق», the dialog\'s title follows the ad picked, and the pick is proposed',

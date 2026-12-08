@@ -856,7 +856,7 @@ describe('S-G2: a good\'s deal and rating, through the routes a property\'s use'
       const { good, thread } = await goodContacted(app);
       // A good with no stated quantity or unit is taken whole (goods PT1c-c: wholeOnly, nothing free to count, no price to clear).
       assert.equal((await strip(app, o, thread)).body, JSON.stringify({ deal: null, candidates: [{ kind: 'good', title: GOOD, goodId: good,
-        wholeOnly: true, free: null, quantity: null, unitKey: null, unitRaw: null, decimals: null, priceClears: false, priceIsText: false }] }));
+        wholeOnly: true, free: null, quantity: null, unitKey: null, unitRaw: null, decimals: null, priceClears: false, priceIsText: false, rent: false }] }));
       const p = await proposeGood(app, o, good, thread);
       assert.equal(p.statusCode, 200, p.body);
       const id = p.json().deal.id as string;
@@ -864,7 +864,7 @@ describe('S-G2: a good\'s deal and rating, through the routes a property\'s use'
       // and its deal takes the whole good: no amount, no unit, nothing left counted, and its «نعم» closes it (goods PT1c-c).
       assert.equal(p.body, JSON.stringify({ deal: { id, kind: 'good', state: 'proposed', mine: 'owner', proposedAt, answeredAt: null,
         review: null, canRate: false, goodId: good, goodTitle: GOOD, goodQuantity: null, goodUnitKey: null, goodUnitRaw: null, goodLeft: null,
-        goodCloses: true } }));
+        goodCloses: true, goodRent: false } }));
       assert.deepEqual((await notices(t)).map((x: { type: string }) => x.type), ['dealProposed']);
       // the person named: the strip asks, and so does the banner
       assert.deepEqual((await strip(app, t, thread)).json().deal, { ...p.json().deal, mine: 'taker' });
@@ -905,6 +905,34 @@ describe('S-G2: a good\'s deal and rating, through the routes a property\'s use'
       assert.equal(r3.statusCode, 200, r3.body);
       assert.deepEqual(refusal(await app.inject({ method: 'POST', url: `/api/v1/good-reviews/${review.id}/reply`, headers: o.headers, payload: { reply: 'مرة' } })),
         { status: 409, code: 'conflict', reason: 'already_replied' });
+    } finally { await app.close(); }
+  });
+
+  test('goods RT2 (0561): a rental is offered, proposed, asked and rated as a rental, from the deal\'s own copy of its mode', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const { good, thread } = await goodContacted(app, 'حفارة للإيجار');
+      await inEtl("UPDATE listings SET offer_type = 'rent', offer_group = 'rent', price_unit = 'perDay' WHERE id = $1", [good]);
+      // the seller's offer says it is a rental, so the dialog asks «تأكيد استئجار السلعة»
+      assert.deepEqual((await strip(app, o, thread)).json().candidates.map((x: { goodId: string; rent: boolean }) => [x.goodId, x.rent]),
+        [[good, true]]);
+      const p = await proposeGood(app, o, good, thread);
+      assert.equal(p.statusCode, 200, p.body);
+      const id = p.json().deal.id as string;
+      assert.equal(p.json().deal.goodRent, true, 'the proposal is a rental');
+      // the good turned back into a sale while the question is open: the deal keeps the mode it was proposed in, on every surface
+      await inEtl("UPDATE listings SET offer_type = 'sale', offer_group = 'sale', price_unit = NULL WHERE id = $1", [good]);
+      assert.deepEqual([(await strip(app, t, thread)).json().deal.goodRent, (await strip(app, o, thread)).json().deal.goodRent], [true, true],
+        'both strips read the deal\'s copy, not the good\'s');
+      assert.deepEqual((await get(app, t, '/api/v1/me/deal-tasks')).json().toAnswer.map((x: { dealId: string; goodRent: boolean }) => [x.dealId, x.goodRent]),
+        [[id, true]], 'the banner asks «هل استأجرت السلعة؟»');
+      const a = await answer(app, t, id, true);
+      assert.equal(a.statusCode, 200, a.body);
+      assert.equal(a.json().deal.goodRent, true);
+      assert.deepEqual((await get(app, t, '/api/v1/me/deal-tasks')).json().toRate.map((x: { dealId: string; goodRent: boolean }) => [x.dealId, x.goodRent]),
+        [[id, true]]);
+      // CONTROL: the column the routes read is the deal's, and it says rent
+      assert.equal((await owner!.query('SELECT offer_group FROM listing_deals WHERE id = $1', [id])).rows[0].offer_group, 'rent');
     } finally { await app.close(); }
   });
 
@@ -1028,7 +1056,7 @@ describe('S-G2: a good\'s deal and rating, through the routes a property\'s use'
       const offered = async (th: string) => (await strip(app, o, th)).json().candidates
         .map((x: Record<string, unknown>) => ({ ...x, goodId: x.goodId === good ? 'GOOD' : x.goodId }));
       const SACKS = { kind: 'good', title: GOOD, goodId: 'GOOD', wholeOnly: false, unitKey: 'كيس', unitRaw: null, decimals: 0, priceClears: false,
-        priceIsText: false };
+        priceIsText: false, rent: false };
       // `quantity` is what the good has now (goods PT2a: the seller's dialog says whether an amount is all of it, and what is left).
       assert.deepEqual(await offered(thread), [{ ...SACKS, free: 500, quantity: 500 }], 'nothing asked: all 500 are free');
       const send = async (th: string, quantity?: number) => {

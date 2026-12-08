@@ -33,13 +33,15 @@ String dealTaskQuestion(DealTask task) {
     final String amount = listingCountTogether(q, task.unitKey, task.unitRaw, grammaticalCase: ArCase.acc);
     return 'هل أخذت $amount${task.title.isEmpty ? '' : ' من «${task.title}»'}؟';
   }
-  return task.thing == DealThing.good ? 'هل أخذت السلعة${_ad(task.title)}؟' : 'هل أخذت العقار${_ad(task.title)}؟';
+  // A rental (goods B10, RT2): «هل استأجرت السلعة «…»؟», as the strip and the server's notice ask (0561).
+  if (task.thing == DealThing.good) return task.rent ? 'هل استأجرت السلعة${_ad(task.title)}؟' : 'هل أخذت السلعة${_ad(task.title)}؟';
+  return 'هل أخذت العقار${_ad(task.title)}؟';
 }
 
 /// Under the question: why it is asked now.
 const String kDealTaskWaiting = 'الناشر ينتظر ردك على طلب التأكيد';
 
-String dealTaskYes(DealTask task) => task.quantity == null ? dealYes(task.thing) : kDealYesAmount;
+String dealTaskYes(DealTask task) => task.quantity == null ? dealYes(task.thing, rent: task.rent) : kDealYesAmount;
 
 /// Who is rated, as the rating sheet's «قيّم …» takes it: the publisher of this advert.
 String dealTaskRatee(DealTask task) => task.title.isEmpty ? 'ناشر الإعلان' : 'ناشر «${task.title}»';

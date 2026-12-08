@@ -101,6 +101,16 @@ void main() {
       expect(find.text('نعم، أخذت العقار'), findsNothing);
     });
 
+    // goods B10, the rent half (RT2): a rental is asked as a rental, as the strip and the server's notice ask it (0561).
+    testWidgets('a question about a RENTAL says «هل استأجرت السلعة …؟» and «نعم، استأجرت السلعة»', (WidgetTester tester) async {
+      await pump(tester);
+      await serve(tester, DealTasksData(toAnswer: <DealTask>[taskOf('d-1', thing: DealThing.good, title: 'حفارة كاتربيلر', rent: true)]));
+      expect(find.text('هل استأجرت السلعة «حفارة كاتربيلر»؟'), findsOneWidget);
+      expect(find.text('نعم، استأجرت السلعة'), findsOneWidget);
+      expect(find.text('هل أخذت السلعة «حفارة كاتربيلر»؟'), findsNothing);
+      expect(find.text('نعم، أخذت السلعة'), findsNothing);
+    });
+
     // goods PT2b (partial plan §3.2): a good's deal that says how much it takes asks about that amount, accusative after «أخذت» (1 and 2
     // are the counts whose words change with the case: acc «كيسًا واحدًا», «كيسين»; nom «كيس واحد», «كيسان»), and its yes says
     // «نعم، هذا صحيح». Written out by hand.

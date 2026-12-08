@@ -668,6 +668,13 @@ class Listing {
   /// Where this good stands, in its own mode's word: '' for an open wanted post, which no list marks.
   String get statusLabel => dealWord(dealStatus);
 
+  /// The word for [state] on «عروضي»'s sheet ([dealWord] where the owner picks): a rent that is rented out offers its way back as
+  /// [kListingRentAgain] (goods B10, RT2; D3), every other choice its own word.
+  String dealChoiceWord(ListingDealStatus state) =>
+      mode == ListingMode.rent && dealStatus == ListingDealStatus.sold && state == ListingDealStatus.available
+          ? kListingRentAgain
+          : dealWord(state, forChoice: true);
+
   /// What «حالة الصفقة» in «عروضي» offers this good (D5; the owner, 25 Nov 2026, first-hand: «rmeove this button it should be in thr
   /// chat only»). «متاح» and «محجوز» on every good: neither closes it. The closed state only where nothing else closes the good, a
   /// wanted post (the chat's «تم الاتفاق؟» refuses one: «أغلقه من إعلاناتي»), and on a good closed already, as the state it is in,

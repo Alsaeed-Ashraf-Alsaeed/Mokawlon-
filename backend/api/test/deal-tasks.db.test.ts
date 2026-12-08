@@ -308,7 +308,7 @@ describe('S-H: what a deal still asks of the caller', () => {
       const gd = await proposeGood(g1, gThread);
       // Each task names its own advert's thread. A good's says how much it takes (goods PT1c-c): this one, proposed with no
       // amount, takes the whole good, in no unit of its own.
-      const WHOLE = { goodQuantity: null, goodUnitKey: null, goodUnitRaw: null };
+      const WHOLE = { goodQuantity: null, goodUnitKey: null, goodUnitRaw: null, goodRent: false };
       assert.deepEqual(await body(app, t), { toAnswer: [
         { dealId: gd.id, kind: 'good', title: GOOD, threadId: gThread, at: gd.proposedAt, ...WHOLE },
         { dealId: pd.id, kind: 'property', title: TITLE, threadId: thread, at: pd.proposedAt },
@@ -420,6 +420,7 @@ describe('S-H: what a deal still asks of the caller', () => {
       assert.equal(A.thread, B.thread, 'CONTROL: one thread for the pair and the good');
       assert.deepEqual(await toRate(t), [B.id], 'two takes of one good ask once, on the newer');
       assert.deepEqual(await toRate(s), [C.id]);
+      assert.deepEqual((await body(app, s)).toRate.map((x: { goodRent: boolean }) => x.goodRent), [false], 'a sale is asked as a sale');
       const strip = (await app.inject({ method: 'GET', url: `/api/v1/chats/${B.thread}/deal`, headers: t.headers })).json().deal;
       assert.deepEqual([strip.id, strip.canRate], [B.id, true], 'the strip offers it too');
       // t rates through the OLDER deal: the banner's row goes, and the newer deal is already rated.
@@ -438,6 +439,9 @@ describe('S-H: what a deal still asks of the caller', () => {
       await inEtl("UPDATE listings SET deal_status = 'available' WHERE id = $1", [r]);
       const E = await take(r, t);
       assert.deepEqual(await toRate(t), [E.id, D.id]);
+      // goods RT2: the banner asks each rental as a rental (0561), and each sale as a sale
+      const rents = async (who: Who) => (await body(app, who)).toRate.map((x: { dealId: string; goodRent: boolean }) => [x.dealId, x.goodRent]);
+      assert.deepEqual(await rents(t), [[E.id, true], [D.id, true]]);
       assert.equal((await rate(app, t, D.id)).statusCode, 200);
       assert.deepEqual(await toRate(t), [E.id]);
       assert.equal((await rate(app, t, E.id)).statusCode, 200);

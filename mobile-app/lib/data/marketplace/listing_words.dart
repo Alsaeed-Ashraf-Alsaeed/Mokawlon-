@@ -355,6 +355,11 @@ String listingStatusWord(ListingMode mode, ListingDealStatus status, {bool forCh
   }
 }
 
+/// A RENTED good's way back (goods B10, the rent half, RT2; owner, 25 Nov 2026, D3: a rented good is closed until its owner makes it
+/// available for rent again): on «عروضي»'s sheet of a rent that is «تم التأجير», «متاح للتأجير» reads this, the words every rental's
+/// notice points to (0561). The toast after it keeps «متاح للتأجير».
+const String kListingRentAgain = 'متاح للتأجير مرة أخرى';
+
 /// «تم تحديث حالة الإعلان: محجوز»: what «عروضي» says after the seller changes the state (it said «تم تفعيل العرض», which is not what happened).
 String listingStatusChangedToast(ListingMode mode, ListingDealStatus status) =>
     'تم تحديث حالة الإعلان: ${listingStatusWord(mode, status, forChoice: true)}';

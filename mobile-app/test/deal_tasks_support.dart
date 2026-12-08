@@ -12,8 +12,9 @@ import 'package:real_state/data/api/deals_api.dart';
 Map<String, dynamic> rowJson(String id, {Object? kind = 'property', Object? title = 'شقة للإيجار في حي الملقا', Object? thread = 't-1', Object? at = '2026-11-12T10:00:00Z'}) =>
     <String, dynamic>{'dealId': id, 'kind': kind, 'title': title, 'threadId': thread, 'at': at};
 
-DealTask taskOf(String id, {DealThing thing = DealThing.property, String title = 'شقة للإيجار في حي الملقا', String thread = 't-1'}) =>
-    DealTask(dealId: id, thing: thing, title: title, threadId: thread, at: DateTime.utc(2026, 11, 12, 10));
+DealTask taskOf(String id,
+        {DealThing thing = DealThing.property, String title = 'شقة للإيجار في حي الملقا', String thread = 't-1', bool rent = false}) =>
+    DealTask(dealId: id, thing: thing, title: title, threadId: thread, at: DateTime.utc(2026, 11, 12, 10), rent: rent);
 
 DealTasksData dataOf({List<String> ask = const <String>[], List<String> rate = const <String>[]}) =>
     DealTasksData(toAnswer: <DealTask>[for (final String id in ask) taskOf(id)], toRate: <DealTask>[for (final String id in rate) taskOf(id)]);

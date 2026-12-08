@@ -362,6 +362,41 @@ void main() {
           <bool>[true, true, true]);
     });
 
+    // goods B10, the rent half (RT2; owner, 25 Nov 2026, D3): a rented good is closed until its owner makes it available for rent again,
+    // and every rental's notice tells them where: «متاح للتأجير مرة أخرى» in «عروضي».
+    testWidgets('A RENT RENTED OUT: its pill says «تم التأجير», and its sheet offers the way back as «متاح للتأجير مرة أخرى», «محجوز», «تم التأجير»',
+        (WidgetTester tester) async {
+      await _pump(tester, MyListingsPage(user: _user()),
+          _Server()..row = <String, dynamic>{'status': 'approved', 'dealStatus': 'sold', 'offerType': 'rent', 'offerGroup': 'rent', 'priceUnit': 'perDay'},
+          _Public());
+      expect(find.text('تم التأجير'), findsOneWidget, reason: 'the pill');
+      await tester.tap(find.byTooltip('إجراءات'));
+      await _frames(tester, 4);
+      await tester.tap(find.text('تحديث حالة الصفقة'));
+      await _frames(tester, 6);
+      expect(<bool>[
+        inSheet('متاح للتأجير مرة أخرى').evaluate().isNotEmpty,
+        inSheet('متاح للتأجير').evaluate().isNotEmpty,
+        inSheet('محجوز').evaluate().isNotEmpty,
+        inSheet('تم التأجير').evaluate().isNotEmpty,
+      ], <bool>[true, false, true, true]);
+    });
+
+    testWidgets('CONTROL: a rent ON OFFER: its sheet is «متاح للتأجير» and «محجوز», never «مرة أخرى»', (WidgetTester tester) async {
+      await _pump(tester, MyListingsPage(user: _user()),
+          _Server()..row = <String, dynamic>{'status': 'approved', 'offerType': 'rent', 'offerGroup': 'rent', 'priceUnit': 'perDay'}, _Public());
+      await tester.tap(find.byTooltip('إجراءات'));
+      await _frames(tester, 4);
+      await tester.tap(find.text('تحديث حالة الصفقة'));
+      await _frames(tester, 6);
+      expect(<bool>[
+        inSheet('متاح للتأجير').evaluate().isNotEmpty,
+        inSheet('متاح للتأجير مرة أخرى').evaluate().isNotEmpty,
+        inSheet('محجوز').evaluate().isNotEmpty,
+        inSheet('تم التأجير').evaluate().isNotEmpty,
+      ], <bool>[true, false, true, false]);
+    });
+
     testWidgets('WHAT DEALS TOOK of a good still on offer is said under its card, «بيع منها …», agreed as a subject is', (WidgetTester tester) async {
       final Map<String, String?> said = <String, String?>{};
       final Map<String, Map<String, dynamic>> rows = <String, Map<String, dynamic>>{

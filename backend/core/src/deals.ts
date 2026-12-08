@@ -50,6 +50,10 @@ export interface Deal {
   /** A good's deal: whether its «نعم» closes (or closed) the good. Confirmed: it left nothing. Open: it takes the whole good, or
    *  exactly what the live good has. Any other state: it took no amount. Absent for a property. */
   goodCloses?: boolean;
+  /** A good's deal (goods B10, the rent half, RT2): whether it was a RENTAL when it was proposed (0561's listing_deals.offer_group, the
+   *  deal's own copy, so a later edit of the good does not change it), for the strip to say «استئجار» where a sale says «أخذ». Absent
+   *  for a property. */
+  goodRent?: boolean;
   state: DealState;
   /** Which side the CALLER is: the advert's owner who proposed, or the person named. */
   mine: 'owner' | 'taker';
@@ -72,10 +76,11 @@ export interface Deal {
  *                 for a counted unit, 3 for a measured one; null for a unit not in the list);
  *    priceClears  a part take of it clears its price to «السعر عند الطلب» (0555's rule: a total, unstated or unit-less price, or one
  *                 in words); false for a good taken whole;
- *    priceIsText  its price is written in words. */
+ *    priceIsText  its price is written in words;
+ *    rent         it is on offer for RENT (goods B10, RT2): the seller's dialog asks «تأكيد استئجار السلعة». */
 export type DealCandidate = { kind: 'property'; propertyId: string; title: string } | {
   kind: 'good'; goodId: string; title: string; wholeOnly: boolean; free: number | null; quantity: number | null; unitKey: string | null;
-  unitRaw: string | null; decimals: number | null; priceClears: boolean; priceIsText: boolean;
+  unitRaw: string | null; decimals: number | null; priceClears: boolean; priceIsText: boolean; rent: boolean;
 };
 
 export interface ThreadDeal {
@@ -121,7 +126,7 @@ const OFFER_EXTRA: Record<DealKind, { columns: string; join: string; open: strin
   property: {
     columns: `NULL::boolean AS part, NULL::numeric AS free, NULL::numeric AS stock, NULL::text AS unit_key, NULL::text AS unit_raw,
            NULL::smallint AS decimals,
-           NULL::boolean AS price_clears, NULL::boolean AS price_is_text`,
+           NULL::boolean AS price_clears, NULL::boolean AS price_is_text, NULL::boolean AS rent`,
     join: '',
     open: `NOT EXISTS (SELECT 1 FROM property_deals o WHERE o.property_id = l.id AND o.state = 'proposed')`,
   },
@@ -131,7 +136,8 @@ const OFFER_EXTRA: Record<DealKind, { columns: string; join: string; open: strin
            (SELECT u.decimals FROM listing_units u WHERE u.key = l.unit_key) AS decimals,
            coalesce(p.part AND (coalesce(l.price > 0 AND (l.price_unit IS NULL OR l.price_unit IN ('total', 'unstated')), false)
                                 OR l.price_text <> ''), false) AS price_clears,
-           coalesce(l.price_text <> '', false) AS price_is_text`,
+           coalesce(l.price_text <> '', false) AS price_is_text,
+           l.offer_group = 'rent' AS rent`,
     join: `CROSS JOIN LATERAL (SELECT listing_takes_in_part(l.offer_group, l.quantity, l.unit_key, l.unit_raw) AS part) p`,
     open: `CASE WHEN p.part
                 THEN listing_free(l.id) > 0
@@ -174,9 +180,9 @@ const dealColumns = (k: DealKind): string => {
   const t = SIDES[k];
   const amount = k === 'good'
     ? `d.quantity AS good_quantity, d.unit_key AS good_unit_key, d.unit_raw AS good_unit_raw, d.left_after AS good_left,
-        ${goodClosesSql('d')} AS good_closes`
+        ${goodClosesSql('d')} AS good_closes, d.offer_group = 'rent' AS good_rent`
     : `NULL::numeric AS good_quantity, NULL::text AS good_unit_key, NULL::text AS good_unit_raw, NULL::numeric AS good_left,
-        NULL::boolean AS good_closes`;
+        NULL::boolean AS good_closes, NULL::boolean AS good_rent`;
   return `'${k}' AS kind, d.id, d.${t.advert} AS advert_id, d.${t.title} AS advert_title, d.proposed_at, d.answered_at,
         (d.owner_id = app_account_id()) AS is_owner,
         ${amount},
@@ -210,7 +216,7 @@ const deal = (r: Record<string, unknown>): Deal => {
       ? {
         goodId: String(r.advert_id), goodTitle: String(r.advert_title),
         goodQuantity: numOrNull(r.good_quantity), goodUnitKey: textOrNull(r.good_unit_key), goodUnitRaw: textOrNull(r.good_unit_raw),
-        goodLeft: numOrNull(r.good_left), goodCloses: r.good_closes === true,
+        goodLeft: numOrNull(r.good_left), goodCloses: r.good_closes === true, goodRent: r.good_rent === true,
       }
       : { propertyId: String(r.advert_id), propertyTitle: String(r.advert_title) }),
     state: String(r.state) as DealState,
@@ -282,7 +288,7 @@ export async function threadDeal(tx: Queryer, threadId: string): Promise<ThreadD
       ? {
         kind: 'good', goodId: String(r.advert_id), title: String(r.title), wholeOnly: r.part !== true, free: numOrNull(r.free),
         quantity: numOrNull(r.stock), unitKey: textOrNull(r.unit_key), unitRaw: textOrNull(r.unit_raw), decimals: numOrNull(r.decimals),
-        priceClears: r.price_clears === true, priceIsText: r.price_is_text === true,
+        priceClears: r.price_clears === true, priceIsText: r.price_is_text === true, rent: r.rent === true,
       }
       : { kind: 'property', propertyId: String(r.advert_id), title: String(r.title) })),
   };
