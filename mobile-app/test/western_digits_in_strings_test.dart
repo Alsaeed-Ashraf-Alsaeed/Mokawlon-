@@ -16,7 +16,6 @@ const Map<String, String> _allowed = <String, String>{
   'lib/ui/pages/complaints_page.dart': 'the REGA complaints register\'s procedure: the legal lane\'s',
   'lib/data/models/complaint.dart': 'the REGA complaints register\'s procedure: the legal lane\'s',
   'lib/ui/widgets/quotes/quote_widgets.dart': '«عمولة مقاولون ١٪»: Western digits beside «٪» reorder in a right-to-left line (F12)',
-  'lib/data/projects/project_schema.dart': 'F-sweep batch S writes its choices in Western digits; it leaves this list when it lands',
   'lib/data/arabic_text.dart': 'the digit folding itself',
   'lib/data/api/listings_writes.dart': 'the digit folding of a typed price',
   'lib/ui/widgets/sponsored/ad_price.dart': 'the patterns that read a typed price in any digits',
