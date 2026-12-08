@@ -442,14 +442,19 @@ void main() {
     final _AccountChat store = _AccountChat();
     final ChatCubit chat = ChatCubit(store: store);
     addTearDown(chat.close);
-    final _Quotes quotes = _Quotes(rows: <ServiceApplication>[_namedQuote(), _apiQuote('a', hoursAgo: 2)]);
-    await _pump(tester, _ownApiRow(), _Owner(quotes), chat: chat);
-    expect(find.text('مراسلة'), findsOneWidget, reason: 'drawn for the account J2 takes, not for "c-a"');
+    // The hired quote: «مراسلة» is on the accepted offer alone (the owner, 8 Dec 2026: «this should only work if the user accepts the offer»).
+    final _Quotes quotes = _Quotes(rows: <ServiceApplication>[_namedQuote(status: 'approved'), _apiQuote('a', hoursAgo: 2, status: 'rejected')]);
+    await _pump(tester, _ownApiRow(status: 'inProgress'), _Owner(quotes), chat: chat);
+    expect(find.text('مراسلة'), findsOneWidget, reason: 'drawn for the account J2 takes');
     await tester.tap(find.text('مراسلة'));
     await _settle(tester);
     expect(store.opened, <String>['$_named||$_p1|ترميم مطبخ'], reason: 'by account, no phone, the project as requestId');
     final ChatRoomPage room = tester.widget(find.byType(ChatRoomPage));
     expect(<String>[room.chatId, room.otherPhone, room.otherName], <String>[_thread, _named, 'مقاول b']);
+    // A hired quote named otherwise ("c-a"): nobody the chat can address, so no «مراسلة».
+    await _pump(tester, _ownApiRow(status: 'inProgress'), _Owner(_Quotes(rows: <ServiceApplication>[_apiQuote('a', status: 'approved')])), chat: chat);
+    expect(find.byKey(const ValueKey<String>('offerCard-api:a')), findsOneWidget, reason: 'CONTROL: the hired quote is drawn');
+    expect(find.text('مراسلة'), findsNothing, reason: 'not drawn for "c-a"');
   });
 
   testWidgets('ACCEPTING A QUOTE NAMED BY ACCOUNT: the dialog promises the thread; after the decision the room opens on the thread '
@@ -482,7 +487,7 @@ void main() {
       final _AccountChat store = _AccountChat()..refusal = refusal;
       final ChatCubit chat = ChatCubit(store: store);
       addTearDown(chat.close);
-      await _pump(tester, _ownApiRow(), _Owner(_Quotes(rows: <ServiceApplication>[_namedQuote()])), chat: chat);
+      await _pump(tester, _ownApiRow(status: 'inProgress'), _Owner(_Quotes(rows: <ServiceApplication>[_namedQuote(status: 'approved')])), chat: chat);
       await tester.tap(find.text('مراسلة'));
       await _settle(tester);
       expect(<Object?>[store.opened.length, find.text(said).evaluate().length, find.byType(ChatRoomPage).evaluate().length],

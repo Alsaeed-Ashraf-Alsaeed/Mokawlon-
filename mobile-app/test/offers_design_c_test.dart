@@ -277,19 +277,30 @@ void main() {
     expect(find.text('قبول'), findsNothing, reason: 'one hire per project');
   });
 
-  testWidgets('THE ICONS AT AN OFFER\'S END, from its start: «الملف», «مراسلة», «سعر مقابل», «معاينة» and «رفض» on an offer still '
-      'to decide, «رفض» in red; a withdrawn offer keeps «الملف» and «مراسلة»; the hired one «الملف», «مراسلة» (its chat) and '
-      '«معاينة»', (WidgetTester tester) async {
+  testWidgets('THE ICONS AT AN OFFER\'S END, from its start: «الملف», «سعر مقابل», «معاينة», «قبول» and «رفض» on an offer still '
+      'to decide, «رفض» in red; a withdrawn offer keeps «الملف»; the hired one «الملف», «مراسلة» (its chat) and «معاينة». '
+      '«مراسلة» is on the ACCEPTED offer alone (the owner, 8 Dec 2026: «this should only work if the user accepts the offer»)',
+      (WidgetTester tester) async {
     await _pump(tester, mine: true, offers: true, rows: <ServiceApplication>[
-      _offer('a', 36000), _offer('w', 30000, hoursAgo: 3, status: 'withdrawn'),
+      _offer('a', 36000), _offer('w', 30000, hoursAgo: 3, status: 'withdrawn'), _offer('r', 32000, hoursAgo: 4, status: 'rejected'),
     ]);
-    expect(_footer(tester, 'a'), <String>['الملف', 'مراسلة', 'سعر مقابل', 'معاينة', 'قبول', 'رفض'], reason: '«قبول» beside «رفض», the decision pair');
+    expect(_footer(tester, 'a'), <String>['الملف', 'سعر مقابل', 'معاينة', 'قبول', 'رفض'], reason: '«قبول» beside «رفض», the decision pair');
     expect(tester.widget<Text>(_in('a', find.text('رفض'))).style?.color, const Color(0xFFB3261E), reason: 'in red');
     expect(tester.widget<Text>(_in('a', find.text('قبول'))).style?.color, Colors.white, reason: 'white on the filled green: the decision');
     expect(tester.widget<Text>(_in('a', find.text('الملف'))).style?.color, isNot(const Color(0xFFB3261E)));
-    expect(_footer(tester, 'w'), <String>['الملف', 'مراسلة']);
-    await _pump(tester, mine: true, offers: true, status: 'inProgress', rows: <ServiceApplication>[_offer('h', 36000, status: 'approved')]);
+    expect(_footer(tester, 'w'), <String>['الملف']);
+    for (final String id in <String>['a', 'w', 'r']) {
+      expect(find.byKey(ValueKey<String>('offerMessage-api:$id')), findsNothing, reason: '$id: not accepted, so no chat from its card');
+      expect(_footer(tester, id), isNot(contains('مراسلة')), reason: '$id: nor the word');
+    }
+    expect(find.text('مراسلة'), findsNothing, reason: 'no offer on the page is accepted: no «مراسلة» anywhere on it');
+    // The hired offer beside the offers it beat, in one view: its «مراسلة» stands, theirs does not.
+    await _pump(tester, mine: true, offers: true, status: 'inProgress', rows: <ServiceApplication>[
+      _offer('h', 36000, status: 'approved'), _offer('x', 30000, hoursAgo: 3, status: 'rejected'),
+    ]);
     expect(_footer(tester, 'h'), <String>['الملف', 'مراسلة', 'معاينة']);
+    expect(find.byKey(const ValueKey<String>('offerMessage-api:h')), findsOneWidget, reason: 'CONTROL: the accepted offer keeps its chat');
+    expect(find.byKey(const ValueKey<String>('offerMessage-api:x')), findsNothing, reason: 'the offer it beat has none');
     expect(find.text('فتح المحادثة'), findsNothing, reason: 'the hire\'s chat is its «مراسلة», not a second door');
   });
 
@@ -304,7 +315,7 @@ void main() {
         ],
       }),
     ]);
-    expect(_footer(tester, 'a'), <String>['الملف', 'مراسلة', 'معاينة', 'قبول', 'رفض']);
+    expect(_footer(tester, 'a'), <String>['الملف', 'معاينة', 'قبول', 'رفض'], reason: 'no «مراسلة» before the hire (8 Dec)');
     expect(_in('a', find.text('قبول السعر 39,000 ريال')), findsOneWidget);
     expect(_in('a', find.text('رفض السعر')), findsOneWidget);
     expect(_in('a', find.text('سعر آخر')), findsOneWidget);
@@ -325,7 +336,7 @@ void main() {
     ]);
     expect(_in('a', find.byType(SiteVisitCard)), findsOneWidget);
     expect(_in('a', find.text('يناسبني')), findsOneWidget, reason: 'the contractor proposed: the customer answers on the card');
-    expect(_footer(tester, 'a'), <String>['الملف', 'مراسلة', 'سعر مقابل', 'قبول', 'رفض']);
+    expect(_footer(tester, 'a'), <String>['الملف', 'سعر مقابل', 'قبول', 'رفض'], reason: 'no «مراسلة» before the hire (8 Dec)');
   });
 
   testWidgets('«رفض» asks first, and turns the offer down through the seam', (WidgetTester tester) async {
@@ -360,7 +371,7 @@ void main() {
       expect(_in('a', find.text('الأفضل تقييمًا')), findsOneWidget, reason: 'CONTROL: the marks are drawn at $scale');
       // price talks (owner 18 Nov): the contractor's price is answered on the card, so the footer's «ردّ على السعر» is gone
       // and the card carries the three answers, which must fit too; «قبول» is the fifth icon (the owner, 7 Dec 2026).
-      expect(_footer(tester, 'a').length, 5, reason: 'CONTROL: all five icons at $scale');
+      expect(_footer(tester, 'a').length, 4, reason: 'CONTROL: all four icons at $scale (no «مراسلة» before the hire, 8 Dec)');
       expect(_in('a', find.text('قبول السعر 1,300,000 ريال')), findsOneWidget, reason: 'CONTROL: the answers are drawn at $scale');
     }
   });

@@ -1745,17 +1745,12 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     }
   }
 
-  /// Opens a chat with an applicant **without** accepting their offer.
+  /// Opens the project's chat with the contractor whose offer the customer ACCEPTED: the hired offer's «مراسلة» (on its
+  /// card on the offers page), «مراسلة المقاول» (the accepted band) and «فتح المحادثة» (a close request to answer).
   ///
-  /// Until now the only door to the chat was approval, so a customer with five
-  /// quotes who wanted to ask "هل السعر شامل التمديدات؟" had to hire somebody
-  /// to ask it. That is the wrong order: the question is what decides the
-  /// hiring.
-  ///
-  /// This does not reopen the cold-calling problem the app deliberately closed.
-  /// That rule protects the *customer* from being contacted by everyone who
-  /// scrolls past their project — the customer's number is still never shown,
-  /// and it is the customer initiating here, on their own project.
+  /// Only the accepted offer (the owner, 8 Dec 2026, first-hand: «in the contractors offers card in the user side i can see
+  /// message the contractor remove this this should only work if the user accepts the offer»). Before a hire the offer is
+  /// talked through on its own card — the price talk, the dates, the site visit — and the chat opens with the hire.
   Future<void> _message(ServiceApplication application) async {
     if (!await requireNafath(context) || !mounted) return;
     final navigator = Navigator.of(context);
@@ -1763,9 +1758,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     final me = _usersCubit.currentUserModel;
 
     try {
-      // The same thread approval would open — the project's own, one per pair
-      // and project (0436) — so asking a question first and hiring later land
-      // in one conversation rather than two.
+      // The same thread approval opens — the project's own, one per pair and
+      // project (0436) — so the hire's chat and this door land in one
+      // conversation rather than two.
       final ChatOpened chat = await chatCubit.open(
         myPhone: userPhone ?? '',
         myName: me?.name ?? 'عميل',
@@ -2995,7 +2990,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// stars, how the offer stands and the report menu; the price in a tinted strip with «قبول» beside it while it can be
   /// accepted; its marks and terms; the budget's verdict; the contractor's words; a site visit while one is in play; the
   /// haggling; and a row of icons that ends it — «الملف», «مراسلة», «سعر مقابل», «معاينة», «رفض» — each only where it
-  /// can be done.
+  /// can be done («مراسلة» on the accepted offer alone, the owner, 8 Dec 2026).
   ///
   /// [messageInBand]: «العرض المقبول» draws the offer's «مراسلة» above the card, as «مراسلة المقاول», so its row has none.
   /// [focused]: the offer a conversation's «عرض المقاول» opened the page on ([ApplicationsSection.focusContractorId]), drawn
@@ -3036,9 +3031,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         label: 'الملف',
         onTap: () => _openContractorProfile(application),
       ),
-      // Asking a question must not require hiring first; on the hired offer this is its chat. Only where the chat can
-      // address the contractor ([_opensChat]).
-      if (_opensChat(application) && !messageInBand)
+      // The hired offer's chat, and no other offer's (the owner, 8 Dec 2026: «this should only work if the user accepts the
+      // offer»; it was on every card since design C). Only where the chat can address the contractor ([_opensChat]).
+      if (application.isApproved && _opensChat(application) && !messageInBand)
         OfferFooterCell(
           key: ValueKey<String>('offerMessage-$key'),
           icon: Icons.chat_bubble_outline,
