@@ -65,7 +65,9 @@ const EXCLUDE_FILES = new Set(["firebase_options.dart", "next-env.d.ts"]);
 const ROOTS = [
   ["mobile-app/lib", [".dart"]],
   ["webapp/src", [".ts", ".tsx"]],
-  ["functions", [".js", ".ts"]],
+  // The Cloud Functions live under backend/ since b2df18186 («Four folders»); a root that is not there stamps and checks nothing,
+  // silently, so a test holds every root to a directory that exists (copyright-headers-args.test.mjs).
+  ["backend/functions", [".js", ".ts"]],
 ];
 
 /**

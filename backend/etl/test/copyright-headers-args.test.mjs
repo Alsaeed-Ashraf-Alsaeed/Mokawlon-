@@ -19,7 +19,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -30,7 +30,7 @@ let tree;
 const SOURCES = {
   'mobile-app/lib/a.dart': "void main() {}\n",
   'webapp/src/b.ts': "export const b = 1;\n",
-  'functions/c.js': '#!/usr/bin/env node\nconsole.log(1);\n', // a shebang has to stay on line one
+  'backend/functions/c.js': '#!/usr/bin/env node\nconsole.log(1);\n', // a shebang has to stay on line one
 };
 // Written out, never built from the tool or from the clock: AGENTS.md names 2026 for every new file's header.
 const NOTICE = '// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.';
@@ -40,15 +40,15 @@ const HEADER = (year = 2026) => `// منصة مقاولون\n// © ${year} مؤ�
 const STAMPED = {
   'mobile-app/lib/a.dart': HEADER() + 'void main() {}\n',
   'webapp/src/b.ts': HEADER() + 'export const b = 1;\n',
-  'functions/c.js': '#!/usr/bin/env node\n' + HEADER() + 'console.log(1);\n',
+  'backend/functions/c.js': '#!/usr/bin/env node\n' + HEADER() + 'console.log(1);\n',
 };
 /** How many lines of a file are the notice's marker line, counted here and not by the tool. */
 const markerLines = (src) => (src.match(/^\/\/ © \d{4} مؤسسة فوز المدنية\./gm) ?? []).length;
 
 /**
  * The preload that moves the clock: `new Date()` and `Date.now()` answer MK_FAKE_NOW, and `new Date(y, m, d)` and
- * `Date.parse` are the real ones. `Date()` called without `new` (a string of the real time) is not replaced; the tool does
- * not call it.
+ * `Date.parse` are the real ones. `Date()` called without `new` THROWS under the preload (a class constructor cannot be called without `new`); the
+ * tool does not call it.
  */
 const CLOCK = `const RealDate = Date;
 const moved = RealDate.parse(process.env.MK_FAKE_NOW);
@@ -76,8 +76,9 @@ function snapshot(dir = tree, acc = {}) {
   }
   return acc;
 }
+// The shell's own SAIP_* or MK_FAKE_NOW must not reach the tool: SAIP_AUTHOR set in the shell made 8 cases red (review F4 N3).
 const run = (...args) => spawnSync(process.execPath, [join(tree, 'backend/tools/copyright_headers.mjs'), ...args],
-  { cwd: tree, encoding: 'utf8' });
+  { cwd: tree, encoding: 'utf8', env: CLEAN_ENV });
 /** The tool run in the throwaway tree with `new Date()` answering `clock.now` in `clock.tz`. */
 const runAt = (clock, ...args) => spawnSync(
   process.execPath, ['--import', pathToFileURL(join(tree, 'clock.mjs')).href, join(tree, 'backend/tools/copyright_headers.mjs'), ...args],
@@ -85,7 +86,7 @@ const runAt = (clock, ...args) => spawnSync(
 const fresh = (sources = SOURCES) => {
   rmSync(join(tree, 'mobile-app'), { recursive: true, force: true });
   rmSync(join(tree, 'webapp'), { recursive: true, force: true });
-  rmSync(join(tree, 'functions'), { recursive: true, force: true });
+  rmSync(join(tree, 'backend/functions'), { recursive: true, force: true });
   for (const [path, body] of Object.entries(sources)) {
     mkdirSync(join(tree, path, '..'), { recursive: true });
     writeFileSync(join(tree, path), body);
@@ -110,7 +111,7 @@ describe('copyright_headers.mjs, run from a throwaway copy', () => {
     for (const path of Object.keys(SOURCES)) assert.notEqual(after_[path], before_[path], `${path} was not stamped, so the tree is not one the script works on`);
     const dart = readFileSync(join(tree, 'mobile-app/lib/a.dart'), 'utf8');
     assert.equal(dart.split('\n')[1], `${NOTICE}`, 'the second line names the establishment');
-    assert.ok(readFileSync(join(tree, 'functions/c.js'), 'utf8').startsWith('#!/usr/bin/env node\n// منصة مقاولون\n'));
+    assert.ok(readFileSync(join(tree, 'backend/functions/c.js'), 'utf8').startsWith('#!/usr/bin/env node\n// منصة مقاولون\n'));
   });
 
   test('stamping is idempotent: a second run changes nothing', () => {
@@ -226,7 +227,7 @@ describe('copyright_headers.mjs, run from a throwaway copy', () => {
       fresh({
         'mobile-app/lib/a.dart': HEADER(2025) + 'void main() {}\n',
         'webapp/src/b.ts': HEADER(2031) + 'export const b = 1;\n',
-        'functions/c.js': '#!/usr/bin/env node\n' + HEADER(2019) + 'console.log(1);\n',
+        'backend/functions/c.js': '#!/usr/bin/env node\n' + HEADER(2019) + 'console.log(1);\n',
       });
       const before_ = snapshot();
       const c = run('--check');
@@ -250,6 +251,10 @@ describe('copyright_headers.mjs, run from a throwaway copy', () => {
     ['a year of three digits', '// © 202 مؤسسة فوز المدنية. جميع الحقوق محفوظة.\nvoid main() {}\n'],
     ['no year', '// © مؤسسة فوز المدنية. جميع الحقوق محفوظة.\nvoid main() {}\n'],
     ['another rights holder', '// © 2026 شركة أخرى. جميع الحقوق محفوظة.\nvoid main() {}\n'],
+    // Review F4 N1: the marker ends at the name's full stop, so a holder whose name only BEGINS with the owner's is another holder.
+    ['another holder whose name begins with the owner\'s', '// © 2026 مؤسسة فوز المدنية للمقاولات العامة. جميع الحقوق محفوظة.\nvoid main() {}\n'],
+    // Review F4 N2: the year is four DIGITS, not any four characters.
+    ['a year that is not digits', '// © YYYY مؤسسة فوز المدنية. جميع الحقوق محفوظة.\nvoid main() {}\n'],
   ];
   for (const [name, body] of MENTIONS) {
     test(`not stamped, so it is stamped: ${name}`, () => {
@@ -288,4 +293,28 @@ describe('copyright_headers.mjs, run from a throwaway copy', () => {
     assert.deepEqual(snapshot(), again, 'a second run stamped a file the first had stamped');
     assert.match(withOwner('--check').stdout, /3 files, 3 carry the notice, 0 do not/);
   });
+});
+
+// The tool read a root `functions` for months after the Cloud Functions moved to `backend/functions` (b2df18186): a root that is
+// not there is skipped without a word, so the six files it should have checked were in no set (review F4, «not this batch»).
+// Read from the real tool's own text, so a root renamed there is the root checked here.
+describe('every root the real tool names is a directory of the repository, with files of its kinds in it', () => {
+  const source = readFileSync(join(REPO, 'backend/tools/copyright_headers.mjs'), 'utf8');
+  const block = source.match(/const ROOTS = \[\n([\s\S]*?)\n\];/);
+  test('the ROOTS table is where this test reads it', () => assert.ok(block, 'no `const ROOTS = [ … ];` in the tool'));
+  const roots = [...(block?.[1] ?? '').matchAll(/^\s*\["([^"]+)", \[([^\]]*)\]\],/gm)].map((m) => ({
+    root: m[1],
+    exts: [...m[2].matchAll(/"([^"]+)"/g)].map((e) => e[1]),
+  }));
+  test('three roots, as AGENTS.md\'s stamped set has them: the app, the site and the Cloud Functions', () => {
+    assert.deepEqual(roots.map((r) => r.root), ['mobile-app/lib', 'webapp/src', 'backend/functions']);
+  });
+  for (const { root, exts } of roots) {
+    test(`${root} exists and holds a ${exts.join(' or ')} file`, () => {
+      assert.ok(existsSync(join(REPO, root)) && statSync(join(REPO, root)).isDirectory(), `${root} is not a directory of the repository`);
+      const any = (dir) => readdirSync(dir, { withFileTypes: true }).some((d) =>
+        d.isDirectory() ? d.name !== 'node_modules' && any(join(dir, d.name)) : exts.some((x) => d.name.endsWith(x)));
+      assert.ok(any(join(REPO, root)), `${root} holds no ${exts.join('/')} file: the tool would check nothing there`);
+    });
+  }
 });
