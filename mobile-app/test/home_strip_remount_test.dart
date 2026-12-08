@@ -363,7 +363,7 @@ void main() {
     final AskedService request = _request(<String, dynamic>{
       'budgetMin': 100000000, 'budgetMax': 100000000, 'applicationsCount': 12, 'views': 1234, 'date': '2026-01-01T10:00:00.000Z',
       // The board card's photo and its longest start window (owner's «A», 15 Nov 2026).
-      'coverPhoto': 'https://files.example/public/cover.webp', 'startWindow': 'خلال ٣ أشهر',
+      'coverPhoto': 'https://files.example/public/cover.webp', 'startWindow': 'خلال 3 أشهر',
     });
     expect(BudgetChip.describe(request), 'من 100,000,000 إلى 100,000,000 ريال', reason: 'CONTROL');
     expect(request.views, 1234, reason: 'CONTROL: the views chip is drawn');

@@ -412,7 +412,7 @@ const List<SpecField> kTimelineFields = <SpecField>[
         'فوراً',
         'خلال أسبوع',
         'خلال شهر',
-        'خلال ٣ أشهر',
+        'خلال 3 أشهر',
         'غير محدد',
       ],
       hint: 'متى تريد أن يبدأ العمل — يرتب المقاول جدوله عليه'),
@@ -424,8 +424,8 @@ const List<SpecField> kTimelineFields = <SpecField>[
         'أيام',
         'أسبوعان',
         'شهر',
-        '٣ أشهر',
-        '٦ أشهر',
+        '3 أشهر',
+        '6 أشهر',
         'أكثر من سنة',
         'حسب رأي المقاول',
       ],
@@ -486,7 +486,7 @@ const List<SpecField> kExecutionFields = <SpecField>[
       key: 'warrantyExpected',
       label: 'الضمان المطلوب',
       kind: SpecKind.choice,
-      options: <String>['بدون', '٦ أشهر', 'سنة', 'سنتان', '٥ سنوات'],
+      options: <String>['بدون', '6 أشهر', 'سنة', 'سنتان', '5 سنوات'],
       hint: 'مدة ضمان المقاول على عمله بعد التسليم'),
   SpecField(
       key: 'paymentPreference',
@@ -494,7 +494,7 @@ const List<SpecField> kExecutionFields = <SpecField>[
       kind: SpecKind.choice,
       options: <String>[
         'دفعات حسب المراحل',
-        '٥٠٪ مقدم',
+        'نصف المبلغ مقدمًا',
         'عند الإنجاز',
         'حسب الاتفاق',
       ],
@@ -1674,7 +1674,7 @@ const List<SpecField> _tilingFields = <SpecField>[
       hint: 'الرخام والجرانيت أصعب تركيبًا من السيراميك وأعلى سعرًا'),
   SpecField(
       key: 'tileSize', label: 'مقاس البلاط', kind: SpecKind.choice,
-      options: <String>['صغير حتى ٣٠ سم', 'متوسط نحو ٦٠ سم', 'كبير ١٢٠ سم فأكثر'],
+      options: <String>['صغير حتى 30 سم', 'متوسط نحو 60 سم', 'كبير 120 سم فأكثر'],
       hint: 'البلاط الكبير يحتاج أرضية مستوية وتركيبًا أدق'),
 ];
 
@@ -1898,7 +1898,7 @@ const List<SpecField> _hvacFields = <SpecField>[
       hint: 'كم مكيفًا تشمله الخدمة — مثال: 3'),
   SpecField(
       key: 'acCapacity', label: 'قدرة المكيف', kind: SpecKind.choice,
-      options: <String>['١٢ ألف وحدة أو أقل', '١٨ ألف وحدة', '٢٤ ألف وحدة', '٣٠ ألف وحدة فأكثر'],
+      options: <String>['12 ألف وحدة أو أقل', '18 ألف وحدة', '24 ألف وحدة', '30 ألف وحدة فأكثر'],
       hint: 'تجدها على ملصق المكيف — تحدد حجمه وطريقة تركيبه'),
   SpecField(
       key: 'acWorksNow', label: 'المكيف يشتغل حاليًا', kind: SpecKind.boolean,
@@ -1995,7 +1995,7 @@ const List<SpecField> _waterHeaterFields = <SpecField>[
       hint: 'لكل نوع قطع غيار وطريقة تركيب مختلفة'),
   SpecField(
       key: 'waterHeaterCapacity', label: 'سعة السخان', kind: SpecKind.choice,
-      options: <String>['٣٠ لترًا أو أقل', '٥٠ لترًا', '٨٠ لترًا', '١٠٠ لتر فأكثر'],
+      options: <String>['30 لترًا أو أقل', '50 لترًا', '80 لترًا', '100 لتر فأكثر'],
       hint: 'مكتوبة على ملصق السخان — تحدد حجمه ووزنه'),
   SpecField(
       key: 'waterHeatersCount', label: 'عدد السخانات', kind: SpecKind.integer,
@@ -2266,7 +2266,7 @@ const List<SpecField> _satelliteTvFields = <SpecField>[
       hint: 'كم شاشة أو رسيفرًا أو دشًا يشملها العمل — مثال: 2'),
   SpecField(
       key: 'tvScreenSize', label: 'مقاس الشاشة', kind: SpecKind.choice,
-      options: <String>['أقل من ٥٠ بوصة', 'من ٥٠ إلى ٦٥ بوصة', 'أكثر من ٦٥ بوصة'],
+      options: <String>['أقل من 50 بوصة', 'من 50 إلى 65 بوصة', 'أكثر من 65 بوصة'],
       hint: 'الشاشة الكبيرة تحتاج حاملًا أقوى وشخصين للتعليق'),
   SpecField(
       key: 'tvWallKind', label: 'نوع الجدار', kind: SpecKind.choice,
@@ -2445,11 +2445,11 @@ const List<SpecField> _cctvFields = <SpecField>[
       hint: 'الخارجية تتحمل الشمس والغبار وأعلى سعرًا'),
   SpecField(
       key: 'cctvResolution', label: 'دقة الكاميرا', kind: SpecKind.choice,
-      options: <String>['٢ ميجا', '٤ ميجا', '٥ ميجا', '٨ ميجا فأعلى'],
+      options: <String>['2 ميجا', '4 ميجا', '5 ميجا', '8 ميجا فأعلى'],
       hint: 'الدقة الأعلى أوضح للوجوه واللوحات وأغلى سعرًا'),
   SpecField(
       key: 'cctvRecordingKept', label: 'مدة حفظ التسجيلات', kind: SpecKind.choice,
-      options: <String>['أسبوع', 'شهر', '٣ أشهر', 'أكثر من ٣ أشهر'],
+      options: <String>['أسبوع', 'شهر', '3 أشهر', 'أكثر من 3 أشهر'],
       hint: 'تحدد سعة القرص في جهاز التسجيل'),
   SpecField(
       key: 'cctvMobileView', label: 'المشاهدة من الجوال', kind: SpecKind.boolean,
@@ -2604,7 +2604,7 @@ const List<SpecField> _elevatorsFields = <SpecField>[
       hint: 'تركيب جديد أو إصلاح أو تحديث — يحدد الفنيين والقطع'),
   SpecField(
       key: 'elevatorCapacity', label: 'حمولة المصعد', kind: SpecKind.choice,
-      options: <String>['٤ أشخاص', '٦ أشخاص', '٨ أشخاص', 'أكثر من ٨ أشخاص'],
+      options: <String>['4 أشخاص', '6 أشخاص', '8 أشخاص', 'أكثر من 8 أشخاص'],
       hint: 'عدد الركاب في المرة الواحدة — يحدد مقاس الكابينة'),
   SpecField(
       key: 'elevatorShaft', label: 'بئر المصعد', kind: SpecKind.choice,
