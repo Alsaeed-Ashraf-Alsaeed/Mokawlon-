@@ -472,7 +472,10 @@ void main() {
         ),
       )));
       await tester.pump();
-      return find.byWidgetPredicate((Widget w) => w is TextField && w.decoration?.hintText == 'مثال: 5000 أو «حسب الاتفاق»', skipOffstage: false);
+      // Below the fold since the form opens on legal issue 10's notice: the list builds only what is in view, so scroll to it.
+      final Finder price = find.byWidgetPredicate((Widget w) => w is TextField && w.decoration?.hintText == 'مثال: 5000 أو «حسب الاتفاق»');
+      await tester.scrollUntilVisible(price, 200, scrollable: find.byWidgetPredicate((Widget w) => w is Scrollable && w.axisDirection == AxisDirection.down).first);
+      return price;
     }
 
     for (final (String script, String Function(String) write) in _scripts) {

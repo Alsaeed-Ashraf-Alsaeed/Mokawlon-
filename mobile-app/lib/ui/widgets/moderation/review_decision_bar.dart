@@ -17,11 +17,16 @@ class ReviewDecisionBar extends StatefulWidget {
     required this.onApprove,
     required this.onReject,
     this.approveLabel = 'اعتماد ونشر',
+    this.check,
   });
 
   final Future<bool> Function() onApprove;
   final Future<bool> Function() onReject;
   final String approveLabel;
+
+  /// What the moderator must check before deciding, said above the two buttons; none when null. The sponsored adverts' queue
+  /// passes «no property for sale or rent» (legal issue 10, `kSponsoredNoPropertyCheck`); the other queues pass nothing.
+  final String? check;
 
   @override
   State<ReviewDecisionBar> createState() => _ReviewDecisionBarState();
@@ -51,32 +56,57 @@ class _ReviewDecisionBarState extends State<ReviewDecisionBar> {
       padding: EdgeInsets.fromLTRB(16.w, 10.h, 16.w, 10.h),
       child: SafeArea(
         top: false,
-        child: Row(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Expanded(
-              child: OutlinedButton.icon(
-                key: const ValueKey<String>('review-reject'),
-                onPressed: _busy ? null : () => _run(widget.onReject),
-                icon: Icon(Icons.close, size: 18.r, color: const Color(0xFFB4442F)),
-                label: Text('رفض', style: TextStyle(fontSize: 14.r, color: const Color(0xFFB4442F))),
-                style: OutlinedButton.styleFrom(
-                  minimumSize: Size.fromHeight(46.h),
-                  side: const BorderSide(color: Color(0xFFB4442F)),
+            if (widget.check case final String check) ...<Widget>[
+              Row(
+                key: const ValueKey<String>('review-check'),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Icon(Icons.fact_check_outlined, size: 18.r, color: const Color(0xFFB4442F)),
+                  SizedBox(width: 6.w),
+                  Expanded(
+                    child: Text(check,
+                        textAlign: TextAlign.right,
+                        style:
+                            TextStyle(fontSize: 12.r, height: 1.4, fontWeight: FontWeight.bold, color: const Color(0xFF8A2F1E))),
+                  ),
+                ],
+              ),
+              SizedBox(height: 8.h),
+            ],
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const ValueKey<String>('review-reject'),
+                    onPressed: _busy ? null : () => _run(widget.onReject),
+                    icon: Icon(Icons.close, size: 18.r, color: const Color(0xFFB4442F)),
+                    label: Text('رفض', style: TextStyle(fontSize: 14.r, color: const Color(0xFFB4442F))),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: Size.fromHeight(46.h),
+                      side: const BorderSide(color: Color(0xFFB4442F)),
+                    ),
+                  ),
                 ),
-              ),
-            ),
-            SizedBox(width: 10.w),
-            Expanded(
-              flex: 2,
-              child: FilledButton.icon(
-                key: const ValueKey<String>('review-approve'),
-                onPressed: _busy ? null : () => _run(widget.onApprove),
-                icon: _busy
-                    ? SizedBox(width: 16.r, height: 16.r, child: const CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                    : Icon(Icons.check, size: 18.r),
-                label: Text(widget.approveLabel, style: TextStyle(fontSize: 14.r)),
-                style: FilledButton.styleFrom(minimumSize: Size.fromHeight(46.h), backgroundColor: AppTheme.accent),
-              ),
+                SizedBox(width: 10.w),
+                Expanded(
+                  flex: 2,
+                  child: FilledButton.icon(
+                    key: const ValueKey<String>('review-approve'),
+                    onPressed: _busy ? null : () => _run(widget.onApprove),
+                    icon: _busy
+                        ? SizedBox(
+                            width: 16.r,
+                            height: 16.r,
+                            child: const CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        : Icon(Icons.check, size: 18.r),
+                    label: Text(widget.approveLabel, style: TextStyle(fontSize: 14.r)),
+                    style: FilledButton.styleFrom(minimumSize: Size.fromHeight(46.h), backgroundColor: AppTheme.accent),
+                  ),
+                ),
+              ],
             ),
           ],
         ),

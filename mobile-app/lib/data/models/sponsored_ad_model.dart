@@ -5,6 +5,25 @@ import '../arabic_text.dart';
 import 'json_parsing.dart';
 import 'property_model.dart' show kNoPersonName;
 
+/// NO PROPERTY IN A SPONSORED ADVERT (legal issue 10; the owner, 8 Dec 2026, choosing «block property in sponsored ads»: «a a
+/// form. and the admin will check this»). REGA's advertising rules (2026, Article 8(5)) allow no property advertisement without
+/// its licence anywhere on the platform, and a sponsored advert carries no licence and passes no licence check: a property is
+/// advertised on the properties board, through «أضف عقارك», with its ad licence number checked at REGA. The form says so to
+/// the publisher, and the moderator is reminded to check it and given the refusal's words.
+const String kSponsoredNoPropertyTitle = 'لا يُقبل عرض عقار للبيع أو الإيجار في الإعلان الممول';
+
+/// The form's sentence under [kSponsoredNoPropertyTitle]: why, where a property goes instead, and what happens to one that does.
+const String kSponsoredNoPropertyBody = 'يشترط نظام الهيئة العامة للعقار ترخيص إعلان لكل عقار يُعرض. لعرض عقارك أضفه من «أضف عقارك» '
+    'في صفحة العقارات مع رقم ترخيص الإعلان. ويُرفض عند المراجعة كل إعلان ممول يعرض عقارًا للبيع أو الإيجار.';
+
+/// What the moderator reads above the decision, on the queue and on the opened advert.
+const String kSponsoredNoPropertyCheck = 'قبل الاعتماد: تحقق أن الإعلان لا يعرض عقارًا للبيع أو الإيجار. إن كان يعرض عقارًا فارفضه.';
+
+/// The refusal dialog's one-tap reason, and the words it writes: they reach the publisher in the refusal's notice.
+const String kSponsoredNoPropertyReasonChip = 'يعرض عقارًا';
+const String kSponsoredNoPropertyReason = 'رُفض إعلانك لأنه يعرض عقارًا للبيع أو الإيجار، والإعلان الممول لا يُقبل لذلك: يشترط '
+    'نظام الهيئة العامة للعقار ترخيص إعلان لكل عقار. أضف عقارك من «أضف عقارك» في صفحة العقارات مع رقم ترخيص الإعلان.';
+
 /// How many photos one announcement may carry.
 ///
 /// Four, where a project request gets six ([kMaxRequestImages]). A request is

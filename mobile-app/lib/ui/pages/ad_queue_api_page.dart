@@ -246,7 +246,7 @@ class _AdQueueApiPageState extends State<AdQueueApiPage> with ReadsAgainWhenShow
           ],
           child: SponsoredAdPage(
             ad: ad,
-            reviewBar: ReviewDecisionBar(onApprove: () => _approve(ad), onReject: () => _reject(ad)),
+            reviewBar: ReviewDecisionBar(onApprove: () => _approve(ad), onReject: () => _reject(ad), check: kSponsoredNoPropertyCheck),
           ),
         ),
       ),
@@ -284,15 +284,43 @@ class _AdQueueApiPageState extends State<AdQueueApiPage> with ReadsAgainWhenShow
                         : ListView.builder(
                             physics: const AlwaysScrollableScrollPhysics(),
                             padding: EdgeInsets.only(top: 12.h, bottom: 24.h),
-                            itemCount: _ads.length + (_full ? 1 : 0),
+                            // The check first (legal issue 10), then «there may be more» when the page is full, then the rows.
+                            itemCount: _ads.length + (_full ? 2 : 1),
                             itemBuilder: (BuildContext ctx, int index) {
-                              if (_full && index == 0) return _truncated();
-                              final SponsoredAd ad = _ads[index - (_full ? 1 : 0)];
+                              if (index == 0) return _noPropertyCheck();
+                              if (_full && index == 1) return _truncated();
+                              final SponsoredAd ad = _ads[index - (_full ? 2 : 1)];
                               return SponsoredAdListTile(ad: ad, onTap: () => _open(ad), trailing: _controls(ad));
                             },
                           ),
                   ),
       );
+  }
+
+  /// Legal issue 10: what every waiting advert is checked for before it is approved (at [kSponsoredNoPropertyCheck]).
+  Widget _noPropertyCheck() {
+    return Container(
+      key: const ValueKey<String>('adQueueNoPropertyCheck'),
+      margin: EdgeInsets.fromLTRB(16.w, 0, 16.w, 12.h),
+      padding: EdgeInsets.all(12.r),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFDF0EE),
+        borderRadius: AppTheme.radius,
+        border: Border.all(color: const Color(0xFFE3A99C)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Icon(Icons.fact_check_outlined, size: 20.r, color: const Color(0xFFB4442F)),
+          SizedBox(width: 8.w),
+          Expanded(
+            child: Text(kSponsoredNoPropertyCheck,
+                textAlign: TextAlign.right,
+                style: TextStyle(fontSize: 13.r, height: 1.4, fontWeight: FontWeight.bold, color: const Color(0xFF8A2F1E))),
+          ),
+        ],
+      ),
+    );
   }
 
   /// A history row's ad, as anyone sees it: no decision bar, decisions stay on «قيد المراجعة».
@@ -480,21 +508,40 @@ class _ReasonDialogState extends State<_ReasonDialog> {
       ),
       content: Directionality(
         textDirection: TextDirection.rtl,
-        child: TextField(
-          controller: _reason,
-          autofocus: true,
-          maxLines: 3,
-          // The note is bounded in CODE POINTS, which is what the route counts (`note` maxLength 300, Ajv): the shared stop and a counter in the same unit, in place of the field's own
-          // `maxLength`, which counts what a reader sees as one letter (a letter typed with its fatha passed it at twice the server's count). Pwr5-CPM, as goods' IN-2.
-          inputFormatters: const <TextInputFormatter>[CodePointLimit(AdQueueApi.noteMax)],
-          textAlign: TextAlign.right,
-          style: TextStyle(fontSize: 14.r),
-          decoration: InputDecoration(
-            counter: CodePointCounter(controller: _reason, max: AdQueueApi.noteMax),
-            hintText: 'يصل هذا النص لصاحب الإعلان — اشرح ما يجب تعديله',
-            hintStyle: TextStyle(fontSize: 12.r, color: AppTheme.textFaint),
-            border: const OutlineInputBorder(),
-          ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            // Legal issue 10: the refusal of an advert that offers a property, in one tap, in words the publisher can act on.
+            ActionChip(
+              key: const ValueKey<String>('adRejectNoProperty'),
+              avatar: Icon(Icons.home_work_outlined, size: 16.r, color: const Color(0xFFB4442F)),
+              label: Text(kSponsoredNoPropertyReasonChip, style: TextStyle(fontSize: 12.r, color: const Color(0xFF8A2F1E))),
+              backgroundColor: const Color(0xFFFDF0EE),
+              side: const BorderSide(color: Color(0xFFE3A99C)),
+              onPressed: () => setState(() => _reason.value = const TextEditingValue(
+                    text: kSponsoredNoPropertyReason,
+                    selection: TextSelection.collapsed(offset: kSponsoredNoPropertyReason.length),
+                  )),
+            ),
+            SizedBox(height: 8.h),
+            TextField(
+              controller: _reason,
+              autofocus: true,
+              maxLines: 3,
+              // The note is bounded in CODE POINTS, which is what the route counts (`note` maxLength 300, Ajv): the shared stop and a counter in the same unit, in place of the field's own
+              // `maxLength`, which counts what a reader sees as one letter (a letter typed with its fatha passed it at twice the server's count). Pwr5-CPM, as goods' IN-2.
+              inputFormatters: const <TextInputFormatter>[CodePointLimit(AdQueueApi.noteMax)],
+              textAlign: TextAlign.right,
+              style: TextStyle(fontSize: 14.r),
+              decoration: InputDecoration(
+                counter: CodePointCounter(controller: _reason, max: AdQueueApi.noteMax),
+                hintText: 'يصل هذا النص لصاحب الإعلان — اشرح ما يجب تعديله',
+                hintStyle: TextStyle(fontSize: 12.r, color: AppTheme.textFaint),
+                border: const OutlineInputBorder(),
+              ),
+            ),
+          ],
         ),
       ),
       actionsAlignment: MainAxisAlignment.spaceBetween,

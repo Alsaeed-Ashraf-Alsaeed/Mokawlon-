@@ -52,11 +52,30 @@ void main() {
     expect(<Object>[asked, find.text('the advert').evaluate().length], <Object>[2, 1]);
   });
 
+  // Legal issue 10: the opened sponsored advert says what to check above the two buttons; a bar given no check says nothing.
+  testWidgets('legal issue 10: the check, above the two buttons, word for word', (WidgetTester tester) async {
+    const String check = 'قبل الاعتماد: تحقق أن الإعلان لا يعرض عقارًا للبيع أو الإيجار. إن كان يعرض عقارًا فارفضه.';
+    await _open(tester, ReviewDecisionBar(onApprove: () async => false, onReject: () async => false, check: check));
+    final Finder line = find.byKey(const ValueKey<String>('review-check'));
+    expect(find.descendant(of: line, matching: find.text(check)), findsOneWidget);
+    expect(tester.getRect(line).bottom, lessThanOrEqualTo(tester.getRect(find.byKey(const ValueKey<String>('review-approve'))).top),
+        reason: 'read before the decision');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('legal issue 10 CONTROL: a bar given no check says none (the property and goods queues)', (WidgetTester tester) async {
+    await _open(tester, ReviewDecisionBar(onApprove: () async => false, onReject: () async => false));
+    expect(find.byKey(const ValueKey<String>('review-check')), findsNothing);
+    expect(find.byKey(const ValueKey<String>('review-approve')), findsOneWidget, reason: 'CONTROL: the bar itself is drawn');
+  });
+
   test('each of the three queues hands its own approve and reject to the page it opens', () {
     for (final String queue in <String>['ad', 'property', 'listing']) {
       final String src = File('lib/ui/pages/${queue}_queue_api_page.dart').readAsStringSync();
-      expect(RegExp(r'ReviewDecisionBar\(\s*onApprove: \(\) => _approve\(\w+\), onReject: \(\) => _reject\(\w+\)\)').hasMatch(src),
+      expect(RegExp(r'ReviewDecisionBar\(\s*onApprove: \(\) => _approve\(\w+\), onReject: \(\) => _reject\(\w+\)(, check: \w+)?\)').hasMatch(src),
           isTrue, reason: queue);
+      // Legal issue 10: the sponsored adverts' queue, and only it, says what to check (no property for sale or rent).
+      expect(src.contains('check: kSponsoredNoPropertyCheck'), queue == 'ad', reason: '$queue: the check line');
       expect(src, contains('return true;'), reason: '$queue: a decision that landed answers true');
     }
   });

@@ -233,9 +233,14 @@ void main() {
   Future<void> pick(WidgetTester tester, _Users users) async {
     final Finder add = find.text('أضف صورة');
     if (add.evaluate().isEmpty) {
-      // Below the fold of a list is not built yet.
-      await tester.scrollUntilVisible(add, 200,
-          scrollable: find.descendant(of: find.byType(ListView).last, matching: find.byType(Scrollable)).first);
+      // Below the fold of a list is not built yet. The form's own list is scrolled by its position, not by a drag: a drag lands
+      // at the list's middle, where a many-line box (the details) can take it and scroll itself instead.
+      final ScrollableState list = tester.state<ScrollableState>(
+          find.byWidgetPredicate((Widget w) => w is Scrollable && w.axisDirection == AxisDirection.down).first);
+      while (add.evaluate().isEmpty && list.position.pixels < list.position.maxScrollExtent) {
+        list.position.jumpTo((list.position.pixels + 200).clamp(0, list.position.maxScrollExtent));
+        await tester.pump();
+      }
     }
     // The add tile's own handler: a form's bottom bar can sit over the tile, where a tap lands on the bar. What is under
     // test here is the upload and the send, not where the tile is drawn.
@@ -395,6 +400,9 @@ void main() {
     expect(find.text('إرسال للمراجعة'), findsNothing);
     final ScrollableState list =
         tester.state<ScrollableState>(find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first);
+    // The send is at the foot, below what the list has built since the form opens on legal issue 10's notice.
+    list.position.jumpTo(list.position.maxScrollExtent);
+    await _frames(tester);
     await tester.ensureVisible(find.text(_uploading));
     expect(list.position.pixels, greaterThan(0), reason: 'the send is at the foot of the form, or nothing below proves anything');
     await tester.tap(find.text(_uploading));

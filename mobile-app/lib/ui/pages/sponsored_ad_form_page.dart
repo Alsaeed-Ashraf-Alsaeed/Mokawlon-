@@ -334,6 +334,8 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
             padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 28.h),
             children: <Widget>[
               _intro(),
+              SizedBox(height: 12.h),
+              _noProperty(),
               SizedBox(height: 18.h),
               if (_error != null) ...<Widget>[
                 _errorBanner(_error!),
@@ -501,6 +503,45 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
                     height: 1.5,
                     color: const Color(0xFF7A5A05),
                   ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Legal issue 10: a sponsored advert never offers a property (at [kSponsoredNoPropertyTitle]). Said before the first field,
+  /// on a new advert and on an edit alike, so nobody writes one and learns it only from the refusal.
+  Widget _noProperty() {
+    return Container(
+      key: const ValueKey<String>('sponsoredAdNoProperty'),
+      padding: EdgeInsets.all(14.r),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFDF0EE),
+        borderRadius: AppTheme.radius,
+        border: Border.all(color: const Color(0xFFE3A99C)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Icon(Icons.home_work_outlined, size: 22.r, color: const Color(0xFFB4442F)),
+          SizedBox(width: 10.w),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  kSponsoredNoPropertyTitle,
+                  textAlign: TextAlign.right,
+                  style: TextStyle(fontSize: 14.r, fontWeight: FontWeight.bold, color: const Color(0xFF8A2F1E)),
+                ),
+                SizedBox(height: 4.h),
+                Text(
+                  kSponsoredNoPropertyBody,
+                  textAlign: TextAlign.right,
+                  style: TextStyle(fontSize: 12.r, height: 1.5, color: const Color(0xFF8A2F1E)),
                 ),
               ],
             ),

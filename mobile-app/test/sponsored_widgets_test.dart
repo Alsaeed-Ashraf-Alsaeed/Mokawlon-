@@ -307,6 +307,27 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    // LEGAL ISSUE 10 (the owner, 8 Dec 2026, choosing «block property in sponsored ads»: «a a form. and the admin will check
+    // this»). The words are written out here, not read from the constants, so a changed sentence fails.
+    testWidgets('legal issue 10: before its first field the form says a sponsored advert offers no property, why, and where one goes; new and edit alike',
+        (WidgetTester tester) async {
+      for (final SponsoredAd? existing in <SponsoredAd?>[null, _ad(title: 'إعلان قديم')]) {
+        await pumpForm(tester, existing: existing);
+        final Finder box = find.byKey(const ValueKey<String>('sponsoredAdNoProperty'));
+        expect(box, findsOneWidget, reason: existing == null ? 'a new advert' : 'an edit');
+        expect(find.descendant(of: box, matching: find.text('لا يُقبل عرض عقار للبيع أو الإيجار في الإعلان الممول')), findsOneWidget);
+        expect(
+            find.descendant(
+                of: box,
+                matching: find.text('يشترط نظام الهيئة العامة للعقار ترخيص إعلان لكل عقار يُعرض. لعرض عقارك أضفه من «أضف عقارك» '
+                    'في صفحة العقارات مع رقم ترخيص الإعلان. ويُرفض عند المراجعة كل إعلان ممول يعرض عقارًا للبيع أو الإيجار.')),
+            findsOneWidget);
+        expect(tester.getRect(box).bottom, lessThanOrEqualTo(tester.getRect(find.text('نوع الإعلان')).top),
+            reason: 'said before the first field, not learnt from the refusal');
+        expect(tester.takeException(), isNull);
+      }
+    });
+
     testWidgets("the form asks for no contact number — none, no hint, no account number (owner, 10 Nov 2026: contact is through the app only)",
         (WidgetTester tester) async {
       await pumpForm(tester, writes: _NewBackend());

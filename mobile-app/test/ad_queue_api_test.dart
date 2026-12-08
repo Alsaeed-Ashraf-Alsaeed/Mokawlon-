@@ -209,6 +209,12 @@ void main() {
         _row(_ad4, title: 'إعلان رابع', publisherName: null),
       ]));
       await pump(tester, s);
+      // Four rows under legal issue 10's check run past the fold, and the list builds only what is near the view: moved down by
+      // the check's own height, the fourth row is built and the first is still held. What is under test is each row's person
+      // line, not the fold. (A taller test screen does not help: the design scale grows every row with it.)
+      final ScrollableState list = tester.state(find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first);
+      list.position.jumpTo(tester.getSize(find.byKey(const ValueKey<String>('adQueueNoPropertyCheck'))).height + 12);
+      await tester.pump();
       // Every row carries the same contact number (`_row`'s contactPhone): the wrong pick is the one that draws it in a blank name's place. The app
       // draws that number nowhere (contact is through the app only, 10 Nov), so it is on the page at no point.
       expect(personLines(), <String>['مؤسسة التجربة', 'بدون اسم', 'بدون اسم', 'بدون اسم'], reason: 'the waiting rows');
@@ -297,6 +303,38 @@ void main() {
       await _settle(tester);
       expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'rejected', 'note': 'الصورة لا تخص الإعلان', 'seenStatus': 'pending'});
       expect(find.text('إعلان التجربة'), findsNothing);
+      expect(find.text('تم رفض الإعلان وإبلاغ صاحبه'), findsOneWidget);
+      await _drainToasts(tester);
+    });
+
+    // LEGAL ISSUE 10 (the owner, 8 Dec 2026: «a a form. and the admin will check this»). Words written out, not read from the
+    // constants, so a changed sentence fails here.
+    testWidgets('legal issue 10: «قيد المراجعة» says what to check, above the first row; the history does not', (WidgetTester tester) async {
+      final _Server s = _Server(_items(<Map<String, dynamic>>[_row(_ad1)]));
+      await pump(tester, s);
+      final Finder check = find.byKey(const ValueKey<String>('adQueueNoPropertyCheck'));
+      expect(find.descendant(of: check, matching: find.text('قبل الاعتماد: تحقق أن الإعلان لا يعرض عقارًا للبيع أو الإيجار. إن كان يعرض عقارًا فارفضه.')),
+          findsOneWidget);
+      expect(tester.getRect(check).bottom, lessThanOrEqualTo(tester.getRect(find.text('إعلان التجربة').first).top), reason: 'above the rows');
+      await tester.tap(find.widgetWithText(ChoiceChip, 'المنشورة'));
+      await _settle(tester);
+      expect(s.said.last, 'GET /admin/ads?status=published&limit=50', reason: 'CONTROL: the history tab was read');
+      expect(check, findsNothing, reason: 'a published advert is not decided here');
+    });
+
+    testWidgets('legal issue 10: «يعرض عقارًا» writes the refusal\'s reason in one tap, and that reason is what is sent', (WidgetTester tester) async {
+      const String reason = 'رُفض إعلانك لأنه يعرض عقارًا للبيع أو الإيجار، والإعلان الممول لا يُقبل لذلك: يشترط '
+          'نظام الهيئة العامة للعقار ترخيص إعلان لكل عقار. أضف عقارك من «أضف عقارك» في صفحة العقارات مع رقم ترخيص الإعلان.';
+      final _Server s = _Server(_items(<Map<String, dynamic>>[_row(_ad1)]));
+      await pump(tester, s);
+      await tester.tap(find.text('رفض'));
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey<String>('adRejectNoProperty')));
+      await tester.pump();
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, reason, reason: 'the box holds the reason, to read or edit');
+      await tester.tap(find.text('رفض الإعلان'));
+      await _settle(tester);
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'rejected', 'note': reason, 'seenStatus': 'pending'});
       expect(find.text('تم رفض الإعلان وإبلاغ صاحبه'), findsOneWidget);
       await _drainToasts(tester);
     });
