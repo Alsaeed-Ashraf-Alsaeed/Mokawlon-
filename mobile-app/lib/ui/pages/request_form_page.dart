@@ -46,6 +46,9 @@ class _Limits {
   static const int trades = kRequestMaxTrades;
 }
 
+/// The notice a restored draft opens with, on step 1 only (pathwalk F-sweep F11), beside its «تجاهل».
+const String kRequestDraftRestored = 'استعدنا مسودة طلبك غير المنشور';
+
 /// Publishing — or editing — one project request: a six-step wizard.
 ///
 /// ## Why this replaced a bottom sheet
@@ -901,12 +904,6 @@ class _RequestFormPageState extends State<RequestFormPage> {
                   padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 0),
                   child: _banner(_error!, isError: true),
                 ),
-              if (_draftRestored && _error == null && _shownNow.isEmpty)
-                Padding(
-                  padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 0),
-                  child: _banner('استعدنا مسودة طلبك غير المنشور',
-                      isError: false),
-                ),
               Expanded(
                 child: PageView(
                   controller: _pager,
@@ -1397,6 +1394,12 @@ class _RequestFormPageState extends State<RequestFormPage> {
     final bool searching = _typeSearch.text.trim().isNotEmpty;
     final List<ProjectTypeSpec> found = searching ? searchProjectTypes(_typeSearch.text) : const <ProjectTypeSpec>[];
     return _stepBody(<Widget>[
+      // The restored draft's notice is step 1's first row, so it scrolls away with it and shows on this step only. It was
+      // pinned above the pages and took its height from all six steps for the whole visit (pathwalk F-sweep F11).
+      if (_draftRestored && _error == null && _shownNow.isEmpty) ...<Widget>[
+        _banner(kRequestDraftRestored, isError: false),
+        SizedBox(height: 12.h),
+      ],
       if (_resubmits) ...<Widget>[
         _rejectionReason(RequestFormRejectedEdit.reasonOf(widget.existing!)),
         SizedBox(height: 16.h),

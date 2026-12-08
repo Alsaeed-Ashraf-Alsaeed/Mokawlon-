@@ -109,20 +109,29 @@ void main() {
     expect(find.text('افتح'), findsOneWidget, reason: 'the form did not close, so its close never ran');
   }
 
-  testWidgets('«تجاهل» starts the form again as a new one, at the first step, and deletes the draft',
+  testWidgets("«تجاهل» starts the form again as a new one and deletes the draft; the notice is step 1's alone (F11)",
       (WidgetTester tester) async {
     await pumpHome(tester);
     expect(find.text(_restored), findsOneWidget, reason: 'the draft was not offered back, or this proves nothing');
+    expect(find.ancestor(of: find.text(_restored), matching: find.byType(SingleChildScrollView)), findsOneWidget,
+        reason: "F11: the notice is outside step 1's scroll, so it does not scroll away");
     expect(find.text('تجديد حمامات'), findsOneWidget, reason: 'the restored type is not drawn');
-    // One step on, so the way back to the first is part of what «تجاهل» owes.
+    // pathwalk F-sweep F11: the notice and its «تجاهل» are step 1's first row, not pinned above all six steps. One step on,
+    // neither is drawn (THE WRONG PICK: the old pinned banner, on every step); back on step 1, both are.
     await tester.tap(find.text('التالي'));
     await tester.pumpAndSettle();
     expect(find.textContaining('الخطوة 2 من 6'), findsOneWidget);
+    expect(find.text(_restored), findsNothing, reason: 'the notice is still pinned above the steps');
+    expect(find.text('تجاهل'), findsNothing);
+    await tester.tap(find.text('السابق'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('الخطوة 1 من 6'), findsOneWidget);
+    expect(find.text(_restored), findsOneWidget, reason: 'step 1 lost the notice');
 
     await tester.tap(find.text('تجاهل'));
     await tester.pumpAndSettle();
     expect(find.text(_restored), findsNothing);
-    expect(find.textContaining('الخطوة 1 من 6'), findsOneWidget, reason: 'the form stayed on the step it was on');
+    expect(find.textContaining('الخطوة 1 من 6'), findsOneWidget, reason: 'the form left the first step');
     expect(find.text('تجديد حمامات'), findsNothing, reason: 'the last project\'s family is still shown');
     expect(await stored(), isNull, reason: 'the draft is still on the device');
 

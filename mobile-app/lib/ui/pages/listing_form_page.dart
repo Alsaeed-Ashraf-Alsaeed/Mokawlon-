@@ -1253,7 +1253,6 @@ class _ListingFormPageState extends State<ListingFormPage> {
           child: Column(
             children: <Widget>[
               _stepHeader(),
-              if (_restoredFrom != null) _restoredBanner(),
               if (_banner != null)
                 Padding(
                   padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 0),
@@ -1319,31 +1318,29 @@ class _ListingFormPageState extends State<ListingFormPage> {
   }
 
   /// A draft that was restored says so, and says when it was saved, and offers a way to begin again (goods plan §10.2).
+  /// Step 1's first row (pathwalk F-sweep F11): the step body gives it its side inset.
   Widget _restoredBanner() {
-    return Padding(
-      padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 0),
-      child: Container(
-        key: const ValueKey<String>('draft-restored'),
-        padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 6.h),
-        decoration: BoxDecoration(
-          color: const Color(0xFFE8F0F7),
-          borderRadius: BorderRadius.circular(12.r),
-        ),
-        child: Row(
-          children: <Widget>[
-            Expanded(
-              child: Text(
-                listingDraftRestored(_restoredFrom!),
-                style: TextStyle(fontSize: 11.5.r, height: 1.5, color: const Color(0xFF2E6FA8)),
-              ),
+    return Container(
+      key: const ValueKey<String>('draft-restored'),
+      padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 6.h),
+      decoration: BoxDecoration(
+        color: const Color(0xFFE8F0F7),
+        borderRadius: BorderRadius.circular(12.r),
+      ),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: Text(
+              listingDraftRestored(_restoredFrom!),
+              style: TextStyle(fontSize: 11.5.r, height: 1.5, color: const Color(0xFF2E6FA8)),
             ),
-            TextButton(
-              key: const ValueKey<String>('draft-start-over'),
-              onPressed: _busy ? null : _startOver,
-              child: Text(kFormStartOver, style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold)),
-            ),
-          ],
-        ),
+          ),
+          TextButton(
+            key: const ValueKey<String>('draft-start-over'),
+            onPressed: _busy ? null : _startOver,
+            child: Text(kFormStartOver, style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold)),
+          ),
+        ],
       ),
     );
   }
@@ -1462,6 +1459,12 @@ class _ListingFormPageState extends State<ListingFormPage> {
   Widget _stepTypeAndOffer() {
     final ListingTypeSpec? spec = _typeSpec;
     return _stepBody(<Widget>[
+      // The restored draft's notice is this step's first row, so it scrolls away with it and shows on step 1 only. It was
+      // pinned above the pages and took its height from all five steps for the whole visit (pathwalk F-sweep F11).
+      if (_restoredFrom != null) ...<Widget>[
+        _restoredBanner(),
+        SizedBox(height: 12.h),
+      ],
       // Family first, then group, then type. A hundred-odd types in one flat
       // wrap is not a picker anybody reads, and the family is the question a
       // seller can answer without thinking: is this stuff, a machine, a tool

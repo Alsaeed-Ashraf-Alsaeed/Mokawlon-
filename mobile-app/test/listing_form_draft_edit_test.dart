@@ -92,6 +92,27 @@ void main() {
       expect(find.text('ابدأ من جديد'), findsOneWidget);
     });
 
+    // pathwalk F-sweep F11: the notice was pinned above the pages and took its height from all five steps for the whole
+    // visit. It is step 1's first row now, inside the step's own scroll.
+    testWidgets("F11: THE NOTICE IS STEP 1'S FIRST ROW: it scrolls with the step, one step on it is not drawn, and back on step 1 it is",
+        (WidgetTester tester) async {
+      await openGoodsForm(tester, draft: _draft('excavator', 'rent'));
+      final Finder notice = find.byKey(const ValueKey<String>('draft-restored'));
+      expect(notice, findsOneWidget);
+      expect(find.ancestor(of: notice, matching: find.byType(ListView)), findsOneWidget,
+          reason: "the notice is outside the step's scroll, so it does not scroll away");
+      await nextStep(tester);
+      expect(find.byKey(const ValueKey<String>('offer-choice-rent')), findsNothing, reason: 'still on step 1: this proves nothing');
+      expect(notice, findsNothing, reason: 'THE WRONG PICK: the notice pinned above every step');
+      expect(find.text('ابدأ من جديد'), findsNothing);
+      await tester.tap(find.text('السابق'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const ValueKey<String>('offer-choice-rent')), findsOneWidget, reason: 'not back on step 1');
+      expect(notice, findsOneWidget, reason: 'step 1 lost the notice');
+    });
+
     testWidgets('A FORM THAT RESTORED NOTHING SAYS NOTHING', (WidgetTester tester) async {
       await openGoodsForm(tester);
       expect(find.byKey(const ValueKey<String>('draft-restored')), findsNothing);
