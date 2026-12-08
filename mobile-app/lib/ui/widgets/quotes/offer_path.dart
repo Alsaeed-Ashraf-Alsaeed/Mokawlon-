@@ -329,7 +329,7 @@ List<OfferPathItem> offerPathItems(
     title: talkOfferSentence(q, viewerIsCustomer: viewerIsCustomer, today: today),
     // It keeps its date, and draws no bubble: the offer's own message is a section of the contractor's page, not a step.
     when: talkAgo(q.date, now: now),
-    sub: !viewerIsCustomer && others > 1 ? 'بين ${offersCountLabel(others)}' : '',
+    sub: !viewerIsCustomer && others > 1 ? 'بين ${offersCountLabel(others, oblique: true)}' : '',
     icon: Icons.send,
     colour: AppTheme.accent,
   ));

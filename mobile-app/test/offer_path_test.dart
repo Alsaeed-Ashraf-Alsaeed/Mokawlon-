@@ -23,6 +23,7 @@ import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart' show RemoteAvatar;
 import 'package:real_state/ui/widgets/quotes/negotiation_thread.dart';
 import 'package:real_state/ui/widgets/quotes/offer_path.dart';
+import 'package:real_state/ui/widgets/project_card.dart' show offersCountLabel;
 import 'package:real_state/ui/widgets/quotes/path_step.dart';
 import 'package:real_state/ui/widgets/quotes/quote_journey.dart';
 import 'package:real_state/ui/widgets/quotes/site_visit_card.dart';
@@ -126,6 +127,18 @@ void main() {
   // A missed tap only WARNS by default: make it fatal so a tap that hits nothing fails the test.
   setUpAll(() => WidgetController.hitTestWarningShouldBeFatal = true);
   tearDownAll(() => WidgetController.hitTestWarningShouldBeFatal = false);
+
+  test('F38: THE CONTRACTOR\'S OFFER STANDS «بين عرضين», not «بين عرضان»; three and twelve as Arabic counts them; the customer reads none', () {
+    String among(int others, {bool customer = false}) =>
+        offerPathItems(_offer(), viewerIsCustomer: customer, now: _now, others: others).first.sub;
+    expect(among(2), 'بين عرضين');
+    expect(among(3), 'بين 3 عروض');
+    expect(among(12), 'بين 12 عرضًا');
+    expect(among(1), '', reason: 'alone, it stands among none');
+    expect(among(3, customer: true), '');
+    // The subject keeps its nominative («عرضان بانتظار قرارك»): only the form after «بين» changed.
+    expect(offersCountLabel(2), 'عرضان');
+  });
 
   group('THE ORDER: rounds and steps by their moment, ties by (kind, ordinal), the ordinals that skip', () {
     test('a step of the offer sits between the two rounds it happened between, on both sides', () {

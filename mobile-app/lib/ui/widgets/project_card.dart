@@ -67,7 +67,9 @@ UserModel? signedInUser(BuildContext context) {
 }
 
 /// How many offers a project has, in Arabic number forms (`arabicCounted`): «عرض واحد», «عرضان», «3 عروض», «11 عرضًا».
-String offersCountLabel(int n) => arabicCounted(n, const <String>['عرض واحد', 'عرضان', 'عروض', 'عرضًا']);
+/// [oblique] is the form after a preposition: «بين عرضين», not «بين عرضان» (F-sweep F38); only the dual differs.
+String offersCountLabel(int n, {bool oblique = false}) =>
+    arabicCounted(n, <String>['عرض واحد', oblique ? 'عرضين' : 'عرضان', 'عروض', 'عرضًا']);
 
 /// What a contractor reads first on a card with no offers yet, while the project still takes them.
 const String kFirstOfferInvite = 'كن أول من يقدّم';
