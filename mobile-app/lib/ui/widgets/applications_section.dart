@@ -1045,10 +1045,15 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     );
   }
 
+  /// Whether «موعد جديد» alone is drawn for [application]: the talk open to the viewer, nothing waiting on them, their turn under the
+  /// nine-row cap. The contractor's button at the top of «مسار عرضك» ([_scheduleNew]) and the customer's in the card's list both ask it.
+  bool _scheduleNewOpen(ServiceApplication application) =>
+      _scheduleDoorsOpen(application) && application.scheduleAwaiting == null && application.canProposeSchedule(_side);
+
   /// «موعد جديد» alone, where nothing waits on the viewer and the talk is open to them (the turn, the nine-row cap, an offer with a price AND
   /// dates); null otherwise.
   Widget? _scheduleNew(ServiceApplication application) {
-    if (!_scheduleDoorsOpen(application) || application.scheduleAwaiting != null || !application.canProposeSchedule(_side)) return null;
+    if (!_scheduleNewOpen(application)) return null;
     return Align(
       alignment: AlignmentDirectional.centerStart,
       child: OutlinedButton.icon(
@@ -2729,7 +2734,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                       )
                     : null,
                 // «موعد جديد» (B4b): the customer's proposal that waits on the contractor, with its answers in its step, and the door to a
-                // proposal of his own in the decision step.
+                // proposal of his own at the top of the path, beside «اقترح موعد معاينة» (the owner, 8 Dec 2026).
                 scheduleAnswers: _scheduleAnswers(_mine!),
                 scheduleNew: _scheduleNew(_mine!),
                 // The other half of the same arrangement the customer sees on their copy of this offer; its door that proposes a
@@ -3029,6 +3034,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         key: ValueKey<String>('offerProfile-$key'),
         icon: Icons.person_outline,
         label: 'الملف',
+        hint: kOfferHintProfile,
         onTap: () => _openContractorProfile(application),
       ),
       // The hired offer's chat, and no other offer's (the owner, 8 Dec 2026: «this should only work if the user accepts the
@@ -3038,6 +3044,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           key: ValueKey<String>('offerMessage-$key'),
           icon: Icons.chat_bubble_outline,
           label: 'مراسلة',
+          hint: kOfferHintMessage,
           onTap: () => _message(application),
         ),
       // A price of the customer's own, while nobody's price waits: before any, or after a refusal. A contractor's price that
@@ -3047,13 +3054,26 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           key: ValueKey<String>('offerCounter-$key'),
           icon: Icons.swap_horiz,
           label: 'سعر مقابل',
+          hint: kOfferHintCounter,
           onTap: _roundBusyFor == key ? null : () => _openCounterSheet(application),
+        ),
+      // «موعد جديد» alone, among the card's buttons (the owner, 8 Dec 2026, first-hand: «in the user offers card on the button there are a
+      // lot of buttons add move this one to it too»); it was in the offer's path. A proposal of the contractor's that waits on the customer
+      // keeps its three answers in the path, «موعد جديد» among them, as a price that waits does.
+      if (_isOwner && _scheduleNewOpen(application))
+        OfferFooterCell(
+          key: const ValueKey<String>('scheduleNew'),
+          icon: Icons.date_range_outlined,
+          label: kScheduleNewTitle,
+          hint: kOfferHintSchedule,
+          onTap: _roundBusyFor == key ? null : () => _openScheduleProposal(application),
         ),
       if (visits && !visitInPlay && visitShut == null)
         OfferFooterCell(
           key: ValueKey<String>('offerVisit-$key'),
           icon: Icons.calendar_month_outlined,
           label: 'معاينة',
+          hint: kOfferHintVisit,
           busy: visitBusy,
           onTap: visitBusy ? null : () => _pickVisit(application),
         ),
@@ -3066,6 +3086,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           key: ValueKey<String>('offerAccept-$key'),
           icon: Icons.check,
           label: 'قبول',
+          hint: kOfferHintAccept,
           filled: true,
           busy: _hiringKey == key,
           onTap: _hiring && _hiringKey != key ? null : () => _hire(application),
@@ -3077,6 +3098,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           key: ValueKey<String>('offerReject-$key'),
           icon: Icons.highlight_off,
           label: 'رفض',
+          hint: kOfferHintRefuse,
           danger: true,
           busy: rejecting,
           onTap: _rejectingFor == null ? () => _reject(application) : null,
@@ -3230,7 +3252,6 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                       : null,
                   // «موعد جديد» (B4b): the contractor's proposal that waits on the customer with its answers, and the customer's own door.
                   scheduleAnswers: _isOwner ? _scheduleAnswers(application) : null,
-                  scheduleNew: _isOwner ? _scheduleNew(application) : null,
                   visit: visitInPlay
                       ? SiteVisitCard(
                           application: application,
@@ -3255,8 +3276,15 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
             decoration: const BoxDecoration(
               border: Border(top: BorderSide(color: Color(0xFFECEFEC))),
             ),
-            child: Row(
-              children: <Widget>[for (final Widget cell in cells) Expanded(child: cell)],
+            // One under the other, a hint under each (the owner, 8 Dec 2026: «they should be listed vertical with a hit below each»).
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                for (int i = 0; i < cells.length; i++) ...<Widget>[
+                  if (i > 0) const Divider(height: 1, thickness: 1, color: Color(0xFFF0F2F0)),
+                  cells[i],
+                ],
+              ],
             ),
           ),
         ],

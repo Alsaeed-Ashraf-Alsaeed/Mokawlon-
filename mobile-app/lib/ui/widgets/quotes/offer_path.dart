@@ -289,9 +289,9 @@ class _Event {
 /// contractor's pseudo-step, or [lockLine] in its place where the contractor's doors are shut (the project closed, taken down,
 /// a block: `offerActionsLock`) or [holdLine] (a counter holds the price: `setPriceHoldLine`). [others] is how many offers the project holds (the contractor's sent step says «بين 5 عروض»);
 /// The schedule talk's rows (`q.schedule`, push 4b) join the merge as steps of their own: [scheduleAnswers] (the viewer's «قبول» / «رفض» /
-/// «موعد جديد») sit in the step of the proposal that waits on them, and [scheduleNew] («موعد جديد» alone, where no proposal waits on the
-/// viewer and the talk is open to them) in the decision step beside [newPrice]. Both null where the page shuts the doors (the contractor's
-/// lock states, the customer's closed project or block).
+/// «موعد جديد») sit in the step of the proposal that waits on them; null where the page shuts the doors (the contractor's lock states, the
+/// customer's closed project or block). «موعد جديد» alone is in no step (the owner, 8 Dec 2026): the contractor's page draws it at the top of
+/// «مسار عرضك» beside «اقترح موعد معاينة», the customer's card in the buttons that end it.
 /// [projectClosed] is the project having left the open state (a booked visit ended by the closing reads «أُلغيت المعاينة»). [visitShut] is the card's own rule
 /// ([visitArrangeLock] non-null: the server takes no visit proposed or confirmed on this offer now); it decides «بانتظار تأكيدك» and the invitation to propose one.
 ///
@@ -315,7 +315,6 @@ List<OfferPathItem> offerPathItems(
   Widget? outcome,
   Widget? newPrice,
   Widget? scheduleAnswers,
-  Widget? scheduleNew,
   VoidCallback? onSetPrice,
   String? lockLine,
   String? holdLine,
@@ -562,27 +561,17 @@ List<OfferPathItem> offerPathItems(
     icon: o.icon,
     colour: o.colour,
     now: o.now,
-    child: _outcomeChild(q, viewerIsCustomer: viewerIsCustomer, outcome: outcome, newPrice: newPrice, scheduleNew: scheduleNew),
+    child: _outcomeChild(q, viewerIsCustomer: viewerIsCustomer, outcome: outcome, newPrice: newPrice),
   ));
   return path;
 }
 
-/// The decision step's own widgets: the contractor's accepted-offer note, or, over a pending offer, «سعر جديد» (the contractor's) and
-/// «موعد جديد» (either side's), one under the other.
-Widget? _outcomeChild(ServiceApplication q,
-    {required bool viewerIsCustomer, Widget? outcome, Widget? newPrice, Widget? scheduleNew}) {
+/// The decision step's own widget: the contractor's accepted-offer note, or, over a pending offer, his «سعر جديد».
+Widget? _outcomeChild(ServiceApplication q, {required bool viewerIsCustomer, Widget? outcome, Widget? newPrice}) {
   // The accepted offer's commission note only while the hire stands: a hired offer a moderator's cancel ended is cancelled, and says so in its step.
   if (!viewerIsCustomer && q.isApproved && !q.modCancelled) return outcome;
   if (!q.isPending) return null;
-  final List<Widget> doors = <Widget>[
-    if (!viewerIsCustomer && newPrice != null) newPrice,
-    if (scheduleNew != null) scheduleNew,
-  ];
-  if (doors.isEmpty) return null;
-  if (doors.length == 1) return doors.single;
-  return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: <Widget>[
-    for (int i = 0; i < doors.length; i++) ...<Widget>[if (i > 0) SizedBox(height: 6.h), doors[i]],
-  ]);
+  return viewerIsCustomer ? null : newPrice;
 }
 
 /// The visit's step: with its card where the caller has one (today's rule: a step only where its card is drawn), and, without

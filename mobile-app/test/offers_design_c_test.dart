@@ -156,12 +156,17 @@ Finder _card(String id) => find.byKey(ValueKey<String>('offerCard-api:$id'));
 Finder _in(String id, Finder what) => find.descendant(of: _card(id), matching: what);
 double _top(WidgetTester tester, String id) => tester.getRect(_card(id)).top;
 
-/// The words of the icons at the end of offer [id], from the start of the line to its end (right to left).
-List<String> _footer(WidgetTester tester, String id) {
+/// The words of an offer's buttons, from the top down (the owner, 8 Dec 2026: «listed vertical with a hit below each»): each button's word,
+/// not the hint under it ([_hints]).
+List<String> _footer(WidgetTester tester, String id) => _cells(tester, id, 'offerCellLabel');
+
+/// The hint under each of an offer's buttons, from the top down.
+List<String> _hints(WidgetTester tester, String id) => _cells(tester, id, 'offerCellHint');
+
+List<String> _cells(WidgetTester tester, String id, String part) {
   final Finder footer = find.byKey(ValueKey<String>('offerFooter-api:$id'));
-  final List<Element> words = find.descendant(of: footer, matching: find.byType(Text)).evaluate().toList()
-    ..sort((Element a, Element b) =>
-        tester.getCenter(find.byWidget(b.widget)).dx.compareTo(tester.getCenter(find.byWidget(a.widget)).dx));
+  final List<Element> words = find.descendant(of: footer, matching: find.byKey(ValueKey<String>(part))).evaluate().toList()
+    ..sort((Element a, Element b) => tester.getTopLeft(find.byWidget(a.widget)).dy.compareTo(tester.getTopLeft(find.byWidget(b.widget)).dy));
   return <String>[for (final Element e in words) (e.widget as Text).data ?? ''];
 }
 
@@ -302,6 +307,45 @@ void main() {
     expect(find.byKey(const ValueKey<String>('offerMessage-api:h')), findsOneWidget, reason: 'CONTROL: the accepted offer keeps its chat');
     expect(find.byKey(const ValueKey<String>('offerMessage-api:x')), findsNothing, reason: 'the offer it beat has none');
     expect(find.text('فتح المحادثة'), findsNothing, reason: 'the hire\'s chat is its «مراسلة», not a second door');
+  });
+
+  testWidgets('THE BUTTONS THAT END AN OFFER are one under the other, each as wide as the card, each with a line under its word that says '
+      'what it does (the owner, 8 Dec 2026, first-hand: «they should be listed vertical with a hit below each to tell the user what each '
+      'button dones»); «موعد جديد» is among them on an offer with dates (the same message: «move this one to it too»), and the line is '
+      'part of its button', (WidgetTester tester) async {
+    await _pump(tester, mine: true, offers: true, rows: <ServiceApplication>[
+      _offer('d', 36000, extra: <String, dynamic>{'startsOn': '2027-01-10', 'endsOn': '2027-02-10'}),
+    ]);
+    expect(_footer(tester, 'd'), <String>['الملف', 'سعر مقابل', 'موعد جديد', 'معاينة', 'قبول', 'رفض']);
+    expect(_hints(tester, 'd'), <String>[
+      'اعرض ملف المقاول: تقييماته وأعماله السابقة',
+      'اقترح على المقاول سعرًا آخر، ويرد عليه بالقبول أو الرفض أو بسعر جديد',
+      'اقترح تاريخ بدء وتاريخ انتهاء آخرين لتنفيذ العمل، ويرد عليهما المقاول',
+      'اقترح يومًا ووقتًا يزور فيه المقاول موقع المشروع',
+      'اختر هذا المقاول لتنفيذ المشروع، ويُعتذر عن بقية العروض',
+      'ارفض هذا العرض، ويُبلَّغ المقاول بذلك',
+    ]);
+    final Finder footer = find.byKey(const ValueKey<String>('offerFooter-api:d'));
+    final double width = tester.getSize(footer).width;
+    const List<String> buttons = <String>[
+      'offerProfile-api:d', 'offerCounter-api:d', 'scheduleNew', 'offerVisit-api:d', 'offerAccept-api:d', 'offerReject-api:d',
+    ];
+    Finder part(String button, String key) =>
+        find.descendant(of: find.byKey(ValueKey<String>(button)), matching: find.byKey(ValueKey<String>(key)));
+    for (int i = 0; i < buttons.length; i++) {
+      final Rect cell = tester.getRect(find.descendant(of: footer, matching: find.byKey(ValueKey<String>(buttons[i]))));
+      expect(cell.width, moreOrLessEquals(width, epsilon: 0.5), reason: '${buttons[i]}: as wide as the card');
+      if (i > 0) {
+        expect(cell.top, greaterThanOrEqualTo(tester.getRect(find.byKey(ValueKey<String>(buttons[i - 1]))).bottom - 0.5),
+            reason: '${buttons[i]}: under ${buttons[i - 1]}');
+      }
+      expect(tester.getTopLeft(part(buttons[i], 'offerCellHint')).dy, greaterThan(tester.getBottomLeft(part(buttons[i], 'offerCellLabel')).dy - 0.5),
+          reason: '${buttons[i]}: the line under its word');
+    }
+    // A press on the line under «موعد جديد» is a press on the button: the sheet of new dates opens.
+    await tester.tap(part('scheduleNew', 'offerCellHint'));
+    await _frames(tester);
+    expect(find.byKey(const ValueKey<String>('scheduleSend')), findsOneWidget);
   });
 
   // price talks (owner 18 Nov): a contractor's price that waits on the customer is answered ON THE CARD — «قبول السعر X ريال»,

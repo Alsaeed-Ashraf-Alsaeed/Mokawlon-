@@ -15,6 +15,7 @@ import 'package:real_state/ui/widgets/quotes/schedule_sheets.dart' show Schedule
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/widgets/quotes/offer_door_run.dart' show kMeterWait, kSentLine;
 import 'package:real_state/ui/widgets/quotes/quote_terms.dart' as terms;
+import 'package:real_state/ui/widgets/quotes/offer_card_parts.dart' show kOfferHintSchedule;
 
 import 'schedule_support.dart';
 
@@ -290,10 +291,14 @@ void main() {
       return store;
     }
 
-    testWidgets('NO TALK YET: «موعد جديد» is in the decision step; the sheet SAYS it needs a message and a difference, and sends nothing until both',
+    testWidgets('NO TALK YET: «موعد جديد» is in the buttons that end the offer (the owner, 8 Dec 2026: «in the user offers card on the button there are a lot of buttons add move this one to it too»); the sheet SAYS it needs a message and a difference, and sends nothing until both',
         (tester) async {
       final SchedStore store = await card(tester, schedOffer());
       expect(find.byKey(const ValueKey<String>('scheduleNew')), findsOneWidget);
+      expect(find.descendant(of: key('offerFooter-api:q1'), matching: key('scheduleNew')), findsOneWidget,
+          reason: 'the customer\'s «موعد جديد» is one of the card\'s own bottom buttons');
+      expect(find.descendant(of: key('scheduleNew'), matching: find.text(kOfferHintSchedule)), findsOneWidget,
+          reason: 'with the line under it that says what it does');
       await schedTap(tester, key('scheduleNew'));
       expect(find.text('موعد جديد'), findsWidgets);
       // A press that a check refuses: the sentence in the foot, no confirm, nothing sent; the send stays pressable (the walk of 7 Dec 2026,

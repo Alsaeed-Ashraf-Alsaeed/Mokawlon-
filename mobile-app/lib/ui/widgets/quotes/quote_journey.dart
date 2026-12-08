@@ -61,7 +61,7 @@ String? offerUpdatedLine(ServiceApplication q) {
 
 /// «عرضي على هذا المشروع», design C (the owner, 16 Nov 2026: «C», of seven rendered): the offer's path first («مسار
 /// عرضك»: what happened, and what waits now, with its buttons in its step; [offerPathItems], the same list the customer's card
-/// draws; the door that proposes a site visit at its top, [visitPropose]), then «تفاصيل عرضك» (the offer as it stands now: its price
+/// draws; the doors that propose a site visit and new dates at its top, [visitPropose] and [scheduleNew]), then «تفاصيل عرضك» (the offer as it stands now: its price
 /// and how it is priced, a line saying the offer was brought to a new price ([offerUpdatedLine]), when the work runs, the warranty,
 /// the price lines, and «تحديث التفاصيل»; the price as SENT is the path's first step, so the card «العرض كما أرسلته» that said it again
 /// went, the owner, 7 Dec 2026: «there is a card below the stepper which is the offer as you sent remove it», then «offer details is
@@ -108,7 +108,8 @@ class QuoteJourney extends StatelessWidget {
   /// The answers to the customer's schedule proposal («قبول» / «رفض» / «موعد جديد»): drawn in that proposal's step.
   final Widget? scheduleAnswers;
 
-  /// «موعد جديد» where no customer proposal waits on the contractor: in the decision step, beside «سعر جديد».
+  /// «موعد جديد» where no customer proposal waits on the contractor: at the top of «مسار عرضك», beside [visitPropose] (the owner, 8 Dec
+  /// 2026); it was in the decision step, beside «سعر جديد».
   final Widget? scheduleNew;
 
   /// The site visit's own card ([SiteVisitCard]): drawn in the visit's step. Null: no visit step.
@@ -180,8 +181,8 @@ class QuoteJourney extends StatelessWidget {
       visit: visitPropose != null && q.visitStatus == SiteVisitStatus.none && q.visitDateTime == null ? null : visit,
       outcome: outcome,
       newPrice: newPrice,
+      // The lone «موعد جديد» is at the top of the path, beside «اقترح موعد معاينة» (8 Dec 2026); a waiting proposal's answers stay in its step.
       scheduleAnswers: scheduleAnswers,
-      scheduleNew: scheduleNew,
       onSetPrice: onSetPrice,
       lockLine: lockLine,
       holdLine: holdLine,
@@ -194,7 +195,21 @@ class QuoteJourney extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         _section('مسار عرضك', Icons.route_outlined, <Widget>[
-          if (visitPropose != null) ...<Widget>[visitPropose!, SizedBox(height: 10.h)],
+          // The two doors that propose a time, side by side at the top (the owner, 8 Dec 2026, first-hand: «the button of newe dates has to
+          // be on top beside the other suggent a check date in the contractor offer card»): the site visit's and the work's dates. Each as
+          // wide as its words, the second under the first where the line has no room.
+          if (visitPropose != null || scheduleNew != null) ...<Widget>[
+            Wrap(
+              key: const ValueKey<String>('quoteJourneyTopDoors'),
+              spacing: 8.w,
+              runSpacing: 8.h,
+              children: <Widget>[
+                if (visitPropose != null) IntrinsicWidth(child: visitPropose!),
+                if (scheduleNew != null) IntrinsicWidth(child: scheduleNew!),
+              ],
+            ),
+            SizedBox(height: 10.h),
+          ],
           if (TalkHeader.isShownFor(q)) ...<Widget>[
             // The step that waits holds «بانتظار ردك» beside the answers: the header leaves that to it.
             TalkHeader(

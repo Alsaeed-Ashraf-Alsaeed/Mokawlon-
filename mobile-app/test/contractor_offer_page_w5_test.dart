@@ -150,4 +150,45 @@ void main() {
       expect(find.text('اقترح موعد معاينة'), findsNothing);
     });
   });
+
+  group('«موعد جديد» is at the top of «مسار عرضك», beside «اقترح موعد معاينة» (the owner, 8 Dec 2026, first-hand: «the button of newe '
+      'dates has to be on top beside the other suggent a check date in the contractor offer card»)', () {
+    testWidgets('NO TALK YET: the two doors at the top of the path, above its first step; «موعد جديد» once on the page (no step draws it); '
+        'it opens the sheet of new dates', (WidgetTester tester) async {
+      await pumpOfferPage(tester, OfferTestQuotes()..mine = _offer(), OfferTestEdits());
+      final Finder top = keyed('quoteJourneyTopDoors');
+      expect(find.descendant(of: keyed('quoteJourneyPath'), matching: top), findsOneWidget);
+      expect(find.descendant(of: top, matching: keyed('visitProposeTop')), findsOneWidget);
+      expect(find.descendant(of: top, matching: keyed('scheduleNew')), findsOneWidget);
+      expect(keyed('scheduleNew'), findsOneWidget, reason: 'once: the decision step draws none');
+      expect(find.text('موعد جديد'), findsOneWidget);
+      expect(tester.getRect(keyed('scheduleNew')).bottom, lessThan(tester.getTopLeft(keyed('quoteStep0')).dy), reason: 'above the first step');
+      expect(tester.getTopLeft(keyed('scheduleNew')).dy, greaterThanOrEqualTo(tester.getTopLeft(keyed('visitProposeTop')).dy),
+          reason: 'after the visit\'s door: beside it, or under it where the line has no room');
+      await tapSettled(tester, keyed('scheduleNew'));
+      expect(keyed('scheduleSend'), findsOneWidget);
+    });
+
+    testWidgets('WHERE THE LINE HAS ROOM the two are side by side, «موعد جديد» after the visit\'s door (to its left in Arabic). The test\'s '
+        'face draws each letter a full square, so the room is given here; the phone\'s fit is the render\'s', (WidgetTester tester) async {
+      await pumpOfferPage(tester, OfferTestQuotes()..mine = _offer(), OfferTestEdits(), size: const Size(1680, 2400));
+      final Rect visit = tester.getRect(keyed('visitProposeTop'));
+      final Rect dates = tester.getRect(keyed('scheduleNew'));
+      expect(dates.center.dy, moreOrLessEquals(visit.center.dy, epsilon: 1), reason: 'on one line');
+      expect(dates.right, lessThanOrEqualTo(visit.left), reason: 'beside it, after it in Arabic');
+    });
+
+    testWidgets('HIS OWN VISIT PROPOSAL WAITS: no visit door, «موعد جديد» alone at the top', (WidgetTester tester) async {
+      await pumpOfferPage(tester, OfferTestQuotes()..mine = _offer(visit: _visitIn(3, 'proposed', mine: true)), OfferTestEdits());
+      expect(keyed('visitProposeTop'), findsNothing);
+      expect(find.descendant(of: keyed('quoteJourneyTopDoors'), matching: keyed('scheduleNew')), findsOneWidget);
+    });
+
+    testWidgets('A CLOSED PROJECT: neither door, no top row', (WidgetTester tester) async {
+      await pumpOfferPage(tester, OfferTestQuotes()..mine = _offer(), OfferTestEdits(), row: offerTestRow(status: 'closed'));
+      expect(keyed('quoteJourneyPath'), findsOneWidget, reason: 'CONTROL: the path is drawn');
+      expect(keyed('quoteJourneyTopDoors'), findsNothing);
+      expect(keyed('scheduleNew'), findsNothing);
+    });
+  });
 }
