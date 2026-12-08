@@ -217,7 +217,10 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
         if (widget.existing?.advertiserRole == AdvertiserRole.agent) AdvertiserRole.agent,
       ];
 
-  Future<void> _checkAdLicence() async {
+  /// «تحقق الآن» on the ad licence. 0559 (legal issue 7): REGA's holder is compared with the person's Nafath identity, so
+  /// a person not yet verified is answered `nafath_required`: the Nafath sheet opens over the form, and once it says
+  /// verified the licence is asked once more ([afterNafath]).
+  Future<void> _checkAdLicence({bool afterNafath = false}) async {
     FocusScope.of(context).unfocus();
     final String number = _licenceOf(_adLicense);
     if (number.isEmpty || _typeKey == null) {
@@ -231,6 +234,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
     });
     String? answer;
     AdLicenceCheck? valid;
+    bool nafathFirst = false;
     try {
       final AdLicenceCheck r = await RegaChecks.choose().adLicence(
           number: number, propertyType: _typeKey!, city: _location.city.trim(), propertyId: widget.existing?.id);
@@ -241,6 +245,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
       }
     } on RegaFailure catch (e) {
       answer = adLicenceAnswerText(e.code);
+      nafathFirst = e.code == 'nafath_required';
     } catch (_) {
       answer = regaFailureText('unavailable');
     }
@@ -256,6 +261,9 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
       if (valid != null && _error != null) _error = null;
     });
     _saveSoon();
+    if (nafathFirst && !afterNafath && key == _adKey && await _verifyNafath(why: kRegaNafathFirstText) && mounted) {
+      await _checkAdLicence(afterNafath: true);
+    }
   }
 
   void _pickRole(AdvertiserRole role) {
@@ -420,9 +428,9 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
     await _loadNafathOffer();
   }
 
-  /// The Nafath sheet over the form (the draft stays as it is). True once verified.
-  Future<bool> _verifyNafath() async {
-    final bool ok = await showNafathVerifySheet(context, gate: _nafathGate, onVerified: readMeAgain(context));
+  /// The Nafath sheet over the form (the draft stays as it is), saying [why] when given. True once verified.
+  Future<bool> _verifyNafath({String? why}) async {
+    final bool ok = await showNafathVerifySheet(context, gate: _nafathGate, onVerified: readMeAgain(context), why: why);
     if (ok && mounted) {
       setState(() {
         _nafathDone = true;
@@ -1721,7 +1729,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
       if (_falNeeded) ...<Widget>[
         SizedBox(height: 14.h),
         // The account's FAL, read when the card is shown (FalCheckCard).
-        FalCheckCard(enabled: !_busy, onChanged: _falNow),
+        FalCheckCard(enabled: !_busy, onChanged: _falNow, verifyNafath: () => _verifyNafath(why: kRegaNafathFirstText)),
       ],
       if (_role == AdvertiserRole.agent) ...<Widget>[
         SizedBox(height: 14.h),

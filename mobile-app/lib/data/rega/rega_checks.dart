@@ -11,8 +11,9 @@ import '../api/secure_token_store.dart';
 // REGA and decides (backend/api/src/rega-routes.ts); the app only sends the number and shows the word that comes back.
 // Every answer REGA gives is recorded there and tells the person by a notice. REGA down blocks sending (the owner).
 
-/// The answer for an ad licence: valid · not_found · expired · city_mismatch · type_mismatch · in_use (valid, but on
-/// another advertisement still standing). [checkId] is what the advertisement names when it is sent.
+/// The answer for an ad licence: valid · not_found · expired · city_mismatch · type_mismatch · not_holder (valid at
+/// REGA, but issued to someone else: 0559, legal issue 7) · in_use (valid, but on another advertisement still standing).
+/// [checkId] is what the advertisement names when it is sent.
 @immutable
 class AdLicenceCheck {
   const AdLicenceCheck({required this.status, required this.checkId, this.expiresOn});
@@ -26,7 +27,7 @@ class AdLicenceCheck {
   bool get valid => status == 'valid';
 
   static const Set<String> statuses = <String>{
-    'valid', 'not_found', 'expired', 'city_mismatch', 'type_mismatch', 'in_use',
+    'valid', 'not_found', 'expired', 'city_mismatch', 'type_mismatch', 'not_holder', 'in_use',
   };
 
   static AdLicenceCheck? fromJson(Object? json) {
@@ -65,7 +66,8 @@ class FalView {
   }
 }
 
-/// The answer for a FAL check: verified · not_found · expired, and the account's FAL after it.
+/// The answer for a FAL check: verified · not_found · expired · not_holder (issued to someone else), and the account's
+/// FAL after it.
 @immutable
 class FalCheck {
   const FalCheck({required this.status, required this.fal});
@@ -75,7 +77,9 @@ class FalCheck {
 }
 
 /// A refusal, by the server's code: `unavailable` (no connection), `provider_unavailable` (REGA did not answer),
-/// `not_configured` (checks are off on this server), `too_many_attempts`, or another code the server gave.
+/// `not_configured` (checks are off on this server), `too_many_attempts`, `nafath_required` (a licence's holder is
+/// compared with the person's Nafath identity, and they have none yet: 403 `forbidden` with that reason), or another code
+/// the server gave.
 class RegaFailure implements Exception {
   const RegaFailure(this.code);
   final String code;
@@ -112,6 +116,7 @@ class ApiRegaChecks extends RegaChecks {
       return await send();
     } on ApiException catch (e) {
       if (e.status == 0) throw const RegaFailure('unavailable');
+      if (e.code == 'forbidden' && e.reason == 'nafath_required') throw const RegaFailure('nafath_required');
       throw RegaFailure(e.code);
     } catch (_) {
       throw const RegaFailure('unavailable');
@@ -147,7 +152,7 @@ class ApiRegaChecks extends RegaChecks {
     final Map<String, dynamic> json =
         await _call(() => _client.postJson('/rega/fal/check', <String, dynamic>{'number': number}, auth: true));
     final Object? status = json['status'];
-    if (status is! String || !const <String>{'verified', 'not_found', 'expired'}.contains(status)) {
+    if (status is! String || !const <String>{'verified', 'not_found', 'expired', 'not_holder'}.contains(status)) {
       throw const RegaFailure('error');
     }
     return FalCheck(status: status, fal: FalView.fromJson(json['fal']));
@@ -161,21 +166,36 @@ String adLicenceAnswerText(String code) => switch (code) {
       'city_mismatch' => 'مدينة الترخيص لدى الهيئة لا تطابق مدينة العقار',
       'type_mismatch' => 'نوع العقار في الترخيص لا يطابق نوع العقار في الإعلان',
       'in_use' => 'هذا الترخيص مستخدم في إعلان آخر',
+      'not_holder' => kAdLicenceNotHolderText,
       _ => regaFailureText(code),
     };
+
+/// 0559 (legal issue 7; the owner, 8 Dec 2026): REGA says the ad licence is valid, but issued to someone else (the
+/// holder's ID is not the person's Nafath identity). The licence names its ADVERTISER, so a relative's property is
+/// posted from the relative's account, or on a licence issued to the person as their agent.
+const String kAdLicenceNotHolderText = 'رقم ترخيص الإعلان هذا صادر لمعلن آخر، ولا يُنشر الإعلان إلا من حساب صاحب '
+    'الترخيص. إن كان العقار لقريب لك فلينشره من حسابه، أو استخرج ترخيصًا باسمك بصفتك وكيلًا عنه.';
 
 /// The Arabic for a FAL answer that is not verified, or for a refusal of the check itself.
 String falAnswerText(String code) => switch (code) {
       'not_found' => 'لم نجد رخصة فال بهذا الرقم لدى الهيئة العامة للعقار — تأكد من الرقم',
       'expired' => 'رخصة فال منتهية لدى الهيئة العامة للعقار — جدّدها ثم تحقق مرة أخرى',
+      'not_holder' => kFalNotHolderText,
       _ => regaFailureText(code),
     };
+
+/// 0559: REGA says the FAL licence is valid, but issued to someone else.
+const String kFalNotHolderText = 'رخصة فال بهذا الرقم صادرة لشخص آخر، ولا تُضاف إلى حسابك إلا رخصة فال الصادرة باسمك.';
+
+/// 0559: a licence's holder is compared with the person's Nafath identity, and they have not verified yet.
+const String kRegaNafathFirstText = 'وثّق هويتك عبر النفاذ الوطني أولًا، لنتأكد أن الترخيص صادر باسمك.';
 
 /// A check that could not be made, in the person's words.
 String regaFailureText(String code) => switch (code) {
       'provider_unavailable' => 'منصة الهيئة العامة للعقار لا تستجيب الآن — حاول بعد قليل. لا يمكن إرسال الإعلان قبل التحقق',
       'not_configured' => 'التحقق من التراخيص غير متاح حاليًا — لا يمكن إرسال الإعلان قبل التحقق',
       'too_many_attempts' => 'تحققت مرات كثيرة خلال وقت قصير — حاول بعد ساعة',
+      'nafath_required' => kRegaNafathFirstText,
       'unavailable' => 'تعذر الاتصال. تحقق من الإنترنت ثم حاول مرة أخرى',
       _ => 'تعذر التحقق الآن، حاول مرة أخرى',
     };

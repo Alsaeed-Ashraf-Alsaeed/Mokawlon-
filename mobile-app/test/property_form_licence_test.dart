@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/properties_writes.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/property_model.dart';
+import 'package:real_state/data/nafath/nafath_mfa.dart';
 import 'package:real_state/data/properties/property_schema.dart' show PropertyOfferType;
 import 'package:real_state/data/rega/rega_checks.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
@@ -78,6 +79,35 @@ class _Rega extends RegaChecks {
     if (a is FalCheck) return a;
     throw a;
   }
+}
+
+/// Nafath in the app, stood in for: the test server's mock answers a tester id «verified» in the start itself.
+class _Nafath extends NafathMfa {
+  final List<String> started = <String>[];
+  @override
+  Future<NafathAttempt?> current() async => null;
+  @override
+  Future<NafathAttempt> start(String nationalId) async {
+    started.add(nationalId);
+    return NafathAttempt(id: 'a1', random: '47', expiresAt: DateTime.now().add(const Duration(minutes: 3)), status: 'verified');
+  }
+
+  @override
+  Future<NafathAttempt> poll(String id) => throw UnimplementedError();
+}
+
+/// A synthetic id with a valid check digit (nafath_verify_sheet_test.dart's): nobody's.
+String _withCheck(String nine) {
+  int sum = 0;
+  for (int i = 0; i < 9; i++) {
+    int d = nine.codeUnitAt(i) - 48;
+    if (i.isEven) {
+      d *= 2;
+      if (d > 9) d -= 9;
+    }
+    sum += d;
+  }
+  return nine + ((10 - sum % 10) % 10).toString();
 }
 
 UserModel _user() => UserModel.fromJson(<String, dynamic>{'phone': _phone, 'name': 'السعيد', 'location': 'الرياض'});
@@ -302,6 +332,9 @@ void main() {
     ('city_mismatch', 'مدينة الترخيص لدى الهيئة لا تطابق مدينة العقار'),
     ('type_mismatch', 'نوع العقار في الترخيص لا يطابق نوع العقار في الإعلان'),
     ('in_use', 'هذا الترخيص مستخدم في إعلان آخر'),
+    // 0559 (legal issue 7): valid at REGA, but issued to someone else.
+    ('not_holder', 'رقم ترخيص الإعلان هذا صادر لمعلن آخر، ولا يُنشر الإعلان إلا من حساب صاحب الترخيص. إن كان العقار لقريب لك '
+        'فلينشره من حسابه، أو استخرج ترخيصًا باسمك بصفتك وكيلًا عنه.'),
   ]) {
     testWidgets('REGA answers $status: «$said», and nothing is sent', (WidgetTester tester) async {
       final _Writes writes = await open(tester, _ad());
@@ -356,6 +389,109 @@ void main() {
     expect(writes.sent.single.advertiserRole, AdvertiserRole.broker);
     expect(writes.sent.single.falLicenseNumber, '', reason: "the FAL is the account's, on the server");
     await tester.pump(const Duration(seconds: 5));
+  });
+
+  // 0559 (legal issue 7; the owner, 8 Dec 2026: «can we compare the ids ? the nafath id and the rega id ?»): REGA's holder
+  // is compared with the person's Nafath identity, so a person not yet verified is asked to verify first.
+  const String nafathFirst = 'وثّق هويتك عبر النفاذ الوطني أولًا، لنتأكد أن الترخيص صادر باسمك.';
+  Finder sheetKey(String k) => find.byKey(ValueKey<String>(k));
+  Future<void> throughNafath(WidgetTester tester) async {
+    expect(sheetKey('nafathId'), findsOneWidget, reason: 'the Nafath sheet opened over the form, on its id step');
+    expect(find.text(nafathFirst), findsWidgets, reason: 'the sheet says why');
+    expect(sheetKey('nafathWhy'), findsOneWidget);
+    await tester.enterText(sheetKey('nafathId'), _withCheck('100000012'));
+    await tester.tap(sheetKey('nafathSend'));
+    await tester.pump();
+    expect(sheetKey('nafathDone'), findsOneWidget);
+  }
+
+  testWidgets('«تحقق الآن» answered nafath_required: said on the form, the Nafath sheet opens; closed unverified, nothing is asked again',
+      (WidgetTester tester) async {
+    NafathMfa.debugOverride = _Nafath();
+    addTearDown(() => NafathMfa.debugOverride = null);
+    final _Writes writes = await open(tester, _ad());
+    rega.adAnswer = const RegaFailure('nafath_required');
+    await checkLicence(tester);
+    expect(sheetKey('nafathId'), findsOneWidget, reason: 'the Nafath sheet opened over the form');
+    expect(sheetKey('nafathWhy'), findsOneWidget, reason: 'and says why');
+    await tester.tap(sheetKey('nafathLater'));
+    await _frames(tester);
+    expect(find.text(nafathFirst), findsOneWidget, reason: 'the form says why it cannot check yet');
+    expect(rega.adCalls.length, 1, reason: 'asked again with nobody verified');
+    expect(find.byKey(const ValueKey<String>('adLicenceOk')), findsNothing);
+    await send(tester);
+    expect(writes.sent, isEmpty);
+  });
+
+  testWidgets('verified in that sheet, the licence is asked once more, and its ✓ follows', (WidgetTester tester) async {
+    final _Nafath nafath = _Nafath();
+    NafathMfa.debugOverride = nafath;
+    addTearDown(() => NafathMfa.debugOverride = null);
+    await open(tester, _ad());
+    rega.adAnswer = const RegaFailure('nafath_required');
+    await checkLicence(tester);
+    await throughNafath(tester);
+    rega.adAnswer = const AdLicenceCheck(status: 'valid', checkId: _checkId, expiresOn: '2027-03-01');
+    await tester.tap(sheetKey('nafathFinish'));
+    await _frames(tester);
+    expect(nafath.started.length, 1);
+    expect(rega.adCalls.length, 2, reason: 'asked once more, once');
+    expect(find.byKey(const ValueKey<String>('adLicenceOk')), findsOneWidget);
+    expect(find.text(nafathFirst), findsNothing, reason: 'the refusal outlived the ✓');
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('a second nafath_required after the sheet said verified opens no second sheet', (WidgetTester tester) async {
+    NafathMfa.debugOverride = _Nafath();
+    addTearDown(() => NafathMfa.debugOverride = null);
+    await open(tester, _ad());
+    rega.adAnswer = const RegaFailure('nafath_required');
+    await checkLicence(tester);
+    await throughNafath(tester);
+    await tester.tap(sheetKey('nafathFinish'));
+    await _frames(tester);
+    expect(rega.adCalls.length, 2);
+    expect(sheetKey('nafathId'), findsNothing, reason: 'a loop of sheets');
+    expect(find.text(nafathFirst), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  Future<void> checkFal(WidgetTester tester, String number) async {
+    await show(tester, find.byKey(const ValueKey<String>('role-broker')));
+    await tester.tap(find.byKey(const ValueKey<String>('role-broker')));
+    await _frames(tester);
+    await show(tester, find.byKey(const ValueKey<String>('falField')));
+    await tester.enterText(
+        find.descendant(of: find.byKey(const ValueKey<String>('falField')), matching: find.byType(EditableText)), number);
+    await show(tester, find.byKey(const ValueKey<String>('falCheck')));
+    await tester.tap(find.byKey(const ValueKey<String>('falCheck')));
+    await _frames(tester);
+  }
+
+  testWidgets('a FAL issued to someone else is said, and the send waits', (WidgetTester tester) async {
+    final _Writes writes = await open(tester, _ad(checked: true));
+    rega.falAnswer = const FalCheck(status: 'not_holder', fal: FalView.none);
+    await checkFal(tester, '1100012340');
+    expect(find.text('رخصة فال بهذا الرقم صادرة لشخص آخر، ولا تُضاف إلى حسابك إلا رخصة فال الصادرة باسمك.'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('falOk')), findsNothing);
+    await send(tester);
+    expect(writes.sent, isEmpty);
+  });
+
+  testWidgets('a FAL check answered nafath_required opens the Nafath sheet; verified, FAL is asked once more and is ✓',
+      (WidgetTester tester) async {
+    NafathMfa.debugOverride = _Nafath();
+    addTearDown(() => NafathMfa.debugOverride = null);
+    await open(tester, _ad(checked: true));
+    rega.falAnswer = const RegaFailure('nafath_required');
+    await checkFal(tester, '1100012340');
+    await throughNafath(tester);
+    rega.falAnswer = const FalCheck(
+        status: 'verified', fal: FalView(number: '1100012340', current: true, expiresOn: '2027-06-30'));
+    await tester.tap(sheetKey('nafathFinish'));
+    await _frames(tester);
+    expect(rega.falChecks, <String>['1100012340', '1100012340']);
+    expect(find.byKey(const ValueKey<String>('falOk')), findsOneWidget);
   });
 
   testWidgets('a FAL REGA does not know is said, and the send waits', (WidgetTester tester) async {

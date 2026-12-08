@@ -17,10 +17,15 @@ import '../reads_again_when_shown.dart';
 /// holds goes to [onChanged] — null while it could not be read. The property form's last step and «إعلاناتي»'s renewal
 /// sheet draw the same card: a valid check is also the renewal that brings back the advertisements its end hid.
 class FalCheckCard extends StatefulWidget {
-  const FalCheckCard({super.key, required this.onChanged, this.enabled = true});
+  const FalCheckCard({super.key, required this.onChanged, this.enabled = true, this.verifyNafath});
 
   final ValueChanged<FalView?> onChanged;
   final bool enabled;
+
+  /// 0559 (legal issue 7): FAL's holder is compared with the person's Nafath identity. Given, a check answered
+  /// `nafath_required` opens it (the Nafath sheet) and, once it says verified, asks once more. Without it the card says
+  /// to verify first.
+  final Future<bool> Function()? verifyNafath;
 
   @override
   State<FalCheckCard> createState() => _FalCheckCardState();
@@ -93,7 +98,7 @@ class _FalCheckCardState extends State<FalCheckCard> with ReadsAgainWhenShown<Fa
     widget.onChanged(fal);
   }
 
-  Future<void> _check() async {
+  Future<void> _check({bool afterNafath = false}) async {
     FocusScope.of(context).unfocus();
     final String number = _number.text.trim();
     if (number.isEmpty) {
@@ -106,11 +111,13 @@ class _FalCheckCardState extends State<FalCheckCard> with ReadsAgainWhenShown<Fa
     });
     FalCheck? r;
     String? answer;
+    bool nafathFirst = false;
     try {
       r = await RegaChecks.choose().checkFal(number);
       if (!r.verified) answer = falAnswerText(r.status);
     } on RegaFailure catch (e) {
       answer = falAnswerText(e.code);
+      nafathFirst = e.code == 'nafath_required';
     } catch (_) {
       answer = regaFailureText('unavailable');
     }
@@ -121,6 +128,10 @@ class _FalCheckCardState extends State<FalCheckCard> with ReadsAgainWhenShown<Fa
       _answer = answer;
     });
     if (r != null) widget.onChanged(r.fal);
+    final Future<bool> Function()? verify = widget.verifyNafath;
+    if (nafathFirst && !afterNafath && verify != null && await verify() && mounted && _number.text.trim() == number) {
+      await _check(afterNafath: true);
+    }
   }
 
   Widget _spinnerLine(String text) => Row(children: <Widget>[
