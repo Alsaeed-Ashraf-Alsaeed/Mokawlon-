@@ -270,6 +270,64 @@ describe('A CLOSED ADVERT: its owner and its taker read the same stripped page',
   });
 });
 
+describe('PQ-NIT3: THE MODERATOR\'S ONE-ROW DOOR reads the advert as it is NOW, numbers and all', () => {
+  // The numbers this case changes to. None contains the other's text, so a body that carries the old one is caught by a search.
+  const PERMIT_NEW = 'PERMIT-6622', EXTRA_NEW = 'EXTRA-9911';
+  test('GET /admin/properties/:id: pending, approved and refused alike; after a takedown, the seller\'s change of both numbers and a second approval, the NEW ones (the public door has neither); the list\'s row, key for key; 404 for none or deleted; 403 to anyone not a stepped-up moderator; 400 malformed', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const id = await createVilla(app);
+      const door = (who: Who = mod, of = id) => app.inject({ method: 'GET', url: `/api/v1/admin/properties/${of}`, headers: who.headers });
+      const numbers = async () => { const r = await door(); assert.equal(r.statusCode, 200, r.body); const b = r.json(); return [b.status, b.extraLicenseNumber, b.specs.buildingPermit]; };
+      assert.deepEqual(await numbers(), ['pending', EXTRA, PERMIT], 'a waiting advert, as the pending tab reads it');
+      await approveVia(app, id);
+      assert.deepEqual(await numbers(), ['approved', EXTRA, PERMIT]);
+      // The row is the tabs' row: the same keys as «المنشورة»'s item for this advert, and the same values.
+      const listed = ((await app.inject({ method: 'GET', url: '/api/v1/admin/properties?status=published&limit=50', headers: mod.headers })).json().items as { id: string }[])
+        .find((x) => x.id === id);
+      assert.ok(listed, 'CONTROL: the advert is on «المنشورة»');
+      assert.deepEqual((await door()).json(), listed, 'the one-row door is not the list\'s row');
+
+      // A published advert is not edited (legal issue 6, 7 Dec 2026), so the way its numbers change under an open page is: a moderator takes it
+      // down, the seller changes both numbers (an edit of a refused advert sends it back for review), and a moderator approves it again.
+      const down = await app.inject({ method: 'POST', url: `/api/v1/admin/properties/${id}/decision`, payload: { status: 'rejected', note: 'راجع رقم الترخيص' }, headers: mod.headers });
+      assert.equal(down.statusCode, 200, `the takedown was refused: ${down.body}`);
+      assert.deepEqual(await numbers(), ['rejected', EXTRA, PERMIT], 'a refused advert, as «المرفوضة» reads it');
+      const pics = [await uploaded(app), await uploaded(app), await uploaded(app)];
+      const expiry = (await owner!.query(`SELECT to_char((now() AT TIME ZONE 'Asia/Riyadh')::date + 365, 'YYYY-MM-DD') AS d`)).rows[0].d as string;
+      const draft: Record<string, unknown> = {
+        title: 'فيلا للمراجعة', description: 'وصف', propertyType: 'villa', offerType: 'sale', advertiserRole: 'owner',
+        cityId: city, area: 400, price: 1800000, adLicenseExpiry: expiry, uploadIds: pics, extraLicenseNumber: EXTRA_NEW,
+        specs: { ...SPECS, buildingPermit: PERMIT_NEW },
+      };
+      Object.assign(draft, await adCheck(owner!, me.id, { propertyType: 'villa', cityId: city }));
+      const edited = await app.inject({ method: 'PUT', url: `/api/v1/properties/${id}`, payload: draft, headers: me.headers });
+      assert.equal(edited.statusCode, 200, `the edit was refused: ${edited.body}`);
+      assert.deepEqual(await numbers(), ['pending', EXTRA_NEW, PERMIT_NEW], 'the edit is back for review with its new numbers');
+      await approveVia(app, id);
+      const now = await door();
+      assert.deepEqual([now.json().status, now.json().extraLicenseNumber, now.json().specs.buildingPermit], ['approved', EXTRA_NEW, PERMIT_NEW]);
+      for (const old of [EXTRA, PERMIT]) assert.ok(!now.body.includes(old), `the door still says the old ${old}`);
+      // CONTROL: the public door, which the review page read again until this batch, carries neither, so the page could only put back the old one.
+      const pub = await read(app, id, mod.headers);
+      assert.equal(pub.statusCode, 200);
+      for (const n of [EXTRA_NEW, PERMIT_NEW, EXTRA, PERMIT]) assert.ok(!pub.body.includes(n), `the public door carries ${n}`);
+
+      // Refusals. Not a moderator, or a moderator who has not stepped up on this session: 403 not_elevated, the body says no number.
+      for (const who of [me, stranger, taker]) {
+        const r = await door(who);
+        assert.deepEqual([r.statusCode, r.json().error?.code, r.json().error?.reason], [403, 'forbidden', 'not_elevated']);
+        assert.ok(!r.body.includes(EXTRA_NEW) && !r.body.includes(PERMIT_NEW));
+      }
+      assert.deepEqual([(await door(mod, '01890a5d-ac96-774b-bcce-b30209a00999')).statusCode, (await door(mod, '01890a5d-ac96-774b-bcce-b30209a00999')).json().error?.code], [404, 'not_found']);
+      assert.equal((await door(mod, 'not-a-uuid')).statusCode, 400);
+      // A deleted advert is none.
+      await inEtl('UPDATE properties SET deleted_at = now() WHERE id = $1', [id]);
+      assert.deepEqual([(await door()).statusCode, (await door()).json().error?.code], [404, 'not_found']);
+    } finally { await app.close(); }
+  });
+});
+
 describe('THE DOORS THAT STAY: the owner\'s own copy carries the number the edit form puts back', () => {
   test('GET /me/properties/:id, as the owner, still has the building permit and the extra licence; the owner\'s edit form reads this door and not the public one', async (t) => {
     if (needDb(t)) return;

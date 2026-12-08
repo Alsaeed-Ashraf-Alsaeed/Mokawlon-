@@ -19,7 +19,7 @@ import { QUEUE_TABS, type HistoryTab } from '../../core/src/queue-history.ts';
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  BadCursorError, createProperty, decideProperty, editProperty, MY_PROPERTIES_DEAL, myProperties, myProperty, propertyQueuePage, propertyHistory,
+  BadCursorError, createProperty, decideProperty, editProperty, MY_PROPERTIES_DEAL, myProperties, myProperty, propertyQueuePage, propertyHistory, propertyQueueRow,
   PROPERTY_QUEUE_SORTS, setPropertyFlags, withdrawProperty, type PropertyDraft, type PropertyQueueFilter,
   type MyPropertiesDeal, type PropertyQueueSort,
 } from '../../core/src/property-write.ts';
@@ -529,6 +529,20 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
       if (err instanceof BadCursorError) return fail(reply, 400, 'bad_cursor');
       throw err;
     }
+  });
+
+  // PQ-NIT3: one advertisement as the tabs read it, by id, any status. The moderator's review page reads it again here, so a number the
+  // seller changed shows as it is now (the public door serves none, and the page could only put back the number it opened with).
+  app.get('/api/v1/admin/properties/:id', {
+    schema: {
+      params: { type: 'object', required: ['id'], properties: { id: { type: 'string', pattern: UUID_PATTERN } } },
+      response: { 200: QUEUED, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await elevated(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const row = await withActor(r.tx, r.actor, (tx) => propertyQueueRow(tx, id));
+    return row ? reply.code(200).send(row) : fail(reply, 404, 'not_found');
   });
 
   app.post('/api/v1/admin/properties/:id/decision', {

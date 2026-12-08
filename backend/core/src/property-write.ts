@@ -1230,6 +1230,19 @@ export async function propertyHistory(
 }
 
 /**
+ * PQ-NIT3 (the PQ delta review's NIT-3, 2 Dec 2026): ONE advertisement as a moderator reads it in every tab, by id, whatever its status — the
+ * same row, numbers and all. The review page opened from the queue reads the advertisement again through this, so what it draws after the
+ * seller edits a number and the advert is approved again is the number NOW: through the public door, which serves none of them, the page
+ * could only put back the row's, which may be the old one. Under the same reading rights as the tabs (an elevated moderator; the route's guard
+ * answers 403 before). Null when there is none, or it was deleted.
+ */
+export async function propertyQueueRow(tx: Queryer, id: string): Promise<QueuedProperty | null> {
+  const { rows: [r] } = await tx.query(`${PROPERTY_QUEUE_SELECT}
+      WHERE p.id = $1 AND p.deleted_at IS NULL`, [id]);
+  return r ? (await queueSpecs(tx))(r) : null;
+}
+
+/**
  * G14. The decision, and the owner is told in the same transaction (0249) — including the
  * moderator's note, which is the only place an owner learns why.
  *
