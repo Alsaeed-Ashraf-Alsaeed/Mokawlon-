@@ -10,6 +10,7 @@ import 'asked_service_status.dart';
 import 'home/animations.dart';
 import 'home/remote_image.dart';
 import 'notifications/arabic_relative_time.dart';
+import 'quotes/minute_clock.dart' show MinuteClock;
 import 'project_card.dart';
 import 'taken_down.dart';
 
@@ -213,11 +214,13 @@ class MyProjectCard extends StatelessWidget {
               Icon(Icons.schedule, size: 12.r, color: AppTheme.textFaint),
               SizedBox(width: 3.w),
               Flexible(
-                child: Text(arabicRelativeTime(posted),
-                    key: const ValueKey<String>('myProjectAge'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint)),
+                // Each minute while the page is shown (F-sweep F38).
+                child: MinuteClock(
+                    builder: (BuildContext _, DateTime now) => Text(arabicRelativeTime(posted, now: now),
+                        key: const ValueKey<String>('myProjectAge'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint))),
               ),
             ],
           ),

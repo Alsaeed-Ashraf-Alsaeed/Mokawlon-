@@ -18,6 +18,7 @@ import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/home/remote_image.dart';
 import '../widgets/notifications/arabic_relative_time.dart';
+import '../widgets/quotes/minute_clock.dart' show MinuteClock;
 import 'each_worker_page.dart';
 import 'moderator_offer_page.dart';
 import '../widgets/reads_again_when_shown.dart';
@@ -478,12 +479,15 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> with ReadsAgain
               // with the report («منذ يوم», then «منذ 11 شهرًا»), and beside a Spacer
               // it pushed the row past the card's edge once a closed row had both chips.
               Expanded(
-                child: Text(
-                  arabicRelativeTime(report.filedAt),
-                  textAlign: TextAlign.end,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
+                // Each minute while the queue is shown (F-sweep F38).
+                child: MinuteClock(
+                  builder: (BuildContext _, DateTime now) => Text(
+                    arabicRelativeTime(report.filedAt, now: now),
+                    textAlign: TextAlign.end,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
+                  ),
                 ),
               ),
             ],

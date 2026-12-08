@@ -18,6 +18,7 @@ import '../../styles/app_theme.dart';
 import '../widgets/home/home_dialogs.dart';
 import '../widgets/moderator_takedown.dart' show kTakedownNoteMax, takedownNote;
 import '../widgets/notifications/arabic_relative_time.dart' show arabicRelativeTime;
+import '../widgets/quotes/minute_clock.dart' show MinuteClock;
 import '../widgets/quotes/step_comment.dart' show isolatedPersonName;
 import '../widgets/reads_again_when_shown.dart';
 import '../widgets/reviews/review_words_limit.dart' show CodePointCounter, CodePointLimit;
@@ -601,10 +602,12 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
             if (row.decidedAt != null)
               Padding(
                 padding: EdgeInsets.only(top: 8.h),
-                child: Text(queueVerifiedAgo(row.decidedAt!),
-                    key: ValueKey<String>('verification-ago-${row.accountId}'),
-                    textAlign: TextAlign.right,
-                    style: TextStyle(fontSize: 11.5.r, color: AppTheme.textFaint)),
+                // Each minute while the queue is shown (F-sweep F38).
+                child: MinuteClock(
+                    builder: (BuildContext _, DateTime now) => Text(queueVerifiedAgo(row.decidedAt!, now: now),
+                        key: ValueKey<String>('verification-ago-${row.accountId}'),
+                        textAlign: TextAlign.right,
+                        style: TextStyle(fontSize: 11.5.r, color: AppTheme.textFaint))),
               ),
             if (!row.own) ...<Widget>[SizedBox(height: 12.h), _removal(row, busy)],
           ] else if (!row.own) ...<Widget>[
@@ -710,9 +713,10 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
-                  Text(queueEarlierRemoval(row.lastRemovalAt!),
-                      textAlign: TextAlign.right,
-                      style: TextStyle(fontSize: 12.r, height: 1.5, fontWeight: FontWeight.w600, color: AppTheme.textPrimary)),
+                  MinuteClock(
+                      builder: (BuildContext _, DateTime now) => Text(queueEarlierRemoval(row.lastRemovalAt!, now: now),
+                          textAlign: TextAlign.right,
+                          style: TextStyle(fontSize: 12.r, height: 1.5, fontWeight: FontWeight.w600, color: AppTheme.textPrimary))),
                   if (row.lastRemovalReason != null)
                     Text(queueEarlierRemovalReason(row.lastRemovalReason!),
                         textAlign: TextAlign.right, style: TextStyle(fontSize: 12.r, height: 1.5, color: AppTheme.textSecondary)),

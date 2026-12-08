@@ -53,6 +53,7 @@ import 'package:real_state/logic/session/session_teardown.dart';
 import 'package:real_state/logic/session/sign_out_device.dart';
 import 'package:real_state/data/nafath/nafath_gate.dart';
 import 'package:real_state/shared.dart';
+import 'package:real_state/ui/widgets/quotes/minute_clock.dart' show MinuteClockScope;
 import 'firebase_options.dart';
 
 bool isGuestUser = false;
@@ -277,9 +278,11 @@ class MyApp extends StatelessWidget {
               ),
               onGenerateRoute: onRouteGenerate,
               // The «متجر موثّق» band under every screen (owner, 10 Nov 2026); see [SealFrame] for why it is a
-              // band under the navigator and not a badge over it, and for when it is held back.
+              // band under the navigator and not a badge over it, and for when it is held back. Above it, the app's one minute
+              // clock (F-sweep F38): every «منذ 5 دقائق» below reads it ([MinuteClock]), so a list, an inbox or an advert says
+              // its age again each minute, for one timer and a redraw of those texts only. It reads nothing.
               builder: (BuildContext context, Widget? navigator) =>
-                  SealFrame(child: navigator ?? const SizedBox.shrink()),
+                  MinuteClockScope(child: SealFrame(child: navigator ?? const SizedBox.shrink())),
             ),
           );
         });

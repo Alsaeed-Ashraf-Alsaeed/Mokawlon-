@@ -7,6 +7,7 @@ import 'package:real_state/data/models/notification_model.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/ui/widgets/home/home_style.dart';
 import 'package:real_state/ui/widgets/notifications/arabic_relative_time.dart';
+import 'package:real_state/ui/widgets/quotes/minute_clock.dart' show MinuteClock;
 
 /// Icon that stands for one notification type.
 IconData notificationTypeIcon(NotificationType type) {
@@ -285,11 +286,14 @@ class NotificationTile extends StatelessWidget {
                             color: Colors.black38,
                           ),
                           SizedBox(width: 4.w),
-                          Text(
-                            arabicRelativeTime(notification.createdAt),
-                            style: MyStyles.textsmall.copyWith(
-                              fontSize: 11.r,
-                              color: Colors.black45,
+                          // Each minute while the inbox is shown (F-sweep F38).
+                          MinuteClock(
+                            builder: (BuildContext _, DateTime now) => Text(
+                              arabicRelativeTime(notification.createdAt, now: now),
+                              style: MyStyles.textsmall.copyWith(
+                                fontSize: 11.r,
+                                color: Colors.black45,
+                              ),
                             ),
                           ),
                           // A notice of one rating offers its answer (0458): the same place the tap opens, said as «رد».

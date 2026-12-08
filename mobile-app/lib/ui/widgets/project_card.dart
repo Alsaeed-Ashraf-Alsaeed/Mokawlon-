@@ -12,6 +12,7 @@ import '../../logic/users_cubit/user_cubit.dart';
 import '../../styles/app_theme.dart';
 import 'asked_service_status.dart';
 import 'notifications/arabic_relative_time.dart';
+import 'quotes/minute_clock.dart' show MinuteClock;
 import '../../data/projects/project_schema.dart';
 import 'quotes/price_talk_sheets.dart' show priceFigureOf;
 import 'request/save_request_button.dart';
@@ -373,7 +374,10 @@ class ProjectCard extends StatelessWidget {
           SizedBox(width: 8.w),
           Icon(Icons.schedule, size: 12.r, color: AppTheme.textFaint),
           SizedBox(width: 3.w),
-          Text(_dateLabel, key: const ValueKey<String>('projectCardAge'), maxLines: 1, style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint)),
+          // Each minute while the board is shown (F-sweep F38).
+          MinuteClock(
+              builder: (BuildContext _, DateTime now) => Text(_dateLabel(now),
+                  key: const ValueKey<String>('projectCardAge'), maxLines: 1, style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint))),
           if (!compact && !askedService.takenDown) ...<Widget>[
             SizedBox(width: 4.w),
             SaveRequestButton(askedService: askedService, size: 18.r),
@@ -386,10 +390,10 @@ class ProjectCard extends StatelessWidget {
 
   /// The project's age, read the way a person would say it («منذ 4 أشهر»): a truncated timestamp made every project
   /// look equally current. Falls back to the old truncation for a date that will not parse.
-  String get _dateLabel {
+  String _dateLabel(DateTime now) {
     final String raw = askedService.date;
     final DateTime? posted = DateTime.tryParse(raw);
-    if (posted != null) return arabicRelativeTime(posted);
+    if (posted != null) return arabicRelativeTime(posted, now: now);
     return raw.length >= 10 ? raw.substring(0, 10) : raw;
   }
 

@@ -31,6 +31,7 @@ import '../widgets/marketplace/save_listing_button.dart';
 import '../../data/api/content_ref.dart';
 import '../widgets/moderation/moderation_menu.dart';
 import '../widgets/notifications/arabic_relative_time.dart';
+import '../widgets/quotes/minute_clock.dart' show MinuteClock;
 import 'chat_room_page.dart';
 import 'package:real_state/ui/widgets/moderator_takedown.dart';
 import 'package:real_state/data/api/listing_queue_api.dart';
@@ -722,14 +723,17 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
       children: <Widget>[
         Icon(Icons.schedule, size: 13.r, color: AppTheme.textFaint),
         SizedBox(width: 4.w),
-        Text(
-          advertAgeLine(
-            approved: listing.status == ListingStatus.approved,
-            pending: listing.status == ListingStatus.pending,
-            ago: published == null ? null : arabicRelativeTime(published),
-            fallback: 'عرض في السوق',
+        // Each minute while the page is shown (F-sweep F38).
+        MinuteClock(
+          builder: (BuildContext _, DateTime now) => Text(
+            advertAgeLine(
+              approved: listing.status == ListingStatus.approved,
+              pending: listing.status == ListingStatus.pending,
+              ago: published == null ? null : arabicRelativeTime(published, now: now),
+              fallback: 'عرض في السوق',
+            ),
+            style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
           ),
-          style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
         ),
         const Spacer(),
         // The public listing and /me/listings serve `views` (listingJsonFromApi); none yet is not drawn as «0 مشاهدة».

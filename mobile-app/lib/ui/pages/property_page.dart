@@ -29,6 +29,7 @@ import '../widgets/home/remote_image.dart';
 import '../../data/api/content_ref.dart';
 import '../widgets/moderation/moderation_menu.dart';
 import '../widgets/notifications/arabic_relative_time.dart';
+import '../widgets/quotes/minute_clock.dart' show MinuteClock;
 import '../widgets/properties/deal_outcome.dart';
 import '../widgets/properties/location_picker.dart';
 import '../widgets/properties/property_card.dart';
@@ -983,17 +984,20 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
         Icon(Icons.schedule, size: 13.r, color: AppTheme.textFaint),
         SizedBox(width: 4.w),
         // Takes the free space the Spacer took, so at a large text size it ends in «…» instead of past the screen's edge.
+        // Each minute while the page is shown (F-sweep F38).
         Expanded(
-          child: Text(
-            advertAgeLine(
-              approved: property.status == PropertyStatus.approved,
-              pending: property.isAwaitingReview,
-              ago: published == null ? null : arabicRelativeTime(published),
-              fallback: 'إعلان عقاري',
+          child: MinuteClock(
+            builder: (BuildContext _, DateTime now) => Text(
+              advertAgeLine(
+                approved: property.status == PropertyStatus.approved,
+                pending: property.isAwaitingReview,
+                ago: published == null ? null : arabicRelativeTime(published, now: now),
+                fallback: 'إعلان عقاري',
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
             ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
           ),
         ),
         SizedBox(width: 8.w),

@@ -14,6 +14,7 @@ import 'package:real_state/ui/widgets/taken_down.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart';
 import 'package:real_state/ui/widgets/notifications/arabic_relative_time.dart';
+import 'package:real_state/ui/widgets/quotes/minute_clock.dart' show MinuteClock;
 import 'package:real_state/ui/widgets/request/save_request_button.dart';
 import 'package:real_state/ui/widgets/request/site_photos.dart';
 import 'package:real_state/ui/widgets/request/trade_picker.dart';
@@ -198,7 +199,7 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
   /// The raw `2026-08-20 10:00` this used to show made every project look
   /// equally current. "منذ 4 أشهر" is the single most useful thing a contractor
   /// can know before pricing one — a request that old is usually already built.
-  String get _postedAgo {
+  String _postedAgo(DateTime now) {
     final DateTime? posted = DateTime.tryParse(widget.askedService.date);
     if (posted == null) {
       // Unparseable dates keep the old rendering rather than showing nothing.
@@ -206,7 +207,7 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
           ? widget.askedService.date.substring(0, 16)
           : widget.askedService.date;
     }
-    return arabicRelativeTime(posted);
+    return arabicRelativeTime(posted, now: now);
   }
 
   /// The contractor's quote button, lifted out of [ApplicationsSection] into the bar fixed at the screen's bottom
@@ -641,7 +642,8 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
                   ),
                 ),
                 SizedBox(width: 8.w),
-                Flexible(child: meta(Icons.schedule, _postedAgo)),
+                // Each minute while the page is shown (F-sweep F38).
+                Flexible(child: MinuteClock(builder: (BuildContext _, DateTime now) => meta(Icons.schedule, _postedAgo(now)))),
               ],
             ),
           ),

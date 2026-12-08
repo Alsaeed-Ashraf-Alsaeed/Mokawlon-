@@ -20,6 +20,7 @@ import '../badges/official_badge.dart';
 import '../home/animations.dart';
 import '../home/remote_image.dart';
 import '../notifications/arabic_relative_time.dart';
+import '../quotes/minute_clock.dart' show MinuteClock;
 import '../properties/property_card.dart' show closedAdWord, propertyPriceLabel;
 import '../request/budget_chip.dart';
 import '../sponsored/sponsored_card.dart' show SponsoredPalette;
@@ -418,13 +419,16 @@ class ChatCard extends StatelessWidget {
                   ),
                   SizedBox(width: 6.w),
                   // When, not just what. A conversation list with no times cannot be scanned for the one that moved.
-                  Text(
-                    arabicRelativeTime(thread.lastMessageAt),
-                    key: ValueKey<String>('chatCardTime-$_id'),
-                    style: TextStyle(
-                      fontSize: 10.5.r,
-                      color: isUnread ? AppTheme.accent : AppTheme.textFaint,
-                      fontWeight: isUnread ? FontWeight.bold : FontWeight.normal,
+                  // Each minute while the list is shown (F-sweep F38): «منذ 5 دقائق» does not stay what it was when the list opened.
+                  MinuteClock(
+                    builder: (BuildContext _, DateTime now) => Text(
+                      arabicRelativeTime(thread.lastMessageAt, now: now),
+                      key: ValueKey<String>('chatCardTime-$_id'),
+                      style: TextStyle(
+                        fontSize: 10.5.r,
+                        color: isUnread ? AppTheme.accent : AppTheme.textFaint,
+                        fontWeight: isUnread ? FontWeight.bold : FontWeight.normal,
+                      ),
                     ),
                   ),
                 ],
