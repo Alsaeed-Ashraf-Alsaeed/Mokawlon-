@@ -24,6 +24,8 @@ class VerificationRow {
     this.own = false,
     this.anotherModerator = false,
     this.decidedAt,
+    this.lastRemovalAt,
+    this.lastRemovalReason,
   });
 
   /// P4's row. The name is the contractor's as they asked, or the account's
@@ -33,6 +35,9 @@ class VerificationRow {
     final String asked = text('contractorName').trim();
     final bool scanned = m['documentScanned'] == true;
     final Object? matches = m['documentMatches'];
+    // pwR5-A5c: the latest removal of this account's badge (0531), on a waiting row only; a missing or malformed field is none (an older server).
+    final Object? removal = m['lastRemoval'];
+    final DateTime? removedAt = removal is Map && removal['at'] is String ? DateTime.tryParse(removal['at'] as String) : null;
     return VerificationRow(
       accountId: text('accountId'),
       submissions: m['submissions'] is num ? (m['submissions'] as num).toInt() : 1,
@@ -51,6 +56,11 @@ class VerificationRow {
       anotherModerator: m['anotherModerator'] == true,
       // When the request was decided, which on the verified tab is when the badge was given (0531). Null where the server sent none.
       decidedAt: m['decidedAt'] is String ? DateTime.tryParse(m['decidedAt'] as String) : null,
+      lastRemovalAt: removedAt,
+      // Only beside a time: a reason with no removal is no removal.
+      lastRemovalReason: removedAt != null && removal is Map && removal['reason'] is String && (removal['reason'] as String).trim().isNotEmpty
+          ? (removal['reason'] as String).trim()
+          : null,
     );
   }
 
@@ -88,6 +98,14 @@ class VerificationRow {
   /// When the request was decided; on a verified row, when the badge was given. Null for a pending row and where the server sent none.
   final DateTime? decidedAt;
 
+  /// pwR5-A5c (the owner, 1 Dec 2026: «Yes»): on a WAITING row, when a moderator last took this account's badge away (0531), so the moderator deciding
+  /// the request sent again sees it. Null on every other row, where there was none, and where the server sent none. Moderators only: the server reads
+  /// it from a record only they may read.
+  final DateTime? lastRemovalAt;
+
+  /// The reason the removing moderator wrote, beside [lastRemovalAt]; null when he wrote none.
+  final String? lastRemovalReason;
+
   /// The same row, marked as the caller's own: a verdict refused as `party` is the server's word that it is (a read that never said so).
   VerificationRow asOwn() => VerificationRow(
         accountId: accountId,
@@ -105,6 +123,8 @@ class VerificationRow {
         // A refusal as `party` says the request is his own and nothing about the bench: no promise (a read says it when it comes).
         anotherModerator: false,
         decidedAt: decidedAt,
+        lastRemovalAt: lastRemovalAt,
+        lastRemovalReason: lastRemovalReason,
       );
 
   /// P6's address for the document — a signed read, opened through the

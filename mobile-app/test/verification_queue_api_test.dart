@@ -42,7 +42,7 @@ http.Response _refusal(int status, String code, [String? reason]) => http.Respon
 
 Map<String, dynamic> _row(String id, {String name = 'مقاول التجربة', String accountName = 'حساب', bool wellFormed = true, int? ordinal = 1,
         bool scanned = false, bool? matches, String scanNote = 'لم يُفحص المستند بعد', int submissions = 1, Object? own, Object? another,
-        String status = 'pending', Object? decidedAt}) =>
+        String status = 'pending', Object? decidedAt, Object? lastRemoval}) =>
     <String, dynamic>{
       'accountId': id, 'contractorName': name, 'accountName': accountName, 'contractorPhone': '+966552160050',
       'document': 'commercialRegistration', 'documentNumber': '1010101010', 'numberWellFormed': wellFormed, 'submissions': submissions,
@@ -50,6 +50,7 @@ Map<String, dynamic> _row(String id, {String name = 'مقاول التجربة',
       'documentOrdinal': ordinal, 'documentScanned': scanned, 'documentMatches': matches, 'documentScanNote': scanNote,
       if (own != null) 'own': own,
       if (another != null) 'anotherModerator': another,
+      if (lastRemoval != null) 'lastRemoval': lastRemoval,
     };
 
 class _Server {
@@ -591,6 +592,88 @@ void main() {
       expect(route, contains("fail(reply, 409, 'conflict', { reason: 'party' })"));
       expect(<bool>[core.contains('verification_routed'), route.contains('verification_routed'), route.contains("reason: 'routed'")], <bool>[false, false, false]);
       expect(File('lib/data/api/verification_queue_api.dart').readAsStringSync(), contains("own: m['own'] == true,"));
+    });
+
+    // pwR5-A5c (the owner, 1 Dec 2026: «Yes»): a request sent again by an account whose badge was taken away (0531) says, on the waiting card, when
+    // and why, so the moderator deciding it knows. Moderators only (the server reads it from a record only they may read).
+    group('the earlier removal (pwR5-A5c)', () {
+      Finder box(String id) => find.byKey(ValueKey<String>('verification-earlier-removal-$id'));
+      Finder card(String id) => find.byKey(ValueKey<String>('verification-card-$id'));
+      String ago(Duration d) => DateTime.now().toUtc().subtract(d).toIso8601String();
+
+      test('read only beside a time: the time and the trimmed reason; a reason null or blank is none; a missing, null or malformed field is no removal; asOwn keeps both', () {
+        VerificationRow read(Object? v) => VerificationRow.fromJson(<String, dynamic>{..._row(_a1), 'lastRemoval': v});
+        final VerificationRow full = read(<String, dynamic>{'at': '2026-12-01T09:30:00.000Z', 'reason': '  انتهت صلاحية الوثيقة '});
+        expect(<Object?>[full.lastRemovalAt, full.lastRemovalReason], <Object?>[DateTime.utc(2026, 12, 1, 9, 30), 'انتهت صلاحية الوثيقة']);
+        for (final Object? none in <Object?>[null, '', '   ', 7]) {
+          final VerificationRow r = read(<String, dynamic>{'at': '2026-12-01T09:30:00.000Z', 'reason': none});
+          expect(<Object?>[r.lastRemovalAt, r.lastRemovalReason], <Object?>[DateTime.utc(2026, 12, 1, 9, 30), null], reason: 'reason $none');
+        }
+        for (final Object? bad in <Object?>[null, 'x', 5, true, <String, dynamic>{}, <String, dynamic>{'reason': 'سبب'}, <String, dynamic>{'at': null, 'reason': 'سبب'},
+          <String, dynamic>{'at': 5, 'reason': 'سبب'}, <String, dynamic>{'at': 'ليس تاريخًا', 'reason': 'سبب'}]) {
+          final VerificationRow r = read(bad);
+          expect(<Object?>[r.lastRemovalAt, r.lastRemovalReason], <Object?>[null, null], reason: '$bad');
+        }
+        final VerificationRow older = VerificationRow.fromJson(_row(_a1));
+        expect(<Object?>[older.lastRemovalAt, older.lastRemovalReason], <Object?>[null, null], reason: 'an older server sends no field');
+        expect(<Object?>[full.asOwn().lastRemovalAt, full.asOwn().lastRemovalReason], <Object?>[full.lastRemovalAt, full.lastRemovalReason], reason: 'marking a row his own dropped it');
+      });
+
+      testWidgets('ON THE WAITING TAB: the card of a request sent again after a removal says when, the reason he wrote, and what to check; a removal with no reason says when; a row with none says nothing', (WidgetTester tester) async {
+        final String at = ago(const Duration(days: 3, hours: 1));
+        final _Server s = _Server(<http.Response Function()>[
+          _page(<Map<String, dynamic>>[
+            _row(_a1, name: 'مقاول أُزيل توثيقه', submissions: 2, lastRemoval: <String, dynamic>{'at': at, 'reason': 'انتهت صلاحية الوثيقة'}),
+            _row(_a2, name: 'مقاول بلا سبب', submissions: 2, lastRemoval: <String, dynamic>{'at': at, 'reason': null}),
+          ]),
+        ]);
+        await pump(tester, s);
+        expect(find.descendant(of: card(_a1), matching: box(_a1)), findsOneWidget, reason: 'the box is not on its own card');
+        expect(queueEarlierRemoval(DateTime.parse(at)), 'أُزيل توثيق هذا الحساب سابقًا (منذ 3 أيام)');
+        expect(find.descendant(of: box(_a1), matching: find.text('أُزيل توثيق هذا الحساب سابقًا (منذ 3 أيام)')), findsOneWidget);
+        expect(find.descendant(of: box(_a1), matching: find.text('سبب الإزالة: «انتهت صلاحية الوثيقة»')), findsOneWidget);
+        expect(find.descendant(of: box(_a1), matching: find.text(kQueueEarlierRemovalHint)), findsOneWidget);
+        expect(kQueueEarlierRemovalHint, 'تأكد أن سبب الإزالة لم يعد قائمًا قبل توثيق الحساب من جديد');
+        await tester.ensureVisible(card(_a2));
+        expect(find.descendant(of: card(_a2), matching: box(_a2)), findsOneWidget);
+        expect(find.descendant(of: box(_a2), matching: find.text('أُزيل توثيق هذا الحساب سابقًا (منذ 3 أيام)')), findsOneWidget);
+        expect(find.descendant(of: box(_a2), matching: find.textContaining('سبب الإزالة:')), findsNothing, reason: 'a removal with no reason drew a reason line');
+        // The verdicts are still there: the box tells, it decides nothing.
+        expect(find.descendant(of: card(_a1), matching: find.text('توثيق الحساب')), findsOneWidget);
+      });
+
+      testWidgets('A ROW WITH NO REMOVAL says nothing, its card drawn (so the absence is read on a card that exists)', (WidgetTester tester) async {
+        final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[_row(_a3, name: 'مقاول جديد')])]);
+        await pump(tester, s);
+        expect(card(_a3), findsOneWidget);
+        expect(box(_a3), findsNothing);
+        expect(find.textContaining('أُزيل توثيق هذا الحساب'), findsNothing);
+      });
+
+      testWidgets('NOT ON THE VERIFIED TAB: a badge that stands draws no removal, even if a server sent one', (WidgetTester tester) async {
+        final Map<String, dynamic> removal = <String, dynamic>{'at': ago(const Duration(days: 9)), 'reason': 'انتهت صلاحية الوثيقة'};
+        final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[_row(_a1)])],
+            verifiedPages: <http.Response Function()>[
+              _page(<Map<String, dynamic>>[_row(_a2, name: 'مقاول موثق', status: 'verified', decidedAt: ago(const Duration(days: 2)), submissions: 3, lastRemoval: removal)]),
+            ]);
+        await pump(tester, s);
+        await tester.tap(find.byKey(const ValueKey<String>('verification-tab-verified')));
+        await _settle(tester);
+        expect(card(_a2), findsOneWidget, reason: 'CONTROL: the verified row is drawn');
+        expect(box(_a2), findsNothing);
+        expect(find.textContaining('سبب الإزالة'), findsNothing);
+      });
+
+      test('the key the app reads is the one the server writes, and REQUIRED in the route\'s schema (which strips a field it does not declare)', () {
+        final String core = File('../backend/core/src/verification-admin.ts').readAsStringSync();
+        final String route = File('../backend/api/src/verification-admin-routes.ts').readAsStringSync();
+        expect(core, contains('lastRemoval: { at: string; reason: string | null } | null;'));
+        expect(core, contains('lastRemoval: lastRemoval(r.last_removal),'));
+        expect(core, contains("CASE WHEN q.status = 'pending' THEN ("));
+        expect(route, contains("lastRemoval: { type: ['object', 'null'], properties: { at: { type: 'string' }, reason: { type: ['string', 'null'] } }, required: ['at', 'reason'] }"));
+        expect(RegExp(r"required: \[[^\]]*'lastRemoval'[^\]]*\]").hasMatch(route), isTrue);
+        expect(File('lib/data/api/verification_queue_api.dart').readAsStringSync(), contains("final Object? removal = m['lastRemoval'];"));
+      });
     });
 
     // Q3 (pwR5-Q3b). A colleague decided the item between this screen's read and the press: the door refuses 409 `state_changed` (the item is

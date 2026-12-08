@@ -79,6 +79,12 @@ const String kQueueOwnRemove = 'لا يمكنك إزالة توثيق حسابك
 const String kQueueOwnRemoveAlone = 'لا يمكنك إزالة توثيق حسابك';
 /// «تم التوثيق منذ 3 أيام»: the moment the badge was given, in the app's own «منذ» words.
 String queueVerifiedAgo(DateTime decidedAt, {DateTime? now}) => 'تم التوثيق ${arabicRelativeTime(decidedAt, now: now)}';
+
+/// pwR5-A5c (the owner, 1 Dec 2026: «Yes»): a request sent again by an account whose badge was taken away before (0531) says so on the waiting card,
+/// with when and the reason the removing moderator wrote, so the moderator deciding it knows. Moderators only.
+String queueEarlierRemoval(DateTime at, {DateTime? now}) => 'أُزيل توثيق هذا الحساب سابقًا (${arabicRelativeTime(at, now: now)})';
+String queueEarlierRemovalReason(String reason) => 'سبب الإزالة: «$reason»';
+const String kQueueEarlierRemovalHint = 'تأكد أن سبب الإزالة لم يعد قائمًا قبل توثيق الحساب من جديد';
 /// The dialog's line, naming the account.
 String queueRemoveMessage(String name) => 'سيختفي شعار «موثّق» من حساب ${isolatedPersonName(name)} لدى الجميع، وسيصله إشعار بالإزالة وسببها.';
 
@@ -576,6 +582,7 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
                   textAlign: TextAlign.right, style: TextStyle(fontSize: 11.5.r, color: Colors.redAccent)),
             ),
           if (row.scanNote.isNotEmpty) _signalLine(row.scanNote, good: row.documentMatches == true, bad: row.scanMismatch),
+          if (_tab == VerificationTab.pending && row.lastRemovalAt != null) _earlierRemoval(row),
           if (document != null) ...<Widget>[
             SizedBox(height: 10.h),
             if (_opened.contains(row.accountId))
@@ -683,6 +690,40 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
       ),
     );
   }
+
+  /// pwR5-A5c: the badge was taken away before this request was sent again: when, why, and what to check before giving it back.
+  Widget _earlierRemoval(VerificationRow row) => Container(
+        key: ValueKey<String>('verification-earlier-removal-${row.accountId}'),
+        margin: EdgeInsets.only(top: 8.h),
+        padding: EdgeInsets.all(10.r),
+        decoration: BoxDecoration(
+          color: Colors.redAccent.withValues(alpha: 0.06),
+          borderRadius: BorderRadius.circular(10.r),
+          border: Border.all(color: Colors.redAccent.withValues(alpha: 0.35)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Icon(Icons.history, size: 16.r, color: Colors.redAccent),
+            SizedBox(width: 8.w),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Text(queueEarlierRemoval(row.lastRemovalAt!),
+                      textAlign: TextAlign.right,
+                      style: TextStyle(fontSize: 12.r, height: 1.5, fontWeight: FontWeight.w600, color: AppTheme.textPrimary)),
+                  if (row.lastRemovalReason != null)
+                    Text(queueEarlierRemovalReason(row.lastRemovalReason!),
+                        textAlign: TextAlign.right, style: TextStyle(fontSize: 12.r, height: 1.5, color: AppTheme.textSecondary)),
+                  Text(kQueueEarlierRemovalHint,
+                      textAlign: TextAlign.right, style: TextStyle(fontSize: 11.r, height: 1.5, color: AppTheme.textFaint)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
 
   Widget _signalLine(String text, {bool good = false, bool bad = false}) {
     final Color colour = good
