@@ -291,8 +291,10 @@ void main() {
       ]);
       expect(<String?>[_text(tester, 'c', 'chatCardRole'), _text(tester, 'c', 'chatCardPerson')], <String?>['صاحب مشروع أو عقار', 'الرياض · ￼ 5.0 (2)']);
       expect(<int>[_in('c', 'chatCardVerified').evaluate().length, _in('c', 'chatCardNafath').evaluate().length], <int>[0, 1]);
-      expect(find.descendant(of: _in('c', 'chatCardNafath'), matching: find.byKey(const ValueKey<String>('officialBadgeLogo-nafath'))), findsOneWidget,
-          reason: '«نفاذ»\'s own seal, not the shield icon');
+      expect(find.descendant(of: _in('c', 'chatCardNafath'), matching: find.byKey(const ValueKey<String>('officialBadge-nafath'))), findsOneWidget,
+          reason: '«نفاذ»\'s seal, not the shield icon');
+      expect(find.descendant(of: _in('c', 'chatCardNafath'), matching: find.byKey(const ValueKey<String>('officialBadgeIcon-nafath'))), findsOneWidget,
+          reason: 'a plain icon in the seal, not Nafath\'s logo (legal issue 9)');
       expect(find.byIcon(Icons.shield_outlined), findsNothing);
       expect(_in('c', 'chatCardFal'), findsNothing, reason: 'no FAL, no «مرخّص من فال»');
       expect(_text(tester, 't', 'chatCardPerson'), 'عزل');
@@ -304,9 +306,11 @@ void main() {
         _t('f', person: ChatPerson.fromWire(const <String, Object?>{'kind': 'customer', 'nafathVerified': true, 'falVerified': true})),
       ]);
       expect(_in('f', 'chatCardFal'), findsOneWidget);
-      expect(find.descendant(of: _in('f', 'chatCardFal'), matching: find.byKey(const ValueKey<String>('officialBadgeLogo-fal'))), findsOneWidget);
+      expect(find.descendant(of: _in('f', 'chatCardFal'), matching: find.byKey(const ValueKey<String>('officialBadgeIcon-fal'))), findsOneWidget,
+          reason: 'a plain icon in the seal, not FAL\'s logo (legal issue 9)');
       expect(find.bySemanticsLabel('مرخّص من فال'), findsOneWidget, reason: 'read aloud in the seal\'s own words');
-      expect(find.byIcon(Icons.badge_outlined), findsNothing, reason: 'not the badge icon');
+      expect(find.descendant(of: _in('f', 'chatCardFal'), matching: find.byIcon(Icons.verified)), findsOneWidget,
+          reason: 'inside the seal, not the badge icon alone');
       expect(_in('f', 'chatCardNafath'), findsOneWidget, reason: 'CONTROL: the other mark stays');
     });
 

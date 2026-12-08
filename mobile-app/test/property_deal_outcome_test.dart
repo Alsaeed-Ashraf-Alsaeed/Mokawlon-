@@ -510,7 +510,7 @@ void main() {
             matching: find.byKey(const ValueKey<String>('officialBadge-rega'))), findsOneWidget, reason: '$offer: REGA\'s mark beside the number');
         // And beside «للبيع»/«للإيجار» under the photos, with its sentence to the mark's left (placement: the next test).
         final Finder offerRega = find.byKey(const ValueKey<String>('propertyOfferRega'));
-        final Finder offerLogo = find.descendant(of: offerRega, matching: find.byKey(const ValueKey<String>('officialBadgeLogo-rega')));
+        final Finder offerLogo = find.descendant(of: offerRega, matching: find.byKey(const ValueKey<String>('officialBadgeIcon-rega')));
         final Finder offerWords = find.descendant(of: offerRega, matching: find.text(kVerifiedByRega));
         expect(<int>[offerLogo.evaluate().length, offerWords.evaluate().length], <int>[1, 1], reason: '$offer: REGA beside the offer');
         expect(tester.getRect(offerWords).right, lessThanOrEqualTo(tester.getRect(offerLogo).left), reason: '$offer: the words left of the mark');
@@ -570,7 +570,7 @@ void main() {
         await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(offer: offer), profiles: _Profiles(null)), const <Property>[],
             width: 900);
         final Finder offerRega = find.byKey(const ValueKey<String>('propertyOfferRega'));
-        final Finder logo = find.descendant(of: offerRega, matching: find.byKey(const ValueKey<String>('officialBadgeLogo-rega')));
+        final Finder logo = find.descendant(of: offerRega, matching: find.byKey(const ValueKey<String>('officialBadgeIcon-rega')));
         final Finder words = find.descendant(of: offerRega, matching: find.text(kVerifiedByRega));
         final Finder word = find.byType(PropertyOfferChip);
         expect(tester.getRect(logo).right, lessThanOrEqualTo(tester.getRect(word).left), reason: '$offer: the mark left of the word');
