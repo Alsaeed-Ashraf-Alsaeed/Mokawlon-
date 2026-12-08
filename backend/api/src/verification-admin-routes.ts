@@ -27,9 +27,11 @@ export function registerVerificationAdminRoutes(app: FastifyInstance, deps: Auth
       status: { type: 'string' }, note: { type: 'string' }, submittedAt: { type: 'string' }, decidedAt: { type: ['string', 'null'] }, decidedBy: { type: ['string', 'null'] },
       documentOrdinal: { type: ['integer', 'null'] }, documentScanned: { type: 'boolean' }, documentMatches: { type: ['boolean', 'null'] }, documentScanNote: { type: 'string' },
       own: { type: 'boolean' }, anotherModerator: { type: ['boolean', 'null'] },
+      // pwR5-A5c: on a waiting request, the latest removal of the account's badge (0531) and its reason; null on every other row.
+      lastRemoval: { type: ['object', 'null'], properties: { at: { type: 'string' }, reason: { type: ['string', 'null'] } }, required: ['at', 'reason'] },
     },
     required: ['accountId', 'contractorName', 'accountName', 'contractorPhone', 'document', 'documentNumber', 'numberWellFormed', 'submissions', 'status', 'note',
-      'submittedAt', 'decidedAt', 'decidedBy', 'documentOrdinal', 'documentScanned', 'documentMatches', 'documentScanNote', 'own', 'anotherModerator'],
+      'submittedAt', 'decidedAt', 'decidedBy', 'documentOrdinal', 'documentScanned', 'documentMatches', 'documentScanNote', 'own', 'anotherModerator', 'lastRemoval'],
   } as const;
 
   // P4 — the queue.

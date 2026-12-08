@@ -18,7 +18,7 @@ import type { AuthDeps } from '../src/auth-config.ts';
 import type { ObjectStore, StoredObject } from '../src/object-store.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 import { withActor } from '../../core/src/actor.ts';
-import { verificationQueue } from '../../core/src/verification-admin.ts';
+import { verificationOf, verificationQueue } from '../../core/src/verification-admin.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
@@ -239,9 +239,9 @@ describe('0524: any moderator decides any other person\'s badge; his own request
       assert.deepEqual([ok.json().status, ok.json().decidedBy, ok.json().own], ['rejected', moderator.id, false]);
       // A refusal of his own after the fact is still the party's, not a conflict of some other kind.
       assert.deepEqual(refusal(await decide(app, both, both.id, { status: 'verified', submissions: 1 })), { status: 409, code: 'conflict', reason: 'party' });
-      // The row's key set is exact, `own` and `anotherModerator` included.
+      // The row's key set is exact, `own`, `anotherModerator` and `lastRemoval` (pwR5-A5c) included.
       assert.deepEqual(Object.keys(ok.json()).sort(), ['accountId', 'anotherModerator', 'contractorName', 'accountName', 'contractorPhone', 'decidedAt', 'decidedBy', 'document', 'documentMatches',
-        'documentNumber', 'documentOrdinal', 'documentScanNote', 'documentScanned', 'note', 'numberWellFormed', 'own', 'status', 'submissions', 'submittedAt'].sort());
+        'documentNumber', 'documentOrdinal', 'documentScanNote', 'documentScanned', 'lastRemoval', 'note', 'numberWellFormed', 'own', 'status', 'submissions', 'submittedAt'].sort());
       // And no tie answers `routed` any more: the route and core say neither the reason nor the constraint (a tied moderator was answered 200 above).
       const route = readFileSync(new URL('../src/verification-admin-routes.ts', import.meta.url), 'utf8');
       const core = readFileSync(new URL('../../core/src/verification-admin.ts', import.meta.url), 'utf8');
@@ -277,7 +277,7 @@ describe('0524: any moderator decides any other person\'s badge; his own request
 describe('0531: a moderator removes a badge already given: the verified list, and the removal', () => {
   type Item = { accountId: string; own: boolean; anotherModerator: boolean | null; status: string; note: string; decidedBy: string | null; decidedAt: string | null; submissions: number; [k: string]: unknown };
   const ROW_KEYS = ['accountId', 'anotherModerator', 'contractorName', 'accountName', 'contractorPhone', 'decidedAt', 'decidedBy', 'document', 'documentMatches',
-    'documentNumber', 'documentOrdinal', 'documentScanNote', 'documentScanned', 'note', 'numberWellFormed', 'own', 'status', 'submissions', 'submittedAt'].sort();
+    'documentNumber', 'documentOrdinal', 'documentScanNote', 'documentScanned', 'lastRemoval', 'note', 'numberWellFormed', 'own', 'status', 'submissions', 'submittedAt'].sort();
   const removal = (app: Server, who: Who, id: string, body: object) => app.inject({ method: 'POST', url: `/api/v1/admin/verification/${id}/removal`, headers: who.headers, payload: body });
   const verifiedList = async (app: Server, who: Who, qs = '') => (await queue(app, who, `?status=verified${qs}`)).json() as { items: Item[]; nextCursor: string | null };
   const idOf = async (phone: string) => (await owner!.query('SELECT id FROM accounts WHERE phone = $1', [phone])).rows[0].id as string;
@@ -306,7 +306,7 @@ describe('0531: a moderator removes a badge already given: the verified list, an
   }
   const decidedAt = (id: string, at: Date) => owner!.query('UPDATE verification_requests SET decided_at = $2 WHERE account_id = $1', [id, at]);
 
-  test('the verified list: newest decided first by KEYSET (a page boundary inside two rows of one instant repeats and skips nothing), the 19 keys, the customer and the contractor 403, a moderator who has not stepped up 403', async (t) => {
+  test('the verified list: newest decided first by KEYSET (a page boundary inside two rows of one instant repeats and skips nothing), the 20 keys, the customer and the contractor 403, a moderator who has not stepped up 403', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
       const mod = (await owner!.query('SELECT id FROM accounts WHERE phone = $1', [MODERATOR])).rows[0].id as string;
@@ -460,6 +460,68 @@ describe('0531: a moderator removes a badge already given: the verified list, an
       const last = await removal(app, moderator, both.id, { submissions: await submissionsNow(both.id) });
       assert.equal(last.statusCode, 200, last.body);
       assert.deepEqual([last.json().status, last.json().decidedBy, last.json().note, last.json().own], ['rejected', moderator.id, 'تمت إزالة توثيق حسابك بعد المراجعة', false]);
+    } finally { await app.close(); }
+  });
+
+  test('pwR5-A5c: a request sent again after a removal shows the moderator, on that waiting row only, when the badge was taken away and the reason he wrote; the latest removal wins and one with no reason says null; no other row carries it; the person reads none of it', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      type Removal = { at: string; reason: string | null } | null;
+      const pendingRows = async () => (await queue(app, moderator, '?status=pending&limit=50')).json().items as (Item & { lastRemoval: Removal })[];
+      const lastOf = async (id: string) => ((await one(app, moderator, id)).json() as Item & { lastRemoval: Removal }).lastRemoval;
+      const recordAt = async (id: string) => (await owner!.query(
+        "SELECT at FROM account_moderation WHERE account_id = $1 AND action = 'unverify' ORDER BY at DESC, id LIMIT 1", [id])).rows[0].at.toISOString() as string;
+      const badge = async () => {
+        if ((await stateOf(a.id)).account === 'verified') return;
+        assert.equal((await decide(app, moderator, a.id, { status: 'verified', submissions: await submissionsNow(a.id) })).statusCode, 200);
+      };
+      // `a` holds a badge, and a moderator takes it away with a reason.
+      await badge();
+      assert.equal((await removal(app, moderator, a.id, { submissions: await submissionsNow(a.id), note: 'صورة السجل التجاري منتهية' })).statusCode, 200);
+      const first = await recordAt(a.id);
+      // CONTROL: removed and not asked again, the row is a refusal, which carries none: the waiting tab is where it is said.
+      assert.equal(await lastOf(a.id), null, 'a row that is not waiting carries the removal');
+
+      // He asks again, as the person, through his own route: the row waits, and says when and why.
+      await asked(app, a, '1010101011');
+      const waiting = (await pendingRows()).find((x) => x.accountId === a.id);
+      assert.ok(waiting, 'his request is not on the waiting tab');
+      assert.ok(!waiting.note.includes('صورة السجل التجاري منتهية'), 'CONTROL: a re-request replaces the request row\'s own note (0110), so the record is the only place the reason is kept');
+      assert.deepEqual(waiting.lastRemoval, { at: first, reason: 'صورة السجل التجاري منتهية' });
+      assert.deepEqual(await lastOf(a.id), { at: first, reason: 'صورة السجل التجاري منتهية' }, 'the one-row read (after a verdict) does not say it');
+      // Every other waiting row says it exactly when its account has a removal on the record.
+      for (const row of await pendingRows()) {
+        const n = Number((await owner!.query("SELECT count(*) FROM account_moderation WHERE account_id = $1 AND action = 'unverify'", [row.accountId])).rows[0].count);
+        if (n === 0) assert.equal(row.lastRemoval, null, `${row.accountId}: a removal with none on the record`);
+        else assert.equal(row.lastRemoval?.at, await recordAt(row.accountId), `${row.accountId}: not its latest removal`);
+      }
+
+      // The person reads none of it: his own row, read by core as himself, is his (0110's own policy) and carries null, because the record is a moderator's
+      // to read (0190). CONTROL: the same read as the moderator carries it.
+      const sessionOf = async (who: Who) => (await owner!.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [who.id])).rows[0].id as string;
+      const asHimself = await withActor(pool!, { role: 'user', accountId: a.id, sessionId: await sessionOf(a) }, (tx) => verificationOf(tx, a.id));
+      assert.equal(asHimself?.accountId, a.id, 'CONTROL: the person reads his own request row');
+      assert.equal(asHimself?.status, 'pending');
+      assert.equal(asHimself?.lastRemoval, null, 'the person read the record of his removal');
+      const asModerator = await withActor(pool!, { role: 'user', accountId: moderator.id, sessionId: await sessionOf(moderator) }, (tx) => verificationOf(tx, a.id));
+      assert.deepEqual(asModerator?.lastRemoval, { at: first, reason: 'صورة السجل التجاري منتهية' });
+      const mine = await app.inject({ method: 'GET', url: '/api/v1/me/verification', headers: a.headers });
+      assert.equal(mine.statusCode, 200);
+      assert.ok(!mine.body.includes('صورة السجل التجاري منتهية') && !mine.body.includes('lastRemoval'), 'his own route says the removal');
+
+      // The latest removal wins, and one with no reason (the API's caller only) says null: the badge is given on this request, taken away with no note, and he asks again.
+      await badge();
+      assert.equal((await removal(app, moderator, a.id, { submissions: await submissionsNow(a.id) })).statusCode, 200);
+      const second = await recordAt(a.id);
+      assert.notEqual(second, first, 'CONTROL: two removals on the record');
+      await asked(app, a, '1010101012');
+      assert.deepEqual((await pendingRows()).find((x) => x.accountId === a.id)?.lastRemoval, { at: second, reason: null });
+
+      // Given the badge again, his row is on the verified tab, which carries none, whatever the record holds.
+      await badge();
+      const verified = (await verifiedList(app, moderator, '&limit=50')).items as (Item & { lastRemoval: Removal })[];
+      assert.ok(verified.some((x) => x.accountId === a.id), 'CONTROL: he is on the verified tab');
+      assert.deepEqual(verified.filter((x) => x.lastRemoval !== null).map((x) => x.accountId), [], 'a verified row carries a removal');
     } finally { await app.close(); }
   });
 

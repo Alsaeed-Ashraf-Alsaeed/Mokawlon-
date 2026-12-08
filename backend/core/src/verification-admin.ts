@@ -41,6 +41,14 @@ export interface QueuedVerification {
    * the function, and does not reach this route.
    */
   anotherModerator: boolean | null;
+  /**
+   * pwR5-A5c (the owner, 1 Dec 2026: «Yes»): on a WAITING request (null on every other), the latest time a moderator took this account's badge away
+   * (0531), and the reason he wrote, null when he wrote none (the API's caller only: the app always sends one). A re-request wipes the request row's
+   * own note (0110), so this is read from `account_moderation`, the append-only record `verification_remove` writes, whose reason is the sentence the
+   * person was told; the moderator is shown the reason alone. That table is readable to a moderator only (0190), so a person reading his own row reads
+   * null. Who removed it is not said.
+   */
+  lastRemoval: { at: string; reason: string | null } | null;
   // The registry's answer (registry_outcome/name/detail, registry_decision) is WITHHELD until a
   // worker writes it (c8, batch 46a): today every value is NULL, and NULL on a verification
   // screen reads as "the registry returned nothing" where the truth is "we never asked" — two
@@ -55,10 +63,26 @@ const iso = (v: unknown): string => new Date(v as string).toISOString();
 const isoOrNull = (v: unknown): string | null => (v === null || v === undefined ? null : iso(v));
 const strOrNull = (v: unknown): string | null => (v === null || v === undefined ? null : String(v));
 
+/**
+ * What 0531's `verification_remove` records as the reason of a removal before the moderator's own words: `note_` there is this sentence, then
+ * `. السبب: «<his words>»` when he wrote any. The waiting card is shown his words alone. The index `account_moderation_subject` (account_id, at DESC, id)
+ * serves the lookup in that order, and it runs for the rows of the page only (the SELECT list is computed after the LIMIT).
+ */
+const REMOVAL_SAID = 'تمت إزالة توثيق حسابك بعد المراجعة';
+const lastRemoval = (v: unknown): QueuedVerification['lastRemoval'] => {
+  if (v === null || v === undefined || typeof v !== 'object') return null;
+  const o = v as { at?: unknown; reason?: unknown };
+  return typeof o.at === 'string' ? { at: iso(o.at), reason: typeof o.reason === 'string' && o.reason.trim() !== '' ? o.reason : null } : null;
+};
+
 const COLUMNS = `q.account_id, q.contractor_name, q.account_name, q.contractor_phone, q.document, q.document_number, q.number_well_formed,
         q.submissions, q.status, q.note, q.submitted_at, q.decided_at, q.decided_by, q.document_ordinal,
         q.document_scanned, q.document_matches, q.document_scan_note, (q.account_id = app_account_id()) AS own,
-        CASE WHEN q.account_id = app_account_id() THEN verification_another_moderator() END AS another_moderator`;
+        CASE WHEN q.account_id = app_account_id() THEN verification_another_moderator() END AS another_moderator,
+        CASE WHEN q.status = 'pending' THEN (
+          SELECT jsonb_build_object('at', m.at, 'reason', substring(m.reason FROM '^${REMOVAL_SAID}[.] السبب: «(.*)»$'))
+            FROM account_moderation m WHERE m.account_id = q.account_id AND m.action = 'unverify'
+           ORDER BY m.at DESC, m.id LIMIT 1) END AS last_removal`;
 const row = (r: Record<string, unknown>): QueuedVerification => ({
   accountId: String(r.account_id), contractorName: String(r.contractor_name ?? ''), accountName: String(r.account_name ?? ''),
   contractorPhone: String(r.contractor_phone ?? ''), document: String(r.document), documentNumber: String(r.document_number ?? ''),
@@ -69,6 +93,7 @@ const row = (r: Record<string, unknown>): QueuedVerification => ({
   documentScanNote: String(r.document_scan_note ?? ''),
   own: r.own === true,
   anotherModerator: r.another_moderator === null || r.another_moderator === undefined ? null : r.another_moderator === true,
+  lastRemoval: lastRemoval(r.last_removal),
 });
 
 /**
