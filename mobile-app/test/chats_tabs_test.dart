@@ -557,4 +557,59 @@ void main() {
       expect(<Object>[store.said.last, store.said.length, counts.reads], <Object>['open/request', 4, before + 1]);
     });
   });
+
+  // F-sweep F35 (the path walk: a chats badge of 23 with rows that showed no mark). One chip's rows and its number are one fact read
+  // twice, J1 for the rows and J8 for the number. The server's half is api/test/chat-tabs.db.test.ts (each tab's number is the sum of
+  // its rows' `unread`); this is the phone's: every row J1 gives with unread messages draws its number, and one chip's marks add up to
+  // that chip's number. Whether the walk's 23 was a fault is for the two GETs of the walk to say, not this test.
+  group('F35: ONE CHIP\'S ROWS AND ITS NUMBER', () {
+    ChatThreadModel row(String id, Map<String, int> unread) => ChatThreadModel(
+          id: id,
+          participants: const <String>[_me, _other],
+          participantNames: const <String, String>{_other: 'الطرف'},
+          lastMessageText: 'رسالة $id',
+          lastMessageAt: DateTime.utc(2026, 11, 13, 10),
+          lastMessageSender: _other,
+          unread: unread,
+          advertKind: 'property',
+          advertId: 'ad-$id',
+        );
+
+    Future<(int, String?)> drawn(WidgetTester tester, List<ChatThreadModel> rows) async {
+      counts.answer = ChatUnreadRead(5, tabs: ChatUnreadTabs.fromWire(<String, Object?>{
+        'open': <String, Object?>{'all': 5, 'property': 5, 'request': 0, 'listing': 0, 'people': 0},
+        'agreed': <String, Object?>{'all': 0, 'property': 0, 'request': 0, 'listing': 0, 'people': 0},
+        'readOnly': <String, Object?>{'all': 0, 'property': 0, 'request': 0, 'listing': 0, 'people': 0},
+      }));
+      final _Store store = _Store()
+        ..rows['open/all'] = rows
+        ..rows['open/property'] = rows;
+      await _pump(tester, store);
+      await _tapChip(tester, ChatTabState.open, ChatTabKind.property);
+      expect(store.said, contains('open/property'), reason: 'CONTROL: the chip\'s own list was read');
+      int marks = 0;
+      for (final ChatThreadModel t in rows) {
+        final Finder f = find.descendant(of: find.byKey(ValueKey<String>('chatCardUnread-${t.id}')), matching: find.byType(Text));
+        if (f.evaluate().isNotEmpty) marks += int.parse(tester.widget<Text>(f).data!);
+      }
+      final Finder chip = find.descendant(of: find.byKey(const ValueKey<String>('chatsChipCount-open-property')), matching: find.byType(Text));
+      return (marks, chip.evaluate().isEmpty ? null : tester.widget<Text>(chip).data);
+    }
+
+    testWidgets('every row with unread messages draws its number, and the chip\'s number is their sum', (WidgetTester tester) async {
+      final (int marks, String? chip) =
+          await drawn(tester, <ChatThreadModel>[row('a', <String, int>{_me: 2}), row('b', <String, int>{_me: 3}), row('c', <String, int>{_me: 0})]);
+      expect(chip, '5');
+      expect(marks, 5);
+      expect(find.byKey(const ValueKey<String>('chatCardUnread-c')), findsNothing, reason: 'a row with none draws no mark');
+    });
+
+    testWidgets('THE WRONG PICK: rows whose unread is keyed under another phone draw no mark, and the sum no longer meets the chip',
+        (WidgetTester tester) async {
+      final (int marks, String? chip) =
+          await drawn(tester, <ChatThreadModel>[row('a', <String, int>{'someone-else': 2}), row('b', <String, int>{'someone-else': 3})]);
+      expect(chip, '5', reason: 'CONTROL: the number is drawn');
+      expect(marks, 0);
+    });
+  });
 }
