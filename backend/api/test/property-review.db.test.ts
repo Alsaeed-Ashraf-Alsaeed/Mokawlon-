@@ -181,7 +181,7 @@ describe('the vocabulary the rating doors answer in (S-B)', () => {
 });
 
 describe('POST /api/v1/deals/:id/review — the person named rates the owner', () => {
-  test('200 {deal}: the raw body by value — the rating filled, canRate false — the owner is told once without the stars, and both strips read it', async (c) => {
+  test('200 {deal}: the raw body by value — the rating filled, canRate false — the owner is told once who rated and the stars (0562), and both strips read it', async (c) => {
     if (needDb(c)) return; const app = serve();
     try {
       const { ad, thread, id } = await confirmed(app);
@@ -200,8 +200,8 @@ describe('POST /api/v1/deals/:id/review — the person named rates the owner', (
       assert.deepEqual(await counter(o), { project_count: 0, property_count: 1, property_sum: 4.5 });
       for (const p of PHONES) assert.ok(!res.body.includes(p.slice(4)), 'a number is in the body');
       // The tap opens the owner's ratings page (0410; it opened the profile, `account`, before) on THIS review, whose id it
-      // carries (0458).
-      assert.deepEqual(await notices(o), [{ type: 'propertyRated', title: 'وصلك تقييم جديد', body: `وصلك تقييم جديد على «${TITLE}».`,
+      // carries (0458). 0562 (the owner, 30 Nov 2026: «Name + stars»): who rated and the stars, then the ad.
+      assert.deepEqual(await notices(o), [{ type: 'propertyRated', title: 'وصلك تقييم جديد', body: `آخذ قام بتقييمك بـ 4.5 من 5 على «${TITLE}»`,
         target_type: null, target_id: row.id, opens: 'ratings', actor_id: t.id, by_system: false }]);
       // both strips: the owner reads the rating (mine: owner), the person named reads theirs and may not rate again
       const so = (await strip(app, o, thread)).json().deal, st = (await strip(app, t, thread)).json().deal;

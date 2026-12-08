@@ -304,7 +304,7 @@ describe('0402 the counters refuse what no set of ratings can make, and the priv
 });
 
 describe('0402 the person named rates the owner', () => {
-  test('written: the row, the one counter, and the notice — without the stars and without the name', async () => {
+  test('written: the row, the one counter, and the notice — who rated and the stars (0562; until then neither)', async () => {
     const { ad, id } = await confirmed();
     await inEtl('DELETE FROM notifications WHERE account_id = ANY($1)', [Object.values(ids)]);
     const r = await rate(ids.taker, id, 4.5, '  ممتاز جداً  ');
@@ -315,11 +315,11 @@ describe('0402 the person named rates the owner', () => {
     assert.deepEqual(await ratingRow(ids.owner), { project_count: 0, project_sum: 0, property_count: 1, property_sum: 4.5 });
     assert.equal(await ratingRow(ids.taker), null, 'the rater has no counter row: nothing was added to them');
     assert.deepEqual(await notices(ids.owner), [{
-      type: 'propertyRated', title: 'وصلك تقييم جديد', body: 'وصلك تقييم جديد على «شقة للبيع في حي الملقا».',
+      // 0562 (the owner, 30 Nov 2026: «Name + stars»): the rater's name and the stars, as a project's rating says them, then the ad.
+      type: 'propertyRated', title: 'وصلك تقييم جديد', body: 'taker قام بتقييمك بـ 4.5 من 5 على «شقة للبيع في حي الملقا»',
       // opens the owner's ratings page (0410; 0402 opened the profile, `account`) on THIS review, whose id it carries (0458)
       target_type: null, target_id: r.review_id, opens: 'ratings', actor_id: ids.taker, by_system: false }]);
     assert.deepEqual(await notices(ids.taker), [], 'the rater is told nothing');
-    assert.doesNotMatch((await notices(ids.owner))[0].body, /4|٤|نجم/, 'no stars in the notice');
     // the answer by the owner's read of the deal
     await agrees(ids.owner);
   });
@@ -330,7 +330,7 @@ describe('0402 the person named rates the owner', () => {
     await inEtl('DELETE FROM notifications WHERE account_id = ANY($1)', [Object.values(ids)]);
     assert.equal((await rate(ids.taker, id, 5)).outcome, 'written');
     // «عقار» then one long word: no whole word of half the forty to cut back to, so the first forty, then «…» (0454's notice_cut).
-    assert.equal((await notices(ids.owner))[0].body, `وصلك تقييم جديد على «${Array.from(title).slice(0, 40).join('')}…».`);
+    assert.equal((await notices(ids.owner))[0].body, `taker قام بتقييمك بـ 5.0 من 5 على «${Array.from(title).slice(0, 40).join('')}…»`);
     assert.equal((await deal(id)).property_title, title, 'the deal keeps the whole title');
   });
 
