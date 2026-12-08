@@ -198,7 +198,7 @@ void main() {
   testWidgets('a request with no references shows no reference section',
       (WidgetTester tester) async {
     // Which is every request published from anywhere but a book — the profile's
-    // own "أطلب تنفيذ خدمة" among them.
+    // own "اطلب تنفيذ خدمة" among them.
     _tallScreen(tester);
     final UsersCubit cubit = UsersCubit();
     addTearDown(cubit.close);

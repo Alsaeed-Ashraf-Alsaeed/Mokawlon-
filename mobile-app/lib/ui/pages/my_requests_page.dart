@@ -722,7 +722,7 @@ class _MyRequestsPageState extends State<MyRequestsPage> with ReadsAgainWhenShow
       icon: Icons.assignment_outlined,
       title: title,
       message: message,
-      actionLabel: widget.onCreateRequest == null ? null : 'أنشر طلبك',
+      actionLabel: widget.onCreateRequest == null ? null : 'انشر طلبك',
       onAction: widget.onCreateRequest,
     );
   }

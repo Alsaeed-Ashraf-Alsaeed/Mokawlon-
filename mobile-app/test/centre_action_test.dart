@@ -61,7 +61,7 @@ void main() {
   });
 
   test('«أضف مشروع» IS «مشاريعي»\'s FLOATING BUTTON now (the owner, 16 Nov 2026: «add a button to add a project instead of '
-      'the one that we will delete»), opening the same form as «أطلب تنفيذ خدمة أو مشروع»', () {
+      'the one that we will delete»), opening the same form as «اطلب تنفيذ خدمة أو مشروع»', () {
     // «مشاريعي» is a screen of its own since 27 Nov 2026 (pathwalk item 51: its button hides while the list scrolls down, so it must know the
     // list): the profile hands it the form's door, and the screen holds the button and the list.
     final String open = _member(profile, 'Future<void> _openMyProjects() async {');

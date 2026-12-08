@@ -175,7 +175,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
   String? _error;
 
   /// The highest step whose problems are drawn: a step's are shown once «التالي» was pressed on it,
-  /// and every step's once «أنشر طلبك» was. Computed from the answers on every build, so a problem
+  /// and every step's once «انشر طلبك» was. Computed from the answers on every build, so a problem
   /// fixed is gone the moment it is fixed, and a step not reached yet is never red.
   int _shownThrough = -1;
 
@@ -1177,7 +1177,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
               text: last
                   ? (_photosUploading
                       ? 'جارٍ رفع الصور…'
-                      : (_resubmits ? RequestFormRejectedEdit.resubmit : (_isEditing ? 'حفظ التعديلات' : 'أنشر طلبك')))
+                      : (_resubmits ? RequestFormRejectedEdit.resubmit : (_isEditing ? 'حفظ التعديلات' : 'انشر طلبك')))
                   : 'التالي',
               // `arrow_forward` is the one that points LEFT in this right-to-left app: the Material arrows
               // mirror with the text direction, so «next» is the forward arrow, drawn «←» (owner, 10 Nov 2026).

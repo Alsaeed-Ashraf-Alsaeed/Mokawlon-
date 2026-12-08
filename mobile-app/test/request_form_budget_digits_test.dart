@@ -5,7 +5,7 @@
 // THE PROJECT FORM'S TWO BUDGET BOXES TAKE ARABIC DIGITS (goods AR-BUDGET; the owner, 4 Dec 2026, first-hand: «add arabic numbers everywhere» = every box where a number is TYPED accepts the Arabic-Indic
 // ٠-٩ and the Persian ۰-۹ digits; input only, the display is unchanged; goods/catalogue/DECISIONS.md R74). `_budgetMin` («من») and `_budgetMax` («إلى») were each a `CustomField` with
 // `FilteringTextInputFormatter.digitsOnly` alone, which is `RegExp(r'[0-9]')`: on an Arabic keyboard every keystroke was deleted, so a seller could not type a budget at all. Both then ran `LatinDigitsFormatter` first.
-// Driven as a seller drives it, through the real RequestFormPage on the phone's face (1080x2400 at 2.625): typed a digit at a time, pasted whole, then the draft the next step writes and the project «أنشر طلبك» hands
+// Driven as a seller drives it, through the real RequestFormPage on the phone's face (1080x2400 at 2.625): typed a digit at a time, pasted whole, then the draft the next step writes and the project «انشر طلبك» hands
 // the cubit. Every expectation is a literal from the owner's rule («١٢٣٤٥» is 12345), never the output of the folding function under test.
 // B20 (goods, 5 Dec 2026) put both boxes on offrw's K1 (`RiyalAmountFormatter`, `readAmountBox`): the digits still fold, the box now GROUPS them as the offer sheet does («١٢٣٤٥» shows «12,345» and is 12345 in the
 // project), a letter is KEPT and named instead of refused, and there is no nine-digit stop. The rows that pinned today's «10.5 is 105» and the nine-digit cut are rewritten or deleted here; every other row of what the
@@ -202,7 +202,7 @@ void main() {
     final Map<String, dynamic> saved = jsonDecode((await SharedPreferences.getInstance()).getString(_key)!) as Map<String, dynamic>;
     expect(saved[b.draftKey], draft, reason: 'the draft the step wrote');
     expect(saved[b.otherDraftKey], '', reason: 'the other box was not touched');
-    await tester.tap(find.text('أنشر طلبك'));
+    await tester.tap(find.text('انشر طلبك'));
     await tester.pumpAndSettle();
     expect(users.published, hasLength(1), reason: 'the publish never left the phone, so the project below is not there to read');
     expect(b.bodyOf(users.published.single), body, reason: 'the project handed to the cubit');
@@ -276,7 +276,7 @@ void main() {
       await tester.tap(find.text('التالي'));
       await tester.pumpAndSettle();
       expect(find.textContaining('الخطوة 6 من 6'), findsOneWidget);
-      await tester.tap(find.text('أنشر طلبك'));
+      await tester.tap(find.text('انشر طلبك'));
       await tester.pumpAndSettle();
       expect(users.published, hasLength(1));
       expect(b.bodyOf(users.published.single), 12500000, reason: 'the pasted 12,500,000 is the budget, not a tenth of it');
@@ -295,7 +295,7 @@ void main() {
     final Map<String, dynamic> saved = jsonDecode((await SharedPreferences.getInstance()).getString(_key)!) as Map<String, dynamic>;
     expect(saved['budgetMin'], '750,000');
     expect(saved['budgetMax'], '1,500,000');
-    await tester.tap(find.text('أنشر طلبك'));
+    await tester.tap(find.text('انشر طلبك'));
     await tester.pumpAndSettle();
     expect(users.published, hasLength(1));
     expect(users.published.single.budgetMin, 750000);

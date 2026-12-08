@@ -147,7 +147,7 @@ void main() {
   testWidgets('ANSWERED: no sentence, and the request is sent (control: the fixture is otherwise complete)', (WidgetTester tester) async {
     final _Users users = await open(tester, _draft(leave: const <String>{}));
     await toLastStep(tester);
-    await tester.tap(find.text('أنشر طلبك'));
+    await tester.tap(find.text('انشر طلبك'));
     await frames(tester);
     expect(find.text(_approved), findsNothing);
     expect(find.text(_old), findsNothing);

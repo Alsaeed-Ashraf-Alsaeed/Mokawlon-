@@ -14,7 +14,7 @@ import 'my_requests_page.dart';
 ///
 /// «أضف مشروع», where the bar's centre button was (the owner, 16 Nov 2026, first-hand: «in my projects … add a button to add a project instead
 /// of the one that we will delete it»): floating, as «عقاراتي»'s «إضافة عقار» is, and the page's one way to a new project, so its empty list
-/// offers no second one. The same form as «أطلب تنفيذ خدمة أو مشروع» ([onAdd]); a project sent from it joins this list at once
+/// offers no second one. The same form as «اطلب تنفيذ خدمة أو مشروع» ([onAdd]); a project sent from it joins this list at once
 /// (`UsersCubit.uploadAskedService`).
 ///
 /// The button leaves while the list scrolls DOWN and is back when it scrolls up or ends, as «عقاراتي»'s does: mid-scroll it sat over a card's

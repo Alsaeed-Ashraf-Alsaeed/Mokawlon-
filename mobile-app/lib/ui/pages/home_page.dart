@@ -413,7 +413,7 @@ class _HomePageState extends State<HomePage>
   // THE OWNER, 16 Nov 2026, first-hand: «in the user app there is a bottom nav bar called add project remove it», then
   // «in my projects … add a button to add a project instead of the one that we will delete it». A customer's bar has
   // no centre button any more: «أضف مشروع» is the floating button of «مشاريعي» (ProfilePage._openMyProjects), and the
-  // home feed's «اطلب خدمة» and حسابي's «أطلب تنفيذ خدمة أو مشروع» open the same form. Only a guest's «دخول» is left.
+  // home feed's «اطلب خدمة» and حسابي's «اطلب تنفيذ خدمة أو مشروع» open the same form. Only a guest's «دخول» is left.
   /// Whether the bar has a centre button: a guest's «دخول», and nobody else's.
   bool get hasCentre => isGuestUser;
 

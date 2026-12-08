@@ -196,7 +196,7 @@ void main() {
       await _tap(tester, 'التالي');
     }
     expect(_step(), '6', reason: 'every step went on');
-    await _tap(tester, 'أنشر طلبك');
+    await _tap(tester, 'انشر طلبك');
   }
 
   // ---------------------------------------------------------------------------------------------------- T2a, R48

@@ -161,7 +161,7 @@ void main() {
     }
     expect(await stored(), isNotNull, reason: 'each step saves the draft, or the publish proves nothing');
 
-    await tester.tap(find.text('أنشر طلبك'));
+    await tester.tap(find.text('انشر طلبك'));
     await tester.pumpAndSettle();
     expect(users.published, hasLength(1));
     expect(users.published.single.serviceDetails, _details);

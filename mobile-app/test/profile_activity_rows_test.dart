@@ -47,7 +47,7 @@ import 'signed_in_saved_stores_support.dart' show TakesEverything;
 const String _myPhone = 'p-me';
 
 // The rows and the hints under them, in the owner's words' order, written out here rather than read from the page.
-const String _ask = 'أطلب تنفيذ خدمة أو مشروع';
+const String _ask = 'اطلب تنفيذ خدمة أو مشروع';
 const String _projects = 'مشاريعي';
 const String _ads = 'إعلاناتي';
 const String _properties = 'عقاراتي';
@@ -314,7 +314,7 @@ void main() {
     expect(find.text(_projects), findsOneWidget);
   });
 
-  testWidgets('«أضف مشروع» ON «مشاريعي» OPENS THE PROJECT FORM, the one «أطلب تنفيذ خدمة أو مشروع» opens', (WidgetTester tester) async {
+  testWidgets('«أضف مشروع» ON «مشاريعي» OPENS THE PROJECT FORM, the one «اطلب تنفيذ خدمة أو مشروع» opens', (WidgetTester tester) async {
     await _open(tester, 'customer');
     await tester.tap(find.text(_projects));
     await _frames(tester);

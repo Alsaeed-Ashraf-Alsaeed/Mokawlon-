@@ -2676,7 +2676,7 @@ class UsersCubit extends Cubit<UserStates> {
 
   /// Whether this customer already has an open project with the same text.
   ///
-  /// A double-tap on "أنشر طلبك", or a customer who forgot they posted last
+  /// A double-tap on "انشر طلبك", or a customer who forgot they posted last
   /// week, produces two live projects that then collect two split sets of
   /// offers — and every contractor who bids on both has wasted an evening. The
   /// check runs over the projects already loaded, so it costs nothing and

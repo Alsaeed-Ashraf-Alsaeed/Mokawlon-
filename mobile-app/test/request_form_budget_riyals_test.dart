@@ -295,9 +295,9 @@ void main() {
     return users;
   }
 
-  /// «أنشر طلبك» on step 6, and what was published.
+  /// «انشر طلبك» on step 6, and what was published.
   Future<AskedService?> publish(WidgetTester tester, _Users users) async {
-    await tester.tap(find.text('أنشر طلبك'));
+    await tester.tap(find.text('انشر طلبك'));
     await tester.pumpAndSettle();
     return users.published.isEmpty ? null : users.published.single;
   }

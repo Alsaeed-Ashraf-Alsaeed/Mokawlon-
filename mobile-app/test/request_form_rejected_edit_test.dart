@@ -296,7 +296,7 @@ void main() {
     expect(find.textContaining('السعر بعد المعاينة'), findsOneWidget);
   });
 
-  testWidgets('a new project still says «أنشر طلبك», and shows no reason', (WidgetTester tester) async {
+  testWidgets('a new project still says «انشر طلبك», and shows no reason', (WidgetTester tester) async {
     userPhone = _phone;
     SharedPreferences.setMockInitialValues(<String, Object>{});
     tester.view.physicalSize = const Size(1600, 800);

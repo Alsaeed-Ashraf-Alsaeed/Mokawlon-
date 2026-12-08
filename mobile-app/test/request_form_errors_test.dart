@@ -175,7 +175,7 @@ void main() {
     await toLastStep(tester);
     expect(isRed(tester, 'details'), isFalse, reason: 'red before anything was pressed');
 
-    await tester.tap(find.text('أنشر طلبك'));
+    await tester.tap(find.text('انشر طلبك'));
     await tester.pumpAndSettle();
     expect(users.published, isEmpty, reason: 'a description the API refuses was sent');
     expect(find.text('يوجد خطأ واحد — اضغط عليه للانتقال إليه'), findsOneWidget);
@@ -195,7 +195,7 @@ void main() {
     expect(find.byKey(const ValueKey<String>('request-problems')), findsNothing);
     expect(detailsFocused(tester), isTrue, reason: 'the field lost its cursor as it turned back');
 
-    await tester.tap(find.text('أنشر طلبك'));
+    await tester.tap(find.text('انشر طلبك'));
     await tester.pumpAndSettle();
     expect(users.published.single.serviceDetails, '$_short في الرياض');
   });
@@ -206,7 +206,7 @@ void main() {
     users.refusal = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'unknown_city', 'field': 'cityId'});
     await toLastStep(tester);
 
-    await tester.tap(find.text('أنشر طلبك'));
+    await tester.tap(find.text('انشر طلبك'));
     await tester.pumpAndSettle();
     expect(find.textContaining('الخطوة 3 من 6'), findsOneWidget, reason: 'the form did not go to the city\'s step');
     expect(find.text(kApiMessages['unknown_city']!), findsOneWidget, reason: 'the sentence under the city');
@@ -232,7 +232,7 @@ void main() {
       '/budgetMax must be <= 100000000',
     ]);
     await toLastStep(tester);
-    await tester.tap(find.text('أنشر طلبك'));
+    await tester.tap(find.text('انشر طلبك'));
     await tester.pumpAndSettle();
 
     expect(find.text('يوجد خطآن — اضغط على أي منها للانتقال إليه'), findsOneWidget);
@@ -262,7 +262,7 @@ void main() {
     final _Users users = await open(tester);
     users.refusal = const ApiException(409, 'duplicate_request');
     await toLastStep(tester);
-    await tester.tap(find.text('أنشر طلبك'));
+    await tester.tap(find.text('انشر طلبك'));
     await tester.pumpAndSettle();
     expect(find.text(kApiMessages['duplicate_request']!), findsOneWidget);
     expect(find.byKey(const ValueKey<String>('request-problems')), findsNothing);
@@ -333,7 +333,7 @@ void main() {
     const String idea = 'https://store.example/ideas/villa.jpg';
     final _Users users = await open(tester, inspiration: const <String>[idea]);
     await toLastStep(tester, photos: true);
-    await tester.tap(find.text('أنشر طلبك'));
+    await tester.tap(find.text('انشر طلبك'));
     await frames(tester);
     expect(users.copies, <String>[idea]);
     final AskedService sent = users.published.single;
@@ -349,7 +349,7 @@ void main() {
     users.copyFails = true;
     await toLastStep(tester, photos: true);
     expect(isRed(tester, 'inspiration'), isFalse, reason: 'red before the copy was even tried');
-    await tester.tap(find.text('أنشر طلبك'));
+    await tester.tap(find.text('انشر طلبك'));
     await frames(tester);
     expect(users.published, isEmpty);
     expect(isRed(tester, 'inspiration'), isTrue);
@@ -357,7 +357,7 @@ void main() {
     expect(find.text(kApiMessages['photo_not_uploaded']!), findsNothing);
 
     users.copyFails = false;
-    await tester.tap(find.text('أنشر طلبك'));
+    await tester.tap(find.text('انشر طلبك'));
     await frames(tester);
     expect(users.copies, <String>[idea, idea], reason: 'the second publish did not try the copy again');
     expect(users.published.single.inspirationUploadIds, <String?>['u-copy-2']);
@@ -371,7 +371,7 @@ void main() {
     final SitePhotoPicker site = tester.widget<SitePhotoPicker>(find.byType(SitePhotoPicker).first);
     site.onUploadingChanged!(1);
     await tester.pumpAndSettle();
-    expect(find.text('أنشر طلبك'), findsNothing);
+    expect(find.text('انشر طلبك'), findsNothing);
     await tester.tap(find.text('جارٍ رفع الصور…'));
     await tester.pumpAndSettle();
     expect(users.published, isEmpty, reason: 'posted while a photo was still uploading');
@@ -380,7 +380,7 @@ void main() {
     site.onUploadingChanged!(0);
     await tester.pumpAndSettle();
     expect(find.text(RequestFormPageWait.text), findsNothing, reason: 'the wait line outlived the upload');
-    await tester.tap(find.text('أنشر طلبك'));
+    await tester.tap(find.text('انشر طلبك'));
     await tester.pumpAndSettle();
     expect(users.published.length, 1);
   });
@@ -416,7 +416,7 @@ void main() {
     await frames(tester);
 
     expect(find.text('جارٍ رفع الصور…'), findsNothing, reason: 'held for good by a photo that had landed');
-    await tester.tap(find.text('أنشر طلبك'));
+    await tester.tap(find.text('انشر طلبك'));
     await frames(tester);
     expect(users.published.length, 1);
     expect(users.published.single.siteUploadIds, <String?>['u-back'], reason: 'the photo that landed a step back');

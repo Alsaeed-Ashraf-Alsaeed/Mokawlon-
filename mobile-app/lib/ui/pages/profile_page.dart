@@ -561,7 +561,7 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
           ),
         if (_isCustomer)
           ProfileTile(
-            title: 'أطلب تنفيذ خدمة أو مشروع',
+            title: 'اطلب تنفيذ خدمة أو مشروع',
             value: 'اكتب ما تحتاجه، ويرسل لك المقاولون عروض أسعارهم',
             icon: Icons.home_repair_service,
             onTap: _openAskService,
