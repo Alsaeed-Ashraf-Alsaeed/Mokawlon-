@@ -668,6 +668,34 @@ class Listing {
   /// Where this good stands, in its own mode's word: '' for an open wanted post, which no list marks.
   String get statusLabel => dealWord(dealStatus);
 
+  /// What «حالة الصفقة» in «عروضي» offers this good (D5; the owner, 25 Nov 2026, first-hand: «rmeove this button it should be in thr
+  /// chat only»). «متاح» and «محجوز» on every good: neither closes it. The closed state only where nothing else closes the good, a
+  /// wanted post (the chat's «تم الاتفاق؟» refuses one: «أغلقه من إعلاناتي»), and on a good closed already, as the state it is in,
+  /// which a tap leaves as it is. A sale and a rent close through «تم الاتفاق؟» in the chat, which names who took them, so that
+  /// person can rate the deal; the menu named nobody. (The property half, pathwalk's dealChoicesFor, says the same.)
+  List<ListingDealStatus> get dealChoices => <ListingDealStatus>[
+        ListingDealStatus.available,
+        ListingDealStatus.reserved,
+        if (mode.isWanted || dealStatus == ListingDealStatus.sold) ListingDealStatus.sold,
+      ];
+
+  /// The seller's pill on a good that deals sold out ([mustRestate]; goods PT2c, partial plan §2.6, §3.5): «بيعت الكمية كلها (500 كيس)»,
+  /// what deals sold this round, nominative; with no figure from the server, the words alone.
+  String get soldOutLabel {
+    final num sold = soldQuantity ?? 0;
+    return sold > 0 ? 'بيعت الكمية كلها (${listingCountTogether(sold, unit, null, grammaticalCase: ArCase.nom)})' : 'بيعت الكمية كلها';
+  }
+
+  /// «عروضي»'s line under a good that deals have taken part of and that is still on offer (goods PT2c, partial plan §3.5): «بيع منها
+  /// 120 كيسًا», nominative. What is left is the card's own «متوفر 380 كيس» ([metaLine]), so the line does not say it twice. Null for
+  /// a good nothing was taken of (a hand sale counts nothing), one that is closed, and one deals sold out (its pill says
+  /// [soldOutLabel]).
+  String? get partSoldLine {
+    final num sold = soldQuantity ?? 0;
+    if (sold <= 0 || dealStatus == ListingDealStatus.sold) return null;
+    return 'بيع منها ${listingCountTogether(sold, unit, null, grammaticalCase: ArCase.nom)}';
+  }
+
   /// Who published it and who is on the other side, by mode: «البائع» / «المشتري», «المؤجّر» / «المستأجر», «صاحب الطلب» / «المورّد».
   ListingParties get parties => listingParties(mode);
 

@@ -106,9 +106,9 @@ class _Owner implements ListingsOwnerReads {
       const ListingsPage(listings: <Listing>[], cursor: null, exhausted: true);
 }
 
-Listing _cement({num quantity = 500, num? soldQuantity}) => savedListing(
+Listing _cement({num quantity = 500, num? soldQuantity, bool mustRestate = false, String status = 'approved'}) => savedListing(
     type: 'cement', offer: ListingOfferType.sale, priceUnit: ListingPriceUnit.perUnit, unit: 'كيس', quantity: quantity, price: 20,
-    soldQuantity: soldQuantity);
+    soldQuantity: soldQuantity, mustRestate: mustRestate, status: status);
 
 void main() {
   final GoodsFormSession session = GoodsFormSession();
@@ -125,7 +125,8 @@ void main() {
         expect(_owner, contains("a['$f']"), reason: 'the owner\'s reader never reads `$f`');
       }
       final List<String> detail = _declared(_between(_routes, 'const MY_LISTING_DETAIL = {', "required: ['id', 'slug', 'status'"));
-      expect(detail, contains('soldQuantity'));
+      // goods PT2c: the detail says mustRestate too, so the form opened from it knows the good was sold out.
+      expect(detail, containsAll(<String>['soldQuantity', 'mustRestate']));
       // Not required: a server from before PT1c-d sends none of them, and the app reads that as «not told».
       expect(_between(_routes, 'const MY_LISTING = {', '} as const;'), isNot(contains("required: ['soldQuantity'")));
     });
@@ -252,6 +253,67 @@ void main() {
       await nextStep(tester, 4);
       await sendForm(tester, edit: true);
       expect(sentOne(api, edit: true).soldQuantity, isNull);
+    });
+  });
+
+  // goods PT2c (partial plan §2.6): a good deals sold out keeps its quantity from before the last deal, which is not what it has now.
+  // «تعديل» (and «اعرض كمية جديدة», which opens it) shows the box EMPTY under the hint that says why; once the restating edit is sent
+  // (pending) or refused, the stored quantity is the seller's new one and the box shows it.
+  group('PT2c: the form opened on a good deals sold out', () {
+    const String restateHint = 'بيعت الكمية السابقة كلها. اكتب الكمية المتوفرة الآن';
+    const String usualHint = 'اكتب عدد الأكياس المتوفرة للبيع الآن';
+
+    test('the detail read says it, as the list does', () async {
+      final Listing? whole = await _ownerApi(_mineRow(const <String, dynamic>{}), _detail(<String, dynamic>{'dealStatus': 'sold', 'soldQuantity': 500, 'mustRestate': true}))
+          .fetchMineDetail(_id, phone: '+966552170078');
+      expect(<Object?>[whole!.mustRestate, whole.soldQuantity, whole.quantity], <Object?>[true, 500, 380]);
+      final Listing? before = await _ownerApi(_mineRow(const <String, dynamic>{}), _detail(const <String, dynamic>{})).fetchMineDetail(_id, phone: '+966552170078');
+      expect(before!.mustRestate, isFalse, reason: 'a server that does not say it: not told');
+    });
+
+    test('the seller\'s words for what deals took: the pill when they sold it out, the line under the card while it is on offer, both as a subject', () {
+      String? pill(num? sold) => _cement(soldQuantity: sold, mustRestate: true).soldOutLabel;
+      expect(<String?>[pill(1), pill(2), pill(5), pill(15), pill(500), pill(2.5), pill(0), pill(null)], <String?>[
+        'بيعت الكمية كلها (كيس واحد)', 'بيعت الكمية كلها (كيسان)', 'بيعت الكمية كلها (5\u00A0أكياس)', 'بيعت الكمية كلها (15\u00A0كيسًا)',
+        'بيعت الكمية كلها (500\u00A0كيس)', 'بيعت الكمية كلها (2.5\u00A0كيس)', 'بيعت الكمية كلها', 'بيعت الكمية كلها',
+      ]);
+      String? line(num? sold, {String deal = 'available'}) =>
+          Listing.fromJson(<String, dynamic>{..._cement(soldQuantity: sold).toJson(), 'dealStatus': deal}, id: _id).partSoldLine;
+      expect(<String?>[line(1), line(2), line(120), line(2, deal: 'reserved'), line(2, deal: 'sold'), line(0), line(null)], <String?>[
+        'بيع منها كيس واحد', 'بيع منها كيسان', 'بيع منها 120\u00A0كيسًا', 'بيع منها كيسان', null, null, null,
+      ]);
+    });
+
+    testWidgets('SOLD OUT, STILL APPROVED: the quantity box is empty, and its hint says why', (WidgetTester tester) async {
+      await openGoodsForm(tester, existing: _cement(quantity: 380, soldQuantity: 500, mustRestate: true), openOnStep: 2);
+      expect(textOf(tester, 'goods-quantity'), '');
+      expect(find.text(restateHint), findsOneWidget);
+      expect(find.text(usualHint), findsNothing);
+    });
+
+    testWidgets('THE NEW AMOUNT TYPED is what the edit sends, with what deals took', (WidgetTester tester) async {
+      final ApiWrites api = await openGoodsForm(tester, existing: _cement(quantity: 380, soldQuantity: 500, mustRestate: true), openOnStep: 2);
+      await typeInto(tester, 'goods-quantity', '200');
+      await nextStep(tester, 2);
+      await sendForm(tester, edit: true);
+      final Listing sent = sentOne(api, edit: true);
+      expect(<Object?>[sent.quantity, sent.soldQuantity], <Object?>[200, 500]);
+    });
+
+    testWidgets('THE RESTATING EDIT SENT (pending) or REFUSED: the box shows the seller\'s new amount, under the usual hint', (WidgetTester tester) async {
+      for (final String status in <String>['pending', 'rejected']) {
+        await openGoodsForm(tester, existing: _cement(quantity: 200, soldQuantity: 500, mustRestate: true, status: status), openOnStep: 2);
+        expect(textOf(tester, 'goods-quantity'), '200', reason: status);
+        expect(find.text(usualHint), findsOneWidget, reason: status);
+        expect(find.text(restateHint), findsNothing, reason: status);
+      }
+    });
+
+    testWidgets('CONTROL: a good not sold out by deals opens with its quantity and the usual hint', (WidgetTester tester) async {
+      await openGoodsForm(tester, existing: _cement(soldQuantity: 120), openOnStep: 2);
+      expect(textOf(tester, 'goods-quantity'), '500');
+      expect(find.text(usualHint), findsOneWidget);
+      expect(find.text(restateHint), findsNothing);
     });
   });
 }

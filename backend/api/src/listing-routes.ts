@@ -94,6 +94,8 @@ const MY_LISTING_DETAIL = {
     views: { type: 'integer' },
     // B10 PT1c-d: the edit sends it back, so a save made while a deal took some is refused (`taken_since`) rather than written over it.
     soldQuantity: { type: 'number' },
+    // goods PT2c: deals sold it out, so the edit form opens its quantity empty (the list's `mustRestate`, the same definition).
+    mustRestate: { type: 'boolean' },
   },
   required: ['id', 'slug', 'status', 'dealStatus', 'isActive', 'postedAt', 'title', 'categoryKey', 'offerType', 'specs', 'photos', 'views'],
 } as const;

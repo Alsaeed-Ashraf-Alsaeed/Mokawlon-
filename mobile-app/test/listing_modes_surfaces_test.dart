@@ -437,13 +437,14 @@ void main() {
         _drawn(find.text('الميزانية 900 ريال / طن')),
       ], <bool>[true, true, true, true]);
 
-      // The sheet of the first (the rent): «متاح للتأجير / محجوز / تم التأجير».
+      // The sheet of the first (the rent): «متاح للتأجير / محجوز», and no «تم التأجير»: the chat closes a rent (goods PT2c, D5).
       await tester.tap(find.byIcon(Icons.more_horiz).first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('تحديث حالة الصفقة'));
       await tester.pumpAndSettle();
-      expect(<bool>[_drawn(find.text('متاح للتأجير')), _drawn(find.text('محجوز')), _drawn(find.text('تم التأجير')), _drawn(find.text('تم البيع'))],
-          <bool>[true, true, true, false]);
+      Finder inSheet(String text) => find.descendant(of: find.byType(BottomSheet), matching: find.text(text));
+      expect(<bool>[_drawn(inSheet('متاح للتأجير')), _drawn(inSheet('محجوز')), _drawn(inSheet('تم التأجير')), _drawn(inSheet('تم البيع'))],
+          <bool>[true, true, false, false]);
     });
 
     testWidgets('THE SHEET of a wish: «مفتوح» (its owner picks it), «قيد الاتفاق», «تمت تلبية الطلب»', (WidgetTester tester) async {
@@ -457,7 +458,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('تحديث حالة الصفقة'));
       await tester.pumpAndSettle();
-      expect(<bool>[_drawn(find.text('مفتوح')), _drawn(find.text('قيد الاتفاق')), _drawn(find.text('تمت تلبية الطلب')), _drawn(find.text('محجوز')), _drawn(find.text('متاح'))],
+      // A wish is still closed here: no chat closes it (goods PT2c, D5).
+      Finder inSheet(String text) => find.descendant(of: find.byType(BottomSheet), matching: find.text(text));
+      expect(<bool>[_drawn(inSheet('مفتوح')), _drawn(inSheet('قيد الاتفاق')), _drawn(inSheet('تمت تلبية الطلب')), _drawn(inSheet('محجوز')), _drawn(inSheet('متاح'))],
           <bool>[true, true, true, false, false]);
     });
   });

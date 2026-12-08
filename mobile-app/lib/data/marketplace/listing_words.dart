@@ -542,6 +542,10 @@ String listingQuantityHint(ListingMode mode, String unit) => mode == ListingMode
     ? 'اكتب عدد ${listingUnitPlural(unit)} التي تحتاجها'
     : 'اكتب عدد ${listingUnitPlural(unit)} المتوفرة للبيع الآن';
 
+/// The quantity's hint in «تعديل» on a good deals sold out (goods PT2c, partial plan §2.6): the box opens empty, and the hint says why
+/// before it says what to write.
+const String kListingRestateHint = 'بيعت الكمية السابقة كلها. اكتب الكمية المتوفرة الآن';
+
 const String kFormMinOrderLabel = 'أقل كمية للطلب';
 
 String listingMinOrderHint(String unit) =>

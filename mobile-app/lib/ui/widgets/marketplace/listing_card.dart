@@ -101,8 +101,9 @@ class ListingStatusPill extends StatelessWidget {
       label = listing.status.label;
       ink = const Color(0xFFB8860B);
     } else if (listing.dealStatus == ListingDealStatus.sold) {
-      // «تم البيع» on a sale, «تم التأجير» on a rent, «تمت تلبية الطلب» on a wanted post (goods plan §4.3).
-      label = listing.statusLabel;
+      // «تم البيع» on a sale, «تم التأجير» on a rent, «تمت تلبية الطلب» on a wanted post (goods plan §4.3); «بيعت الكمية كلها (…)» on a good
+      // deals sold out, which goes back on sale only through «اعرض كمية جديدة» (goods PT2c). Only the owner's reads say mustRestate.
+      label = listing.mustRestate ? listing.soldOutLabel : listing.statusLabel;
       ink = AppTheme.textSecondary;
     } else if (listing.isRunEnded) {
       // Before the pause: on the new backend the worker's sweep switches an

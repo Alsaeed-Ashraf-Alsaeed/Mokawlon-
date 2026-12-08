@@ -6,6 +6,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -24,6 +25,7 @@ import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
+import 'package:real_state/logic/push/push_service.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
@@ -63,6 +65,8 @@ Map<String, dynamic> _mineDetail() => <String, dynamic>{
 /// The API, as far as these pages read it: «عروضي», the owner's door for the good (404 when [mineFails]), and the places. Each path asked is counted.
 class _Server {
   bool mineFails = false;
+  /// Fields the row and the good both say instead of [_mineRow]'s and [_mineDetail]'s (goods PT2c: a good deals sold out, or partly sold).
+  Map<String, dynamic> row = <String, dynamic>{};
   final List<String> asked = <String>[];
   ApiClient client() => ApiClient(
         baseUrl: 'https://mokawlon.test/api/v1',
@@ -74,8 +78,8 @@ class _Server {
           final String path = req.url.path.replaceFirst('/api/v1', '');
           asked.add(path);
           if (path == '/places') return http.Response(jsonEncode(_places), 200, headers: _json);
-          if (path == '/me/listings') return http.Response(jsonEncode(<String, dynamic>{'items': <Map<String, dynamic>>[_mineRow()], 'nextCursor': null}), 200, headers: _json);
-          if (path == '/me/listings/$_mineId' && !mineFails) return http.Response(jsonEncode(_mineDetail()), 200, headers: _json);
+          if (path == '/me/listings') return http.Response(jsonEncode(<String, dynamic>{'items': <Map<String, dynamic>>[<String, dynamic>{..._mineRow(), ...row}], 'nextCursor': null}), 200, headers: _json);
+          if (path == '/me/listings/$_mineId' && !mineFails) return http.Response(jsonEncode(<String, dynamic>{..._mineDetail(), ...row}), 200, headers: _json);
           return http.Response(jsonEncode(<String, dynamic>{'error': 'not_found'}), 404, headers: _json);
         }),
       );
@@ -285,6 +289,151 @@ void main() {
       expect(existing.specs['rebarDiameter'], '12 مم');
       expect(existing.isCard, isFalse);
       expect(find.text('تعذّر فتح الإعلان للتعديل، تحقق من الاتصال وحاول مرة أخرى'), findsNothing);
+    });
+  });
+
+  // goods PT2c (partial plan §2.6, §3.5; D5): what deals took, said on the seller's card; a good they sold out goes back on sale only through
+  // «اعرض كمية جديدة», which opens «تعديل» with the quantity box empty; and the deal sheet of a sale or a rent no longer closes it (the chat does).
+  group('4. WHAT DEALS TOOK, ON THE SELLER\'S CARD, AND THE WAY BACK ON SALE (goods PT2c)', () {
+    const Map<String, dynamic> soldOut = <String, dynamic>{
+      'status': 'approved', 'dealStatus': 'sold', 'quantity': 200, 'soldQuantity': 200, 'takesInPart': true, 'mustRestate': true,
+    };
+    Finder inSheet(String text) => find.descendant(of: find.byType(BottomSheet), matching: find.text(text));
+
+    testWidgets('A GOOD DEALS SOLD OUT: the pill says so with what they took, and the menu offers «اعرض كمية جديدة» in place of «تحديث حالة الصفقة»',
+        (WidgetTester tester) async {
+      await _pump(tester, MyListingsPage(user: _user()), _Server()..row = soldOut, _Public());
+      expect(find.text('بيعت الكمية كلها (200\u00A0طن)'), findsOneWidget);
+      expect(find.text('تم البيع'), findsNothing, reason: 'the pill says it in place of the sale\'s closed word');
+      expect(find.byKey(const ValueKey<String>('listingPartSold')), findsNothing, reason: 'sold out is said by the pill, not again under the card');
+      await tester.tap(find.byTooltip('إجراءات'));
+      await _frames(tester, 4);
+      expect(kListingRestate, 'اعرض كمية جديدة');
+      expect(find.text('اعرض كمية جديدة'), findsOneWidget);
+      expect(find.text('تحديث حالة الصفقة'), findsNothing, reason: 'the door refuses «متاح» and «محجوز» (`restate_quantity`) until the quantity is said again');
+    });
+
+    // What the form then shows (the box empty, under its hint) is goods_sold_in_parts_owner_test's PT2c group: this one's specs are not all answered,
+    // so its form cannot be walked to the quantity.
+    testWidgets('«اعرض كمية جديدة» opens «تعديل» with the good read whole, and the good it opens says it was sold out', (WidgetTester tester) async {
+      final _Server server = _Server()..row = soldOut;
+      await _pump(tester, MyListingsPage(user: _user()), server, _Public());
+      await tester.tap(find.byTooltip('إجراءات'));
+      await _frames(tester, 4);
+      await tester.tap(find.text('اعرض كمية جديدة'));
+      await _frames(tester, 12);
+      expect(find.byType(ListingFormPage), findsOneWidget);
+      expect(server.count('/me/listings/$_mineId'), 1, reason: 'read whole, through the owner\'s door, as «تعديل» is');
+      final Listing existing = tester.widget<ListingFormPage>(find.byType(ListingFormPage)).existing!;
+      expect(<Object?>[existing.mustRestate, existing.status, existing.isCard, existing.description], <Object?>[true, ListingStatus.approved, false, _description]);
+    });
+
+    testWidgets('THE GOOD\'S OWN PAGE, opened from «عروضي», says it too: its owner\'s pill reads the detail, which says it was sold out', (WidgetTester tester) async {
+      final _Server server = _Server()..row = soldOut;
+      await _pump(tester, MyListingsPage(user: _user()), server, _Public());
+      await tester.tap(find.text('حديد تسليح سابك'));
+      await _frames(tester, 12);
+      expect(find.byType(ListingPage), findsOneWidget);
+      expect(server.count('/me/listings/$_mineId'), 1);
+      expect(find.descendant(of: find.byType(ListingPage), matching: find.text('بيعت الكمية كلها (200\u00A0طن)')), findsOneWidget);
+    });
+
+    testWidgets('CONTROL: the same good on offer: «تحديث حالة الصفقة», and the sheet of a sale is «متاح / محجوز», with no «تم البيع» (D5)',
+        (WidgetTester tester) async {
+      await _pump(tester, MyListingsPage(user: _user()), _Server()..row = <String, dynamic>{'status': 'approved', 'takesInPart': true}, _Public());
+      await tester.tap(find.byTooltip('إجراءات'));
+      await _frames(tester, 4);
+      expect(find.text('اعرض كمية جديدة'), findsNothing);
+      await tester.tap(find.text('تحديث حالة الصفقة'));
+      await _frames(tester, 6);
+      expect(<bool>[inSheet('متاح').evaluate().isNotEmpty, inSheet('محجوز').evaluate().isNotEmpty, inSheet('تم البيع').evaluate().isNotEmpty],
+          <bool>[true, true, false]);
+    });
+
+    testWidgets('a sale CLOSED BEFORE D5 (sold, not by deals): its sheet still lists «تم البيع», the state it is in, and its pill says «تم البيع»',
+        (WidgetTester tester) async {
+      await _pump(tester, MyListingsPage(user: _user()), _Server()..row = <String, dynamic>{'status': 'approved', 'dealStatus': 'sold'}, _Public());
+      expect(find.text('تم البيع'), findsOneWidget, reason: 'the pill');
+      await tester.tap(find.byTooltip('إجراءات'));
+      await _frames(tester, 4);
+      await tester.tap(find.text('تحديث حالة الصفقة'));
+      await _frames(tester, 6);
+      expect(<bool>[inSheet('متاح').evaluate().isNotEmpty, inSheet('محجوز').evaluate().isNotEmpty, inSheet('تم البيع').evaluate().isNotEmpty],
+          <bool>[true, true, true]);
+    });
+
+    testWidgets('WHAT DEALS TOOK of a good still on offer is said under its card, «بيع منها …», agreed as a subject is', (WidgetTester tester) async {
+      final Map<String, String?> said = <String, String?>{};
+      final Map<String, Map<String, dynamic>> rows = <String, Map<String, dynamic>>{
+        '120 on offer': <String, dynamic>{'status': 'approved', 'soldQuantity': 120},
+        'two on offer': <String, dynamic>{'status': 'approved', 'soldQuantity': 2},
+        'one on offer': <String, dynamic>{'status': 'approved', 'soldQuantity': 1},
+        'five reserved': <String, dynamic>{'status': 'approved', 'dealStatus': 'reserved', 'soldQuantity': 5},
+        'five in review': <String, dynamic>{'status': 'pending', 'soldQuantity': 5},
+        'nothing taken': <String, dynamic>{'status': 'approved', 'soldQuantity': 0},
+        'not told': <String, dynamic>{'status': 'approved'},
+      };
+      for (final MapEntry<String, Map<String, dynamic>> e in rows.entries) {
+        await _pump(tester, MyListingsPage(user: _user()), _Server()..row = e.value, _Public());
+        final Finder line = find.byKey(const ValueKey<String>('listingPartSold'));
+        said[e.key] = line.evaluate().isEmpty ? null : tester.widget<Text>(line).data;
+      }
+      expect(said, <String, String?>{
+        '120 on offer': 'بيع منها 120\u00A0طنًا',
+        'two on offer': 'بيع منها طنان',
+        'one on offer': 'بيع منها طن واحد',
+        'five reserved': 'بيع منها 5\u00A0أطنان',
+        'five in review': 'بيع منها 5\u00A0أطنان',
+        'nothing taken': null,
+        'not told': null,
+      });
+    });
+  });
+
+  // goods PT2d (DN items 35/36; the owner, 12 Nov 2026: «every push FCM notification should refresh its relevant page»): a deal's push
+  // heard while «عروضي» is open reads it again, so what PT2c draws moves with no tap. Each link is pinned on its own already (a deal
+  // notice is not a chat message: push_opens_target_test; it reads the page on screen: reads_again_on_push_test; «عروضي» reads again:
+  // goods_go_mine_test); this walks them together, through the push handler, to the words.
+  group('5. A DEAL\'S PUSH HEARD WHILE «عروضي» IS OPEN REDRAWS WHAT DEALS TOOK (goods PT2d)', () {
+    RemoteMessage dealPush(String type) => RemoteMessage(
+          data: <String, dynamic>{'type': type, 'targetType': 'chat', 'targetId': '01a0c1d2-0000-7000-8000-00000000cb0c'},
+          notification: const RemoteNotification(title: 'تم الاتفاق', body: 'أكد المشتري الاتفاق'),
+        );
+
+    testWidgets('a part taken, then the rest: «بيع منها 120 طنًا», then «بيعت الكمية كلها (200 طن)» and «اعرض كمية جديدة», with no tap',
+        (WidgetTester tester) async {
+      final _Server server = _Server()..row = <String, dynamic>{'status': 'approved', 'takesInPart': true, 'soldQuantity': 0};
+      await _pump(tester, MyListingsPage(user: _user()), server, _Public());
+      final Finder line = find.byKey(const ValueKey<String>('listingPartSold'));
+      expect(line, findsNothing, reason: 'CONTROL: nothing taken yet');
+      final int lists = server.count('/me/listings');
+
+      server.row = <String, dynamic>{'status': 'approved', 'takesInPart': true, 'soldQuantity': 120, 'quantity': 80};
+      PushService.instance.foregroundForTesting(dealPush('dealConfirmed'));
+      await _frames(tester, 12);
+      expect(server.count('/me/listings'), lists + 1, reason: 'the push read the list again');
+      expect(tester.widget<Text>(line).data, 'بيع منها 120\u00A0طنًا');
+
+      server.row = <String, dynamic>{'status': 'approved', 'dealStatus': 'sold', 'quantity': 80, 'soldQuantity': 200, 'takesInPart': true, 'mustRestate': true};
+      PushService.instance.foregroundForTesting(dealPush('dealConfirmed'));
+      await _frames(tester, 12);
+      expect(line, findsNothing);
+      expect(find.text('بيعت الكمية كلها (200\u00A0طن)'), findsOneWidget);
+      await tester.tap(find.byTooltip('إجراءات'));
+      await _frames(tester, 4);
+      expect(find.text('اعرض كمية جديدة'), findsOneWidget);
+      // The in-app banner's own timer runs out before the tree is disposed.
+      await tester.pump(const Duration(seconds: 8));
+    });
+
+    testWidgets('CONTROL: a chat MESSAGE heard is not a deal\'s notice: «عروضي» is not read again', (WidgetTester tester) async {
+      final _Server server = _Server()..row = <String, dynamic>{'status': 'approved', 'soldQuantity': 0};
+      await _pump(tester, MyListingsPage(user: _user()), server, _Public());
+      final int lists = server.count('/me/listings');
+      PushService.instance.foregroundForTesting(dealPush('newMessage'));
+      await _frames(tester, 12);
+      expect(server.count('/me/listings'), lists);
+      await tester.pump(const Duration(seconds: 8));
     });
   });
 }

@@ -1113,19 +1113,22 @@ describe('S-G2: a good\'s deal and rating, through the routes a property\'s use'
         const r = items.find((x) => x.id === good)!;
         return [r.dealStatus, r.soldQuantity, r.takesInPart, r.mustRestate];
       };
-      const detail = async () => (await get(app, o, `/api/v1/me/listings/${good}`)).json().soldQuantity;
+      // goods PT2c: the detail says mustRestate as the list does, so the edit form opened from it knows the good was sold out.
+      const detailOf = async (id: string) => { const d = (await get(app, o, `/api/v1/me/listings/${id}`)).json(); return [d.soldQuantity, d.mustRestate]; };
+      const detail = () => detailOf(good);
       const avail = (payload: object, who: Who = o) =>
         app.inject({ method: 'PATCH', url: `/api/v1/listings/${good}/availability`, headers: who.headers, payload });
       const RESTATE = { status: 409, code: 'conflict', reason: 'restate_quantity' };
       const row = async () => (await owner!.query('SELECT deal_status::text AS d, is_active, sold_quantity::float8 AS sold, quantity::float8 AS q FROM listings WHERE id = $1', [good])).rows[0];
 
       assert.deepEqual(await mine(), ['available', 0, true, false], 'nothing taken yet');
-      assert.equal(await detail(), 0);
+      assert.deepEqual(await detail(), [0, false]);
       await take(thread, t, 120);
       assert.deepEqual(await mine(), ['available', 120, true, false], 'a part taken: 120 sold, 380 left, still on sale');
-      assert.equal(await detail(), 120);
+      assert.deepEqual(await detail(), [120, false]);
       await take(sThread, s, 380);
       assert.deepEqual(await mine(), ['sold', 500, true, true], 'the rest taken: sold out by deals');
+      assert.deepEqual(await detail(), [500, true], 'the detail says it too');
       // «متاح» and «محجوز» are refused, and nothing is written; so are both with a switch beside them.
       assert.deepEqual(refusal(await avail({ dealStatus: 'available' })), RESTATE);
       assert.deepEqual(refusal(await avail({ dealStatus: 'reserved' })), RESTATE);
@@ -1144,14 +1147,17 @@ describe('S-G2: a good\'s deal and rating, through the routes a property\'s use'
       assert.equal(edit.statusCode, 200, edit.body);
       assert.equal(edit.json().status, 'pending');
       assert.deepEqual(await mine(), ['sold', 500, true, true], 'pending: still waiting');
+      assert.deepEqual(await detail(), [500, true]);
       assert.deepEqual(refusal(await avail({ dealStatus: 'available' })), RESTATE);
       // approved: back on sale, a new round (0553 resets what was sold).
       await inEtl("UPDATE listings SET status = 'approved', reviewed_at = now() WHERE id = $1", [good]);
       assert.deepEqual(await mine(), ['sold', 500, true, false]);
+      assert.deepEqual(await detail(), [500, false], 'approved: nothing waits');
       const back = await avail({ dealStatus: 'available' });
       assert.equal(back.statusCode, 200, back.body);
       assert.deepEqual(await row(), { d: 'available', is_active: true, sold: 0, q: 200 });
       assert.deepEqual(await mine(), ['available', 0, true, false]);
+      assert.deepEqual(await detail(), [0, false]);
 
       // CONTROL, a hand sale: no deal sold it, its quantity is still the seller's word. Marked sold and back on sale freely.
       const hand = await listing(o, 'أسمنت بورتلاندي');
@@ -1160,6 +1166,7 @@ describe('S-G2: a good\'s deal and rating, through the routes a property\'s use'
       assert.equal((await handAvail({ dealStatus: 'sold' })).statusCode, 200);
       const handRow = ((await get(app, o, '/api/v1/me/listings')).json().items as Record<string, unknown>[]).find((x) => x.id === hand)!;
       assert.deepEqual([handRow.dealStatus, handRow.soldQuantity, handRow.takesInPart, handRow.mustRestate], ['sold', 0, true, false]);
+      assert.deepEqual(await detailOf(hand), [0, false], 'a hand sale waits for nothing, in the detail too');
       assert.equal((await handAvail({ dealStatus: 'reserved' })).statusCode, 200);
 
       // CONTROL, a hand sale after a part take: the deal left stock (380), so no deal sold it out and the quantity is the seller's word.
@@ -1181,6 +1188,8 @@ describe('S-G2: a good\'s deal and rating, through the routes a property\'s use'
       // what keeps it sold (0447 marks it reopened), so a hand sale after it waits for nothing.
       await sendPart(380);
       assert.deepEqual([(await partRow()).dealStatus, (await partRow()).mustRestate], ['sold', true], 'CONTROL: sold out by deals');
+      // 380: the seller's «متاح» after the hand sale began a new round (0553 counts this round only), and this deal took the 380 left.
+      assert.deepEqual(await detailOf(part.good), [380, true]);
       await inEtl("UPDATE listings SET deal_status = 'available' WHERE id = $1", [part.good]);
       assert.equal((await partAvail({ dealStatus: 'sold' })).statusCode, 200);
       assert.deepEqual([(await partRow()).dealStatus, (await partRow()).mustRestate], ['sold', false]);
@@ -1192,6 +1201,7 @@ describe('S-G2: a good\'s deal and rating, through the routes a property\'s use'
       assert.equal((await answer(app, t, p, true)).statusCode, 200);
       const wholeRow = ((await get(app, o, '/api/v1/me/listings')).json().items as Record<string, unknown>[]).find((x) => x.id === whole.good)!;
       assert.deepEqual([wholeRow.dealStatus, wholeRow.takesInPart, wholeRow.mustRestate], ['sold', false, false]);
+      assert.deepEqual((await detailOf(whole.good))[1], false, 'a good taken whole waits for nothing, in the detail too');
       assert.equal((await app.inject({ method: 'PATCH', url: `/api/v1/listings/${whole.good}/availability`, headers: o.headers,
         payload: { dealStatus: 'available' } })).statusCode, 200);
     } finally { await app.close(); }

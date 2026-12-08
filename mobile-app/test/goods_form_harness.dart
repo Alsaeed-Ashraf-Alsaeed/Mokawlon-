@@ -382,13 +382,16 @@ Listing savedListing({
   String brand = '',
   String model = '',
   num? soldQuantity,
+  bool mustRestate = false,
+  String status = 'approved',
 }) {
   return Listing.fromJson(<String, dynamic>{
     'ownerPhone': kSeller, 'ownerName': 'مورد', 'title': 'عرض محفوظ للتعديل', 'description': 'وصف كافٍ للاختبار', 'category': type,
     'offerType': offer.name, 'condition': 'new', 'city': city, 'placeTags': <String>[city], 'images': images, 'brand': brand, 'model': model,
     'price': price, 'priceUnit': priceUnit == null ? '' : priceUnitToJson(priceUnit), 'priceText': priceText, 'priceNegotiable': priceNegotiable, 'unit': unit,
     'quantity': quantity, 'minOrder': minOrder, 'specs': specs ?? filledSpecs(kListingTypes[type]!, offer),
-    'date': '2026-09-01 10:00:00.000000', 'expiresAt': '', 'status': 'approved', 'isActive': true,
+    'date': '2026-09-01 10:00:00.000000', 'expiresAt': '', 'status': status, 'isActive': true,
     if (soldQuantity != null) 'soldQuantity': soldQuantity,
+    if (mustRestate) ...<String, dynamic>{'mustRestate': true, 'takesInPart': true, 'dealStatus': 'sold'},
   }, id: 'M1', uploadIds: <String?>[for (int i = 0; i < images.length; i++) '01a0c1d2-0000-7000-8000-00000000000${i + 1}']);
 }

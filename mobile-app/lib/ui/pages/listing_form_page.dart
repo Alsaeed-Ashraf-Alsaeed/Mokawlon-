@@ -281,6 +281,14 @@ class _ListingFormPageState extends State<ListingFormPage> {
 
   bool get _isEditing => widget.existing != null;
 
+  /// An edit of a good deals sold out that is still approved (goods PT2c, partial plan §2.6): its stored quantity is the stock before
+  /// the last deal, which is not what it has now, so the box opens EMPTY under [kListingRestateHint]. Once the restating edit is sent
+  /// (pending) or refused, the stored quantity is the seller's new one, and it opens as stored.
+  bool get _restates {
+    final Listing? l = widget.existing;
+    return l != null && l.mustRestate && l.status == ListingStatus.approved;
+  }
+
   ListingTypeSpec? get _typeSpec =>
       _typeKey == null ? null : kListingTypes[_typeKey];
 
@@ -317,7 +325,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
             stored: existing.offerType,
             storedPriceUnit: existing.priceUnit == ListingPriceUnit.unstated ? null : existing.priceUnit,
             unit: existing.unit,
-            quantity: existing.quantity <= 0 ? '' : _plain(existing.quantity),
+            quantity: existing.quantity <= 0 || _restates ? '' : _plain(existing.quantity),
             minOrder: existing.minOrder <= 0 ? '' : _plain(existing.minOrder),
             price: existing.price <= 0 ? '' : _plain(existing.price),
             specs: existing.specs,
@@ -1930,7 +1938,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
         ..add(_framed(
           ListingFieldIds.quantity,
           _question(
-            _label(listingQuantityLabel(mode), ready ? listingQuantityHint(mode, _unit) : null),
+            _label(listingQuantityLabel(mode), ready ? (_restates ? kListingRestateHint : listingQuantityHint(mode, _unit)) : null),
             _numberField(
               fieldKey: const ValueKey<String>('goods-quantity'),
               controller: _quantity,

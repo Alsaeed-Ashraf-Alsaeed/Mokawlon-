@@ -513,7 +513,7 @@ export const RUN_ENDED_SQL = `status = 'approved' AND expires_at IS NOT NULL AND
  *     close the answer door counts what it sold (`sold_quantity`) and leaves `quantity` as it was, so the quantity no longer says
  *     what is for sale. A sale marked by hand has no such deal, and its quantity is still the seller's own word: no refusal;
  *   - no approval since that deal (`reviewed_at` before it was answered; an edit waiting for review has none).
- * One definition: setAvailability's refusal (`restate_quantity`) and the seller's own list (`mustRestate`) read it.
+ * One definition: setAvailability's refusal (`restate_quantity`), the seller's own list and their detail read (`mustRestate`) read it.
  */
 export const mustRestateSql = (a: string): string =>
   `(${a}.deal_status = 'sold'
@@ -710,6 +710,9 @@ export interface MyListingDetail {
   /** goods PT1c-d: how much of it deals have sold this round, which the edit sends back (`soldQuantity`) so a take made while the
    *  form was open is not overwritten (`taken_since`). */
   soldQuantity: number;
+  /** goods PT2c: deals sold it out (mustRestateSql, the list's own): the edit form opens its quantity empty, and the seller's pill
+   *  says «بيعت الكمية كلها», from this read whatever door opened the good. */
+  mustRestate: boolean;
 }
 
 const orNull = <T>(v: unknown, f: (x: unknown) => T): T | null => (v === null || v === undefined ? null : f(v));
@@ -736,7 +739,7 @@ export async function myListing(tx: Queryer, id: string): Promise<MyListingDetai
             coalesce((SELECT json_agg(json_build_object('uploadId', i.upload_id, 'url', i.url) ORDER BY i.ordinal)
                         FROM listing_images i WHERE i.listing_id = l.id), '[]'::json) AS photos,
             COALESCE((SELECT v.views FROM content_view_counts v WHERE v.target = 'listing' AND v.content_id = l.id), 0) AS views,
-            l.sold_quantity
+            l.sold_quantity, ${mustRestateSql('l')} AS must_restate
        FROM listings l
       WHERE l.id = $1 AND l.owner_id = app_account_id() AND l.deleted_at IS NULL`, [id]);
   if (!r) return null;
@@ -761,6 +764,7 @@ export async function myListing(tx: Queryer, id: string): Promise<MyListingDetai
       .map((p) => ({ uploadId: p.uploadId === null ? null : String(p.uploadId), url: String(p.url) })),
     views: Number(r.views ?? 0),
     soldQuantity: Number(r.sold_quantity ?? 0),
+    mustRestate: r.must_restate === true,
   };
 }
 

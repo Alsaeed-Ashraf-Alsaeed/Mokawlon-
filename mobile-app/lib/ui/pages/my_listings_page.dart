@@ -24,6 +24,9 @@ import 'listing_page.dart';
 import '../widgets/reads_again_when_shown.dart';
 import '../widgets/nafath/nafath_guard.dart';
 
+/// The menu's item on a good deals sold out (goods PT2c, partial plan §2.6): it opens «تعديل», whose quantity is empty for what it has now.
+const String kListingRestate = 'اعرض كمية جديدة';
+
 /// What «تعديل» says when the good could not be read whole, and the form is not opened (goods plan §6, word for word).
 const String kListingEditUnreadable = 'تعذّر فتح الإعلان للتعديل، تحقق من الاتصال وحاول مرة أخرى';
 
@@ -269,6 +272,16 @@ class _MyListingsPageState extends State<MyListingsPage> with ReadsAgainWhenShow
               ),
             ),
           ),
+        // What deals have taken of a good still on offer (goods PT2c, partial plan §3.5).
+        if (listing.partSoldLine != null)
+          Padding(
+            padding: EdgeInsets.only(bottom: 6.h),
+            child: Text(
+              listing.partSoldLine!,
+              key: const ValueKey<String>('listingPartSold'),
+              style: TextStyle(fontSize: 11.5.r, height: 1.5, color: AppTheme.textSecondary),
+            ),
+          ),
         Row(
           children: <Widget>[
             ListingStatusPill(listing: listing),
@@ -318,10 +331,12 @@ class _MyListingsPageState extends State<MyListingsPage> with ReadsAgainWhenShow
                         style: TextStyle(fontSize: 12.5.r),
                       ),
                     ),
+                  // A good deals sold out goes back on sale only with what it has now (goods PT2c, partial plan §2.6): the door refuses
+                  // «متاح» and «محجوز» (`restate_quantity`) until «تعديل» says it and it is approved, so the menu offers that instead.
                   if (listing.status == ListingStatus.approved)
                     PopupMenuItem<String>(
-                      value: 'deal',
-                      child: Text('تحديث حالة الصفقة',
+                      value: listing.mustRestate ? 'restate' : 'deal',
+                      child: Text(listing.mustRestate ? kListingRestate : 'تحديث حالة الصفقة',
                           style: TextStyle(fontSize: 12.5.r)),
                     ),
                   PopupMenuItem<String>(
@@ -344,6 +359,7 @@ class _MyListingsPageState extends State<MyListingsPage> with ReadsAgainWhenShow
     final ListingsCubit cubit = context.read<ListingsCubit>();
     switch (action) {
       case 'edit':
+      case 'restate':
         // Whole, not the card: on the API the card has no description, no specs and no
         // uploads, and the form puts the listing back exactly as it is (H4d-2).
         setState(() => _busyIds.add(listing.id));
@@ -384,8 +400,8 @@ class _MyListingsPageState extends State<MyListingsPage> with ReadsAgainWhenShow
                     style:
                         TextStyle(fontSize: 14.r, fontWeight: FontWeight.bold)),
                 SizedBox(height: 6.h),
-                for (final ListingDealStatus status
-                    in ListingDealStatus.values)
+                // No «تم البيع / تم التأجير» on a sale or a rent: the chat closes those (D5; Listing.dealChoices says which).
+                for (final ListingDealStatus status in listing.dealChoices)
                   ListTile(
                     title: Text(
                       // The words of what is offered: «تم البيع» on a sale, «تم التأجير» on a rent, «تمت تلبية الطلب» on a wish (goods plan §4.3).
