@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 //
 // THE CARD'S STARS ARE THE OVERALL, WITH HOW MANY RATINGS IT IS MADE OF (owner, 15 Nov 2026, first-hand, asked which number
-// «٤٫٥ نجوم فأعلى» should read: «use the starts on hte cards and this should be the over all rating which is the avrage of the three
+// «4.5 نجوم فأعلى» should read: «use the starts on hte cards and this should be the over all rating which is the avrage of the three
 // ratings types the goods the projects and hre properties»; and «one with 5 ratings can be on top of one with 20 rating with 4.9
 // right»). The server serves `overall` {count, avg} on every contractor card (0456) beside the project figures, which stay what the
 // contractor page's «تقييم المشاريع» shows. Here: the mapper keeps the two apart, the directory card draws «4.8 (12)» under

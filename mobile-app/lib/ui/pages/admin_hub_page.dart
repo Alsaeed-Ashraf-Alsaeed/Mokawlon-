@@ -110,7 +110,7 @@ class AdminHubPage extends StatelessWidget {
               context,
               icon: Icons.gavel_outlined,
               title: 'الشكاوى',
-              subtitle: 'سجل الشكاوى الرسمي — رد خلال يوم عمل، إغلاق خلال ٥ أيام',
+              subtitle: 'سجل الشكاوى الرسمي — رد خلال يوم عمل، إغلاق خلال 5 أيام',
               page: const ComplaintQueueApiPage(),
             ),
             _door(

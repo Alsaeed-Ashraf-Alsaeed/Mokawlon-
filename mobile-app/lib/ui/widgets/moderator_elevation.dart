@@ -167,7 +167,7 @@ class _ModeratorGateState extends State<ModeratorGate> {
                 SizedBox(height: 8.h),
                 Text(
                   'أدخل الرمز من تطبيق المصادقة للدخول إلى لوحة الإشراف. '
-                  'تنتهي صلاحية الدخول بعد ١٢ ساعة.',
+                  'تنتهي صلاحية الدخول بعد 12 ساعة.',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 14.sp, color: AppTheme.textSecondary),
                 ),

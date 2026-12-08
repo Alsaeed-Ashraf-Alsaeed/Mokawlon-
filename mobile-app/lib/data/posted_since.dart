@@ -6,7 +6,7 @@
 /// The Dart half of `webapp/src/lib/since.ts`. The site gained this on all four
 /// of its boards and the app had no date filter at all — no
 /// `isGreaterThanOrEqualTo` anywhere in `lib/` — so a contractor who filtered
-/// "آخر ٢٤ ساعة" in the browser and then opened the phone found a different
+/// "آخر 24 ساعة" in the browser and then opened the phone found a different
 /// product. The two files have to move together; the windows and the Arabic
 /// labels below are the site's, verbatim.
 ///
@@ -63,10 +63,10 @@ class PostedSince {
 /// and the list reads the way the chips are laid out.
 const List<PostedSince> kPostedSinceOptions = <PostedSince>[
   PostedSince(0, 'أي وقت'),
-  PostedSince(1, 'آخر ٢٤ ساعة'),
+  PostedSince(1, 'آخر 24 ساعة'),
   PostedSince(7, 'آخر أسبوع'),
-  PostedSince(30, 'آخر ٣٠ يومًا'),
-  PostedSince(90, 'آخر ٣ أشهر'),
+  PostedSince(30, 'آخر 30 يومًا'),
+  PostedSince(90, 'آخر 3 أشهر'),
 ];
 
 /// The default: no window, every listing.

@@ -76,7 +76,7 @@ const String kReportReasonMissing = 'برجاء اختيار سبب البلاغ
 /// Published alongside the report form and repeated in the App Store listing's
 /// support page. Apple reads this as the developer's stated SLA.
 const String kModerationResponseTime =
-    'نراجع كل بلاغ خلال ٢٤ ساعة، ونحذف المحتوى المخالف ونوقف الحساب المسؤول عنه.';
+    'نراجع كل بلاغ خلال 24 ساعة، ونحذف المحتوى المخالف ونوقف الحساب المسؤول عنه.';
 
 class _ReportSheet extends StatefulWidget {
   const _ReportSheet({
@@ -427,5 +427,5 @@ Future<bool> confirmBlock(
 
 /// Shown after a successful report so the user knows it landed.
 void showReportSentToast(BuildContext context) {
-  showDoneToast('تم إرسال البلاغ, سنراجعه خلال ٢٤ ساعة', context);
+  showDoneToast('تم إرسال البلاغ, سنراجعه خلال 24 ساعة', context);
 }

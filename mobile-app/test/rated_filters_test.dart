@@ -146,7 +146,7 @@ void main() {
     await _tap(tester, _key('ratedFilterRating'));
     await _tap(tester, _key('ratedRating-4.0'));
     expect(server.asked.last, 'rating trade=- place=- verified=true min=4.0 top');
-    expect(_label(tester, 'ratedFilterRating'), '٤ نجوم فأعلى');
+    expect(_label(tester, 'ratedFilterRating'), '4 نجوم فأعلى');
 
     final String trade = jobs.first.trim();
     await _tap(tester, _key('ratedTrade-$trade'));

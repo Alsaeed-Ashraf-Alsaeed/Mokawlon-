@@ -28,9 +28,9 @@ class RatedFilter {
 
   /// The floors offered, highest first, each with the site's words (ContractorFilters.tsx's RATING_STEPS).
   static const List<(double, String)> ratingSteps = <(double, String)>[
-    (4.5, '٤٫٥ نجوم فأعلى'),
-    (4, '٤ نجوم فأعلى'),
-    (3, '٣ نجوم فأعلى'),
+    (4.5, '4.5 نجوم فأعلى'),
+    (4, '4 نجوم فأعلى'),
+    (3, '3 نجوم فأعلى'),
   ];
 
   static const String anyTrade = 'كل التخصصات';
