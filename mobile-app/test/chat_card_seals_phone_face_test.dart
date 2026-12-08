@@ -75,7 +75,7 @@ void main() {
             expect(_in(key), findsOneWidget, reason: key);
             final Rect painted = tester.getRect(_in(key));
             // PAINTED, not laid out: `getSize` is the child's size before the FittedBox scales it. In the phone's face the cap never engages, so a seal is its
-            // own 16 exactly: neither shrunk (a fit that was not needed) nor grown to fill the cap (`BoxFit.contain`).
+            // own 16 exactly: neither shrunk (a fit that was not needed) nor grown (a FittedBox under these loose constraints never grows its child, so `BoxFit.contain` is an equivalent mutant here: LESSONS 2026-11-28 #5).
             expect(painted.width, closeTo(16.r, 0.01), reason: '$key: painted $painted');
             expect(painted.height, closeTo(16.r, 0.01), reason: '$key: painted $painted');
             expect(card.contains(painted.topLeft) && card.contains(painted.bottomRight), isTrue, reason: '$key: painted $painted is outside the card $card');
