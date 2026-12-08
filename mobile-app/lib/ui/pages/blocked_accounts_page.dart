@@ -12,6 +12,7 @@ import '../../styles/motion.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/home/animations.dart';
 import '../widgets/reads_again_when_shown.dart';
+import 'package:real_state/data/arabic_count.dart';
 
 /// The page's title and the settings tile that opens it: one word, so the path the block dialog gives is built from it.
 const String kBlockedAccountsTitle = 'الحسابات المحظورة';
@@ -218,9 +219,7 @@ class _CountBar extends StatelessWidget {
           SizedBox(width: 6.w),
           Expanded(
             child: Text(
-              count == 1
-                  ? 'حساب واحد محظور — لا يظهر لك ما ينشره.'
-                  : '$count حسابات محظورة — لا يظهر لك ما ينشرونه.',
+              blockedAccountsNote(count),
               style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary),
             ),
           ),

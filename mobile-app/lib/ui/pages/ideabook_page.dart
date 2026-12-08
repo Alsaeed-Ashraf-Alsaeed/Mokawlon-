@@ -23,6 +23,7 @@ import '../widgets/require_sign_in.dart' show ideabookOwner;
 import 'idea_gallery_page.dart';
 import 'idea_photo_page.dart';
 import 'ideabooks_page.dart';
+import 'package:real_state/data/arabic_count.dart';
 
 /// One دفتر أفكار, and the button that turns it into a project request.
 ///
@@ -85,7 +86,7 @@ class _IdeabookPageState extends State<IdeabookPage> with ReadsAgainWhenShown<Id
             ),
           ),
           content: Text(
-            'سيُحذف الدفتر و${book.count} صورة محفوظة فيه. لا يمكن التراجع.',
+            book.count == 0 ? 'سيُحذف الدفتر. لا يمكن التراجع.' : 'سيُحذف الدفتر و${savedPhotosCount(book.count)} فيه. لا يمكن التراجع.',
             textAlign: TextAlign.right,
             style: TextStyle(fontSize: 14.r, color: AppTheme.textPrimary),
           ),
@@ -366,7 +367,7 @@ class _IdeabookPageState extends State<IdeabookPage> with ReadsAgainWhenShown<Id
             Text(
               book.count > photos
                   ? 'سيُرفق أحدث $photos صور من ${book.count} مع طلبك'
-                  : 'ستُرفق $photos صور مع طلبك ليراها المقاولون',
+                  : 'ستُرفق ${photosCount(photos)} مع طلبك ليراها المقاولون',
               textAlign: TextAlign.center,
               style: AppTheme.caption,
             ),

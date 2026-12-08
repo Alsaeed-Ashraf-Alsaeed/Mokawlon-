@@ -10,6 +10,7 @@ import '../../../styles/app_theme.dart';
 import '../card_text_growth.dart';
 import '../home/animations.dart';
 import '../home/remote_image.dart';
+import 'package:real_state/data/arabic_count.dart';
 
 /// What an advert's licence line says in place of its number, on the card and on the advert's page (owner, 12 Nov 2026:
 /// «don't display the ad verification number, hide it and write verified ad»; 13 Nov: «no licence number but type
@@ -82,12 +83,12 @@ String propertyMetaLine(Property property) {
   final num bathrooms = _specNum(property, 'bathrooms');
   final num floors = _specNum(property, 'floors');
   if (rooms > 0) {
-    parts.add('$rooms غرف');
+    parts.add(roomsCount(rooms.toInt()));
   } else if (bedrooms > 0) {
-    parts.add('$bedrooms غرف نوم');
+    parts.add(bedroomsCount(bedrooms.toInt()));
   }
-  if (bathrooms > 0) parts.add('$bathrooms دورات مياه');
-  if (parts.isEmpty && floors > 0) parts.add('$floors أدوار');
+  if (bathrooms > 0) parts.add(bathroomsCount(bathrooms.toInt()));
+  if (parts.isEmpty && floors > 0) parts.add(floorsCount(floors.toInt()));
   // Not for a type the form asks no area of (a bed, a parking bay): see [Property.hasAreaQuestion].
   if (property.area > 0 && property.hasAreaQuestion) {
     final String area = property.area == property.area.roundToDouble()

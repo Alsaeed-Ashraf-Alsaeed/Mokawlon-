@@ -19,6 +19,7 @@ import '../widgets/reads_again_when_shown.dart';
 import '../widgets/require_sign_in.dart';
 import 'idea_gallery_page.dart';
 import 'ideabook_page.dart';
+import 'package:real_state/data/arabic_count.dart';
 
 /// "دفاتر أفكاري" — the shelf.
 ///
@@ -217,7 +218,7 @@ class _BookCard extends StatelessWidget {
             ),
           ),
           Text(
-            book.isEmpty ? 'فارغ' : '${book.count} صورة',
+            book.isEmpty ? 'فارغ' : photosCount(book.count),
             style: AppTheme.caption,
           ),
         ],

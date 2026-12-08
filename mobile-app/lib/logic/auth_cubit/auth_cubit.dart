@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:real_state/data/arabic_count.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/logic/auth_cubit/auth_states.dart';
 import 'package:real_state/logic/auth_cubit/otp_challenge.dart';
@@ -362,7 +363,7 @@ class AuthCubit extends Cubit<AuthStates> {
   /// be bypassed by rebuilding the screen.
   Future<String?> resendCodeTo(String phone) async {
     final int wait = secondsUntilResend();
-    if (wait > 0) return 'برجاء الانتظار $wait ثانية قبل طلب كود جديد';
+    if (wait > 0) return 'برجاء الانتظار ${secondsLeftCount(wait)} قبل طلب كود جديد';
 
     // As [verifyPhoneNumber2] asks for the first code.
     final String? refused = await _send(phone);
@@ -382,7 +383,7 @@ class AuthCubit extends Cubit<AuthStates> {
     // Rate-limit resends per number.
     final int wait = secondsUntilResend();
     if (wait > 0 && _otp.pendingPhone == phone) {
-      showAlertToast('برجاء الانتظار $wait ثانية قبل طلب كود جديد', context);
+      showAlertToast('برجاء الانتظار ${secondsLeftCount(wait)} قبل طلب كود جديد', context);
       return;
     }
 

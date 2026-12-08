@@ -277,7 +277,7 @@ void main() {
     await _open(tester, 'contractor');
     _expectRows(tester, <String>[_offers, _saved, _savedJobs, _ideas], hints: <String, String>{
       _savedJobs: '${_hint[_savedJobs]} · مشروع واحد محفوظ',
-      _ideas: '${_hint[_ideas]} · 1 دفتر · 0 صورة',
+      _ideas: '${_hint[_ideas]} · دفتر واحد · 0 صورة',
     });
   });
 

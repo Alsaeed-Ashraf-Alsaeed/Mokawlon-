@@ -10,6 +10,7 @@ import '../../../shared.dart';
 import '../../../styles/app_theme.dart';
 import '../home/remote_image.dart';
 import '../require_sign_in.dart';
+import 'package:real_state/data/arabic_count.dart';
 
 /// "احفظ في دفتر" — the sheet that puts one photo into one or more books.
 ///
@@ -271,7 +272,7 @@ class _SaveSheetState extends State<_SaveSheet> {
                       color: AppTheme.textPrimary,
                     ),
                   ),
-                  Text('${book.count} صورة', style: AppTheme.caption),
+                  Text(photosCount(book.count), style: AppTheme.caption),
                 ],
               ),
             ),

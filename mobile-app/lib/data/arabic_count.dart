@@ -63,3 +63,50 @@ String clusterSheetTitle(int n) {
   final String counted = arabicCount(n, one: 'إعلان واحد', two: 'إعلانان', few: 'إعلانات', many: 'إعلانًا', single: 'إعلان');
   return '$counted في هذه المنطقة';
 }
+
+// F-sweep F29: the counts that printed a digit before a fixed plural («1 دورات مياه», «2 صورة», «1 نتيجة»).
+
+/// A property card's rooms: «غرفة واحدة», «غرفتان», «5 غرف», «11 غرفة».
+String roomsCount(int n) => arabicCount(n, one: 'غرفة واحدة', two: 'غرفتان', few: 'غرف', many: 'غرفة', single: 'غرفة');
+
+/// A property card's bedrooms: «غرفة نوم واحدة», «غرفتا نوم», «5 غرف نوم», «11 غرفة نوم».
+String bedroomsCount(int n) =>
+    arabicCount(n, one: 'غرفة نوم واحدة', two: 'غرفتا نوم', few: 'غرف نوم', many: 'غرفة نوم', single: 'غرفة نوم');
+
+/// A property card's bathrooms: «دورة مياه واحدة», «دورتا مياه», «5 دورات مياه», «11 دورة مياه».
+String bathroomsCount(int n) =>
+    arabicCount(n, one: 'دورة مياه واحدة', two: 'دورتا مياه', few: 'دورات مياه', many: 'دورة مياه', single: 'دورة مياه');
+
+/// A property card's floors: «دور واحد», «دوران», «5 أدوار», «11 دورًا».
+String floorsCount(int n) => arabicCount(n, one: 'دور واحد', two: 'دوران', few: 'أدوار', many: 'دورًا', single: 'دور');
+
+/// The services search's result count: «نتيجة واحدة», «نتيجتان», «5 نتائج», «11 نتيجة».
+String resultsCount(int n) => arabicCount(n, one: 'نتيجة واحدة', two: 'نتيجتان', few: 'نتائج', many: 'نتيجة', single: 'نتيجة');
+
+/// An ideabook's photographs: «صورة واحدة», «صورتان», «5 صور», «11 صورة».
+String photosCount(int n) => arabicCount(n, one: 'صورة واحدة', two: 'صورتان', few: 'صور', many: 'صورة', single: 'صورة');
+
+/// The photographs a deleted ideabook takes with it: «صورة واحدة محفوظة», «صورتان محفوظتان», «5 صور محفوظة».
+String savedPhotosCount(int n) => arabicCount(n,
+    one: 'صورة واحدة محفوظة', two: 'صورتان محفوظتان', few: 'صور محفوظة', many: 'صورة محفوظة', single: 'صورة محفوظة');
+
+/// «حسابي»'s count of ideabooks: «دفتر واحد», «دفتران», «5 دفاتر», «11 دفترًا».
+String ideabooksCount(int n) => arabicCount(n, one: 'دفتر واحد', two: 'دفتران', few: 'دفاتر', many: 'دفترًا', single: 'دفتر');
+
+/// The blocked-accounts page's note under the list: the count, and the verb agreeing with it.
+String blockedAccountsNote(int n) {
+  if (n == 1) return 'حساب واحد محظور — لا يظهر لك ما ينشره.';
+  if (n == 2) return 'حسابان محظوران — لا يظهر لك ما ينشرانه.';
+  final String counted =
+      arabicCount(n, one: '', two: '', few: 'حسابات محظورة', many: 'حسابًا محظورًا', single: 'حساب محظور');
+  return '$counted — لا يظهر لك ما ينشرونه.';
+}
+
+/// The seconds a cooldown has LEFT, after «بعد» or «الانتظار»: «ثانية واحدة», «ثانيتين», «5 ثوانٍ», «11 ثانية».
+/// Moved here from `api_messages.dart` (c8, 58c audit) so the code page and the resend refusal say it the same way.
+String secondsLeftCount(int n) {
+  if (n <= 1) return 'ثانية واحدة';
+  if (n == 2) return 'ثانيتين';
+  if (n <= 10) return '$n ثوانٍ';
+  return '$n ثانية';
+}

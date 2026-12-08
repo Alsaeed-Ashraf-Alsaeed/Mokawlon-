@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../data/arabic_count.dart';
 import '../../data/models/asked_service_model.dart';
 import '../../data/models/company_model.dart';
 import '../../logic/users_cubit/user_cubit.dart';
@@ -495,10 +496,5 @@ class _Meta extends StatelessWidget {
 
 /// A count of pictures in Arabic, the site's words (main2, 6 Nov 2026): «صورة واحدة», «صورتان»,
 /// «N صور» for three to ten, and «N صورة» above ten — where the chip said «2 صور» for two.
-String photoCountLabel(int n) {
-  if (n == 1) return 'صورة واحدة';
-  if (n == 2) return 'صورتان';
-  if (n >= 3 && n <= 10) return '$n صور';
-  return '$n صورة';
-}
+String photoCountLabel(int n) => photosCount(n);
 

@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:real_state/data/arabic_count.dart';
 import 'package:real_state/data.dart';
 import 'package:real_state/data/arabic_text.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
@@ -235,7 +236,7 @@ class _BrowsePageState extends State<BrowsePage> {
           if (_query.trim().isNotEmpty) ...[
             SizedBox(width: 8.w),
             Text(
-              '$count نتيجة',
+              resultsCount(count),
               style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary),
             ),
           ],

@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:real_state/data/arabic_count.dart';
 import 'package:real_state/ui/pages/signup_wall_page.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -511,7 +512,7 @@ class _ResendRow extends StatelessWidget {
               : waiting
                   // A bare disabled button gives no sense of how long is left.
                   ? Text(
-                      'يمكنك طلب رمز جديد بعد $secondsLeft ثانية',
+                      'يمكنك طلب رمز جديد بعد ${secondsLeftCount(secondsLeft)}',
                       key: const ValueKey<String>('waiting'),
                       textAlign: TextAlign.center,
                       style: TextStyle(

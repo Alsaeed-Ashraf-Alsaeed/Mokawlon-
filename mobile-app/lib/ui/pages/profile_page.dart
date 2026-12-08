@@ -642,7 +642,7 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
               'صور أعمال المقاولين التي حفظتها لتعود إليها',
               Ideabooks.instance.isEmpty
                   ? null
-                  : '${Ideabooks.instance.bookCount} دفتر · ${Ideabooks.instance.photoCount} صورة',
+                  : '${ideabooksCount(Ideabooks.instance.bookCount)} · ${photosCount(Ideabooks.instance.photoCount)}',
             ),
             icon: Icons.collections_bookmark_outlined,
             onTap: _openIdeabooks,
