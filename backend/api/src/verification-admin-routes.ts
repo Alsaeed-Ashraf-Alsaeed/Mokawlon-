@@ -104,6 +104,8 @@ export function registerVerificationAdminRoutes(app: FastifyInstance, deps: Auth
         // A moderator's OWN request (0524): he is a party to it, so another moderator decides. There is no tie any more that routes a request away.
         if (out.code === 'verification_party') return fail(reply, 409, 'conflict', { reason: 'party' });
         if (out.code === 'verification_replaced') return fail(reply, 409, 'conflict', { reason: 'replaced' });
+        // 0564: a badge that stands is taken away by the removal route below, which records why and tells the person; never by a verdict.
+        if (out.code === 'verification_verified') return fail(reply, 409, 'conflict', { reason: 'verified' });
         if (out.code === 'moderator_elevated') return fail(reply, 403, 'forbidden', { reason: 'not_elevated' });
         return fail(reply, 400, 'validation_failed', { issues: [out.code] });
     }

@@ -681,7 +681,8 @@ describe('M  file against file, grants, volatility', () => {
     const defined = [...sql.matchAll(/^CREATE (?:OR REPLACE )?FUNCTION (?:public\.)?([a-z_0-9]+)\(/gm)].map((m) => m[1]).sort();
     assert.deepEqual(defined, ['verification_remove']);
     const last = lastDefinition('verification_decide', FILES);
-    assert.ok(last.file.startsWith('0524_'), `verification_decide was redefined after 0524: ${last.file}`);
+    // 0564 restates verification_decide to send every removal HERE (it refuses «rejected» on a verified request); nothing else may.
+    assert.ok(last.file.startsWith('0524_') || last.file.startsWith('0564_'), `verification_decide was redefined after 0524: ${last.file}`);
     const { rows } = await db.query(`SELECT prosrc FROM pg_proc WHERE proname = 'verification_remove' AND pronamespace = 'public'::regnamespace`);
     assert.equal(rows.length, 1, 'exactly one verification_remove is installed');
     assert.equal(rows[0].prosrc, bodies(FILE, 'verification_remove')[0], 'the installed text is not the migration\'s');

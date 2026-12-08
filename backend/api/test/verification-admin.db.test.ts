@@ -200,8 +200,12 @@ describe('0524: any moderator decides any other person\'s badge; his own request
       assert.equal((await owner!.query('SELECT verification_status FROM accounts WHERE id = $1', [b.id])).rows[0].verification_status, 'verified');
       const mine = await app.inject({ method: 'GET', url: '/api/v1/me/verification', headers: b.headers });
       assert.deepEqual([mine.json().status, mine.json().note], ['verified', 'تم التحقق']);
-      // The badge is taken away by the same tied moderator (revoke), and a second tied moderator gives it back.
-      const revoked = await decide(app, moderator, b.id, { status: 'rejected', submissions: n, note: 'انتهت الوثيقة' });
+      // The badge is taken away by the same tied moderator (revoke), and a second tied moderator gives it back. Since 0564 the taking away is
+      // the removal route's: «rejected» on a badge that stands is 409 `verified` and moves nothing.
+      const asVerdict = await decide(app, moderator, b.id, { status: 'rejected', submissions: n, note: 'انتهت الوثيقة' });
+      assert.equal(asVerdict.statusCode, 409, asVerdict.body);
+      const revoked = await app.inject({ method: 'POST', url: `/api/v1/admin/verification/${b.id}/removal`, headers: moderator.headers,
+        payload: { submissions: n, note: 'انتهت الوثيقة' } });
       assert.equal(revoked.statusCode, 200, revoked.body);
       assert.equal((await owner!.query('SELECT verification_status FROM accounts WHERE id = $1', [b.id])).rows[0].verification_status, 'rejected');
       assert.equal((await decide(app, both, b.id, { status: 'verified', submissions: n })).statusCode, 200);
@@ -460,6 +464,29 @@ describe('0531: a moderator removes a badge already given: the verified list, an
       const last = await removal(app, moderator, both.id, { submissions: await submissionsNow(both.id) });
       assert.equal(last.statusCode, 200, last.body);
       assert.deepEqual([last.json().status, last.json().decidedBy, last.json().note, last.json().own], ['rejected', moderator.id, 'تمت إزالة توثيق حسابك بعد المراجعة', false]);
+    } finally { await app.close(); }
+  });
+
+  // 0564 (Q3 review N-4): a badge that stands is taken away by the removal route only. The verdict route refuses «rejected» on it, by name.
+  test('0564: «rejected» on a badge that stands is 409 verified, with no seenStatus or with seenStatus verified; seen pending is 409 state_changed; nothing moves, nobody is told', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const v1 = await idOf(V1);
+      assert.deepEqual(await stateOf(v1), { request: 'verified', account: 'verified' }, 'CONTROL: the badge stands');
+      const before = await inboxCounts();
+      const n = await submissionsNow(v1);
+      const presses = [
+        ['no seenStatus (the paused site, an old build)', {}, 'verified'],
+        ['seenStatus verified', { seenStatus: 'verified' }, 'verified'],
+        ['seenStatus pending (a colleague verified it since the page was read)', { seenStatus: 'pending' }, 'state_changed'],
+      ] as const;
+      for (const [name, extra, reason] of presses) {
+        const res = await decide(app, moderator, v1, { status: 'rejected', submissions: n, note: 'سبب', ...extra });
+        assert.equal(res.statusCode, 409, `${name}: ${res.body}`);
+        assert.deepEqual(res.json(), { error: { code: 'conflict', reason } }, name);
+      }
+      assert.deepEqual(await stateOf(v1), { request: 'verified', account: 'verified' }, 'a refused verdict took the badge away');
+      assert.deepEqual(changed(before, await inboxCounts()), {}, 'somebody was told of presses that changed nothing');
     } finally { await app.close(); }
   });
 

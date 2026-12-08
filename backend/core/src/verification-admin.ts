@@ -149,7 +149,7 @@ export type VerdictOutcome =
   | { outcome: 'decided'; verification: QueuedVerification }
   | { outcome: 'unknown' }
   | { outcome: 'state_changed' }
-  | { outcome: 'refused'; code: 'verification_party' | 'verification_replaced' | 'verdict_status' | 'verdict_submission' | 'moderator_elevated' };
+  | { outcome: 'refused'; code: 'verification_party' | 'verification_replaced' | 'verification_verified' | 'verdict_status' | 'verdict_submission' | 'moderator_elevated' };
 
 /** P5. The verdict, on the submission the moderator read (`submissions`): the door refuses one that was replaced. */
 export async function decideVerification(tx: Queryer, accountId: string, submissions: number, status: 'verified' | 'rejected', note?: string | null, seen?: string): Promise<VerdictOutcome> {
@@ -165,7 +165,7 @@ export async function decideVerification(tx: Queryer, accountId: string, submiss
     await tx.query('ROLLBACK TO SAVEPOINT verification_verdict');
     const c = (err as { constraint?: string } | null)?.constraint;
     if (c === 'verification_missing') return { outcome: 'unknown' };
-    if (c === 'verification_party' || c === 'verification_replaced' || c === 'verdict_status' || c === 'verdict_submission' || c === 'moderator_elevated') return { outcome: 'refused', code: c };
+    if (c === 'verification_party' || c === 'verification_replaced' || c === 'verification_verified' || c === 'verdict_status' || c === 'verdict_submission' || c === 'moderator_elevated') return { outcome: 'refused', code: c };
     throw err;
   }
   const verification = await verificationOf(tx, accountId);

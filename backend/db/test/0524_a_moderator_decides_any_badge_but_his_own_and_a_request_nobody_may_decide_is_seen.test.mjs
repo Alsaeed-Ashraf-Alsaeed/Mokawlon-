@@ -39,6 +39,8 @@ const FILE = FILES.find((f) => f.endsWith('_a_moderator_decides_any_badge_but_hi
 const TOLD = {
   verified: 'تم توثيق حسابك',
   rejected: 'لم يتم قبول طلب التوثيق',
+  // 0564: a badge that stands is taken away by 0531's door, which says so in its own words.
+  removed: 'تمت إزالة توثيق حسابك',
 };
 const NET = {
   title: 'طلب توثيق لا يبتّ فيه أحد',
@@ -115,6 +117,9 @@ const decide = async (mod, who, status, note = null, submissions = null) => {
   const seen = submissions ?? (await submissionsOf(who)) ?? 1;
   return asMod(mod, (c) => c.query('SELECT verification_decide($1, $2, $3::verification_status, $4)', [who, seen, status, note]));
 };
+/** 0531's door, the only way a badge that stands is taken away since 0564, pressed for real on the submission the request holds now. */
+const remove = async (mod, who, note) => asMod(mod, async (c) =>
+  c.query('SELECT verification_remove($1, $2, $3)', [who, (await submissionsOf(who)) ?? 1, note]));
 const request = async (who) => (await db.query(
   `SELECT status::text AS status, note, decided_by, decided_at IS NOT NULL AS decided FROM verification_requests WHERE account_id = $1`, [who])).rows[0];
 const badge = async (who) => (await db.query('SELECT verification_status::text AS v FROM accounts WHERE id = $1', [who])).rows[0].v;
@@ -222,28 +227,32 @@ describe('T  a tied moderator approves, rejects and revokes: every moderator is 
       assert.deepEqual([await badge(X), (await request(X)).note, (await request(X)).decided_by], ['rejected', 'الصورة غير واضحة', M2], 'reject');
       assert.deepEqual((await told(X)).map((n) => [n.title, n.body]), [[TOLD.rejected, 'الصورة غير واضحة']]);
 
-      // REVOKE: a badge already given is taken away (the same door, a verdict on a verified request).
+      // REVOKE: a badge already given is taken away. Since 0564 through its own door (0531's verification_remove), never by a verdict:
+      // «rejected» on the verified request is refused, and takes nothing away.
       await ask(X);
       await decide(M1, X, 'verified');
       assert.equal(await badge(X), 'verified', 'CONTROL: the badge is on before it is removed');
-      await decide(M2, X, 'rejected', 'انتهت صلاحية الوثيقة');
+      assert.deepEqual(await refusalOf(() => decide(M2, X, 'rejected', 'انتهت صلاحية الوثيقة')), { code: '23514', constraint: 'verification_verified' });
+      assert.equal(await badge(X), 'verified', '0564: a verdict took the badge away');
+      await remove(M2, X, 'انتهت صلاحية الوثيقة');
       assert.deepEqual([await badge(X), (await request(X)).status, (await request(X)).decided_by], ['rejected', 'rejected', M2], 'revoke');
-      assert.deepEqual((await told(X)).map((n) => n.title), [TOLD.verified, TOLD.rejected], 'each decision told the applicant');
+      assert.deepEqual((await told(X)).map((n) => n.title), [TOLD.verified, TOLD.removed], 'each decision told the applicant');
       assert.deepEqual([await told(M1), await told(M2)], [[], []]);
     });
   }
 
-  test('the same moderator, tied, who approved changes his mind: reject and approve again on the one request', async () => {
+  test('the same moderator, tied, who approved changes his mind: he removes the badge (0564: through its own door) and approves again on the one request', async () => {
     await world();
     const M = await moderator(), X = await account('مقاول');
     await reportOn(M, X);
     assert.equal(await related(M, X), true, 'CONTROL');
     await ask(X);
     await decide(M, X, 'verified');
-    await decide(M, X, 'rejected', 'ظهر خلاف ذلك');
+    assert.equal((await refusalOf(() => decide(M, X, 'rejected', 'ظهر خلاف ذلك')))?.constraint, 'verification_verified');
+    await remove(M, X, 'ظهر خلاف ذلك');
     await decide(M, X, 'verified');
     assert.equal(await badge(X), 'verified');
-    assert.deepEqual((await told(X)).map((n) => n.title), [TOLD.verified, TOLD.rejected, TOLD.verified]);
+    assert.deepEqual((await told(X)).map((n) => n.title), [TOLD.verified, TOLD.removed, TOLD.verified]);
   });
 });
 
@@ -598,8 +607,9 @@ describe('M  file against file, grants, volatility, the index', () => {
     assert.equal(mine[0], earlier.body.slice(0, from) + PARTY_BLOCK + earlier.body.slice(to),
       `${FILE} is not 0407's body with the one replacement — the restatement changed something else`);
     assert.ok(!mine[0].replace(/^\s*--.*$/gm, '').includes('accounts_related'), 'the body still calls accounts_related');
+    // 0564 restates it once more (its own test holds that it is this body with one counted addition); the database holds whichever is last.
     const last = lastDefinition('verification_decide', FILES);
-    assert.equal(last.file, FILE);
+    assert.ok([FILE, '0564_a_badge_already_given_is_taken_away_only_through_its_own_door.sql'].includes(last.file), `verification_decide was redefined by ${last.file}`);
     const { rows } = await db.query(`SELECT prosrc FROM pg_proc WHERE proname = 'verification_decide' AND pronamespace = 'public'::regnamespace`);
     assert.equal(rows.length, 1, 'exactly one verification_decide is installed');
     assert.equal(rows[0].prosrc, last.body, 'the installed text is not the last migration\'s');

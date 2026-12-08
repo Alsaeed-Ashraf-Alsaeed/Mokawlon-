@@ -1456,8 +1456,8 @@ describe('a moderator may judge a contractor they are tied to, but not their own
     assert.equal(await one(`SELECT accounts_related($1, $2) AS v`, [mod, who]), true, 'CONTROL: the old door\'s question still says tied');
     await asGiven(mod, () => db.query(`SELECT verification_decide($1, 1, 'verified')`, [who]));
     assert.equal(await badge(who), 'verified', 'the tied moderator\'s verdict did not land');
-    // The control that the door works for anybody: another moderator takes it away.
-    await asGiven(other, () => db.query(`SELECT verification_decide($1, 1, 'rejected')`, [who]));
+    // The control that the door works for anybody: another moderator takes it away (0564: through 0531's door, not a verdict).
+    await asGiven(other, () => db.query(`SELECT verification_remove($1, 1, 'انتهت صلاحية الوثيقة')`, [who]));
     assert.equal(await badge(who), 'rejected');
   });
 
