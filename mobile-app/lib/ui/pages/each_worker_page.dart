@@ -440,7 +440,10 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
           SliverToBoxAdapter(child: SizedBox(height: 24.h)),
         ],
       ),
-      bottomNavigationBar: isViewingSelf ? null : _contactBar(),
+      // «مراسلة» only to a customer who has hired this contractor (the owner, 8 Dec 2026, first-hand: «only after the customer has hired the
+      // contrctor show hte button»): the hire standing the review already asks for ([standing], B7), drawn once it has come back so the bar
+      // cannot flash into view and vanish. Nobody else gets the bar: a guest, a contractor, a customer who never hired them.
+      bottomNavigationBar: isViewingSelf || !hireChecked || standing == null ? null : _contactBar(),
     );
   }
 
@@ -942,7 +945,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
     }
   }
 
-  /// Contact stays pinned so it is reachable from anywhere on a long profile.
+  /// Contact stays pinned so it is reachable from anywhere on a long profile, for the customer who hired this contractor alone (8 Dec 2026).
   ///
   /// «مراسلة» is the one door (owner, 10 Nov 2026: contact is through the app only — no call and
   /// no WhatsApp between users). It used to lead two smaller buttons, `tel:` and `whatsapp://`, which

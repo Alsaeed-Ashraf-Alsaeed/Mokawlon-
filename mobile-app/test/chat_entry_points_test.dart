@@ -153,10 +153,19 @@ class _NoHire implements ContractorReviews {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// The customer hired this contractor once (B7 answers a standing): the profile's «مراسلة» is theirs (the owner, 8 Dec 2026: «only after
+/// the customer has hired the contrctor show hte button»).
+class _Hired extends _NoHire {
+  @override
+  bool canAsk(UserModel contractor) => true;
+  @override
+  Future<HireStanding?> standingWith(UserModel contractor) async => const HireStanding(project: 'p-hired');
+}
+
 /// A signed-in customer whose profile read answers nothing (the page keeps the card it was given).
 class _Viewer extends UsersCubit {
-  _Viewer() : super() {
-    contractorReviews = _NoHire();
+  _Viewer({bool hired = false}) : super() {
+    contractorReviews = hired ? _Hired() : _NoHire();
     currentUserModel = UserModel.fromJson(<String, dynamic>{
       'apiId': '01a0c1d2-0000-7000-8000-00000000cc53', 'name': 'عميل', 'phone': _customer, 'wasCustomer': true,
     });
@@ -228,7 +237,7 @@ Future<void> _settle(WidgetTester tester) async {
   }
 }
 
-Future<void> _pump(WidgetTester tester, ChatCubit chat, Widget page, {_Properties? properties, _Listings? listings}) async {
+Future<void> _pump(WidgetTester tester, ChatCubit chat, Widget page, {_Properties? properties, _Listings? listings, bool hired = false}) async {
   await tester.pumpWidget(const SizedBox.shrink());
   await tester.pumpWidget(ScreenUtilInit(
     designSize: const Size(400, 800),
@@ -237,7 +246,7 @@ Future<void> _pump(WidgetTester tester, ChatCubit chat, Widget page, {_Propertie
         providers: <BlocProvider<dynamic>>[
           BlocProvider<NotificationsCubit>(
               create: (_) => NotificationsCubit()),
-          BlocProvider<UsersCubit>(create: (_) => _Viewer()),
+          BlocProvider<UsersCubit>(create: (_) => _Viewer(hired: hired)),
           BlocProvider<PropertiesCubit>(create: (_) => properties ?? _Properties()),
           BlocProvider<ListingsCubit>(create: (_) => listings ?? _Listings()),
           BlocProvider<SponsoredCubit>(create: (_) => _Sponsored()),
@@ -273,7 +282,7 @@ void main() {
     final UserModel worker = UserModel.fromJson(<String, dynamic>{
       'apiId': _c1, 'name': 'مقاول الاختبار', 'phone': _contractor, 'wasCustomer': false,
     });
-    await _pump(tester, chat, EachWorkerPage(worker: worker));
+    await _pump(tester, chat, EachWorkerPage(worker: worker), hired: true);
     await tester.tap(find.text('مراسلة'));
     await _settle(tester);
     expect(store.opened, <String>['$_c1|$_contractor|']);
@@ -286,12 +295,27 @@ void main() {
     final ChatCubit chat = ChatCubit(store: store);
     addTearDown(chat.close);
     await _pump(tester, chat,
-        EachWorkerPage(worker: UserModel.fromJson(<String, dynamic>{'apiId': _c1, 'name': 'مقاول الاختبار', 'phone': '', 'wasCustomer': false})));
+        EachWorkerPage(worker: UserModel.fromJson(<String, dynamic>{'apiId': _c1, 'name': 'مقاول الاختبار', 'phone': '', 'wasCustomer': false})),
+        hired: true);
     await tester.tap(find.text('مراسلة'));
     await _settle(tester);
     expect(<Object?>[store.opened.length, find.text('لا يمكن التواصل مع هذا الحساب').evaluate().length, find.byType(ChatRoomPage).evaluate().length],
         <Object?>[1, 1, 0]);
     await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets("A CONTRACTOR'S PROFILE offers «مراسلة» ONLY to a customer who has hired them (the owner, 8 Dec 2026): never hired, no bar "
+      "and nothing to open; hired once, the bar", (WidgetTester tester) async {
+    final _Chat store = _Chat();
+    final ChatCubit chat = ChatCubit(store: store);
+    addTearDown(chat.close);
+    UserModel worker() => UserModel.fromJson(<String, dynamic>{'apiId': _c1, 'name': 'مقاول الاختبار', 'phone': _contractor, 'wasCustomer': false});
+    await _pump(tester, chat, EachWorkerPage(worker: worker()));
+    expect(find.text('مراسلة'), findsNothing, reason: 'a customer who never hired this contractor: no «مراسلة»');
+    expect(find.byIcon(Icons.forum_outlined), findsNothing, reason: 'nor its icon: the bar is not drawn');
+    expect(store.opened, isEmpty);
+    await _pump(tester, chat, EachWorkerPage(worker: worker()), hired: true);
+    expect(find.text('مراسلة'), findsOneWidget, reason: 'CONTROL: hired once, the bar is theirs');
   });
 
   for (final (String what, Widget Function(String contact) page, String title, String advertKey)

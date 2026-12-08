@@ -76,10 +76,19 @@ class _NoHire implements ContractorReviews {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// A signed-in viewer whose profile read answers nothing (the page keeps the card it was given).
+/// The viewer hired this contractor once (B7 answers a standing): the profile's «مراسلة» is theirs (the owner, 8 Dec 2026: «only after the
+/// customer has hired the contrctor show hte button»).
+class _Hired extends _NoHire {
+  @override
+  bool canAsk(UserModel contractor) => true;
+  @override
+  Future<HireStanding?> standingWith(UserModel contractor) async => const HireStanding(project: 'p-hired');
+}
+
+/// A signed-in viewer whose profile read answers nothing (the page keeps the card it was given). [hired]: they hired this contractor.
 class _Viewer extends UsersCubit {
-  _Viewer(UserModel me) : super() {
-    contractorReviews = _NoHire();
+  _Viewer(UserModel me, {bool hired = false}) : super() {
+    contractorReviews = hired ? _Hired() : _NoHire();
     currentUserModel = me;
   }
 
@@ -181,12 +190,16 @@ void main() {
     await refused.close();
   });
 
-  testWidgets('THE PAGE draws «مراسلة» and no call or WhatsApp, and tells C9 nothing, signed in, as a guest, or on one\'s own profile',
-      (WidgetTester tester) async {
+  testWidgets('THE PAGE draws «مراسلة» to a customer who hired the contractor (8 Dec 2026) and no call or WhatsApp to anyone, and tells C9 '
+      'nothing, signed in, as a guest, or on one\'s own profile', (WidgetTester tester) async {
     final _Leads leads = _Leads();
+    List<int> bar() =>
+        <int>[find.text('مراسلة').evaluate().length, find.byTooltip('اتصال').evaluate().length, find.byTooltip('واتساب').evaluate().length];
+    await _pump(tester, _Told(leads), _Viewer(_me(), hired: true), _apiProfile());
+    expect(bar(), <int>[1, 0, 0], reason: 'hired');
+    expect(leads.asked, 0);
     await _pump(tester, _Told(leads), _Viewer(_me()), _apiProfile());
-    expect(<int>[find.text('مراسلة').evaluate().length, find.byTooltip('اتصال').evaluate().length, find.byTooltip('واتساب').evaluate().length],
-        <int>[1, 0, 0]);
+    expect(bar(), <int>[0, 0, 0], reason: 'never hired: no bar');
     expect(leads.asked, 0);
 
     isGuestUser = true;

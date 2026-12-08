@@ -128,11 +128,20 @@ class _NoHire implements ContractorReviews {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// The viewer hired this contractor once (B7 answers a standing): the profile's «مراسلة» is theirs (the owner, 8 Dec 2026: «only after the
+/// customer has hired the contrctor show hte button»).
+class _Hired extends _NoHire {
+  @override
+  bool canAsk(UserModel contractor) => true;
+  @override
+  Future<HireStanding?> standingWith(UserModel contractor) async => const HireStanding(project: 'p-hired');
+}
+
 /// The signed-in viewer — account [account], signing in with [_customer] — or nobody, for a
-/// guest.
+/// guest. [hired]: they hired the contractor whose profile they open.
 class _Viewer extends UsersCubit {
-  _Viewer({required bool guest, String account = _me}) : _guest = guest, super() {
-    contractorReviews = _NoHire();
+  _Viewer({required bool guest, String account = _me, bool hired = false}) : _guest = guest, super() {
+    contractorReviews = hired ? _Hired() : _NoHire();
     if (!guest) {
       currentUserModel = UserModel.fromJson(<String, dynamic>{
         'apiId': account, 'name': 'مستخدم', 'phone': _customer, 'wasCustomer': false,
@@ -199,7 +208,7 @@ Future<void> _settle(WidgetTester tester) async {
 
 /// The page, signed in as [_me] (or as a guest), with each cubit asking [check] — and each cubit's
 /// phone what home_page binds: the viewer's, or `''` for a guest.
-Future<void> _pump(WidgetTester tester, Widget page, {OwnAdvertCheck? check, bool guest = false, String account = _me}) async {
+Future<void> _pump(WidgetTester tester, Widget page, {OwnAdvertCheck? check, bool guest = false, String account = _me, bool hired = false}) async {
   isGuestUser = guest;
   userPhone = guest ? null : _customer;
   final String phone = guest ? '' : _customer;
@@ -213,7 +222,7 @@ Future<void> _pump(WidgetTester tester, Widget page, {OwnAdvertCheck? check, boo
         providers: <BlocProvider<dynamic>>[
           BlocProvider<NotificationsCubit>(
               create: (_) => NotificationsCubit()),
-          BlocProvider<UsersCubit>(create: (_) => _Viewer(guest: guest, account: account)),
+          BlocProvider<UsersCubit>(create: (_) => _Viewer(guest: guest, account: account, hired: hired)),
           BlocProvider<PropertiesCubit>(create: (_) => _Properties(check)..phone = phone),
           BlocProvider<ListingsCubit>(create: (_) => _Listings(check)..phone = phone),
           BlocProvider<SponsoredCubit>(create: (_) => _Sponsored(check)..phone = phone),
@@ -456,11 +465,16 @@ void main() {
           <String, dynamic>{'apiId': _me, 'phone': _publisher}, true),
       ("ANOTHER CONTRACTOR'S PROFILE", <String, dynamic>{'apiId': _other, 'phone': _publisher}, false),
     ]) {
-      testWidgets('$what: ${mine ? 'no contact bar' : '«مراسلة» alone — no call, no WhatsApp'}', (WidgetTester tester) async {
-        await _pump(tester, EachWorkerPage(worker: UserModel.fromJson(<String, dynamic>{
-          ...worker, 'name': 'مقاول الاختبار', 'wasCustomer': false,
-        })));
-        expect(_bar(), mine ? <int>[0, 0, 0] : <int>[1, 0, 0]);
+      testWidgets('$what: ${mine ? 'no contact bar' : 'no bar to a viewer who never hired them; «مراسلة» alone — no call, no WhatsApp — to one who did'}',
+          (WidgetTester tester) async {
+        Widget profile() => EachWorkerPage(key: UniqueKey(), worker: UserModel.fromJson(<String, dynamic>{
+              ...worker, 'name': 'مقاول الاختبار', 'wasCustomer': false,
+            }));
+        await _pump(tester, profile());
+        expect(_bar(), <int>[0, 0, 0], reason: 'never hired (8 Dec 2026)');
+        if (mine) return;
+        await _pump(tester, profile(), hired: true);
+        expect(_bar(), <int>[1, 0, 0], reason: 'hired: «مراسلة», and through the app alone (10 Nov 2026)');
       });
     }
 
@@ -523,11 +537,12 @@ void main() {
       expect(line, findsNothing, reason: 'a seller the profile no longer shows (deleted or suspended: no name) has no line');
     });
 
-    testWidgets("A CONTRACTOR'S PROFILE seen by a guest: «مراسلة» alone", (WidgetTester tester) async {
+    testWidgets("A CONTRACTOR'S PROFILE seen by a guest: no contact bar (a guest has hired nobody: the owner, 8 Dec 2026)", (WidgetTester tester) async {
       await _pump(tester, EachWorkerPage(worker: UserModel.fromJson(<String, dynamic>{
         'apiId': _me, 'phone': _customer, 'name': 'مقاول الاختبار', 'wasCustomer': false,
       })), guest: true);
-      expect(_bar(), <int>[1, 0, 0]);
+      expect(find.text('مقاول الاختبار'), findsWidgets, reason: 'CONTROL: the profile is drawn');
+      expect(_bar(), <int>[0, 0, 0]);
     });
   });
 
