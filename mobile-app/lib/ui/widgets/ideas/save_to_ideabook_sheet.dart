@@ -105,7 +105,7 @@ class _SaveSheetState extends State<_SaveSheet> {
   Future<void> _createAndSave() async {
     if (_busy) return;
     if (Ideabooks.instance.isFull) {
-      showAlertToast('وصلت إلى الحد الأقصى $kMaxIdeabooks دفاتر', context);
+      showAlertToast('وصلت إلى الحد الأقصى ${ideabooksCount(kMaxIdeabooks)}', context);
       return;
     }
 

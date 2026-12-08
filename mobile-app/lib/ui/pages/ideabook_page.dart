@@ -86,7 +86,7 @@ class _IdeabookPageState extends State<IdeabookPage> with ReadsAgainWhenShown<Id
             ),
           ),
           content: Text(
-            book.count == 0 ? 'سيُحذف الدفتر. لا يمكن التراجع.' : 'سيُحذف الدفتر و${savedPhotosCount(book.count)} فيه. لا يمكن التراجع.',
+            ideabookDeleteWarning(book.count),
             textAlign: TextAlign.right,
             style: TextStyle(fontSize: 14.r, color: AppTheme.textPrimary),
           ),
@@ -366,7 +366,7 @@ class _IdeabookPageState extends State<IdeabookPage> with ReadsAgainWhenShown<Id
             SizedBox(height: 5.h),
             Text(
               book.count > photos
-                  ? 'سيُرفق أحدث $photos صور من ${book.count} مع طلبك'
+                  ? 'سيُرفق أحدث ${photosCount(photos, oblique: true)} من ${book.count} مع طلبك'
                   : 'ستُرفق ${photosCount(photos)} مع طلبك ليراها المقاولون',
               textAlign: TextAlign.center,
               style: AppTheme.caption,

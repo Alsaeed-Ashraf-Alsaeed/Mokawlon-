@@ -57,7 +57,7 @@ class _IdeabooksPageState extends State<IdeabooksPage> with ReadsAgainWhenShown<
     // A guest saves nothing: «سجل الدخول لاستخدام حسابك», and no dialog.
     if (signedInOrToast(context) == null) return;
     if (Ideabooks.instance.isFull) {
-      showAlertToast('وصلت إلى الحد الأقصى $kMaxIdeabooks دفاتر', context);
+      showAlertToast('وصلت إلى الحد الأقصى ${ideabooksCount(kMaxIdeabooks)}', context);
       return;
     }
     final String? title = await showIdeabookTitleDialog(context);

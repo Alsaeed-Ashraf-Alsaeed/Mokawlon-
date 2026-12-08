@@ -84,7 +84,8 @@ String floorsCount(int n) => arabicCount(n, one: 'دور واحد', two: 'دور
 String resultsCount(int n) => arabicCount(n, one: 'نتيجة واحدة', two: 'نتيجتان', few: 'نتائج', many: 'نتيجة', single: 'نتيجة');
 
 /// An ideabook's photographs: «صورة واحدة», «صورتان», «5 صور», «11 صورة».
-String photosCount(int n) => arabicCount(n, one: 'صورة واحدة', two: 'صورتان', few: 'صور', many: 'صورة', single: 'صورة');
+String photosCount(int n, {bool oblique = false}) =>
+    arabicCount(n, one: 'صورة واحدة', two: oblique ? 'صورتين' : 'صورتان', few: 'صور', many: 'صورة', single: 'صورة');
 
 /// The photographs a deleted ideabook takes with it: «صورة واحدة محفوظة», «صورتان محفوظتان», «5 صور محفوظة».
 String savedPhotosCount(int n) => arabicCount(n,
@@ -110,3 +111,8 @@ String secondsLeftCount(int n) {
   if (n <= 10) return '$n ثوانٍ';
   return '$n ثانية';
 }
+
+/// The delete dialog's sentence for a book of [count] photographs: «سيُحذف الدفتر وصورتان محفوظتان فيه. لا يمكن التراجع.», and a
+/// book with none says only «سيُحذف الدفتر. لا يمكن التراجع.», not «و0 صورة محفوظة فيه».
+String ideabookDeleteWarning(int count) =>
+    count <= 0 ? 'سيُحذف الدفتر. لا يمكن التراجع.' : 'سيُحذف الدفتر و${savedPhotosCount(count)} فيه. لا يمكن التراجع.';
