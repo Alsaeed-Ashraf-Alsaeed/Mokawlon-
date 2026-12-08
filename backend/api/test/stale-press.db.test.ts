@@ -537,8 +537,15 @@ describe('verification', () => {
       assert.deepEqual([before.r.s, before.r.by, before.told], ['verified', m1.id, 1]);
       assert.deepEqual(refusal(await press(app, 'verification', m2, c.id, { status: 'rejected', submissions: 1, note: 'غير واضح', seenStatus: 'pending' })), STALE);
       assert.deepEqual({ r: await req(c.id), told: await told(c.id), out: await outboxCount() }, before);
-      // CONTROLS: said nothing, the door re-decides («a moderator may still change their mind»); an unknown seenStatus is 400; a stranger kind of id is the door's 404.
-      assert.equal((await press(app, 'verification', m2, c.id, { status: 'rejected', submissions: 1, note: 'مراجعة' })).statusCode, 200);
+      // CONTROLS: said nothing, «rejected» on the badge that now stands is 0564's 409 `verified` and moves nothing (a badge is taken away only through
+      // its own door, /removal); said nothing, the door still re-decides a REFUSED request («a moderator may still change their mind»); an unknown
+      // seenStatus is 400; a stranger kind of id is the door's 404.
+      assert.deepEqual(refusal(await press(app, 'verification', m2, c.id, { status: 'rejected', submissions: 1, note: 'مراجعة' })), { status: 409, code: 'conflict', reason: 'verified' });
+      assert.deepEqual({ r: await req(c.id), told: await told(c.id), out: await outboxCount() }, before);
+      const d = await asked();
+      assert.equal((await press(app, 'verification', m1, d.id, { status: 'rejected', submissions: 1, note: 'غير واضح', seenStatus: 'pending' })).statusCode, 200);
+      assert.equal((await press(app, 'verification', m2, d.id, { status: 'verified', submissions: 1 })).statusCode, 200);
+      assert.deepEqual([(await req(d.id)).s, (await req(d.id)).by], ['verified', m2.id]);
       assert.equal((await press(app, 'verification', m1, c.id, { status: 'verified', submissions: 1, seenStatus: 'archived' })).statusCode, 400);
       assert.deepEqual(refusal(await press(app, 'verification', m1, '01890a5d-ac96-774b-bcce-b30209a00999', { status: 'verified', submissions: 1, seenStatus: 'pending' })), { status: 404, code: 'not_found' });
     } finally { await app.close(); }
