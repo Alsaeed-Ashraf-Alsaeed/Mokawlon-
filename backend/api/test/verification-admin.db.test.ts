@@ -514,6 +514,8 @@ describe('0531: a moderator removes a badge already given: the verified list, an
       assert.equal((await removal(app, moderator, a.id, { submissions: await submissionsNow(a.id) })).statusCode, 200);
       const second = await recordAt(a.id);
       assert.notEqual(second, first, 'CONTROL: two removals on the record');
+      // The record holds other acts on the person: a suspension written after the removal is not a removal (the owner appends it, as the loader would).
+      await owner!.query(`INSERT INTO account_moderation (account_id, action, reason, by_id, until, at) VALUES ($1, 'suspend', 'إيقاف للتجربة بعد الإزالة', $2, now() + interval '3 days', now() + interval '1 minute')`, [a.id, moderator.id]);
       await asked(app, a, '1010101012');
       assert.deepEqual((await pendingRows()).find((x) => x.accountId === a.id)?.lastRemoval, { at: second, reason: null });
 
