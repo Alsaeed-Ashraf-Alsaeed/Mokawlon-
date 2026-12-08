@@ -10,6 +10,7 @@ import '../../../shared.dart';
 import '../../../styles/app_theme.dart';
 import '../custom_textformfield.dart';
 import '../latin_digits_formatter.dart';
+import '../notifications/arabic_relative_time.dart' show arabicDayOf;
 import '../reads_again_when_shown.dart';
 
 /// A broker's FAL, once per account (0484; the owner, 18 Nov 2026): read by `GET /rega/fal` when shown; verified and
@@ -161,7 +162,7 @@ class _FalCheckCardState extends State<FalCheckCard> with ReadsAgainWhenShown<Fa
         ),
       ]));
     } else if (_ok) {
-      final String ends = fal.expiresOn == null ? '' : ' — تنتهي في ${fal.expiresOn}';
+      final String ends = fal.expiresOn == null ? '' : ' — تنتهي في ${arabicDayOf(fal.expiresOn!)}';
       body.add(Row(key: const ValueKey<String>('falOk'), children: <Widget>[
         Icon(Icons.verified, color: Colors.green.shade700, size: 18.r),
         SizedBox(width: 6.w),

@@ -10,6 +10,8 @@
 /// value except 11 and above.
 library;
 
+import '../../../data/riyadh_time.dart';
+
 const List<String> _weekdays = <String>[
   'الاثنين',
   'الثلاثاء',
@@ -139,6 +141,20 @@ String arabicMonth(int month) {
 /// "12 مارس 2026".
 String arabicFullDate(DateTime moment) =>
     '${moment.day} ${arabicMonth(moment.month)} ${moment.year}';
+
+final RegExp _isoDay = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$');
+
+/// A day the server sends, a stored `YYYY-MM-DD` or an instant, as a sentence says a date: «22 نوفمبر 2027», the day in Riyadh
+/// ([riyadhDay]). A blank value is ''; a value that is not a date comes back as it was sent, so nothing is lost. The licence rows,
+/// the نفاذ date, the ratings and the moderator's path wrote «ينتهي الترخيص في 2027-11-22» inside an Arabic sentence, where every
+/// other date in the app names its month (F-sweep F30).
+String arabicDayOf(String raw) {
+  final String day = riyadhDay(raw);
+  final RegExpMatch? m = _isoDay.firstMatch(day);
+  final int month = m == null ? 0 : int.parse(m[2]!);
+  if (m == null || month < 1 || month > 12) return raw.trim();
+  return '${int.parse(m[3]!)} ${arabicMonth(month)} ${m[1]}';
+}
 
 /// A stable key for grouping notifications into calendar days, in local time.
 int dayBucket(DateTime moment) =>

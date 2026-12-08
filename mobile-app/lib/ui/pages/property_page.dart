@@ -625,9 +625,7 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
   Widget _disclosureStrip() {
     final bool wanted = property.offerGroup == PropertyOfferGroup.wanted;
     final DateTime? expiry = DateTime.tryParse(property.adLicenseExpiry);
-    final String expiryLabel = expiry == null
-        ? ''
-        : '${expiry.year}-${expiry.month.toString().padLeft(2, '0')}-${expiry.day.toString().padLeft(2, '0')}';
+    final String expiryLabel = expiry == null ? '' : arabicDayOf(property.adLicenseExpiry);
     // The licence badges: [kVerifiedAd] while the ad's licence is live (the board's card's rule), an extra licence's issuer, each
     // licence the specs hold. (The publisher's own marks, the platform's seal, «نفاذ» and «فال», are not chips: they stand beside the name,
     // in the «المعلن» row below.) Every viewer reads them, a moderator too, who reads the numbers as well where the advert carries them

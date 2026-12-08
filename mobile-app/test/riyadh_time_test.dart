@@ -73,7 +73,8 @@ void main() {
         home: Scaffold(body: ReviewTile(review: review, reportable: false)),
       ),
     ));
-    expect(find.textContaining('2026-11-10'), findsOneWidget);
-    expect(find.textContaining('2026-11-09'), findsNothing);
+    expect(find.textContaining('10 نوفمبر 2026'), findsOneWidget);
+    expect(find.textContaining('9 نوفمبر'), findsNothing, reason: 'not the UTC day');
+    expect(find.textContaining('2026-11-'), findsNothing, reason: 'F30: no ISO day in the sentence');
   });
 }

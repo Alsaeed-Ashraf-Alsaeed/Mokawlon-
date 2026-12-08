@@ -27,6 +27,7 @@ import '../widgets/quotes/quote_terms.dart' show quoteDaysLabel;
 import '../widgets/moderator_takedown.dart';
 import '../widgets/quotes/step_comment.dart' show isolatedPersonName;
 import '../widgets/reads_again_when_shown.dart';
+import '../widgets/notifications/arabic_relative_time.dart' show arabicDayOf;
 import '../widgets/reviews/review_words_limit.dart' show CodePointCounter, CodePointLimit;
 
 /// «مراجعة العقارات»: the advertisements waiting, oldest first (G13), each
@@ -529,7 +530,7 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> with ReadsA
       if (property.offerGroup != PropertyOfferGroup.wanted)
         licenceProblem
             ? '⚠ ترخيص الإعلان منتهٍ أو غير قابل للقراءة'
-            : 'الترخيص: ${property.adLicenseNumber} حتى ${property.adLicenseExpiry.split(' ').first}',
+            : 'الترخيص: ${property.adLicenseNumber} حتى ${arabicDayOf(property.adLicenseExpiry)}',
       if (property.falLicenseNumber.trim().isNotEmpty) 'فال: ${property.falLicenseNumber}',
       // 0484: what was checked, and by whom — نفاذ, the ad licence at REGA, a broker's FAL.
       propertyQueueChecks(property),

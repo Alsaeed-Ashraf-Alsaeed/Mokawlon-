@@ -523,7 +523,7 @@ void main() {
         expect(find.descendant(of: falRow, matching: find.textContaining('رقم رخصة فال', findRichText: true)), findsOneWidget,
             reason: '$offer: under «رقم رخصة فال»');
         expect(find.text('F-55'), findsOneWidget, reason: '$offer: the FAL number, once');
-        for (final String hidden in <String>['X-99', '2030-12-31', 'ينتهي في']) {
+        for (final String hidden in <String>['X-99', '31 ديسمبر 2030', 'ينتهي في']) {
           expect(find.textContaining(hidden, findRichText: true), findsNothing, reason: '$offer: $hidden');
         }
         for (final String key in <String>['propertyVerifiedAd', 'propertyExtraLicensed']) {
@@ -644,7 +644,7 @@ void main() {
         // The marks set too, as the queue's rows carry them (`checks`): without them a badge is absent whatever the rule.
         await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(offer: PropertyOfferType.dailyRent, fal: 'F-55', extra: 'X-99',
             falVerified: true, extraLicensed: true), reviewBar: bar, profiles: _Profiles(null)), const <Property>[]);
-        for (final String number in <String>['L-77', '2030-12-31', 'F-55', 'X-99']) {
+        for (final String number in <String>['L-77', '31 ديسمبر 2030', 'F-55', 'X-99']) {
           expect(find.text(number), findsOneWidget, reason: '$how: $number');
         }
         for (final String key in <String>['propertyVerifiedAd', 'propertyExtraLicensed', 'propertyFalLicensed', 'propertyOfferRega',
@@ -682,7 +682,7 @@ void main() {
       expect(find.byKey(const ValueKey<String>('propertyFalLicensed')), findsOneWidget, reason: 'the FAL badge, its number not in hand');
       expect(find.byKey(const ValueKey<String>('propertyExtraLicensed')), findsOneWidget, reason: 'the extra badge, its number not in hand');
       expect(find.text('مرخّص من وزارة السياحة'), findsOneWidget);
-      for (final String number in <String>['L-77', '2030-12-31']) {
+      for (final String number in <String>['L-77', '31 ديسمبر 2030']) {
         expect(find.text(number), findsOneWidget, reason: 'the moderator\'s $number, as before');
       }
       expect(find.textContaining('رخصة فال', findRichText: true), findsNothing, reason: 'no FAL row with nothing in it');
@@ -798,7 +798,7 @@ void main() {
       await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(expiry: '2020-01-01'), profiles: _Profiles(null)),
           const <Property>[]);
       expect(find.text('L-77'), findsOneWidget);
-      expect(find.text('2020-01-01'), findsOneWidget);
+      expect(find.text('1 يناير 2020'), findsOneWidget);
     });
 
     testWidgets('no licence, or a wanted ad (which carries none to show): no «إعلان موثّق»', (WidgetTester tester) async {

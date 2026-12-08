@@ -414,7 +414,7 @@ void main() {
     expect(tester.widget<RemoteAvatar>(find.byKey(replier)).url, 'https://img.example/me.jpg', reason: 'the page\'s person\'s photo');
     expect(find.descendant(of: find.byKey(bubble), matching: find.text('شكرًا لك')), findsOneWidget);
     expect(find.descendant(of: find.byKey(bubble), matching: find.text(kRatingYourReply)), findsOneWidget);
-    expect(find.descendant(of: find.byKey(bubble), matching: find.text('2026-11-12')), findsOneWidget, reason: 'the answer\'s day, in Riyadh');
+    expect(find.descendant(of: find.byKey(bubble), matching: find.text('12 نوفمبر 2026')), findsOneWidget, reason: 'the answer\'s day, in Riyadh');
 
     // Geometry, in the Arabic page (right to left): one continuous line.
     final Rect rater = tester.getRect(find.descendant(of: find.byType(ReviewTile), matching: find.byType(RemoteAvatar)).first);
@@ -537,7 +537,7 @@ void main() {
     final Finder top = find.byKey(const ValueKey<String>('review-top-line'));
     expect(find.descendant(of: top, matching: find.byType(ReviewStars)), findsOneWidget);
     expect(find.descendant(of: top, matching: find.text('4.0')), findsOneWidget);
-    expect(find.descendant(of: top, matching: find.text('2026-11-12')), findsOneWidget, reason: 'the day, in Riyadh');
+    expect(find.descendant(of: top, matching: find.text('12 نوفمبر 2026')), findsOneWidget, reason: 'the day, in Riyadh');
     expect(find.text('مشروع'), findsNothing, reason: 'no kind where the tile was given none');
     expect(find.descendant(of: find.byKey(const ValueKey<String>('review-comment-bubble')), matching: find.text('ناصر')), findsOneWidget);
   });

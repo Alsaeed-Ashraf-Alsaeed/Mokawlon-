@@ -12,6 +12,7 @@ import '../../logic/users_cubit/user_cubit.dart';
 import '../../logic/users_cubit/users_states.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
+import '../widgets/notifications/arabic_relative_time.dart' show arabicDayOf;
 
 /// "التوثيق عبر النفاذ الوطني" — where an account picks up the state's badge.
 ///
@@ -197,7 +198,7 @@ class _NafathPageState extends State<NafathPage> with WidgetsBindingObserver {
             ),
             if (me.nafathVerifiedAt.isNotEmpty) ...<Widget>[
               SizedBox(height: 6.h),
-              Text('بتاريخ ${me.nafathVerifiedAt.split(' ').first}',
+              Text('بتاريخ ${arabicDayOf(me.nafathVerifiedAt)}',
                   style: AppTheme.caption),
             ],
             SizedBox(height: 12.h),

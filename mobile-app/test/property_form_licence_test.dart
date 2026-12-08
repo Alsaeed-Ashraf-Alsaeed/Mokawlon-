@@ -262,7 +262,7 @@ void main() {
     expect(rega.adCalls.single,
         <String, Object?>{'number': '7200012345', 'type': 'apartment', 'city': 'الرياض', 'propertyId': 'p1'});
     expect(find.byKey(const ValueKey<String>('adLicenceOk')), findsOneWidget);
-    expect(find.text('تم التحقق لدى الهيئة العامة للعقار — ينتهي الترخيص في 2027-03-01'), findsOneWidget,
+    expect(find.text('تم التحقق لدى الهيئة العامة للعقار — ينتهي الترخيص في 1 مارس 2027'), findsOneWidget,
         reason: "REGA's end date, from the check");
     expect(find.text(PropertyFormPageLicence.adUnchecked), findsNothing, reason: 'the refusal outlived the ✓');
     await send(tester);
@@ -520,7 +520,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey<String>('role-broker')));
     await _frames(tester);
     await show(tester, find.byKey(const ValueKey<String>('falOk')));
-    expect(find.text('رخصة فال موثّقة لدى الهيئة العامة للعقار — تنتهي في 2027-06-30'), findsOneWidget);
+    expect(find.text('رخصة فال موثّقة لدى الهيئة العامة للعقار — تنتهي في 30 يونيو 2027'), findsOneWidget);
     expect(find.byKey(const ValueKey<String>('falField')), findsNothing);
   });
 

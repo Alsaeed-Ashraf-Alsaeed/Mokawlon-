@@ -16,7 +16,7 @@ import '../moderation/moderation_menu.dart';
 import '../home/remote_image.dart';
 import '../quotes/step_comment.dart' show isolatedPersonName;
 import 'review_words_limit.dart';
-import 'package:real_state/data/riyadh_time.dart';
+import 'package:real_state/ui/widgets/notifications/arabic_relative_time.dart' show arabicDayOf;
 
 /// The gold every star in the app is drawn in.
 const Color kStarGold = Color(0xFFE8A33D);
@@ -167,7 +167,7 @@ class ReviewTile extends StatelessWidget {
   final VoidCallback? onReply;
 
   /// The day the review was written, in Riyadh: F's stamps are UTC (`writtenAt`).
-  String get _day => riyadhDay(review.date);
+  String get _day => arabicDayOf(review.date);
 
   bool get _heading => (kindLabel ?? '').trim().isNotEmpty || (title ?? '').trim().isNotEmpty;
 
@@ -425,7 +425,7 @@ class ReviewTile extends StatelessWidget {
   /// profile.
   Widget _reply(BuildContext context, double raterR, double column) {
     final double replierR = 14.r;
-    final String day = review.replyDate.trim().isEmpty ? '' : riyadhDay(review.replyDate);
+    final String day = review.replyDate.trim().isEmpty ? '' : arabicDayOf(review.replyDate);
     return Row(
       key: const ValueKey<String>('review-reply'),
       crossAxisAlignment: CrossAxisAlignment.start,

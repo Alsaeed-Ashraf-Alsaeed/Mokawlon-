@@ -253,7 +253,7 @@ void main() {
       expect(find.text('مراجعة العقارات'), findsOneWidget);
       expect(find.textContaining('المعلن: \u2068مالك التجربة\u2069 (مالك العقار)'), findsNWidgets(2));
       expect(find.textContaining('رقم التواصل: \u2066$_contact\u2069'), findsOneWidget);
-      expect(find.textContaining('الترخيص: 7200000001 حتى 2099-12-31'), findsOneWidget);
+      expect(find.textContaining('الترخيص: 7200000001 حتى 31 ديسمبر 2099'), findsOneWidget);
       expect(find.textContaining('⚠ ترخيص الإعلان منتهٍ أو غير قابل للقراءة'), findsOneWidget);
       expect(find.textContaining('⚠ أفصح عن نزاع: نزاع على الحد الشمالي'), findsOneWidget);
       expect(<int>[find.text('اعتماد ونشر').evaluate().length, find.text('رفض').evaluate().length], <int>[2, 2]);

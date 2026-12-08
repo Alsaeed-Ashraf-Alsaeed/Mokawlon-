@@ -45,6 +45,7 @@ import '../widgets/nafath/nafath_verify_sheet.dart';
 import '../widgets/reads_again_when_shown.dart';
 import '../widgets/rega/fal_check_card.dart';
 import '../widgets/request/site_photos.dart';
+import '../widgets/notifications/arabic_relative_time.dart' show arabicDayOf;
 import '../widgets/reviews/review_words_limit.dart' show CodePointCounter, CodePointLimit;
 
 /// Field ceilings, mirroring the API's draft schema (property-routes.ts) and
@@ -1820,7 +1821,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
 
   String _adOkText() {
     final String? ends = _adCheckFits ? _adCheck!.expiresOn : (widget.existing?.adLicenseExpiry ?? '');
-    final String day = (ends ?? '').length >= 10 ? ends!.substring(0, 10) : '';
+    final String day = arabicDayOf(ends ?? '');
     return day.isEmpty
         ? 'تم التحقق لدى الهيئة العامة للعقار'
         : 'تم التحقق لدى الهيئة العامة للعقار — ينتهي الترخيص في $day';

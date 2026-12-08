@@ -11,12 +11,12 @@ import '../../data/mod_cancel_words.dart' show kModCancelModeratorLine;
 import '../../data/models/moderator_offer.dart';
 import '../../data/models/schedule_round_model.dart';
 import '../../data/models/service_application_model.dart';
-import '../../data/riyadh_time.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/quotes/price_talk_sheets.dart' show priceLabelOf;
 import '../widgets/quotes/quote_terms.dart' show quotePeriodLabel, riyadhToday;
 import '../widgets/quotes/schedule_talk.dart' show scheduleShiftLabel;
 import '../widgets/quotes/step_comment.dart' show isolatedPersonName;
+import '../widgets/notifications/arabic_relative_time.dart' show arabicDayOf;
 import '../widgets/reads_again_when_shown.dart';
 
 /// «مسار العرض», for a moderator (offrw B2, push 4a; plan §13.1 B4 item 10 and B2+B5 item 15, case 4.1): everything one offer's
@@ -185,7 +185,7 @@ class _ModeratorOfferPageState extends State<ModeratorOfferPage> with ReadsAgain
 
 String _when(String at) {
   final DateTime? t = DateTime.tryParse(at);
-  return t == null ? '' : riyadhDay(at);
+  return t == null ? '' : arabicDayOf(at);
 }
 
 /// The offer's own status, in a word. A rejected offer the customer's block ended says so (S22, the owner's words of 27 and 28 Nov 2026): a moderator
