@@ -5036,3 +5036,14 @@ rows changes nothing. **How to apply:** a query that names a function needs the 
 on every path, not only the path that calls it: the migration lands before (or with) the API, and the deploy applies migrations
 before it swaps the API (deploy-staging.sh, steps 4 and 5). When you write the grant's test, revoke it on a copy and count what
 fails: the count tells you how far the dependency reaches.
+
+## 2026-12-09 — A `ps | grep -q` gate whose pattern is spelled out in its own command line matches itself and never opens (legal)
+
+The push-lock gate `! ps -ax -o command | grep -qE '^git push origin|pre-push origin' && mkdir PUSH.lock` failed with no push
+running, and two `until` waiters built on the same test never ended. The grep is itself a process: its argv holds the text
+«pre-push origin», `ps` lists it, and the grep finds its own line, so the test reads BUSY every time. (The `^git push origin` half
+was safe only because the anchor needs the line to START with git.) The same class as «A wait loop that names its own process matches
+itself» (the `pgrep -f run_mutants` waiter, an earlier entry's item 9). **How to apply:** write a pattern the argv cannot satisfy: `'^git push origin|[p]re-push origin'` (the
+class `[p]` matches «p», the argv holds «[p]»), or wait on a saved pid with `kill -0`. Show the gate opening once, on an idle
+machine, before trusting it in a loop. AGENTS.md's `ps … | grep -E 'git push|pre-push'` is for a person to READ; as a `! -q`
+gate it always closes.

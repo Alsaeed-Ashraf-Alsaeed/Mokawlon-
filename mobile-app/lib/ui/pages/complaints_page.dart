@@ -644,7 +644,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
     if (bytes.length > ComplaintLimits.maxEvidenceBytes) {
       if (!mounted) return;
       setState(() => _uploading = false);
-      showAlertToast('حجم الملف كبير — الحد الأقصى ٤ ميجابايت', context);
+      showAlertToast('حجم الملف كبير — الحد الأقصى 4 ميجابايت', context);
       return;
     }
 
@@ -1230,7 +1230,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
               child: Text(
                 'تجاوزت هذه الشكوى الموعد الملتزم به للإغلاق. نعتذر عن التأخير '
                 '— ولك الحق في التصعيد مباشرة إلى الهيئة العامة للعقار على '
-                '١٩٩١١.',
+                '19911.',
                 textAlign: TextAlign.right,
                 style: AppTheme.caption
                     .copyWith(height: 1.7, color: Colors.brown.shade800),
@@ -1416,9 +1416,9 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
       final Widget closed = Text(
         c.status == ComplaintStatus.withdrawn
             ? 'سُحبت هذه الشكوى بطلبك وأُغلقت. يمكنك تقديم شكوى جديدة، أو '
-                'التقدم مباشرة إلى الهيئة العامة للعقار على الرقم الموحد ١٩٩١١.'
+                'التقدم مباشرة إلى الهيئة العامة للعقار على الرقم الموحد 19911.'
             : 'هذه الشكوى مغلقة وانتهت مهلة التظلم عليها. يمكنك تقديم شكوى جديدة، أو '
-                'التقدم مباشرة إلى الهيئة العامة للعقار على الرقم الموحد ١٩٩١١.',
+                'التقدم مباشرة إلى الهيئة العامة للعقار على الرقم الموحد 19911.',
         textAlign: TextAlign.right,
         style: AppTheme.caption.copyWith(height: 1.7),
       );
@@ -1468,7 +1468,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
             ),
           if (_openAction == _CaseAction.appeal)
             Text(
-              'يُعاد فتح الشكوى على نفس رقم القيد وتُدرس خلال ٥ أيام عمل. '
+              'يُعاد فتح الشكوى على نفس رقم القيد وتُدرس خلال 5 أيام عمل. '
               'مهلة التظلم $appealWindowDays يومًا من تاريخ الإغلاق.',
               textAlign: TextAlign.right,
               style: AppTheme.caption.copyWith(fontSize: 10.r, height: 1.6),
@@ -1637,7 +1637,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
           SizedBox(height: 6.h),
           Text(
             'لك في كل وقت الحق في التقدم بشكواك مباشرة إلى الهيئة العامة '
-            'للعقار على الرقم الموحد ١٩٩١١ أو عبر موقع الهيئة. تقديم الشكوى '
+            'للعقار على الرقم الموحد 19911 أو عبر موقع الهيئة. تقديم الشكوى '
             'للمنصة لا يسقط هذا الحق ولا يشترط استنفاده.',
             textAlign: TextAlign.right,
             style: AppTheme.caption.copyWith(height: 1.7),
