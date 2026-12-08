@@ -120,6 +120,32 @@ extension ScheduleTalkOf on ServiceApplication {
   bool get scheduleOwnWaitsOnContractor => isPending && scheduleState == ScheduleTalkState.waitingOnContractor;
 }
 
+/// The contractor's own «موعد جديد» while it waits on the customer and she can still accept it ([ScheduleTalkOf.scheduleWaitsOnCustomer]): the
+/// dates «تفاصيل عرضك» shows as [kScheduleOwnProposedLabel] under the offer's own, and each milestone's new end under its own (the owner, 8 Dec
+/// 2026, first-hand: «if the contracto changes the dates the details card shoud change too … anything the user chanegs on the stepper should be
+/// refelcted every where else»). The offer's dates stay its own until she accepts: a proposal moves nothing, the acceptance moves the dates and
+/// the milestones (0514), and the page reads them then. Null when none waits, when it reads closed (its milestones are not the offer's), or when it
+/// carries no dates. As his own new price is «سعرك الجديد» (quote_journey's `offerPriceLabel`); a proposal of the CUSTOMER's is hers, not his offer, and is said in
+/// the path alone, as her price is.
+ScheduleRound? scheduleOwnProposal(ServiceApplication q) {
+  if (!q.scheduleWaitsOnCustomer) return null;
+  final ScheduleRound p = q.latestSchedule!;
+  return p.hasDates ? p : null;
+}
+
+/// The words of [scheduleOwnProposal] in «تفاصيل عرضك» (drafts, the owner's to change): the row's name, the line under it, and a milestone's new
+/// end in it, «في موعدك الجديد: حتى 12 ديسمبر».
+const String kScheduleOwnProposedLabel = 'موعدك الجديد';
+const String kScheduleOwnProposedWait = 'بانتظار رد العميل';
+String scheduleStageProposedLine(String endsOn, {required String today}) => 'في موعدك الجديد: حتى ${quoteDayLabel(endsOn, today: today)}';
+
+/// The name of «تفاصيل عرضك»'s period row: «مدة التنفيذ المتفق عليها» once the schedule talk agreed (its acceptance is final and wrote its dates
+/// onto the offer, 0514), as the price row says «السعر المتفق عليه»; else «مدة التنفيذ».
+const String kSchedulePeriodLabel = 'مدة التنفيذ';
+const String kSchedulePeriodAgreedLabel = 'مدة التنفيذ المتفق عليها';
+String offerPeriodLabel(ServiceApplication q) =>
+    q.scheduleState == ScheduleTalkState.agreed ? kSchedulePeriodAgreedLabel : kSchedulePeriodLabel;
+
 // ---------------------------------------------------------------------------------------------------------------------------
 // Days
 // ---------------------------------------------------------------------------------------------------------------------------

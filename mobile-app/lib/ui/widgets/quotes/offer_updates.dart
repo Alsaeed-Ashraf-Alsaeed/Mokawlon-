@@ -137,28 +137,57 @@ OfferUpdate? _negotiation(ServiceApplication a, {required bool locked}) {
   }
 }
 
-/// The schedule talk's proposal that waits, from the contractor's side (the owner, 23 Nov 2026: «customer and contractor both can suggest a
-/// starting and ending time and the other side should approve it»; B review, L-3): the customer's «موعد جديد» is the contractor's to answer, as a
-/// price counter is, so it carries «بانتظار ردك» and draws the card amber; his own waits on the customer and leaves the card plain. Only while the
-/// offer is pending and a proposal stands waiting (an answered or agreed talk is on the offer's own path, as the price talk's answers are said
-/// by [_negotiation]; a closed offer owes nobody an answer).
+/// The schedule talk's latest move, from the contractor's side. A proposal that waits (the owner, 23 Nov 2026: «customer and contractor both can
+/// suggest a starting and ending time and the other side should approve it»; B review, L-3): the customer's «موعد جديد» is the contractor's to
+/// answer, as a price counter is, so it carries «بانتظار ردك» and draws the card amber; his own waits on the customer and leaves the card plain.
+/// An ANSWER says what it was, as the price talk's answers are said by [_negotiation] (the owner, 8 Dec 2026, first-hand: «anything the user
+/// chanegs on the stepper should be refelcted every where else»): an acceptance with the dates it agreed, a refusal; neither asks anything of him.
+/// Only while the offer is pending: a closed offer owes nobody an answer, and a hired one says so in its pill.
 OfferUpdate? _schedule(ServiceApplication a, {required bool locked}) {
   if (!a.isPending) return null;
   final ScheduleRound? last = a.latestSchedule;
-  final RoundBy? owed = a.scheduleAwaiting;
-  if (last == null || last.kind != ScheduleKind.proposed || owed == null) return null;
+  if (last == null) return null;
   final bool customer = last.by == RoundBy.customer;
-  final bool mine = owed == RoundBy.contractor && !locked;
-  return OfferUpdate(
-    what: 'schedule',
-    icon: Icons.date_range_outlined,
-    title: customer ? 'العميل اقترح موعدًا جديدًا' : 'اقترحت موعدًا جديدًا',
-    detail: last.hasDates ? quotePeriodLabel(last.startsOn, last.endsOn, today: riyadhToday()) : '',
-    // Where the doors are shut a proposal that waits on him asks nothing of him: no tag, and the card stays plain.
-    tag: mine ? kScheduleWaitsOnYouLine : owed == RoundBy.contractor ? '' : 'بانتظار رد العميل',
-    tone: mine ? OfferUpdateTone.owed : OfferUpdateTone.plain,
-  );
+  switch (last.kind) {
+    case ScheduleKind.proposed:
+      final RoundBy? owed = a.scheduleAwaiting;
+      if (owed == null) return null;
+      final bool mine = owed == RoundBy.contractor && !locked;
+      return OfferUpdate(
+        what: 'schedule',
+        icon: Icons.date_range_outlined,
+        title: customer ? 'العميل اقترح موعدًا جديدًا' : 'اقترحت موعدًا جديدًا',
+        detail: last.hasDates ? quotePeriodLabel(last.startsOn, last.endsOn, today: riyadhToday()) : '',
+        // Where the doors are shut a proposal that waits on him asks nothing of him: no tag, and the card stays plain.
+        tag: mine ? kScheduleWaitsOnYouLine : owed == RoundBy.contractor ? '' : 'بانتظار رد العميل',
+        tone: mine ? OfferUpdateTone.owed : OfferUpdateTone.plain,
+      );
+    case ScheduleKind.accepted:
+      // The acceptor: the customer accepted HIS dates, or he accepted hers. The dates are the ones the acceptance left (after any shift).
+      return OfferUpdate(
+        what: 'schedule',
+        icon: Icons.event_available_outlined,
+        title: customer ? kScheduleAcceptedByCustomerLine : kScheduleAcceptedByContractorLine,
+        detail: last.hasDates ? quotePeriodLabel(last.startsOn, last.endsOn, today: riyadhToday()) : '',
+        tone: OfferUpdateTone.good,
+      );
+    case ScheduleKind.refused:
+      return OfferUpdate(
+        what: 'schedule',
+        icon: Icons.event_busy_outlined,
+        title: customer ? kScheduleRefusedByCustomerLine : kScheduleRefusedByContractorLine,
+        tone: OfferUpdateTone.plain,
+      );
+  }
 }
+
+/// The schedule talk's answers on «عروضي»'s card, in the price talk's own words for its answers («وافق العميل على السعر المقترح», «وافقت على
+/// سعر العميل», «لم يوافق العميل على السعر المقترح», «اعتذرت عن سعر العميل»); the customer's two are the notice he got (0514). Drafts, the owner's to
+/// change.
+const String kScheduleAcceptedByCustomerLine = 'وافق العميل على الموعد الجديد';
+const String kScheduleAcceptedByContractorLine = 'وافقت على موعد العميل';
+const String kScheduleRefusedByCustomerLine = 'لم يوافق العميل على الموعد الجديد';
+const String kScheduleRefusedByContractorLine = 'اعتذرت عن موعد العميل';
 
 /// The site visit, from the contractor's side: who asked for it, and whose answer it waits on.
 OfferUpdate? _visit(ServiceApplication a, {required bool locked}) {

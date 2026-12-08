@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/models/asked_service_model.dart';
+import '../../../data/models/schedule_round_model.dart' show ScheduleRound, StageDate;
 import '../../../data/models/service_application_model.dart';
 import '../../../styles/app_theme.dart';
 import '../applications_section.dart' show myQuoteStatus;
@@ -13,6 +14,8 @@ import 'offer_actions_lock.dart' show visitArrangeLock;
 import 'offer_path.dart';
 import 'price_talk_sheets.dart' show kResplitButton, kResplitLine, priceLabelOf;
 import 'quote_terms.dart';
+import 'schedule_talk.dart'
+    show kScheduleOwnProposedLabel, kScheduleOwnProposedWait, offerPeriodLabel, scheduleOwnProposal, scheduleStageProposedLine;
 import 'step_comment.dart' show StepFolds;
 import 'talk_header.dart';
 
@@ -62,7 +65,8 @@ String? offerUpdatedLine(ServiceApplication q) {
 /// «عرضي على هذا المشروع», design C (the owner, 16 Nov 2026: «C», of seven rendered): the offer's path first («مسار
 /// عرضك»: what happened, and what waits now, with its buttons in its step; [offerPathItems], the same list the customer's card
 /// draws; the doors that propose a site visit, new dates and a new price at its top, [visitPropose], [scheduleNew] and [newPrice]), then «تفاصيل عرضك» (the offer as it stands now: its price
-/// and how it is priced, a line saying the offer was brought to a new price ([offerUpdatedLine]), when the work runs, the warranty,
+/// and how it is priced, a line saying the offer was brought to a new price ([offerUpdatedLine]), when the work runs (with his own new dates under
+/// it while they wait on the customer, [scheduleOwnProposal]), the warranty,
 /// the price lines, and «تحديث التفاصيل»; the price as SENT is the path's first step, so the card «العرض كما أرسلته» that said it again
 /// went, the owner, 7 Dec 2026: «there is a card below the stepper which is the offer as you sent remove it», then «offer details is
 /// important and the user should see it the total price … this one should follow the new price details and should have an updated
@@ -242,8 +246,13 @@ class QuoteJourney extends StatelessWidget {
           // The sheet's own two words, where there are lines for the choice to be about.
           if (q.hasPrice && q.hasBreakdown)
             _kv('طريقة التسعير', q.priceMode == QuotePriceMode.parts ? 'سعر بالبنود' : 'سعر إجمالي', icon: Icons.tune, key: 'quoteOfferMode'),
-          if (q.hasPeriod)
-            _kv('مدة التنفيذ', quotePeriodWithDays(q, today: today), icon: Icons.date_range_outlined, key: 'quoteSentPeriod')
+          if (q.hasPeriod) ...<Widget>[
+            // The offer's own dates: «مدة التنفيذ المتفق عليها» once the schedule talk agreed. His own «موعد جديد» that waits on the customer is
+            // under them, as his own new price is «سعرك الجديد» above (the owner, 8 Dec 2026: «if the contracto changes the dates the details card
+            // shoud change too»); the offer keeps its own until she accepts.
+            _kv(offerPeriodLabel(q), quotePeriodWithDays(q, today: today), icon: Icons.date_range_outlined, key: 'quoteSentPeriod'),
+            if (scheduleOwnProposal(q) case final ScheduleRound p) _proposedPeriod(p, today: today),
+          ]
           else if (offerHasLengthOnly(q)) ...<Widget>[
             // An offer filed before the period (0501): its length, and, for its contractor, the way to give it dates (CO38).
             _lengthRow(q),
@@ -414,6 +423,21 @@ class QuoteJourney extends StatelessWidget {
         ]),
       );
 
+  /// The contractor's own new dates while they wait on the customer ([scheduleOwnProposal]), under the offer's own, and whose answer they wait on.
+  Widget _proposedPeriod(ScheduleRound p, {required String today}) => Column(
+        key: const ValueKey<String>('quoteProposedPeriod'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          _kv(kScheduleOwnProposedLabel, quoteSpanWithDays(p.startsOn, p.endsOn, today: today), icon: Icons.edit_calendar_outlined),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: Text(kScheduleOwnProposedWait,
+                key: const ValueKey<String>('quoteProposedPeriodWait'),
+                style: TextStyle(fontSize: 11.r, fontWeight: FontWeight.w700, color: _amber)),
+          ),
+        ],
+      );
+
   Widget _kv(String k, String v, {bool bold = false, IconData? icon, String? key}) => Padding(
         key: key == null ? null : ValueKey<String>(key),
         padding: EdgeInsets.symmetric(vertical: 4.h),
@@ -518,6 +542,10 @@ class QuoteJourney extends StatelessWidget {
   Widget _stages(ServiceApplication q, {required String today}) {
     final List<ProposedStage> st = q.proposedStages;
     final num base = q.hasPrice ? q.price : q.stagedTotal;
+    // His own «موعد جديد» waiting on the customer moves each milestone too: the new end under the one it has now, where they differ.
+    final Map<String, String> proposed = <String, String>{
+      for (final StageDate d in scheduleOwnProposal(q)?.stageDates ?? const <StageDate>[]) d.stageKey: d.endsOn,
+    };
     final double dot = 24.r;
     return Column(children: <Widget>[
       for (int i = 0; i < st.length; i++)
@@ -546,6 +574,10 @@ class QuoteJourney extends StatelessWidget {
                 key: ValueKey<String>('quoteStageTerms$i'),
                 style: TextStyle(fontSize: 11.5.r, color: AppTheme.textSecondary),
               ),
+              if (proposed[st[i].id] case final String end when end != st[i].endsOn)
+                Text(scheduleStageProposedLine(end, today: today),
+                    key: ValueKey<String>('quoteStageProposed$i'),
+                    style: TextStyle(fontSize: 11.5.r, fontWeight: FontWeight.w700, color: _amber)),
               if (st[i].note.trim().isNotEmpty)
                 Text(st[i].note, style: TextStyle(fontSize: 11.5.r, height: 1.5, color: AppTheme.textFaint)),
             ]),

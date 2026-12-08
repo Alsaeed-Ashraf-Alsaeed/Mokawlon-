@@ -66,6 +66,55 @@ Map<String, dynamic> schedOffer({
         ],
     };
 
+/// What the server does with a move (0514's `application_schedule`), on the offer as JSON: a proposal appends its row (a contractor's with every
+/// milestone's end); a refusal appends its row; an ACCEPTANCE appends its row (the dates it adopted, the ones it replaced, the days a lapsed start
+/// moved them by) and writes the proposal's dates onto the offer, and the milestones' ends it carries (the contractor's proposal's, or his fit of the
+/// customer's), each moved by the same days. The actor is the side the waiting proposal was not from; a first proposal is the contractor's page's.
+void schedServerTakes(SchedStore store) => store.onMove = (ScheduleDraft d, Map<String, dynamic> offer) {
+      final List<Map<String, dynamic>> talk = <Map<String, dynamic>>[...(offer['schedule'] as List<dynamic>).cast<Map<String, dynamic>>()];
+      final Map<String, dynamic>? last = talk.isEmpty ? null : talk.last;
+      final String by = last == null ? 'contractor' : (last['by'] == 'customer' ? 'contractor' : 'customer');
+      final int n = talk.length + 1;
+      List<List<String>>? listOf(Iterable<StageDate>? s) => s == null ? null : <List<String>>[for (final StageDate x in s) <String>[x.stageKey, x.endsOn]];
+      switch (d.kind) {
+        case ScheduleKind.proposed:
+          talk.add(schedRow(n, 'proposed', by, start: d.startsOn, end: d.endsOn, note: d.note, stages: by == 'contractor' ? listOf(d.stageDates) : null));
+        case ScheduleKind.refused:
+          talk.add(schedRow(n, 'refused', by, note: d.note));
+        case ScheduleKind.accepted:
+          final String start = last!['startsOn'] as String, end = last['endsOn'] as String;
+          final String wasStart = offer['startsOn'] as String, wasEnd = offer['endsOn'] as String;
+          // A proposal accepted after its START has passed moves every date forward to start today; a start it did not move is the offer's own.
+          final int shift = start != wasStart && start.compareTo(schedToday) < 0 ? schedDaysBetween(start, schedToday) : 0;
+          final List<StageDate> src = by == 'contractor'
+              ? (d.stageDates ?? const <StageDate>[])
+              : <StageDate>[
+                  for (final Map<String, dynamic> e in (last['stageDates'] as List<dynamic>? ?? const <dynamic>[]).cast<Map<String, dynamic>>())
+                    StageDate(e['stageKey'] as String, e['endsOn'] as String),
+                ];
+          final List<StageDate> adopted = <StageDate>[for (final StageDate x in src) StageDate(x.stageKey, schedDayPlus(x.endsOn, shift))];
+          talk.add(schedRow(n, 'accepted', by, start: schedDayPlus(start, shift), end: schedDayPlus(end, shift), note: d.note,
+              stages: adopted.isEmpty ? null : listOf(adopted),
+              more: <String, dynamic>{'wasStartsOn': wasStart, 'wasEndsOn': wasEnd, 'shiftDays': shift}));
+          offer['startsOn'] = schedDayPlus(start, shift);
+          offer['endsOn'] = schedDayPlus(end, shift);
+          final Map<String, String> ends = <String, String>{for (final StageDate x in adopted) x.stageKey: x.endsOn};
+          if (offer['proposedStages'] case final List<dynamic> stages) {
+            offer['proposedStages'] = <Map<String, dynamic>>[
+              for (final Map<String, dynamic> s in stages.cast<Map<String, dynamic>>()) <String, dynamic>{...s, if (ends[s['id']] case final String e) 'endsOn': e},
+            ];
+          }
+      }
+      offer['schedule'] = talk;
+    };
+
+/// [schedNow]'s day in Riyadh, and day arithmetic on `YYYY-MM-DD` days.
+const String schedToday = '2026-11-25';
+String schedDayPlus(String day, int n) => DateTime.utc(int.parse(day.substring(0, 4)), int.parse(day.substring(5, 7)), int.parse(day.substring(8, 10)) + n)
+    .toIso8601String()
+    .substring(0, 10);
+int schedDaysBetween(String from, String to) => DateTime.parse('${to}T00:00:00Z').difference(DateTime.parse('${from}T00:00:00Z')).inDays;
+
 /// One store for both sides of the quote and the schedule door. The offer is JSON; a move runs [onMove] (what the server does to it), and
 /// every read parses it again.
 class SchedStore implements ContractorQuotes, CustomerQuotes, QuoteNegotiation, ScheduleMoves {

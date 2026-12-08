@@ -154,7 +154,9 @@ void main() {
     expect(_border(tester, '02').$1, isNot(_amber), reason: 'nothing owed by the contractor on 02');
   });
 
-  testWidgets('L-3: no schedule line where nobody owes an answer: none, refused, agreed, the ten rows over, and a closed offer', (WidgetTester tester) async {
+  testWidgets('L-3: no schedule line where nothing was proposed or the offer is closed; an ANSWER says what it was, with the dates it agreed, and asks '
+      'nothing (no tag, never amber): refused either way, agreed either way, the ten rows over (the owner, 8 Dec 2026: «anything the user chanegs on '
+      'the stepper should be refelcted every where else», as the price talk\'s answers are)', (WidgetTester tester) async {
     final List<Map<String, dynamic>> ten = <Map<String, dynamic>>[
       for (int i = 1; i <= 9; i++) _sched(i, 'refused', i.isEven ? 'customer' : 'contractor'),
       _sched(10, 'refused', 'customer'),
@@ -168,10 +170,30 @@ void main() {
       ]),
       _offer('04', schedule: ten),
       _offer('05', status: 'rejected', schedule: <Map<String, dynamic>>[_sched(1, 'proposed', 'customer', start: '2026-12-05', end: '2026-12-25')]),
+      _offer('06', schedule: <Map<String, dynamic>>[
+        _sched(1, 'proposed', 'contractor', start: '2026-12-08', end: '2026-12-28'),
+        _sched(2, 'accepted', 'customer', start: '2026-12-08', end: '2026-12-28'),
+      ]),
+      _offer('07', schedule: <Map<String, dynamic>>[_sched(1, 'proposed', 'contractor', start: '2026-12-08', end: '2026-12-28'), _sched(2, 'refused', 'customer')]),
     ]);
-    for (final String n in <String>['01', '02', '03', '04', '05']) {
-      if (n == '05' || n == '04') await tester.scrollUntilVisible(_pill(n), 300, scrollable: find.byType(Scrollable).last);
-      expect(_update(n, 'schedule'), findsNothing, reason: n);
+    final Map<String, List<String>?> said = <String, List<String>?>{
+      '01': null,
+      '02': <String>['اعتذرت عن موعد العميل'],
+      '03': <String>['وافقت على موعد العميل', 'من 5 ديسمبر إلى 25 ديسمبر'],
+      '04': <String>['لم يوافق العميل على الموعد الجديد'],
+      '05': null,
+      '06': <String>['وافق العميل على الموعد الجديد', 'من 8 ديسمبر إلى 28 ديسمبر'],
+      '07': <String>['لم يوافق العميل على الموعد الجديد'],
+    };
+    for (final MapEntry<String, List<String>?> e in said.entries) {
+      final String n = e.key;
+      if (int.parse(n) >= 4) await tester.scrollUntilVisible(_pill(n), 300, scrollable: find.byType(Scrollable).last);
+      if (e.value == null) {
+        expect(_update(n, 'schedule'), findsNothing, reason: n);
+      } else {
+        expect(_words(tester, _update(n, 'schedule')), e.value, reason: n);
+        expect(_tag(n, 'schedule'), findsNothing, reason: '$n: an answer asks nothing');
+      }
       expect(_border(tester, n).$1, isNot(_amber), reason: n);
     }
   });

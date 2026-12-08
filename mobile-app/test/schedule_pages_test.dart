@@ -27,20 +27,6 @@ Map<String, dynamic> _byContractor({String start = '2026-12-05', String end = '2
 Map<String, dynamic> _byCustomer({String start = '2026-12-05', String end = '2026-12-25', int n = 1}) =>
     schedRow(n, 'proposed', 'customer', start: start, end: end, note: 'أبكر من فضلك');
 
-/// What the server does with an answer: an acceptance appends its row and moves the dates; a refusal appends its row.
-void _serverTakes(SchedStore store) => store.onMove = (ScheduleDraft d, Map<String, dynamic> offer) {
-      final List<Map<String, dynamic>> talk = <Map<String, dynamic>>[...(offer['schedule'] as List<dynamic>).cast<Map<String, dynamic>>()];
-      final Map<String, dynamic>? last = talk.isEmpty ? null : talk.last;
-      // The actor is the side the waiting proposal was not from (a first proposal here is the contractor's page's).
-      final String by = last == null ? 'contractor' : (last['by'] == 'customer' ? 'contractor' : 'customer');
-      final bool accepted = d.kind == ScheduleKind.accepted, proposed = d.kind == ScheduleKind.proposed;
-      talk.add(schedRow(talk.length + 1, d.kind.name, by,
-          start: accepted ? last!['startsOn'] as String : (proposed ? d.startsOn : null),
-          end: accepted ? last!['endsOn'] as String : (proposed ? d.endsOn : null),
-          note: d.note));
-      offer['schedule'] = talk;
-    };
-
 void main() {
   late bool wasGuest;
   late String? wasPhone;
@@ -62,7 +48,7 @@ void main() {
     Future<SchedStore> card(WidgetTester tester, Map<String, dynamic> offer, {String project = 'open'}) async {
       userPhone = schedCustomer;
       final SchedStore store = SchedStore(offer);
-      _serverTakes(store);
+      schedServerTakes(store);
       await schedPump(tester, schedOwnProject(status: project), SchedCubit(store, schedCustomer));
       return store;
     }
@@ -507,7 +493,9 @@ void main() {
       expect(find.byKey(const ValueKey<String>('scheduleCounter')), findsOneWidget);
       await as(tester, customer: false, offer: schedOffer(talk: talk(9, 'contractor')));
       expect(find.textContaining('هذه آخر جولة'), findsNothing, reason: 'the proposer of the ninth row waits: «بانتظار رد العميل»');
-      expect(find.textContaining('بانتظار رد العميل'), findsOneWidget);
+      expect(find.descendant(of: key('quoteJourneyPath'), matching: find.textContaining('بانتظار رد العميل')), findsOneWidget);
+      expect(find.descendant(of: key('quoteProposedPeriod'), matching: find.text('بانتظار رد العميل')), findsOneWidget,
+          reason: 'and under «موعدك الجديد» in «تفاصيل عرضك» (the owner, 8 Dec 2026): his new dates are not the offer\'s yet');
     });
 
     testWidgets('L-1: a contractor\'s own proposal that reads closed says what HE can do (he cannot refuse it nor propose over it); the customer\'s version is as it was', (tester) async {
@@ -529,7 +517,7 @@ void main() {
     Future<SchedStore> page(WidgetTester tester, Map<String, dynamic> offer, {String project = 'open'}) async {
       userPhone = schedContractor;
       final SchedStore store = SchedStore(offer);
-      _serverTakes(store);
+      schedServerTakes(store);
       await schedPump(tester, schedPublicProject(status: project), SchedCubit(store, schedContractor));
       return store;
     }

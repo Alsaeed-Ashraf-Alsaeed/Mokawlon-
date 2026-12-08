@@ -53,10 +53,14 @@ String quotePeriodLabel(String from, String to, {required String today}) =>
 
 /// The offer's period with its days, «من 1 ديسمبر إلى 31 ديسمبر · 31 يومًا», or '' for an offer with none (its period
 /// waits for the visit, or it was filed before the period, 0501, and its length is its days alone).
-String quotePeriodWithDays(ServiceApplication a, {required String today}) {
-  if (!a.hasPeriod) return '';
-  final String period = quotePeriodLabel(a.startsOn, a.endsOn, today: today);
-  final int days = quotePeriodDays(a.startsOn, a.endsOn);
+String quotePeriodWithDays(ServiceApplication a, {required String today}) =>
+    a.hasPeriod ? quoteSpanWithDays(a.startsOn, a.endsOn, today: today) : '';
+
+/// A period from [from] to [to] with its days, «من 5 ديسمبر إلى 25 ديسمبر · 21 يومًا»: the offer's own ([quotePeriodWithDays]) and a proposal's
+/// of the schedule talk say it alike.
+String quoteSpanWithDays(String from, String to, {required String today}) {
+  final String period = quotePeriodLabel(from, to, today: today);
+  final int days = quotePeriodDays(from, to);
   return days > 0 ? '$period · ${quoteDaysLabel(days)}' : period;
 }
 
