@@ -442,6 +442,8 @@ const APP_DEFINERS = [
     call: "rega_ad_check_fits('01890a5d-ac96-774b-bcce-b30209a00999', $1, '7000000001', 'villa', NULL::smallint)", open: null },
   { sig: 'account_fal_current(uuid)', call: 'account_fal_current($1)', open: null },
   { sig: 'account_fal_lapsed(uuid)', call: 'account_fal_lapsed($1)', open: null },
+  // 0559: is REGA's holder the signed-in caller. The caller's own: no caller, refused.
+  { sig: 'rega_holder_is_me(bytea)', call: "rega_holder_is_me(decode(repeat('00', 32), 'hex'))", open: null },
   // 0498: nobody publishes or contacts anyone without Nafath. The switch is the platform's, the same for everyone (GET
   // /api/v1/config/nafath serves it unsigned); the stop is the caller's own, false with no caller.
   { sig: 'nafath_required()', call: 'nafath_required()',
@@ -3332,6 +3334,7 @@ describe('nothing is declared and then forgotten', () => {
       // 0484: the publisher's licences checked at REGA.
       'rega_check_record', 'rega_ad_check_fits', 'ad_licence_in_use', 'account_fal_current', 'account_fal_lapsed',
       'trg_properties_ad_licence_check', 'fal_expiry_sweep', 'property_licence_remind_sweep',
+      'rega_holder_is_me',                               // 0559: a licence counts only when it is the poster's own
       // 0498: nobody publishes or contacts anyone without Nafath: the switch, the badge, the caller's stop, the refusal and
       // the one guard every publication and contact table fires.
       'nafath_required', 'account_nafath_verified', 'nafath_stops_me', 'nafath_gate', 'trg_needs_nafath',
@@ -4132,6 +4135,8 @@ describe('a grant cannot be talked into anything', () => {
         // stores; the door records what REGA SAID and tells the person (rega_check_record); the two sweeps write their
         // reminders, the lapse and its hiding, and answer a count the worker logs and never stores.
         'account_fal_current', 'ad_licence_in_use', 'rega_check_record', 'fal_expiry_sweep', 'property_licence_remind_sweep',
+        // 0559: whether REGA's holder is the caller answers a boolean nothing stores; the route records it through the door.
+        'rega_holder_is_me',
         // F (0431): the stuck-complaint alert writes its outbox rows, and the owner-alert sweep writes the notices and marks each
         // event done; each answers a count the worker logs and never stores.
         'complaints_undecided_alert', 'owner_alerts_sweep',

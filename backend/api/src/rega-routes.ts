@@ -18,7 +18,7 @@ import { identityHmac } from '../../core/src/nafath.ts';
 import { falOf, holderIsMe, recordRegaCheck, takeRegaCheck, type FalView, type RegaOutcome } from '../../core/src/rega.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
-import { ASKER, type Holder, type RegaProvider } from './rega-provider.ts';
+import type { Holder, RegaProvider } from './rega-provider.ts';
 
 export interface RegaRouteDeps extends AuthRouteDeps {
   rega?: RegaProvider | null;
@@ -27,17 +27,18 @@ export interface RegaRouteDeps extends AuthRouteDeps {
 }
 
 /**
- * 0559: what REGA's answer asks of the asker's identity. Null: nothing (not valid, or the mock's [ASKER]); a key: the
+ * 0559: what REGA's answer asks of the asker's identity. Null: nothing (not valid, or the mock's «whoever is asking»); a key: the
  * holder's, to compare; `no_holder`: a valid answer that names nobody (REGA's answer is unusable); `no_key`: this server
  * cannot key it.
  */
 function holderKey(asked: { answer: string; holder?: Holder }, key: Buffer | null | undefined): Buffer | null | 'no_holder' | 'no_key' {
   if (asked.answer !== 'valid') return null;
   const h = asked.holder;
-  if (h === ASKER) return null;
-  if (typeof h !== 'string' || h.trim() === '') return 'no_holder';
+  if (h !== undefined && 'asker' in h && h.asker === true) return null;
+  const id = h !== undefined && 'id' in h && typeof h.id === 'string' ? h.id.trim() : '';
+  if (id === '') return 'no_holder';
   if (!key) return 'no_key';
-  return identityHmac(key, h.trim());
+  return identityHmac(key, id);
 }
 
 const FAL_VIEW = {

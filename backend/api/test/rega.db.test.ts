@@ -250,7 +250,8 @@ const verifyAs = (id: string | null) => id === null
   : owner!.query(`INSERT INTO account_identity (account_id, national_id_hmac, full_name_ar) VALUES ($1, $2, '')
                   ON CONFLICT (account_id) DO UPDATE SET national_id_hmac = EXCLUDED.national_id_hmac`, [me.id, keyed(id)]);
 /** REGA answering valid with the given holder, for both kinds. */
-const holding = (holder: Holder | undefined): RegaProvider => ({
+const holding = (id: string | undefined): RegaProvider => holdingAs(id === undefined ? undefined : { id });
+const holdingAs = (holder: Holder | undefined): RegaProvider => ({
   name: 'rega',
   async adLicence() { return { answer: 'valid', expiresOn: '2099-01-01', holder }; },
   async fal() { return { answer: 'valid', expiresOn: '2099-01-01', holder }; },

@@ -18,7 +18,7 @@ const unavailable = async (p: Promise<unknown>) => {
 // Arabic-Indic digits, padded, and a real-looking licence. Each is the not-found of BOTH kinds.
 // 0559 (legal issue 7): every valid answer names its holder: the asker, except 06, someone else's. Written out, never the
 // provider's own constant, so a holder that drifts towards somebody's ID fails here.
-const ELSE = '0000000006';
+const ELSE = { id: '0000000006' };
 const STRANGERS = ['1000000010', '7000100010', '7000000110', '7100000010', '8000100010', '8000000110', '700000010',
   '70000000101', '80000000101', '70000000a1', '٧٠٠٠٠٠٠٠١٠', ' 7000000010', '7000000010 ', '7100000001', '1100000002', ''];
 

@@ -24,18 +24,19 @@
 // an establishment's unified number). The route keys it the way Nafath's is keyed and compares it with the asker's own Nafath
 // identity; another's is `not_holder`. The real client MUST give REGA's holder on every valid answer: one without it is
 // treated as REGA not answering. The mock knows no identities, so its valid answers name `ASKER`, «whoever is asking»
-// (today's behaviour, with or without Nafath), except 06, whose holder is `0000000006`: no Saudi ID or unified number starts
-// with 0, so it is nobody's, and the comparison runs for real.
+// (today's behaviour, with or without Nafath), except 06, whose holder is the ID `0000000006`: no Saudi ID or unified number
+// starts with 0, so it is nobody's, and the comparison runs for real.
 
 export type AdAnswer = 'valid' | 'not_found' | 'expired' | 'city_mismatch' | 'type_mismatch';
 export type FalAnswer = 'valid' | 'not_found' | 'expired';
 
+/** Who a valid licence is issued to: REGA's holder ID number (`id`), or, the mock only, «whoever is asking» ([ASKER]).
+ *  Absent on every other answer. Data, not a symbol: the route reads it with no import of this module's code. */
+export type Holder = { readonly id: string } | { readonly asker: true };
 /** The mock's holder: «whoever is asking». Only the mock gives it; a real answer names REGA's holder ID. */
-export const ASKER: unique symbol = Symbol('mock-rega: whoever is asking');
-/** Who a valid licence is issued to: REGA's holder ID number, or the mock's [ASKER]. Absent on every other answer. */
-export type Holder = string | typeof ASKER;
+export const ASKER: Holder = Object.freeze({ asker: true });
 /** The mock's holder for tester code 06: a valid licence issued to someone else (no Saudi ID starts with 0). */
-export const SOMEONE_ELSE = '0000000006';
+export const SOMEONE_ELSE: Holder = Object.freeze({ id: '0000000006' });
 
 /** REGA could not be asked or did not answer: the route's 503, never REGA's own text. */
 export class RegaUnavailableError extends Error {
