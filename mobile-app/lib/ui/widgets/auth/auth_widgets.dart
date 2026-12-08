@@ -237,7 +237,7 @@ class AuthPhoneField extends StatelessWidget {
                 decoration: InputDecoration(
                   border: InputBorder.none,
                   contentPadding: EdgeInsets.symmetric(horizontal: 12.w),
-                  hintText: '5XXXXXXXX',
+                  hintText: selected.phoneHint,
                   hintStyle:
                       TextStyle(fontSize: 14.r, color: Colors.grey.shade400),
                 ),

@@ -31,6 +31,11 @@ class Country {
   /// Digits only, e.g. `966`.
   String get dialDigits => dialCode.replaceAll('+', '');
 
+  /// The phone field's hint for this country. Behind +966 the Saudi mobile shape, «5XXXXXXXX» ([validatePhone]'s
+  /// rule 3); behind any other code the neutral [kOtherPhoneHint], because their plans are not ours to encode
+  /// and the Saudi shape would tell a +39 caller to type a number that starts with 5 (pathwalk F-sweep F08).
+  String get phoneHint => dialCode == '+966' ? kSaudiPhoneHint : kOtherPhoneHint;
+
   /// The account phone for a subscriber number as users actually type it.
   ///
   /// Users overwhelmingly write their number in the national form —
@@ -57,6 +62,12 @@ class Country {
   @override
   String toString() => '$flag $nameAr ($dialCode)';
 }
+
+/// The Saudi mobile's shape: 5 and eight more digits, as the field's hint ([Country.phoneHint]).
+const String kSaudiPhoneHint = '5XXXXXXXX';
+
+/// Every other country's hint: digits, no first digit and no length promised ([Country.phoneHint]).
+const String kOtherPhoneHint = 'XXXXXXXXXX';
 
 /// The phone check of every screen that asks for one (sign-in, both sign-ups), the site's
 /// `validatePhone` with its country (webapp/src/lib/phone.ts), word for word:

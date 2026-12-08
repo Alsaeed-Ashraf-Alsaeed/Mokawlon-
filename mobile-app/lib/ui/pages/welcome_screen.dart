@@ -271,7 +271,7 @@ class _WelcomePageState extends State<WelcomePage> {
                 decoration: InputDecoration(
                   border: InputBorder.none,
                   contentPadding: EdgeInsets.symmetric(horizontal: 12.w),
-                  hintText: '5XXXXXXXX',
+                  hintText: selectedCountry.phoneHint,
                   hintStyle: TextStyle(
                       fontSize: 15.r, color: Colors.grey.shade400),
                 ),
