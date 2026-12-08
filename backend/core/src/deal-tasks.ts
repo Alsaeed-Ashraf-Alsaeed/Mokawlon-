@@ -18,7 +18,8 @@
 // Both lists are ALWAYS present (empty is []), newest deal first, at most ten each: one probe apiece of the state's own partial index
 // (`property_deals_taker_proposed`, `_confirmed`, 0410; for a good, `listing_deals_taker_proposed`, `_confirmed`, 0426), which
 // holds only the deals that ask something. S-G2: a good's deal (listing_deals, 0413) asks the same two questions, with its own door
-// and question (listing_review_can_write); each list is the newest ten across both kinds. The thread is the one the deal is shown in (chat.ts's
+// and question (listing_review_can_write; the banner's own since 0558, listing_review_asks: once per good of each buyer, on the newest of
+// their deals on it that may still be rated); each list is the newest ten across both kinds. The thread is the one the deal is shown in (chat.ts's
 // dealThreadSql, 0436: the pair's thread about that advert), for the app to open; the rating needs only `dealId` (POST /api/v1/deals/:id/review). Nothing about the publisher is sent
 // beyond the ad's title the caller already saw: no account id, no name, no phone.
 import type { Queryer } from './properties.ts';
@@ -77,7 +78,9 @@ const KINDS = [
   { kind: 'property', deals: 'property_deals', advert: 'property_id', title: 'property_title', live: 'properties_live', canRate: 'property_review_can_write(d.id)', thread: 'property',
     amount: 'NULL::numeric AS quantity, NULL::text AS unit_key, NULL::text AS unit_raw' },
   // A good's amount (goods PT1c-c): the deal's own quantity and unit (0556), for the banner to say how much it asks about.
-  { kind: 'good', deals: 'listing_deals', advert: 'listing_id', title: 'listing_title', live: 'listings_live', canRate: 'listing_review_can_write(d.id)', thread: 'listing',
+  // 0558 (goods PT1d): a good asks once of each buyer, on the newest of their deals on it that may still be rated (listing_review_asks:
+  // the button's question, listing_review_can_write, and that); a rental asks on each deal. The strip keeps the button's question.
+  { kind: 'good', deals: 'listing_deals', advert: 'listing_id', title: 'listing_title', live: 'listings_live', canRate: 'listing_review_asks(d.id)', thread: 'listing',
     amount: 'd.quantity, d.unit_key, d.unit_raw' },
 ] as const;
 

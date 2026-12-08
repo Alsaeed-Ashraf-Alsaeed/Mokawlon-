@@ -274,6 +274,9 @@ const APP_DEFINERS = [
   { sig: 'listing_review_reply(uuid,text)', call: "listing_review_reply($1, 'x')", open: null },
   { sig: 'listing_review_can_write(uuid)', call: 'listing_review_can_write($1)',
     open: 'answers only about the caller\'s own goods deal as the person named; a caller with no session is nobody, and gets false' },
+  // 0558 (goods PT1d): the banner's question (core deal-tasks.ts): the button's own, and for a good rated once by each buyer only the
+  // newest of the caller's open deals on it. Answers only about the caller's own goods deal; a caller with no session gets false.
+  { sig: 'listing_review_asks(uuid)', call: 'listing_review_asks($1)', open: null },
   { sig: 'property_firestore_id(uuid)', call: 'property_firestore_id($1)',
     open: 'a live advert\'s Firestore auto-id, already in its public URL; NULL for anything not live' },
   // 0480: G3, the public map's pins, read as the owner so the planner has the statistics RLS withholds; 0490 adds
@@ -3169,6 +3172,7 @@ describe('nothing is declared and then forgotten', () => {
       'trg_listings_void_deals',                           // S-G1: a listing that left the live set voids its open proposal (0413)
       'listing_deal_propose', 'listing_deal_answer', 'listing_deal_withdraw',  // S-G1: the goods deal (0413)
       'listing_review_write', 'listing_review_reply', 'listing_review_can_write',  // S-G1: the goods rating (0413)
+      'listing_rated_per_deal', 'listing_review_open', 'listing_review_asks',  // 0558: once by each buyer, once per rental: the rule, the open deal, the banner's question
       'trg_property_offer_fits_type',                      // 24: the offer fits the type (0245)
       'property_photos_set',                               // and the pictures are checked uploads (0246)
       'ad_photos_set',                                     // 26: and the announcement's, too (0251)
@@ -4405,6 +4409,11 @@ describe('a grant cannot be talked into anything', () => {
       // same moments for a listing — a proposal, an answer, a withdrawal, a rating, a reply, the button's question.
       ['the goods deal and rating: proposed, answered, withdrawn, written, answered once, asked about (0413), first called from core (S-G2)',
        ['listing_deal_propose', 'listing_deal_answer', 'listing_deal_withdraw', 'listing_review_write', 'listing_review_reply', 'listing_review_can_write']],
+      // 0558 (goods PT1d): once by each buyer, once per rental. The rule's answer is stored on the rating (per_deal) as what it said
+      // when the rating was written: a record of that moment, never recomputed (the good may change mode later). The open deal and the
+      // banner's question decide WHETHER a rating or a reminder is written, or a banner row shown, and are kept nowhere.
+      ['the goods rating once by each buyer (0558): the rule a rating records, the deal still open to a rating, the banner\'s question (core deal-tasks.ts)',
+       ['listing_rated_per_deal', 'listing_review_open', 'listing_review_asks']],
       // 0481 made them, milestones batch 2 calls them from core (milestones.ts): a project's milestones agreed in its chat. A proposal,
       // a change, a done or removal ask, the close asked, an answer and a withdrawal each write what the two people SAID, with the card
       // and the notice that tell the other side, inside the write itself: no row holds a result of another function that a new body

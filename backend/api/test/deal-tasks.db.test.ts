@@ -381,6 +381,70 @@ describe('S-H: what a deal still asks of the caller', () => {
     } finally { await app.close(); }
   });
 
+  test('goods PT1d (0558): a good is asked once of each buyer, on the newer of two takes; another buyer\'s rating leaves theirs; a rental asks on each rental', async (c) => {
+    if (needDb(c)) return;
+    const app = serve();
+    try {
+      const good = async (rent: boolean): Promise<string> => {
+        let id = '';
+        await owner!.query('BEGIN');
+        try {
+          await owner!.query("SELECT set_config('app.role', 'etl', true)");
+          id = (await owner!.query(
+            `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, price, price_unit, quantity, unit_key,
+                                   status, reviewed_at, is_active, expires_at)
+             VALUES ($1, $2, 'أسمنت', 'cement', $3, $3, 22, $4::price_unit, $5, $6, 'approved', now(), true, now() + interval '30 days')
+             RETURNING id`,
+            [o.id, `tasks-pt1d-${process.pid}-${++n}`, rent ? 'rent' : 'sale', rent ? 'perDay' : 'perUnit', rent ? 0 : 500, rent ? null : 'كيس'])).rows[0].id as string;
+          await owner!.query(`INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1, 1, 'https://x/g.webp')`, [id]);
+          await owner!.query('COMMIT');
+        } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+        return id;
+      };
+      /** o proposes `g` to `who` (an amount, or the whole good) through the routes, and `who` says yes. */
+      const take = async (g: string, who: Who, quantity?: number): Promise<{ id: string; thread: string }> => {
+        const th = await app.inject({ method: 'POST', url: '/api/v1/chats', headers: who.headers, payload: { listingId: g } });
+        assert.equal(th.statusCode, 200, th.body);
+        await inEtl("DELETE FROM rate_limits WHERE scope IN ('deal_propose', 'deal_propose_pair')");
+        const r = await app.inject({ method: 'POST', url: `/api/v1/goods/${g}/deal`, headers: o.headers,
+          payload: quantity === undefined ? { threadId: th.json().id } : { threadId: th.json().id, quantity } });
+        assert.equal(r.statusCode, 200, r.body);
+        await answer(app, who, r.json().deal.id, true);
+        return { id: r.json().deal.id as string, thread: th.json().id as string };
+      };
+      const toRate = async (who: Who) => (await body(app, who)).toRate.map((x: { dealId: string }) => x.dealId);
+      const g = await good(false);
+      const A = await take(g, t, 10);
+      const B = await take(g, t, 15);
+      const C = await take(g, s, 20);
+      assert.equal(A.thread, B.thread, 'CONTROL: one thread for the pair and the good');
+      assert.deepEqual(await toRate(t), [B.id], 'two takes of one good ask once, on the newer');
+      assert.deepEqual(await toRate(s), [C.id]);
+      const strip = (await app.inject({ method: 'GET', url: `/api/v1/chats/${B.thread}/deal`, headers: t.headers })).json().deal;
+      assert.deepEqual([strip.id, strip.canRate], [B.id, true], 'the strip offers it too');
+      // t rates through the OLDER deal: the banner's row goes, and the newer deal is already rated.
+      assert.equal((await rate(app, t, A.id)).statusCode, 200);
+      assert.deepEqual(await toRate(t), []);
+      const twice = await rate(app, t, B.id);
+      assert.deepEqual([twice.statusCode, twice.json().error.reason], [409, 'already_rated']);
+      assert.deepEqual(await toRate(s), [C.id], 'another buyer\'s rating leaves s\'s question');
+      assert.equal((await rate(app, s, C.id)).statusCode, 200);
+      assert.deepEqual(await toRate(s), []);
+      assert.equal(Number((await owner!.query("SELECT count(*) AS n FROM notifications WHERE account_id = $1 AND type = 'newRating'", [o.id])).rows[0].n), 2,
+        'the seller is told of each buyer\'s rating');
+      // A rental, rented twice by t: asked on each, newest first, and rated on each.
+      const r = await good(true);
+      const D = await take(r, t);
+      await inEtl("UPDATE listings SET deal_status = 'available' WHERE id = $1", [r]);
+      const E = await take(r, t);
+      assert.deepEqual(await toRate(t), [E.id, D.id]);
+      assert.equal((await rate(app, t, D.id)).statusCode, 200);
+      assert.deepEqual(await toRate(t), [E.id]);
+      assert.equal((await rate(app, t, E.id)).statusCode, 200);
+      assert.deepEqual(await toRate(t), []);
+    } finally { await app.close(); }
+  });
+
   test('each statement walks its own state\'s index, a property\'s and a good\'s, against tables where the other indexes are dearer', async (c) => {
     if (needDb(c)) return;
     // NOT ON AN EMPTY TABLE: there every index costs one page, and the planner took `property_deals_one_open` (every open proposal on the

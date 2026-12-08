@@ -273,8 +273,8 @@ describe('0413 the person named answers, the publisher withdraws, the listing vo
   });
 });
 
-describe('0413 the person named rates the publisher, once per good', () => {
-  test('a rating is written once per LISTING, counted, told, and replied to once', async () => {
+describe('0413 the person named rates the publisher, once per good (once by each buyer since 0558)', () => {
+  test('a rating is written once per LISTING by each buyer (0558), counted, told, and replied to once', async () => {
     const { ad, thread: th } = await contacted({ title: 'رمل أحمر مغسول' });
     const p = await propose(ids.owner, ad, th);
     assert.equal(await canRate(ids.taker, p.deal_id), false, 'a deal still proposed');
@@ -298,13 +298,16 @@ describe('0413 the person named rates the publisher, once per good', () => {
       opens: 'ratings', target_type: null, target_id: w.review_id, actor_id: ids.taker, by_system: false }]);
     assert.deepEqual(await rate(ids.taker, p.deal_id, 3), { outcome: 'already_rated', review_id: null });
     assert.equal(await canRate(ids.taker, p.deal_id), false);
-    // sold again after a reopen: the second buyer finds the good already rated (once per THING, not per person)
+    // sold again after a reopen: 0413 rated a good once per THING, and the second buyer found it already rated. Since 0558 (owner,
+    // 26 Nov 2026, PD2 «1-b») a good is rated once by EACH BUYER: the second buyer rates it too, once, and the seller is told again.
     await inEtl("UPDATE listings SET deal_status = 'available' WHERE id = $1", [ad]);
     await note(ids.other, 'listing', ad);
     const again = await propose(ids.owner, ad, await thread(ids.owner, ids.other));
     await answer(ids.other, again.deal_id, true);
+    assert.equal(await canRate(ids.other, again.deal_id), true);
+    assert.equal((await rate(ids.other, again.deal_id, 5)).outcome, 'written');
+    assert.equal((await rate(ids.other, again.deal_id, 4)).outcome, 'already_rated');
     assert.equal(await canRate(ids.other, again.deal_id), false);
-    assert.equal((await rate(ids.other, again.deal_id, 5)).outcome, 'already_rated');
     // the reply: the publisher only, once, not blank; the rater is told, and the tap opens THIS rating, its reply under it, on the
     // publisher's ratings page (0460: `ratingGiven` with the rating's id; 0450 opened the deal's chat, `th`, whose strip draws no reply)
     await inEtl('DELETE FROM notifications WHERE account_id = $1', [ids.taker]);

@@ -1251,6 +1251,10 @@ export interface ListingReviews {
   deleteReason: string | null;
   id: Generated<string>;
   listingId: string;
+  /**
+   * 0558 (goods PT1d): the good was rated per deal when this was written (listing_rated_per_deal: a rental), so its buyer may rate it again on another deal; false = once by this buyer for this good (listing_reviews_one_per_buyer). Written by listing_review_write from the listing it locks. A record of that moment: a good that changes mode later keeps what each rating was.
+   */
+  perDeal: Generated<boolean>;
   rate: Numeric;
   raterId: string;
   repliedAt: Timestamp | null;
