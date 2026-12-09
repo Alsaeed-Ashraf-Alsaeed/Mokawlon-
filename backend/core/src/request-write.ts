@@ -434,12 +434,16 @@ export interface MyRequest {
   /** 0532: the customer may REPLACE this project (D4, «عدّل وأعد الإرسال») — `request_replace_refusal(id) IS NULL`, the one answer `request_replace` and `editRequest` give too. Asked only of a row that is hidden or `rejected` (every other row is `edit_locked` or `edit_hired`
    *  by construction, so it is false without the call). The app asks it only for a CANCELLED row (a client before this field reads it as false and keeps today's button on every other). */
   replaceable: boolean;
+  /** 0318's stored first name of the customer, the one the boards and D2 show everyone else (W8-3; pathwalk, 9 Dec 2026): the customer's own
+   *  page headed its poster row with the trades, because this read carried no name. The stored column, not the account's name: it is what a
+   *  contractor reads, and its triggers keep it current through a rename. '' when the name gives none. */
+  posterFirstName: string;
 }
 
 /** The app role cannot SELECT `legacy_key`, `legacy_date_text` or `location_raw` (0040). */
 const MY_COLUMNS = `r.id, r.slug, r.details, r.status::text AS status, r.review_note,
         r.city_id, r.district_id, r.project_type_key, r.contract_scope, r.budget_min,
-        r.budget_max, r.is_urgent, r.applications_count,
+        r.budget_max, r.is_urgent, r.applications_count, r.poster_first_name,
         COALESCE((SELECT v.views FROM content_view_counts v WHERE v.target = 'request' AND v.content_id = r.id), 0) AS views,
         r.posted_at, r.published_at,
         r.completed_at, r.cancelled_at, r.cancelled_by_moderator_at IS NOT NULL AS cancelled_by_moderator,
@@ -490,6 +494,7 @@ const myRequest = (r: Record<string, unknown>): MyRequest => ({
   takenDown: r.taken_down === true,
   cancelledByModerator: r.cancelled_by_moderator === true,
   replaceable: r.replaceable === true,
+  posterFirstName: String(r.poster_first_name ?? ''),
 });
 
 /**

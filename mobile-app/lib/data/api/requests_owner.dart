@@ -118,7 +118,9 @@ class RequestsOwnerApi implements RequestsOwnerReads {
 ///   cancelledAt as is, '' for null · cancelledByModerator and replaceable: only a true is one ·
 ///   hireChatId (D10's alone) as is, '' for null ·
 ///   customer* : the bearer's own, withheld by the API — [phone] here, names
-///   '' · views: as served (D10/D9, VIEW-COUNTS, 6 Nov 2026: the board's count), 0 when absent.
+///   '' · posterFirstName as served (W8-3: the first name the boards show everyone
+///   else, so the page's poster row names the customer, not the trades), '' when
+///   absent · views: as served (D10/D9, VIEW-COUNTS, 6 Nov 2026: the board's count), 0 when absent.
 Map<String, dynamic> requestJsonFromMine(
   Map<String, dynamic> a,
   PlaceNames names,
@@ -144,6 +146,8 @@ Map<String, dynamic> requestJsonFromMine(
     'customerName': '',
     'customerImageUrl': '',
     'customerPhone': phone,
+    // W8-3 (pathwalk, 9 Dec 2026): the poster row of the customer's own project said the trades; a contractor's read of it says this.
+    'posterFirstName': a['posterFirstName'] is String ? a['posterFirstName'] : '',
     'serviceDetails': a['details'] ?? '',
     'date': a['postedAt'] ?? '',
     'location': names.cityName(a['cityId']),

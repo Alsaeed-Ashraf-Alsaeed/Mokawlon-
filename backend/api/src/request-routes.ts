@@ -195,10 +195,12 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       cancelledByModerator: { type: 'boolean' },
       // 0532: «عدّل وأعد الإرسال» is open to this project (`request_replace_refusal` is NULL): asked of a hidden or refused row only, false for every other. The app asks it only for a cancelled row.
       replaceable: { type: 'boolean' },
+      // W8-3: the customer's first name as the boards and D2 show it (0318's stored column), so the customer's own page heads its poster row with it, not the trades.
+      posterFirstName: { type: 'string' },
     },
     required: ['id', 'slug', 'details', 'status', 'tradeIds', 'sitePhotos',
                'inspirationPhotos', 'applicationsCount', 'views', 'postedAt', 'locationUrl', 'lat', 'lng', 'specs',
-               'cancelledAt', 'cancelledByModerator', 'replaceable'],
+               'cancelledAt', 'cancelledByModerator', 'replaceable', 'posterFirstName'],
   } as const;
 
   // D3 — post a project. It is born pending and a moderator opens it.
