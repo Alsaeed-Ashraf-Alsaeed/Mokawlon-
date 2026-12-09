@@ -105,9 +105,12 @@ export async function readSeedCatalogue(db) {
       .reduce((m, r) => m.set(r.type_key, [...(m.get(r.type_key) ?? []), Number(r.trade_id)]), new Map()),
     propertyOffers: new Set((await rows('SELECT type_key, offer_key FROM property_type_offers')).map((r) => `${r.type_key}:${r.offer_key}`)),
     propertyOfferGroup: new Map((await rows('SELECT key, group_key FROM property_offer_types')).map((r) => [r.key, r.group_key])),
-    listingOffers: new Set((await rows('SELECT type_key, offer_key FROM listing_type_offers')).map((r) => `${r.type_key}:${r.offer_key}`)),
+    // What the app's catalogue offers today: a pair the frozen record keeps but the app no longer lists is RETIRED (0517, 0574), and a
+    // good the seed wrote under one would be in a shape no form can open as it is (goods B12b).
+    listingOffers: new Set((await rows('SELECT type_key, offer_key FROM listing_type_offers WHERE NOT retired')).map((r) => `${r.type_key}:${r.offer_key}`)),
     listingOfferGroup: new Map((await rows('SELECT key, group_key FROM listing_offer_types')).map((r) => [r.key, r.group_key])),
-    listingUnits: (await rows('SELECT type_key, unit_key FROM listing_type_units')).reduce((m, r) => m.set(r.type_key, [...(m.get(r.type_key) ?? []), r.unit_key]), new Map()),
+    listingUnits: (await rows('SELECT type_key, unit_key FROM listing_type_units WHERE NOT retired ORDER BY type_key, ordinal'))
+      .reduce((m, r) => m.set(r.type_key, [...(m.get(r.type_key) ?? []), r.unit_key]), new Map()),
     listingTypes: new Map((await rows('SELECT key, label FROM listing_types')).map((r) => [r.key, r.label])),
     scopes,
     families,
@@ -152,19 +155,26 @@ export function takeTwoPublishers(open) {
 }
 
 /**
- * The goods listings, cycled to fifty: [category, offer, title, unit]. Every one that is not wanted is a category the curated
+ * The goods listings, cycled to fifty: [category, offer, title, unit | rental]. Every one that is not wanted is a category the curated
  * photo set has pictures OF (images.json subjects are category keys), so no listing shows another thing's photo.
+ *
+ * Each is written in one of the app's four modes (0574, goods B12a; `listing_mode_problem` is NULL for every one, which the seed's
+ * test asks): a sale or a wish to buy (`sale`, `wantedBuy`) names a unit of its type's list (null: the list's first) and counts a
+ * quantity; a hire or a wish to rent (`rent`, `wantedRent`) counts nothing and carries `{ per, withOperator? }` instead: its period,
+ * which it states even unpriced, and, for a hire with its operator, «التأجير مع مشغّل» answered «مع مشغل».
  */
 export const GOODS = [
   ['cement', 'sale', 'أسمنت بورتلاند مقاوم', 'طبلية'], ['concreteBlock', 'sale', 'بلك أسمنتي ٢٠ سم', 'طبلية'], ['rebar', 'sale', 'حديد تسليح ١٢ ملم', 'طن'],
   ['ceramicPorcelain', 'sale', 'بورسلين ٦٠×١٢٠ لامع', 'متر مربع'], ['redBrick', 'sale', 'طوب أحمر ٢٠ سم للجدران', null], ['ceramicPorcelain', 'sale', 'سيراميك أرضيات ٦٠×٦٠ مطفي', 'متر مربع'],
   ['pipesFittings', 'sale', 'مواسير PPR مع الوصلات', null], ['cablesWires', 'sale', 'كابلات نحاس ٤ ملم', null], ['concreteBlock', 'sale', 'بلك أسمنتي معزول ١٥ سم', 'طبلية'],
   ['cablesWires', 'sale', 'أسلاك كهرباء ٢٫٥ ملم', null], ['redBrick', 'sale', 'طوب أحمر مفرغ', null], ['pipesFittings', 'sale', 'مواسير صرف ٤ إنش', null],
-  ['excavator', 'dailyRent', 'حفار ٣٢٠ للإيجار اليومي', 'يوم'], ['mobileCrane', 'dailyRent', 'كرين ٢٥ طن للإيجار اليومي', 'يوم'], ['backhoeLoader', 'dailyRent', 'حفار خلفي جي سي بي', 'يوم'],
-  ['mobileCrane', 'withOperator', 'كرين ٥٠ طن مع مشغل', 'يوم'], ['forklift', 'monthlyRent', 'رافعة شوكية ٣ طن', null], ['concreteMixer', 'dailyRent', 'خلاطة خرسانة موقع', 'يوم'],
-  ['generatorSet', 'monthlyRent', 'مولد كهرباء ٦٠ ك.ف.أ', null], ['scaffoldFrame', 'monthlyRent', 'سقالات حديد', null], ['backhoeLoader', 'withOperator', 'حفار خلفي مع مشغل', 'يوم'],
-  ['concreteMixer', 'sale', 'خلاطة خرسانة مستعملة بحالة جيدة', null], ['generatorSet', 'dailyRent', 'مولد كهرباء ٢٠ ك.ف.أ', 'يوم'], ['powerTool', 'sale', 'عدة كهربائية متكاملة', null],
-  ['cement', 'wantedBuy', 'مطلوب أسمنت بكميات', null], ['rebar', 'wantedBuy', 'مطلوب حديد تسليح', null], ['excavator', 'wantedRent', 'مطلوب حفار لمدة أسبوع', null],
+  ['excavator', 'rent', 'حفار ٣٢٠ للإيجار اليومي', { per: 'perDay' }], ['mobileCrane', 'rent', 'كرين ٢٥ طن للإيجار اليومي', { per: 'perDay' }],
+  ['backhoeLoader', 'rent', 'حفار خلفي جي سي بي', { per: 'perDay' }], ['mobileCrane', 'rent', 'كرين ٥٠ طن مع مشغل', { per: 'perDay', withOperator: true }],
+  ['forklift', 'rent', 'رافعة شوكية ٣ طن', { per: 'perMonth' }], ['concreteMixer', 'rent', 'خلاطة خرسانة موقع', { per: 'perDay' }],
+  ['generatorSet', 'rent', 'مولد كهرباء ٦٠ ك.ف.أ', { per: 'perMonth' }], ['scaffoldFrame', 'rent', 'سقالات حديد', { per: 'perMonth' }],
+  ['backhoeLoader', 'rent', 'حفار خلفي مع مشغل', { per: 'perDay', withOperator: true }],
+  ['concreteMixer', 'sale', 'خلاطة خرسانة مستعملة بحالة جيدة', null], ['generatorSet', 'rent', 'مولد كهرباء ٢٠ ك.ف.أ', { per: 'perDay' }], ['powerTool', 'sale', 'عدة كهربائية متكاملة', null],
+  ['cement', 'wantedBuy', 'مطلوب أسمنت بكميات', null], ['rebar', 'wantedBuy', 'مطلوب حديد تسليح', null], ['excavator', 'wantedRent', 'مطلوب حفار لمدة أسبوع', { per: 'perWeek' }],
 ];
 
 /** A guest's two chats, as [the guest speaks, ms after the chat opened | 'proposed' (the deal's moment), text]. */
@@ -185,7 +195,7 @@ const GUEST_CHAT_CONFIRMED = [
 /** A guest's own ads in the full pack: four published, then one waiting for review, then one refused. */
 const GUEST_PROPS = [['villa', 'sale'], ['apartment', 'sale'], ['apartment', 'yearlyRent'], ['residentialLand', 'sale'], ['floor', 'sale'], ['duplex', 'sale']];
 /** A guest's own goods in the full pack: one published, one waiting for review. */
-const GUEST_GOODS = [['ceramicPorcelain', 'sale', 'بورسلين ٦٠×٦٠ فائض من مشروع', 'متر مربع'], ['generatorSet', 'dailyRent', 'مولد كهرباء للإيجار اليومي', 'يوم']];
+const GUEST_GOODS = [['ceramicPorcelain', 'sale', 'بورسلين ٦٠×٦٠ فائض من مشروع', 'متر مربع'], ['generatorSet', 'rent', 'مولد كهرباء للإيجار اليومي', { per: 'perDay' }]];
 /** The guest's chat with a seeded supplier about a listing, before the supplier asks «تم الاتفاق». */
 const GUEST_CHAT_GOOD = [
   [true, 0, 'السلام عليكم، هل الكمية متوفرة؟ أحتاجها هذا الأسبوع.'],
@@ -483,25 +493,31 @@ export function plan({ cat, images, base, now, seed = 20261112, guests = [], ful
   // ---- goods
   const MACHINES = new Set(['excavator', 'wheelLoader', 'backhoeLoader', 'mobileCrane', 'forklift', 'concreteMixer', 'generatorSet', 'dumpTruck', 'mixerTruck', 'airCompressor']);
   // One goods listing of `sup` {id, city}: `extra` {status, note, tag}. Its rows go into T; returns the listing row.
-  const addListing = (sup, [type, offer, title0, unit0], extra = {}) => {
+  const addListing = (sup, [type, offer, title0, unitOrRental], extra = {}) => {
     const group = cat.listingOfferGroup.get(offer);
     const c = sup.city, d = districtOf(c);
     const posted = ago(1, 40);
     const id = uuidv7(posted);
     const wanted = group === 'wanted';
+    // The four modes (0574): a rental (`rent`, `wantedRent`) counts nothing and always states its period; a sale or a wish to buy
+    // names a unit of its type's list and a quantity above 0, and prices one unit (a wish to buy is unpriced and has no lowest order).
+    const rental = offer === 'rent' || offer === 'wantedRent';
+    const per = rental ? unitOrRental?.per : null;
+    if (rental && !per) throw new Error(`the rental «${title0}» states no period`);
     const units = cat.listingUnits.get(type) ?? [];
-    const unit = unit0 && units.includes(unit0) ? unit0 : units[0] ?? null;
+    const unit = rental ? null : typeof unitOrRental === 'string' && units.includes(unitOrRental) ? unitOrRental : units[0] ?? null;
     const title = `${title0}${wanted ? '' : ` — ${c.name_ar}`}`.slice(0, 80);
     const price = wanted ? null : (MACHINES.has(type) ? r.int(4, 40) * 100 : r.int(2, 300) * 10);
     const status = extra.status ?? 'approved';
     const row = { id, owner_id: sup.id, slug: slugOf(title, id), title,
       description: wanted ? `${title0} في ${c.name_ar}، الرجاء التواصل عبر المحادثة.` : `${title0}. ${r.pick(['جودة مضمونة وتوصيل داخل المدينة.', 'متوفر بكميات، والسعر قابل للتفاوض للكميات الكبيرة.', 'جاهز للتسليم الفوري.'])}`,
       category_key: type, offer_type: offer, offer_group: group, condition: MACHINES.has(type) ? r.pick(['used', 'likeNew']) : 'isNew',
-      brand: '', model: '', quantity: wanted ? 0 : r.int(1, 50), unit_key: unit, min_order: 0, price,
-      price_unit: price === null ? null : (MACHINES.has(type) && group === 'rent' ? (offer === 'monthlyRent' ? 'perMonth' : 'perDay') : 'perUnit'),
+      brand: '', model: '', quantity: rental ? 0 : wanted ? r.int(5, 200) : r.int(1, 50), unit_key: unit, min_order: 0, price,
+      price_unit: rental ? per : price === null ? null : 'perUnit',
       price_negotiable: r.chance(0.5), price_text: '', vat_included: r.chance(0.5), city_id: c.id, region_id: c.region_id,
       district_id: d >= 0 ? c.districts[d] : null, location: pointNear(c), location_url: '', delivery_scope: r.pick(['city', 'region', 'none']),
-      specs: listingSpecs(r, cat, type, group), status, reviewed_at: status === 'pending' ? null : iso(posted + 3_600_000),
+      specs: { ...listingSpecs(r, cat, type, group), ...(unitOrRental?.withOperator ? { withOperator: 'مع مشغل' } : {}) },
+      status, reviewed_at: status === 'pending' ? null : iso(posted + 3_600_000),
       is_active: true, posted_at: iso(posted), expires_at: iso(now + r.int(60, 90) * DAY) };
     if (extra.note) row.review_note = extra.note;
     if (extra.tag) row.legacy_date_text = extra.tag;

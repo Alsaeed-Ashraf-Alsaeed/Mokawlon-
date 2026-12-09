@@ -62,6 +62,19 @@ const dropGuests = async () => {
   await inEtl('DELETE FROM accounts WHERE legacy_phone LIKE $1', [`${GUEST_TAG}-%`]);
 };
 
+/**
+ * The goods this run of the seed wrote, each with what the database's own rule of its mode says of it (0574, goods B12a:
+ * `listing_mode_problem`, NULL when it fits; the seed writes in ETL mode, past the trigger that asks it of a person's write, so this
+ * is what holds the seed to the four modes). `who`: the seeded accounts' goods (`seeded`) or the guests' own, tagged (`guests`).
+ */
+async function goodsModes(who) {
+  const where = who === 'seeded' ? 'l.owner_id IN (SELECT id FROM accounts WHERE legacy_serial = $1)' : 'l.legacy_date_text = $1';
+  return (await db.query(`SELECT l.title, l.offer_type, l.specs ->> 'withOperator' AS operator,
+      listing_mode_problem(l.category_key, l.offer_type, l.unit_key, l.unit_raw, l.quantity, l.min_order, l.price, l.price_unit) AS problem
+    FROM listings l WHERE ${where} ORDER BY l.id`, [TAG])).rows;
+}
+const misfits = (goods) => goods.filter((g) => g.problem !== null).map((g) => `${g.title} (${g.offer_type}): ${g.problem}`);
+
 /** Every confirmed deal's pair chat is `agreed` (0447: closed, and still writable, with its «قيّم»), never `readOnly`. Returns how many. */
 async function agreedPairs() {
   const { rows } = await db.query(`
@@ -142,6 +155,17 @@ describe('the demo seed', () => {
       assert.ok(cat.listingOffers.has(`${l.category_key}:${l.offer_type}`), `${l.category_key}:${l.offer_type} is no catalogue pair`);
       assert.deepEqual(filterListingSpecs(cat.spec.listing, cat.families, l.category_key, l.offer_group, l.specs), l.specs, `${l.title}: a spec the product drops`);
     }
+    // Every good is in one of the app's four modes, by the database's own rule (0574), and all four were written, so the check reads
+    // each of the rule's branches. No entry of the goods' list names a pair the app no longer offers (a retired one is skipped, so it
+    // would be lost without a word), and every hire titled «مع مشغل» answers «التأجير مع مشغّل» so (the random specs may answer it
+    // for any hire, so the title is what is held).
+    for (const [t, o] of GOODS) assert.ok(cat.listingOffers.has(`${t}:${o}`), `${t}:${o}: the goods' list names a pair the app no longer offers`);
+    const goods = await goodsModes('seeded');
+    assert.deepEqual(misfits(goods), []);
+    assert.deepEqual([...new Set(goods.map((g) => g.offer_type))].sort(), ['rent', 'sale', 'wantedBuy', 'wantedRent'], 'CONTROL: the four modes');
+    const withOperator = goods.filter((g) => g.title.includes('مع مشغل'));
+    assert.ok(withOperator.length >= 2, 'CONTROL: the hires with their operator were written');
+    assert.deepEqual(withOperator.filter((g) => g.operator !== 'مع مشغل').map((g) => g.title), [], 'a hire «مع مشغل» that does not answer so');
     // No seeded phone is a Saudi mobile, so none can be signed into, and no code can be sent to anybody through one.
     const phones = (await db.query(`SELECT phone FROM accounts WHERE legacy_serial = $1`, [TAG])).rows.map((r) => r.phone);
     assert.ok(phones.length > 100 && phones.every((p) => /^\+9669[0-9]{8}$/.test(p)), 'a seeded phone that is not +9669…');
@@ -258,6 +282,10 @@ describe('the demo seed', () => {
       const baseline = await census();
       const outboxBefore = Number((await db.query('SELECT count(*) AS n FROM outbox')).rows[0].n);
       const made = await up(db, { images: IMAGES, base: BASE, guests: [pro, cust], full: true });
+      // the guests' own goods (a sale and a hire each) are in the four modes too (0574)
+      const guestGoods = await goodsModes('guests');
+      assert.deepEqual(misfits(guestGoods), []);
+      assert.deepEqual([...new Set(guestGoods.map((g) => g.offer_type))].sort(), ['rent', 'sale'], 'CONTROL: the guests\' sale and hire');
       assert.equal(Number((await db.query('SELECT count(*) AS n FROM outbox')).rows[0].n), outboxBefore, 'the pack queued a push');
       for (const g of [pro, cust]) {
         const n = async (sql) => Number((await db.query(sql, [g])).rows[0].n);
@@ -332,6 +360,10 @@ describe('the demo seed', () => {
            UNION ALL SELECT 'invite', request_id::text || contractor_id::text, contractor_id FROM request_invitations`)).rows;
       const partiesBefore = new Set((await parties()).map((x) => x.key));
       const made = await up(db, { images: IMAGES, base: BASE, guests: ids, only: true });
+      // every guest's twelve goods are in the four modes (0574)
+      const guestGoods = await goodsModes('guests');
+      assert.equal(guestGoods.length, ids.length * ONLY.goods, 'CONTROL: every guest\'s goods were asked');
+      assert.deepEqual(misfits(guestGoods), []);
       assert.ok(await agreedPairs() >= 1, 'CONTROL: the guests\' confirmed deals have their pair chats');
       if (process.env.SEED_SHOW) console.log(JSON.stringify(made));
       assert.equal(made.accountsSeeded, 0, 'a seeded account');
