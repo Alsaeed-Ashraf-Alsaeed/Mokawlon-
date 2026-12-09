@@ -84,21 +84,6 @@ void main() {
       expect(ServiceApplication.fromJson(json).materials,
           QuoteMaterials.excluded);
     });
-
-    test('commission is 1% of the quote, and zero without one', () {
-      expect(_offer(price: 400000).commission, 4000);
-      expect(_offer().commission, 0);
-    });
-
-    test('commission is 1% of the quote in whole halalas, rounded to the nearest halala, half up (the owner, 6 Dec 2026: «1-a»)', () {
-      expect(_offer(price: 1050).commission, 10.5);
-      expect(_offer(price: 1234.56).commission, 12.35, reason: '12.3456 rounds up to the halala');
-      expect(_offer(price: 1234.40).commission, 12.34, reason: '12.344 rounds down');
-      expect(_offer(price: 14.50).commission, 0.15, reason: 'exactly half a halala goes up (a product left on doubles is 0.145 and reads 0.14)');
-      expect(_offer(price: 0.40).commission, 0, reason: '0.004 of a riyal is under half a halala');
-      expect(_offer(price: 0.50).commission, 0.01, reason: 'half a halala goes up');
-      expect(_offer(price: 36000).commission, 360);
-    });
   });
 
   group('QuoteSummary', () {

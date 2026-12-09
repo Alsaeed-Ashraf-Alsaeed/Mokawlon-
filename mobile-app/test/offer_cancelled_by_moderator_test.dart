@@ -287,14 +287,6 @@ void main() {
       expect(tester.widgetList<PathStep>(find.byType(PathStep)).last.title, _approvedTitle);
     });
 
-    test('the hired offer\'s commission note is not drawn in a cancelled step; it is while the hire stands', () {
-      const Widget note = Text('عمولة');
-      List<OfferPathItem> path(ServiceApplication q) => offerPathItems(q, viewerIsCustomer: false, now: _now, outcome: note);
-      expect(path(_offer('approved')).last.child, same(note), reason: 'CONTROL: the commission is owed on a hire that stands');
-      expect(path(_offer('approved', mark: true)).last.child, isNull);
-      expect(path(_offer('rejected', mark: true)).last.child, isNull);
-    });
-
     test('a booked visit the cancel ended reads «أُلغيت المعاينة» with its moment kept, on the pending offer it rejected and on the hired one; a waiting offer with the same moment says nothing (CONTROL)', () {
       const String when = '2026-12-02T09:00:00.000Z';
       for (final String status in <String>['rejected', 'approved']) {

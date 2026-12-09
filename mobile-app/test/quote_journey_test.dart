@@ -39,7 +39,7 @@ Map<String, dynamic> _ask(num price, {String note = 'هل يمكن أقل؟'}) =
     <String, dynamic>{'by': 'customer', 'kind': 'counter', 'price': price, 'note': note, 'at': _at(const Duration(hours: 5))};
 
 /// The contractor's path as the page draws it ([offerPathItems], the list the customer's card draws too).
-List<OfferPathItem> _items(ServiceApplication q, {Widget? answers, Widget? visit, Widget? outcome, int offers = 5}) =>
+List<OfferPathItem> _items(ServiceApplication q, {Widget? answers, Widget? visit, int offers = 5}) =>
     offerPathItems(q,
         viewerIsCustomer: false,
         now: _now,
@@ -47,13 +47,12 @@ List<OfferPathItem> _items(ServiceApplication q, {Widget? answers, Widget? visit
         others: offers,
         projectClosed: !_project(offers: offers).isOpen,
         answers: answers,
-        visit: visit,
-        outcome: outcome);
+        visit: visit);
 
-List<String> _titles(ServiceApplication q, {Widget? answers, Widget? visit, Widget? outcome, int offers = 5}) =>
-    _items(q, answers: answers, visit: visit, outcome: outcome, offers: offers).map((OfferPathItem s) => s.title).toList();
+List<String> _titles(ServiceApplication q, {Widget? answers, Widget? visit, int offers = 5}) =>
+    _items(q, answers: answers, visit: visit, offers: offers).map((OfferPathItem s) => s.title).toList();
 
-Future<void> _pump(WidgetTester tester, ServiceApplication q, {Widget? answers, Widget? visit, Widget? outcome}) async {
+Future<void> _pump(WidgetTester tester, ServiceApplication q, {Widget? answers, Widget? visit}) async {
   tester.view.devicePixelRatio = 3;
   tester.view.physicalSize = const Size(400 * 3, 3000 * 3);
   addTearDown(tester.view.reset);
@@ -65,7 +64,7 @@ Future<void> _pump(WidgetTester tester, ServiceApplication q, {Widget? answers, 
         child: Scaffold(
           body: SingleChildScrollView(
             child: QuoteJourney(
-                application: q, project: _project(), myPhone: _me, now: _now, answers: answers, visit: visit, outcome: outcome),
+                application: q, project: _project(), myPhone: _me, now: _now, answers: answers, visit: visit),
           ),
         ),
       ),
@@ -109,11 +108,10 @@ void main() {
         reason: 'a rejected quote answers nothing');
   });
 
-  test('THE OUTCOME replaces the decision: accepted (with its commission), another chosen, withdrawn; an old offer still waits on the decision',
+  test('THE OUTCOME replaces the decision: accepted (holding nothing: no commission note, the owner, 9 Dec 2026), another chosen, withdrawn; an old offer still waits on the decision',
       () {
-    const Widget outcome = SizedBox(key: ValueKey<String>('outcome'));
-    expect(_titles(_q(status: 'approved'), outcome: outcome).last, 'العميل قبل عرضك');
-    expect(_items(_q(status: 'approved'), outcome: outcome).last.child, same(outcome));
+    expect(_titles(_q(status: 'approved')).last, 'العميل قبل عرضك');
+    expect(_items(_q(status: 'approved')).last.child, isNull);
     // Refused on its own, and turned out by a hire of another (the owner, 17 Nov 2026: «refused or better status (not picked)»).
     expect(_titles(_q(status: 'rejected')).last, 'رفض العميل عرضك');
     expect(_titles(_q(status: 'rejected', extra: <String, dynamic>{'lostToHire': true})).last, 'اختار العميل عرضًا آخر');

@@ -454,15 +454,6 @@ num sumOfAmounts(Iterable<num> amounts) {
 /// decision, not an enforced one) is the same rule in every place and exact at every size.
 bool amountsWithinOneRiyal(num a, num b) => ((a * 100).round() - (b * 100).round()).abs() <= 100;
 
-/// The platform's 1% of the value of a deal. Nothing charges it, states it or draws it since 9 Dec 2026: the owner
-/// removed the commission from the terms and from the app «till we have a plan for the payment» (legal issue 13).
-/// It is kept, with [ServiceApplication.commission] and its tests, for the day a payment plan brings it back.
-///
-/// Lives here, beside the only number in the app that *is* a deal value, so the
-/// rate is defined once instead of being retyped as a bare `0.01` wherever it
-/// is needed.
-const double kMokawlonCommissionRate = 0.01;
-
 /// Ceilings on what a contractor may quote. Enforced here, in the apply form,
 /// and again by the API (D13, request-routes.ts) — a price is the one field on this document
 /// that other people make decisions with.
@@ -684,7 +675,7 @@ class ServiceApplication {
   /// set — anything else is `costOther`.
   ///
   /// **Advisory, not authoritative.** [price] remains the number the customer
-  /// compares, sorts by and is billed commission on; these explain it. The form
+  /// compares and sorts by; these explain it. The form
   /// derives [price] from them as the contractor types, which is why they
   /// normally agree, but a contractor may override the total and a legacy offer
   /// has none of this at all. Where they disagree, [breakdownMatchesPrice] is
@@ -1030,19 +1021,6 @@ class ServiceApplication {
   bool get breakdownMatchesPrice =>
       !hasBreakdown || linesPrice <= 0 || amountsWithinOneRiyal(breakdownTotal, linesPrice);
 
-  /// The platform's 1% on this offer, to the halala, or `0` when it carries no price.
-  ///
-  /// Drawn nowhere since 9 Dec 2026 (see [kMokawlonCommissionRate]); until then it was shown to both sides once an
-  /// offer was accepted.
-  ///
-  /// It is drawn exact (the owner, 6 Dec 2026: «1-a»): 1,050 riyals is «10.50 ريال», not «11». The price is read in whole halalas first
-  /// (`(price * 100).round()`, the way [sumOfAmounts] and [amountsWithinOneRiyal] read a stored amount), and 1% of THAT is rounded to the
-  /// nearest halala, half up, HERE: a halala is the smallest unit of money, so this is the one place a figure with more digits than money
-  /// has is cut (1,234.56 is 12.3456, so 12.35), and every reader draws what it is given through `priceLabelOf`. The product is exact at
-  /// a half (`0.01` as a double sits a hair above 0.01, so a product that is half a halala is never rounded below it: checked against
-  /// integer half-up over every price up to 3,000,000 riyals and every half-halala up to the 100,000,000 ceiling), so 14.50 is 0.145,
-  /// 15 halalas, «0.15 ريال» (a product left on doubles reads 0.14).
-  num get commission => hasPrice ? ((price * 100).round() * kMokawlonCommissionRate).round() / 100 : 0;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'contractorPhone': contractorPhone,

@@ -15,7 +15,7 @@ import 'styles/my_style.dart';
 /// handles the scheme — WhatsApp not installed, a tablet with no dialer — and
 /// most call sites neither awaited it nor caught it, so the button did nothing
 /// at all and the user was left tapping it. The product page's "اتصال" and
-/// "واتساب" buttons and the commission link were all in that state.
+/// "واتساب" buttons were both in that state.
 ///
 /// `canLaunchUrl` is deliberately *not* consulted first. On Android 11+ it
 /// answers from the manifest's `<queries>` list, and a missing entry makes it

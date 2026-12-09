@@ -84,7 +84,6 @@ List<OfferPathItem> _path(ServiceApplication q,
         {required bool customer,
         Widget? answers,
         Widget? visit,
-        Widget? outcome,
         VoidCallback? onSetPrice,
         bool projectClosed = false,
         DateTime? now}) =>
@@ -95,7 +94,6 @@ List<OfferPathItem> _path(ServiceApplication q,
         projectClosed: projectClosed,
         answers: answers,
         visit: visit,
-        outcome: outcome,
         onSetPrice: onSetPrice);
 
 List<String> _titles(List<OfferPathItem> items) => <String>[for (final OfferPathItem i in items) i.title];
@@ -576,13 +574,14 @@ void main() {
 
   group('«سعر جديد» FROM THE START, and the widgets in the step they answer', () {
     test('the decision step holds no door on a pending offer, either side\'s (the contractor\'s «سعر جديد» is at the top of his path: the owner, '
-        '8 Dec 2026, «new price too should be beside new date the button»); the contractor\'s accepted offer keeps its commission note there', () {
-      const Widget note = SizedBox(key: ValueKey<String>('theNote'));
-      final OfferPathItem decision = _path(_offer(), customer: false, outcome: note).last;
+        '8 Dec 2026, «new price too should be beside new date the button»), and nothing on an accepted one (no commission note: the owner, 9 Dec 2026)', () {
+      final OfferPathItem decision = _path(_offer(), customer: false).last;
       expect(decision.kind, OfferPathKind.outcome);
       expect(decision.child, isNull);
-      expect(_path(_offer(), customer: true, outcome: note).last.child, isNull);
-      expect(_path(_offer(status: 'approved'), customer: false, outcome: note).last.child, same(note), reason: 'CONTROL: the step still holds what is its own');
+      expect(_path(_offer(), customer: true).last.child, isNull);
+      final OfferPathItem accepted = _path(_offer(status: 'approved'), customer: false).last;
+      expect(accepted.kind, OfferPathKind.outcome, reason: 'CONTROL: the accepted offer still ends in its decision step');
+      expect(accepted.child, isNull);
     });
 
     test('the answers sit in the LAST round when the other side\'s price waits on the viewer, and only then', () {

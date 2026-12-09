@@ -261,8 +261,7 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
                     ),
                     _buildActivityGroup(),
                   ],
-                  // «دفع العمولة» (the 1% calculator, the IBAN and the Salla link) is gone (owner, 10 Nov 2026:
-                  // "pay the commission section in the profile remove it"). «أعلن» moved here from the bar.
+                  // «أعلن» moved here from the bar.
                   if (_isSignedIn) _buildAdvertiseGroup(),
                   // Every edit, help and legal behind two rows; a guest has no account to edit.
                   if (isGuestUser) _buildAccountGroup() else _buildAccountEntries(),

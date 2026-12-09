@@ -86,7 +86,6 @@ class QuoteJourney extends StatelessWidget {
     this.scheduleNew,
     this.visit,
     this.visitPropose,
-    this.outcome,
     this.onSetPrice,
     this.onUpdateDetails,
     this.onResplit,
@@ -125,10 +124,6 @@ class QuoteJourney extends StatelessWidget {
   /// button on the top of the stepper card»). Null: no door now. Where it is given and no visit was ever proposed, the path draws no visit
   /// step at all: that step was only the invitation, and the door is above.
   final Widget? visitPropose;
-
-  /// What an accepted offer still owes, drawn in its last step. Nothing passes it since the owner removed the commission on
-  /// 9 Dec 2026 «till we have a plan for the payment» (legal issue 13); the slot stays for that plan.
-  final Widget? outcome;
 
   /// «حدد السعر»: opens the sheet that sets what the offer was sent without. Null: no button (a locked offer, or the sheet is
   /// not wired). Drawn in the pseudo-step while a price or a period is owed, and, for an offer with a length and no dates, as
@@ -185,7 +180,6 @@ class QuoteJourney extends StatelessWidget {
       visitShut: visitArrangeLock(q, project) != null,
       answers: answers,
       visit: visitPropose != null && q.visitStatus == SiteVisitStatus.none && q.visitDateTime == null ? null : visit,
-      outcome: outcome,
       // «سعر جديد» is at the top of the path too, beside «موعد جديد» (8 Dec 2026): no step draws it.
       // The lone «موعد جديد» is at the top of the path, beside «اقترح موعد معاينة» (8 Dec 2026); a waiting proposal's answers stay in its step.
       scheduleAnswers: scheduleAnswers,

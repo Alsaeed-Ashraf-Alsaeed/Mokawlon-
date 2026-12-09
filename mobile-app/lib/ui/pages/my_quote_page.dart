@@ -20,7 +20,7 @@ import 'package:real_state/ui/widgets/request/project_site_map_card.dart';
 /// button edit your offer you add display your offer that opened the contractor offer and the edit button is there».
 /// So the project page shows the project only, its bar says how the quote stands and opens this page («تفاصيل عرضك»),
 /// and everything about the quote lives here: its status, price and words, the customer's counter-price and the site
-/// visit, the commission, the chat, the plan and the rating once hired, and «سحب العرض» while it waits, in the bar fixed at
+/// visit, the chat, the plan and the rating once hired, and «سحب العرض» while it waits, in the bar fixed at
 /// the bottom. A sent offer is not edited here (the owner, 23 Nov 2026: «the offer should be done once and the edit should be
 /// in the offer card only»): every later change is a step of its path.
 ///

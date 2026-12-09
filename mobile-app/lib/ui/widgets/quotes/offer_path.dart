@@ -284,8 +284,7 @@ class _Event {
 /// the period is owed; and the outcome.
 ///
 /// The widgets the caller owns sit in the step they answer: [answers] in the round that waits on the viewer, [visit] (the
-/// visit's card) in the visit's step, [outcome] (what an accepted offer still owes; the commission note was it until the owner removed the commission on 9 Dec 2026, so
-/// nothing passes it today) in the contractor's last step (his «سعر جديد» is in no
+/// visit's card) in the visit's step, the decision step holds nothing (his «سعر جديد» is in no
 /// step: it is at the top of his path, beside «موعد جديد», the owner, 8 Dec 2026), and [onSetPrice] («حدد السعر») in the
 /// contractor's pseudo-step, or [lockLine] in its place where the contractor's doors are shut (the project closed, taken down,
 /// a block: `offerActionsLock`) or [holdLine] (a counter holds the price: `setPriceHoldLine`). [others] is how many offers the project holds (the contractor's sent step says «بين 5 عروض»);
@@ -313,7 +312,6 @@ List<OfferPathItem> offerPathItems(
   bool visitShut = false,
   Widget? answers,
   Widget? visit,
-  Widget? outcome,
   Widget? scheduleAnswers,
   VoidCallback? onSetPrice,
   String? lockLine,
@@ -561,17 +559,8 @@ List<OfferPathItem> offerPathItems(
     icon: o.icon,
     colour: o.colour,
     now: o.now,
-    child: _outcomeChild(q, viewerIsCustomer: viewerIsCustomer, outcome: outcome),
   ));
   return path;
-}
-
-/// The decision step's own widget: the contractor's accepted-offer note. A pending offer's step holds no door: his «سعر جديد» and «موعد جديد»
-/// are at the top of his path (the owner, 8 Dec 2026), the customer's in the buttons that end her card.
-Widget? _outcomeChild(ServiceApplication q, {required bool viewerIsCustomer, Widget? outcome}) {
-  // The accepted offer's commission note only while the hire stands: a hired offer a moderator's cancel ended is cancelled, and says so in its step.
-  if (!viewerIsCustomer && q.isApproved && !q.modCancelled) return outcome;
-  return null;
 }
 
 /// The visit's step: with its card where the caller has one (today's rule: a step only where its card is drawn), and, without

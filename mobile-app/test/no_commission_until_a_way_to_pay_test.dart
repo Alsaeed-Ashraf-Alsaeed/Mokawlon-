@@ -9,7 +9,9 @@
 // So the terms ask for no commission, and no screen states one. A copy brought back by a merge or a restore is red
 // here. When a payment plan exists, this test goes with the change that brings the commission back, on the owner's word.
 //
-// The 1% itself is kept in the model (`kMokawlonCommissionRate`, `ServiceApplication.commission`), drawn nowhere.
+// Then, the same day: «remove eveything related to the commision form the whole app , we will check it later». So the
+// 1% is gone from the model too (`kMokawlonCommissionRate`, `ServiceApplication.commission`), with the offer path's
+// `outcome` slot that only the note filled: no line of code under lib/ names a commission at all.
 
 import 'dart:io';
 
@@ -26,12 +28,14 @@ void main() {
     }
   });
 
-  test('no screen states a commission: no line of code under lib/ says «عمولة»', () {
+  test('no screen states a commission: no line of code under lib/ says «عمولة» or names a commission', () {
     // The control: the same scan finds a sentence every build shows, so an empty scan, or one that misreads Arabic,
     // cannot pass. Comments are skipped: a comment that records what was removed draws nothing.
     expect(_codeLinesMatching(RegExp('تسجيل الدخول')), isNotEmpty, reason: 'run from mobile-app/; an empty scan would prove nothing');
     expect(_codeLinesMatching(RegExp('عمولة')), isEmpty);
     expect(_codeLinesMatching(RegExp(r'\bCommissionNote\b')), isEmpty, reason: 'the accepted offer\'s note is gone');
+    expect(_codeLinesMatching(RegExp('commission', caseSensitive: false)), isEmpty,
+        reason: 'nothing about a commission is left in the app: not the 1% rate, not its calculation (owner, 9 Dec 2026)');
   });
 }
 

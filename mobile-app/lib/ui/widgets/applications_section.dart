@@ -2705,7 +2705,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           ],
           // Design C (the owner, 16 Nov 2026: «C», of seven rendered): the offer's path, then the offer as sent, its
           // stages and the message ([QuoteJourney]). Every action is the one this card had, drawn in the step it
-          // answers: the customer's price, the site visit, and an accepted offer's commission. «سحب العرض» is in the
+          // answers: the customer's price and the site visit. «سحب العرض» is in the
           // page's bottom bar ([QuoteBarDoor.withdraw]).
           if (applied)
             FadeSlideIn(
