@@ -34,9 +34,9 @@ String dealTaskQuestion(DealTask task) {
     return 'هل أخذت $amount${task.title.isEmpty ? '' : ' من «${task.title}»'}؟';
   }
   // A rental (goods B10, RT2): «هل استأجرت السلعة «…»؟», as the strip and the server's notice ask (0561). A wanted post's supplier
-  // (goods B10, the wanted half, 0568): «هل لبّيت الطلب «…»؟».
+  // (goods B10, the wanted half, 0568; a «مطلوب» property's since 0570): «هل لبّيت الطلب «…»؟».
+  if (task.wish) return 'هل لبّيت الطلب${_ad(task.title)}؟';
   if (task.thing == DealThing.good) {
-    if (task.wish) return 'هل لبّيت الطلب${_ad(task.title)}؟';
     return task.rent ? 'هل استأجرت السلعة${_ad(task.title)}؟' : 'هل أخذت السلعة${_ad(task.title)}؟';
   }
   return 'هل أخذت العقار${_ad(task.title)}؟';
@@ -47,14 +47,14 @@ const String kDealTaskWaiting = 'الناشر ينتظر ردك على طلب ا
 
 /// The line under the question: why it is asked now, or, on a wanted post (0568), what the yes does, as the strip and the chat's dialog
 /// say it (goods/wanted/PLAN.md §1.3: a supplier's yes closes the post for good, and the banner's «نعم» is one tap too).
-String dealTaskNote(DealTask task) => task.wish && task.thing == DealThing.good ? kDealWishYesNote : kDealTaskWaiting;
+String dealTaskNote(DealTask task) => task.wish ? kDealWishYesNote : kDealTaskWaiting;
 
 String dealTaskYes(DealTask task) => task.quantity == null ? dealYes(task.thing, rent: task.rent, wish: task.wish) : kDealYesAmount;
 
-/// Who is rated, as the rating sheet's «قيّم …» takes it: the publisher of this advert; on a wanted post (0568), asked of its
-/// customer, the supplier who met it.
+/// Who is rated, as the rating sheet's «قيّم …» takes it: the publisher of this advert; on a wanted post (0568; a property's since
+/// 0570), asked of its customer, the supplier who met it.
 String dealTaskRatee(DealTask task) {
-  if (task.wish && task.thing == DealThing.good) return task.title.isEmpty ? 'من لبّى طلبك' : 'من لبّى طلب «${task.title}»';
+  if (task.wish) return task.title.isEmpty ? 'من لبّى طلبك' : 'من لبّى طلب «${task.title}»';
   return task.title.isEmpty ? 'ناشر الإعلان' : 'ناشر «${task.title}»';
 }
 

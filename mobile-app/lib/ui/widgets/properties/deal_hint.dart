@@ -24,18 +24,25 @@ const String kDealFirstTipOk = 'فهمت';
 const String kDealTipSeenKey = 'dealTipSeen';
 
 /// An ad that carries the hint: one still on the board (the admin's yes, the switch on, not closed, not run out, the licence
-/// good: the model's own `isLive`) and not a «مطلوب» post, which has no deal and no rating.
+/// good: the model's own `isLive`) and not a «مطلوب» post: the hint promises its publisher a rating, and a wanted post's (0570)
+/// is the other way round (its customer rates the person who met it).
 bool showsDealHint(Property p) => p.isLive && p.offerGroup != PropertyOfferGroup.wanted;
 
 /// What «حالة الصفقة» offers [p] (WALK-9 item 6; the owner, 8 Dec 2026: «1-yes remove it»). «متاح» and «محجوز» on every ad: neither
-/// closes it. The closed choice only where nothing else can close the ad, a «مطلوب» post (the chat's «تم الاتفاق؟» refuses one:
-/// «أغلقه من إعلاناتي», 0520), and on an ad that is closed already, as the state it is in, which a tap leaves as it is. A sale or a
+/// closes it. The closed choice only on an ad that is closed already, as the state it is in, which a tap leaves as it is. A sale or a
 /// rental closes through «تم الاتفاق؟» in the chat, which names who took it, so that person can rate the deal; the menu named nobody.
-List<PropertyDealStatus> dealChoicesFor(Property p) => <PropertyDealStatus>[
-      PropertyDealStatus.available,
-      PropertyDealStatus.reserved,
-      if (p.offerGroup == PropertyOfferGroup.wanted || p.dealStatus == PropertyDealStatus.closed) PropertyDealStatus.closed,
-    ];
+/// A «مطلوب» post closes the same way since 0570 (the owner, 9 Dec 2026: «3-a wanted propterties like wanted goods the customer rates
+/// the supplier»): its customer asks the person who met it in the chat, so an open one is offered «متاح» and «محجوز» only (the door
+/// refuses closing it by hand: `chat_only`), and a met one nothing ([Property.wishMet]: it never reopens: `wish_met`). Goods'
+/// Listing.dealChoices says the same.
+List<PropertyDealStatus> dealChoicesFor(Property p) => p.wishMet
+    ? const <PropertyDealStatus>[]
+    : <PropertyDealStatus>[
+        PropertyDealStatus.available,
+        PropertyDealStatus.reserved,
+        // A wanted post closed is met ([Property.wishMet], above): only a sale, a rental or another offer closed already reaches here.
+        if (p.dealStatus == PropertyDealStatus.closed) PropertyDealStatus.closed,
+      ];
 
 /// One line under such an ad's card.
 class DealHint extends StatelessWidget {

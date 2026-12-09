@@ -223,14 +223,17 @@ void main() {
       // the closed advert's page says to the person who took it.
       'closed, its licence lapsed': (_property(deal: PropertyDealStatus.closed, isActive: false, licence: '2020-01-01'), 'تم البيع'),
       'a rental, closed': (_property(deal: PropertyDealStatus.closed, offer: PropertyOfferType.yearlyRent), 'تم التأجير'),
-      'a wanted post, closed': (_property(deal: PropertyDealStatus.closed, offer: PropertyOfferType.wantedBuy), 'تمت الصفقة'),
+      // A wanted post closed is met (0570): «تمت تلبية الطلب», as goods' wanted post says it.
+      'a wanted post, closed': (_property(deal: PropertyDealStatus.closed, offer: PropertyOfferType.wantedBuy), 'تمت تلبية الطلب'),
+      'a partnership, closed': (_property(deal: PropertyDealStatus.closed, offer: PropertyOfferType.partnership), 'تمت الصفقة'),
       'live': (_property(), 'منشور'),
     };
     for (final MapEntry<String, (Property, String)> arm in arms.entries) {
       testWidgets('${arm.key}: «${arm.value.$2}»', (WidgetTester tester) async {
         await _pump(tester, PropertyStatusPill(property: arm.value.$1));
         final List<String> all = <String>[
-          _ended, _licenceHidden, _falHidden, _propertyPaused, 'تم البيع', 'تم التأجير', 'تمت الصفقة', 'تم البيع / التأجير', 'منشور',
+          _ended, _licenceHidden, _falHidden, _propertyPaused, 'تم البيع', 'تم التأجير', 'تمت تلبية الطلب', 'تمت الصفقة', 'تم البيع / التأجير',
+          'منشور',
         ];
         expect(_count(all), <int>[for (final String t in all) t == arm.value.$2 ? 1 : 0]);
       });

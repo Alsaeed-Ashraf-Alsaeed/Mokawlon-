@@ -54,22 +54,24 @@ DealThing? dealThingOfAll(List<DealCandidate> candidates) {
 // A WANTED POST (goods B10, the wanted half, 0568; the owner, 9 Dec 2026: «there should be only one rating that the user will give the
 // supplier then the ad should be closed whatever happens for this»): its customer asks the supplier who met the need, in a wish's
 // words, «تلبية الطلب»; the supplier's yes closes the post for good, and the CUSTOMER rates the supplier ([Deal.rater]). Taken whole,
-// so only the whole-take sentences have a wish's.
+// so only the whole-take sentences have a wish's. A «مطلوب» PROPERTY is one too since 0570 (the owner, 9 Dec 2026: «3-a wanted
+// propterties like wanted goods the customer rates the supplier»): a wish's words are the same for both kinds, so they never ask
+// which kind the post is.
 
 /// What the deal does: «أخذ العقار», «أخذ السلعة», a rental's «استئجار السلعة», or a wish's «تلبية الطلب».
-String _taking(DealThing thing, bool rent, [bool wish = false]) => thing != DealThing.good
-    ? 'أخذ ${dealThingWord(thing)}'
-    : wish
-        ? 'تلبية الطلب'
+String _taking(DealThing thing, bool rent, [bool wish = false]) => wish
+    ? 'تلبية الطلب'
+    : thing != DealThing.good
+        ? 'أخذ ${dealThingWord(thing)}'
         : rent
             ? 'استئجار السلعة'
             : 'أخذ السلعة';
 
 /// The same, said of the person named: «أخذت العقار», «أخذت السلعة», «استأجرت السلعة», or «لبّيت الطلب».
-String _took(DealThing thing, bool rent, [bool wish = false]) => thing != DealThing.good
-    ? 'أخذت ${dealThingWord(thing)}'
-    : wish
-        ? 'لبّيت الطلب'
+String _took(DealThing thing, bool rent, [bool wish = false]) => wish
+    ? 'لبّيت الطلب'
+    : thing != DealThing.good
+        ? 'أخذت ${dealThingWord(thing)}'
         : rent
             ? 'استأجرت السلعة'
             : 'أخذت السلعة';
@@ -78,25 +80,25 @@ String _took(DealThing thing, bool rent, [bool wish = false]) => thing != DealTh
 bool dealRentOfAll(List<DealCandidate> candidates) =>
     candidates.isNotEmpty && candidates.every((DealCandidate c) => c.thing == DealThing.good && c.rent);
 
-/// Whether every one of [candidates] is a wanted post of the caller's (0568).
-bool dealWishOfAll(List<DealCandidate> candidates) =>
-    candidates.isNotEmpty && candidates.every((DealCandidate c) => c.thing == DealThing.good && c.wish);
+/// Whether every one of [candidates] is a wanted post of the caller's: a good (0568) or a property (0570).
+bool dealWishOfAll(List<DealCandidate> candidates) => candidates.isNotEmpty && candidates.every((DealCandidate c) => c.wish);
 
 String dealProposeTitle(String name) => 'اتفقت مع $name؟';
 
 /// Under the publisher's button; [thing] null when the ads offered are of both kinds. [rent]: every ad offered is a good for rent.
 /// [wish]: every ad offered is a wanted post, whose customer rates the supplier, so the line turns round.
-String dealProposeSubtitle(DealThing? thing, {bool rent = false, bool wish = false}) => wish && thing == DealThing.good
+String dealProposeSubtitle(DealThing? thing, {bool rent = false, bool wish = false}) => wish
     ? 'تأكيد تلبية الطلب يتيح لك تقييمه، وتقييمك يظهر للجميع ويساعدهم على اختيار من يتعاملون معه'
     : '${thing == null ? 'تأكيد الاتفاق' : 'تأكيد ${_taking(thing, rent)}'} يتيح له تقييمك، وتقييمك يظهر للجميع فيزيد ثقتهم بك';
 
-/// The publisher's subtitle over the ads offered: one kind and one mode names the taking; goods for sale and for rent together, like
-/// a property and a good together, say «تأكيد الاتفاق».
+/// The publisher's subtitle over the ads offered: one kind and one mode names the taking; goods for sale and for rent together, a
+/// wanted post beside an offer (of either kind), like a property and a good together, say «تأكيد الاتفاق». Wanted posts only, of
+/// either kind or both, say a wish's line.
 String dealProposeSubtitleOf(List<DealCandidate> candidates) {
   final DealThing? thing = dealThingOfAll(candidates);
   final bool rent = dealRentOfAll(candidates), wish = dealWishOfAll(candidates);
-  final bool mixedModes = thing == DealThing.good &&
-      ((!rent && candidates.any((DealCandidate c) => c.rent)) || (!wish && candidates.any((DealCandidate c) => c.wish)));
+  final bool mixedModes =
+      (!rent && candidates.any((DealCandidate c) => c.rent)) || (!wish && candidates.any((DealCandidate c) => c.wish));
   return dealProposeSubtitle(mixedModes ? null : thing, rent: rent, wish: wish);
 }
 const String kDealProposeButton = 'تم الاتفاق';
@@ -144,9 +146,8 @@ const String kDealAmountWhole = 'اكتب العدد بلا كسور';
 String dealAmountAboveFree(String free) => 'الكمية أكبر من المتوفر الآن ($free)';
 
 String dealWaitingText(String name, String title, {DealThing thing = DealThing.property, bool rent = false, bool wish = false}) {
-  final bool good = thing == DealThing.good;
-  if (wish && good) return 'بانتظار تأكيد $name لتلبية الطلب${_ad(title)}';
-  final bool renting = rent && good;
+  if (wish) return 'بانتظار تأكيد $name لتلبية الطلب${_ad(title)}';
+  final bool renting = rent && thing == DealThing.good;
   return title.isEmpty
       ? 'بانتظار تأكيد $name ل${_taking(thing, rent)}'
       : 'بانتظار تأكيد $name ${renting ? 'لاستئجار' : 'لأخذ'} «$title»';
@@ -154,7 +155,7 @@ String dealWaitingText(String name, String title, {DealThing thing = DealThing.p
 const String kDealWithdraw = 'سحب الطلب';
 
 String dealAnswerTitle(String name, {DealThing thing = DealThing.property, bool rent = false, bool wish = false}) =>
-    wish && thing == DealThing.good ? '$name يؤكد أنك لبّيت طلبه. هل هذا صحيح؟' : '$name يؤكد أنك ${_took(thing, rent)}. هل هذا صحيح؟';
+    wish ? '$name يؤكد أنك لبّيت طلبه. هل هذا صحيح؟' : '$name يؤكد أنك ${_took(thing, rent)}. هل هذا صحيح؟';
 String dealYes(DealThing thing, {bool rent = false, bool wish = false}) => 'نعم، ${_took(thing, rent, wish)}';
 
 /// Under a wish's question, in the band and in the dialog: what the supplier's yes does, before it is pressed (plan W35: it is final).
@@ -216,7 +217,7 @@ String dealWaitingOf(Deal deal, String name, String title) {
   return (
     question: dealAnswerTitle(name, thing: deal.thing, rent: deal.rent, wish: deal.wish),
     ad: title.isEmpty ? null : '«$title»',
-    note: deal.wish && deal.thing == DealThing.good ? kDealWishYesNote : null,
+    note: deal.wish ? kDealWishYesNote : null,
   );
 }
 
@@ -231,7 +232,7 @@ String dealDeclinedOf(Deal deal, String name, String title) {
 
 String dealConfirmedOwnerOf(Deal deal, String name, String title) {
   final String? amount = _amountOf(deal, ArCase.gen);
-  if (amount == null) return dealConfirmedOwner(name, title, wish: deal.wish && deal.thing == DealThing.good);
+  if (amount == null) return dealConfirmedOwner(name, title, wish: deal.wish);
   if (deal.closes) return dealConfirmedOwnerAll(name, title, amount);
   final double? left = deal.left;
   return dealConfirmedOwnerPart(

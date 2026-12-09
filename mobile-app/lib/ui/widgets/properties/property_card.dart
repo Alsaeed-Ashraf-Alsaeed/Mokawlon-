@@ -210,8 +210,9 @@ class PropertyStatusPill extends StatelessWidget {
   }
 }
 
-/// A closed property by how it was offered: the deal's own verb, one word for a sale, one for a rental and a neutral one for the
-/// rest (the chat card's chip, the owner's «تم البيع إلى» and «تم التأجير إلى» of deal_outcome.dart, the closed advert's page, and every
+/// A closed property by how it was offered: the deal's own verb, one word for a sale, one for a rental, a met «مطلوب» post's
+/// «تمت تلبية الطلب» (0570: closed only by the yes of the person who met it, as goods' wanted post says it), and a neutral one for
+/// the rest (the chat card's chip, the owner's «تم البيع إلى» and «تم التأجير إلى» of deal_outcome.dart, the closed advert's page, and every
 /// status pill and badge drawn for ONE closed property: [PropertyStatusPill], the moderators' «المكتملة» tab, «حالة الصفقة»'s choice).
 /// [PropertyDealStatus]'s own «تم البيع / التأجير» names the state for every offer at once and is drawn for no single property.
 /// [group] null is an offer this build cannot name.
@@ -222,6 +223,7 @@ String closedAdWord(PropertyOfferGroup? group) {
     case PropertyOfferGroup.rent:
       return 'تم التأجير';
     case PropertyOfferGroup.wanted:
+      return 'تمت تلبية الطلب';
     case PropertyOfferGroup.other:
     case null:
       return 'تمت الصفقة';

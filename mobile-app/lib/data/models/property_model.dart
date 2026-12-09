@@ -405,6 +405,11 @@ class Property {
 
   PropertyOfferGroup get offerGroup => offerType.group;
 
+  /// A «مطلوب» post that is closed (0570; the owner, 9 Dec 2026: «3-a wanted propterties like wanted goods»): met through the chat,
+  /// for good, since nothing else closes one now (the door refuses closing it by hand: `chat_only`). «عقاراتي» offers it «حذف» only:
+  /// no edit, no pause, no deal status (the doors refuse its reopening: `wish_met`). Goods' [Listing.wishMet], for a property.
+  bool get wishMet => offerGroup == PropertyOfferGroup.wanted && dealStatus == PropertyDealStatus.closed;
+
   /// Every place value a filter on this listing should match: its city, and
   /// the region that city sits in.
   ///

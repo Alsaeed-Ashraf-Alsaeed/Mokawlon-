@@ -16,6 +16,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/data/api/listings_owner.dart';
 import 'package:real_state/data/api/listings_writes.dart';
 import 'package:real_state/data/api/page.dart';
@@ -30,6 +31,7 @@ import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/listing_model.dart';
 import 'package:real_state/data/models/property_model.dart';
+import 'package:real_state/data/properties/property_schema.dart';
 import 'package:real_state/data/models/sponsored_ad_model.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
@@ -92,12 +94,13 @@ int _n(String text) => find.text(text).evaluate().length;
 
 // ---------------------------------------------------------------------------------------------- «عقاراتي»
 
-Property _property({bool isActive = false, String expiresAt = '', String licence = '2999-01-01'}) => Property(
+Property _property({bool isActive = false, String expiresAt = '', String licence = '2999-01-01',
+        PropertyOfferType offer = PropertyOfferType.sale, PropertyDealStatus deal = PropertyDealStatus.available}) => Property(
       id: 'p1', title: 'شقة للاختبار', description: 'شقة جديدة بدور أول مع مصعد وموقف خاص.', ownerPhone: _seller,
       ownerName: 'السعيد', date: '2026-08-31 10:00:00.000000', propertyType: 'apartment', city: 'الرياض',
       district: 'النرجس', area: 180, price: 850000, adLicenseNumber: '7200012345', adLicenseExpiry: licence,
       expiresAt: expiresAt.isEmpty ? _future : expiresAt, status: PropertyStatus.approved,
-      dealStatus: PropertyDealStatus.available, isActive: isActive,
+      dealStatus: deal, isActive: isActive, offerType: offer,
     );
 
 class _PropertyWrites implements PropertiesWrites {
@@ -416,6 +419,24 @@ void main() {
       final List<Object> said = <Object>[_n(_licenceLapsed), owner.reads];
       await _menu(tester);
       expect(<Object>[...said, _n(_pause), _n(_resume)], <Object>[1, 2, 0, 0]);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    // 0570: a «مطلوب» post met in the chat while «عقاراتي» was open. The page's «محجوز» is refused (`409 conflict`, reason `wish_met`):
+    // the server's sentence, the list read again, and the fresh card says «تمت تلبية الطلب» and offers no deal status and no switch.
+    testWidgets('wish_met — the post was met in the chat while the page was open: its sentence, the list read again, «حذف» alone',
+        (WidgetTester tester) async {
+      final _PropertyWrites writes = _PropertyWrites()
+        ..refuse = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'wish_met'});
+      final _PropertyOwner owner = _PropertyOwner(<Property>[_property(isActive: true, offer: PropertyOfferType.wantedBuy, licence: '')]);
+      await _myProperties(tester, writes, owner);
+      owner.mine = <Property>[_property(isActive: true, offer: PropertyOfferType.wantedBuy, licence: '', deal: PropertyDealStatus.closed)];
+      await _pick(tester, 'تحديث حالة الصفقة');
+      await tester.tap(find.text('محجوز').last);
+      await _settle(tester);
+      final List<Object> said = <Object>[_n(kApiConflictMessages['wish_met']!), _n('تعذر تحديث حالة الصفقة'), owner.reads, _n('تمت تلبية الطلب')];
+      await _menu(tester);
+      expect(<Object>[...said, _n('تحديث حالة الصفقة'), _n(_pause), _n('حذف')], <Object>[1, 0, 2, 1, 0, 0, 1]);
       await tester.pump(const Duration(seconds: 5));
     });
 

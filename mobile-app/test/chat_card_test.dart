@@ -341,7 +341,8 @@ void main() {
       expect(<ChatCardChip?>[chip(rent, ChatThreadModel.agreed), chip(sale, ChatThreadModel.readOnly), chip(wanted)], <ChatCardChip?>[
         const ChatCardChip('تم التأجير', kChatConfirmedInk, icon: Icons.lock_outline),
         const ChatCardChip('تم البيع', kChatDeclinedInk, icon: Icons.lock_outline),
-        const ChatCardChip('تمت الصفقة', kChatDeclinedInk, icon: Icons.lock_outline),
+        // A met wanted post (0570): «تمت تلبية الطلب», as goods' wanted post says it.
+        const ChatCardChip('تمت تلبية الطلب', kChatDeclinedInk, icon: Icons.lock_outline),
       ]);
       ChatCardChip? of(ChatAboutStatus s) => chip(ChatAboutRequest(status: s, title: '', mine: false));
       expect(<String?>[for (final ChatAboutStatus s in ChatAboutStatus.values) of(s)?.label], <String?>[

@@ -131,10 +131,10 @@ void main() {
     }
   });
 
-  test('every field the server declares for a deal, an offered ad and a banner task is one the client reads (a good\'s amount: goods PT1c-c; a rental: goods RT2; a wish: goods B10, the wanted half, 0568)', () {
+  test('every field the server declares for a deal, an offered ad and a banner task is one the client reads (a good\'s amount: goods PT1c-c; a rental: goods RT2; a wish: goods B10, the wanted half, 0568; a wanted property: 0570)', () {
     // The deal: every field above its rating. A good's amount is in it (not required: a property's deal sends none of it).
     final List<String> deal = _declared(_between(_routes, 'export const DEAL_SCHEMA', 'review: {'));
-    expect(deal, containsAll(<String>['goodQuantity', 'goodUnitKey', 'goodUnitRaw', 'goodLeft', 'goodCloses', 'goodRent', 'goodWanted']));
+    expect(deal, containsAll(<String>['goodQuantity', 'goodUnitKey', 'goodUnitRaw', 'goodLeft', 'goodCloses', 'goodRent', 'goodWanted', 'propertyWanted']));
     for (final String f in deal) {
       expect(_client, contains("json['$f']"), reason: 'the client never reads the deal\'s `$f`');
     }
@@ -147,7 +147,8 @@ void main() {
     }
     // The banner's task.
     final List<String> task = _declared(_between(_taskRoutes, 'export const DEAL_TASK_SCHEMA', '} as const;'));
-    expect(task, <String>['dealId', 'kind', 'title', 'threadId', 'at', 'goodQuantity', 'goodUnitKey', 'goodUnitRaw', 'goodRent', 'goodWanted']);
+    expect(task, <String>['dealId', 'kind', 'title', 'threadId', 'at', 'goodQuantity', 'goodUnitKey', 'goodUnitRaw', 'goodRent', 'goodWanted',
+      'propertyWanted']);
     for (final String f in task) {
       expect(_taskClient, contains("json['$f']"), reason: 'the banner never reads the task\'s `$f`');
     }

@@ -6,7 +6,9 @@
 // the ad should be closed whatever happens for this», «1-a», and «go on strat» on goods/wanted PLAN v3). A wanted post's customer asks
 // the supplier who met it, in a wish's words, «تلبية الطلب» (plan §6); the supplier's yes closes the post for good, and the CUSTOMER
 // rates the supplier, so the rate question and the rated line turn round. A sale's, a rental's and a property's words are today's,
-// byte for byte (the literals below are what the builders returned before the wanted half).
+// byte for byte (the literals below are what the builders returned before the wanted half). A «مطلوب» PROPERTY is a wish too since
+// 0570 (the owner, 9 Dec 2026: «3-a wanted propterties like wanted goods the customer rates the supplier»): the same wish's words, read
+// from the server's `propertyWanted`.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/data/api/deal_tasks.dart';
@@ -48,7 +50,8 @@ void main() {
           'تأكيد تلبية الطلب يتيح لك تقييمه، وتقييمك يظهر للجميع ويساعدهم على اختيار من يتعاملون معه');
       expect(dealProposeSubtitle(DealThing.good), 'تأكيد أخذ السلعة يتيح له تقييمك، وتقييمك يظهر للجميع فيزيد ثقتهم بك');
       expect(dealProposeSubtitle(DealThing.good, rent: true), 'تأكيد استئجار السلعة يتيح له تقييمك، وتقييمك يظهر للجميع فيزيد ثقتهم بك');
-      expect(dealProposeSubtitle(DealThing.property, wish: true), dealProposeSubtitle(DealThing.property), reason: 'a property is never a wish');
+      expect(dealProposeSubtitle(DealThing.property, wish: true), dealProposeSubtitle(DealThing.good, wish: true), reason: 'a wanted property (0570)');
+      expect(dealProposeSubtitle(DealThing.property), 'تأكيد أخذ العقار يتيح له تقييمك، وتقييمك يظهر للجميع فيزيد ثقتهم بك');
       expect(dealProposeTitle(_n), 'اتفقت مع $_n؟');
     });
 
@@ -57,6 +60,12 @@ void main() {
       expect(dealProposeSubtitleOf(<DealCandidate>[_offer(wish: true), _offer()]), dealProposeSubtitle(null));
       expect(dealProposeSubtitleOf(<DealCandidate>[_offer(), _offer()]), dealProposeSubtitle(DealThing.good));
       expect(dealProposeSubtitleOf(<DealCandidate>[_offer(rent: true)]), dealProposeSubtitle(DealThing.good, rent: true));
+      // 0570: a wanted property alone says the wish's line; beside a sale of its own kind, «تأكيد الاتفاق»; beside a wanted good, the wish's
+      final DealCandidate wantedHome = _offer(wish: true, thing: DealThing.property), home = _offer(thing: DealThing.property);
+      expect(dealProposeSubtitleOf(<DealCandidate>[wantedHome]), dealProposeSubtitle(DealThing.good, wish: true));
+      expect(dealProposeSubtitleOf(<DealCandidate>[wantedHome, home]), dealProposeSubtitle(null));
+      expect(dealProposeSubtitleOf(<DealCandidate>[wantedHome, _offer(wish: true)]), dealProposeSubtitle(DealThing.good, wish: true));
+      expect(dealProposeSubtitleOf(<DealCandidate>[home]), dealProposeSubtitle(DealThing.property));
     });
 
     test('the customer\'s dialog: closed for good once the supplier says yes, then the customer rates', () {
@@ -90,11 +99,21 @@ void main() {
       expect(dealDeclinedOf(_deal(mine: DealSide.owner, phase: DealPhase.declined), _n, _t), '$_n لم يؤكد أخذ السلعة «$_t»');
     });
 
-    test('a property flagged a wish keeps a property\'s words everywhere', () {
+    // 0570: a «مطلوب» property says a wish's words everywhere, as a wanted good does; a property that is not one keeps a property's.
+    test('a property flagged a wish says a wish\'s words everywhere; one that is not keeps a property\'s', () {
       final Deal p = _deal(wish: true, thing: DealThing.property);
-      expect(dealAnswerOf(p, _n, _t).question, '$_n يؤكد أنك أخذت العقار. هل هذا صحيح؟');
-      expect(dealAnswerOf(p, _n, _t).note, isNull);
-      expect(dealYesOf(p), 'نعم، أخذت العقار');
+      expect(<String?>[dealAnswerOf(p, _n, _t).question, dealAnswerOf(p, _n, _t).note, dealYesOf(p)],
+          <String?>['$_n يؤكد أنك لبّيت طلبه. هل هذا صحيح؟', kDealWishYesNote, 'نعم، لبّيت الطلب']);
+      expect(dealWaitingOf(_deal(wish: true, thing: DealThing.property, mine: DealSide.owner), _n, _t), 'بانتظار تأكيد $_n لتلبية الطلب «$_t»');
+      expect(dealConfirmedOwnerOf(_deal(wish: true, thing: DealThing.property, mine: DealSide.owner, phase: DealPhase.confirmed), _n, _t),
+          'تم الاتفاق مع $_n وأُغلق الطلب «$_t»');
+      expect(dealDialogTitle(DealThing.property, wish: true), 'تأكيد تلبية الطلب');
+      expect(_deal(wish: true, thing: DealThing.property).rater, DealSide.owner, reason: 'its customer rates the person who met it');
+      final Deal sale = _deal(thing: DealThing.property);
+      expect(<String?>[dealAnswerOf(sale, _n, _t).question, dealAnswerOf(sale, _n, _t).note, dealYesOf(sale)],
+          <String?>['$_n يؤكد أنك أخذت العقار. هل هذا صحيح؟', null, 'نعم، أخذت العقار']);
+      expect(dealWaitingOf(_deal(thing: DealThing.property, mine: DealSide.owner), _n, _t), 'بانتظار تأكيد $_n لأخذ «$_t»');
+      expect(sale.rater, DealSide.taker);
     });
   });
 
@@ -125,16 +144,21 @@ void main() {
       expect(dealTaskRateTitle(_task(wish: true, title: '')), 'قيّم من لبّى طلبك');
       expect(dealTaskQuestion(_task()), 'هل أخذت السلعة «$_t»؟');
       expect(dealTaskRateTitle(_task()), 'قيّم ناشر «$_t»');
-      expect(dealTaskRateTitle(_task(wish: true, thing: DealThing.property)), 'قيّم ناشر «$_t»', reason: 'a property is never a wish');
+      // 0570: a wanted property's banner says the same; a property that is not one keeps a property's words
+      expect(<String>[dealTaskQuestion(_task(wish: true, thing: DealThing.property)), dealTaskRateTitle(_task(wish: true, thing: DealThing.property)),
+        dealTaskNote(_task(wish: true, thing: DealThing.property))], <String>['هل لبّيت الطلب «$_t»؟', 'قيّم من لبّى طلب «$_t»', kDealWishYesNote]);
+      expect(<String>[dealTaskQuestion(_task(thing: DealThing.property)), dealTaskRateTitle(_task(thing: DealThing.property)),
+        dealTaskNote(_task(thing: DealThing.property))], <String>['هل أخذت العقار «$_t»؟', 'قيّم ناشر «$_t»', kDealTaskWaiting]);
     });
   });
 
-  group('4. THE WIRE: `goodWanted` and `wanted` are read on a good only, and absent reads as no', () {
-    Map<String, dynamic> deal(String kind, Object? wanted, {bool absent = false}) => <String, dynamic>{
+  // 0570: a property's deal and task say it in `propertyWanted`; a candidate's `wanted` is read on either kind.
+  group('4. THE WIRE: `goodWanted` on a good, `propertyWanted` on a property, `wanted` on either; absent reads as no', () {
+    Map<String, dynamic> deal(String kind, Object? wanted, {bool absent = false, String key = 'goodWanted'}) => <String, dynamic>{
           'id': 'd1', 'kind': kind, 'state': 'proposed', 'mine': 'owner', 'proposedAt': '2026-12-09T10:00:00.000Z', 'answeredAt': null,
           'review': null, 'canRate': false,
           if (kind == 'good') ...<String, dynamic>{'goodId': 'g1', 'goodTitle': _t} else ...<String, dynamic>{'propertyId': 'p1', 'propertyTitle': _t},
-          if (!absent) 'goodWanted': wanted,
+          if (!absent) key: wanted,
         };
     test('a deal', () {
       expect(<bool>[
@@ -143,7 +167,11 @@ void main() {
         Deal.tryParse(deal('good', null, absent: true))!.wish,
         Deal.tryParse(deal('good', 'true'))!.wish,
         Deal.tryParse(deal('property', true))!.wish,
-      ], <bool>[true, false, false, false, false]);
+        Deal.tryParse(deal('property', true, key: 'propertyWanted'))!.wish,
+        Deal.tryParse(deal('property', false, key: 'propertyWanted'))!.wish,
+        Deal.tryParse(deal('property', 'true', key: 'propertyWanted'))!.wish,
+        Deal.tryParse(deal('good', true, key: 'propertyWanted'))!.wish,
+      ], <bool>[true, false, false, false, false, true, false, false, false]);
     });
 
     test('a candidate', () {
@@ -152,21 +180,25 @@ void main() {
           };
       final ThreadDeal t = ThreadDeal.fromJson(<String, dynamic>{
         'deal': null,
-        'candidates': <Map<String, dynamic>>[row('good', true), row('good', false), row('good', null, absent: true), row('property', true)],
+        'candidates': <Map<String, dynamic>>[row('good', true), row('good', false), row('good', null, absent: true), row('property', true),
+          row('property', false)],  // five: the most a strip offers (maxCandidates)
       });
-      expect(t.candidates.map((DealCandidate c) => c.wish), <bool>[true, false, false, false]);
+      expect(t.candidates.map((DealCandidate c) => c.wish), <bool>[true, false, false, true, false]);
     });
 
     test('a task', () {
-      Map<String, dynamic> row(String kind, Object? wanted, {bool absent = false}) => <String, dynamic>{
-            'dealId': 'd1', 'kind': kind, 'title': _t, 'threadId': 'c1', 'at': '2026-12-09T10:00:00.000Z', if (!absent) 'goodWanted': wanted,
+      Map<String, dynamic> row(String kind, Object? wanted, {bool absent = false, String key = 'goodWanted'}) => <String, dynamic>{
+            'dealId': 'd1', 'kind': kind, 'title': _t, 'threadId': 'c1', 'at': '2026-12-09T10:00:00.000Z', if (!absent) key: wanted,
           };
       expect(<bool?>[
         DealTask.tryParse(row('good', true))?.wish,
         DealTask.tryParse(row('good', false))?.wish,
         DealTask.tryParse(row('good', null, absent: true))?.wish,
         DealTask.tryParse(row('property', true))?.wish,
-      ], <bool>[true, false, false, false]);
+        DealTask.tryParse(row('property', true, key: 'propertyWanted'))?.wish,
+        DealTask.tryParse(row('property', false, key: 'propertyWanted'))?.wish,
+        DealTask.tryParse(row('good', true, key: 'propertyWanted'))?.wish,
+      ], <bool>[true, false, false, false, true, false, false]);
     });
   });
 

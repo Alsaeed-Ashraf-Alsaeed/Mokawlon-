@@ -295,10 +295,11 @@ void main() {
 
   // WALK-9 item 6 (the owner, 8 Dec 2026, first-hand: «1-yes remove it», to taking the menu's «تم البيع / تم التأجير» away as goods'
   // D5 did): a sale or a rental closes through «تم الاتفاق؟» in the chat, which names who took it so they can rate it; the menu named
-  // nobody. A «مطلوب» post keeps the closed choice: the chat refuses to close one («أغلقه من إعلاناتي»).
+  // nobody. A «مطلوب» post closes the same way since 0570 (the owner, 9 Dec 2026: «3-a wanted propterties like wanted goods the
+  // customer rates the supplier»): an open one is offered «متاح» and «محجوز» only, and a met one nothing but «حذف».
   group('«حالة الصفقة» (dealChoicesFor)', () {
     Finder inSheet(Finder what) => find.descendant(of: find.byType(BottomSheet), matching: what);
-    const List<String> closedWords = <String>['تم البيع', 'تم التأجير', 'تمت الصفقة', 'تم البيع / التأجير'];
+    const List<String> closedWords = <String>['تم البيع', 'تم التأجير', 'تمت تلبية الطلب', 'تمت الصفقة', 'تم البيع / التأجير'];
 
     Future<void> openSheet(WidgetTester tester, Property p, {PropertiesWrites? writes}) async {
       await _open(tester, <Property>[p], writes: writes);
@@ -314,35 +315,44 @@ void main() {
     for (final (String name, PropertyOfferType offer) in <(String, PropertyOfferType)>[
       ('a sale', PropertyOfferType.sale),
       ('a rental', PropertyOfferType.yearlyRent),
+      ('a «مطلوب» post', PropertyOfferType.wantedBuy),
+      ('a «مطلوب» rental', PropertyOfferType.wantedRent),
     ]) {
       for (final PropertyDealStatus deal in <PropertyDealStatus>[PropertyDealStatus.available, PropertyDealStatus.reserved]) {
         testWidgets('$name, ${deal.name}: «متاح» and «محجوز» only, no closed choice', (WidgetTester tester) async {
           await openSheet(tester, _p('a', offer: offer, deal: deal));
           expect(<int>[inSheet(find.text('متاح')).evaluate().length, inSheet(find.text('محجوز')).evaluate().length], <int>[1, 1],
               reason: 'CONTROL: the choices that stay');
-          expect(<int>[for (final String w in closedWords) inSheet(find.text(w)).evaluate().length], <int>[0, 0, 0, 0]);
+          expect(<int>[for (final String w in closedWords) inSheet(find.text(w)).evaluate().length], <int>[0, 0, 0, 0, 0]);
         });
       }
     }
 
-    testWidgets('a «مطلوب» post keeps its closed choice «تمت الصفقة», and it is sent', (WidgetTester tester) async {
-      final _Recording writes = _Recording();
-      await openSheet(tester, _p('w', offer: PropertyOfferType.wantedBuy), writes: writes);
-      expect(<int>[for (final String w in <String>['متاح', 'محجوز', ...closedWords]) inSheet(find.text(w)).evaluate().length],
-          <int>[1, 1, 0, 0, 1, 0]);
-      await tester.tap(inSheet(find.text('تمت الصفقة')));
-      for (int i = 0; i < 6; i++) {
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-      expect(writes.deals, <PropertyDealStatus?>[PropertyDealStatus.closed]);
-    });
+    // A met «مطلوب» post (0570): «تمت تلبية الطلب» on its card, and «حذف» alone under «إجراءات»: no «تعديل», no pause, no deal status
+    // (the doors refuse its reopening, `wish_met`, and its edit, `property_closed`). CONTROL: a sale closed already keeps both.
+    for (final (String name, PropertyOfferType offer, bool met) in <(String, PropertyOfferType, bool)>[
+      ('a met «مطلوب» post', PropertyOfferType.wantedBuy, true),
+      ('a met «مطلوب» rental', PropertyOfferType.wantedRent, true),
+      ('CONTROL: a sale closed already', PropertyOfferType.sale, false),
+    ]) {
+      testWidgets('$name: ${met ? '«حذف» only' : 'the pause and «تحديث حالة الصفقة» stay'}', (WidgetTester tester) async {
+        await _open(tester, <Property>[_p('m', offer: offer, deal: PropertyDealStatus.closed)]);
+        expect(_in('m', find.text(met ? 'تمت تلبية الطلب' : 'تم البيع')), findsOneWidget, reason: 'the card says what became of it');
+        await tester.tap(_in('m', _menu));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(<int>[for (final String w in <String>['حذف', 'تحديث حالة الصفقة', 'إيقاف مؤقت', 'إعادة التشغيل']) find.text(w).evaluate().length],
+            met ? <int>[1, 0, 0, 0] : <int>[1, 1, 1, 0]);
+        expect(find.byKey(const ValueKey<String>('myPropertyEdit-m')), findsNothing, reason: 'a closed ad is never edited');
+      });
+    }
 
     testWidgets('a sale closed already (by the chat) shows «تم البيع» as the state it is in, and a tap on it sends nothing',
         (WidgetTester tester) async {
       final _Recording writes = _Recording();
       await openSheet(tester, _p('s', deal: PropertyDealStatus.closed), writes: writes);
       expect(<int>[for (final String w in <String>['متاح', 'محجوز', ...closedWords]) inSheet(find.text(w)).evaluate().length],
-          <int>[1, 1, 1, 0, 0, 0]);
+          <int>[1, 1, 1, 0, 0, 0, 0]);
       final Text current = tester.widget<Text>(inSheet(find.text('تم البيع')));
       expect(current.style?.fontWeight, FontWeight.bold, reason: 'drawn as the current state');
       await tester.tap(inSheet(find.text('تم البيع')));
@@ -356,10 +366,13 @@ void main() {
     test('the rule itself, every offer group and state', () {
       for (final PropertyOfferType offer in PropertyOfferType.values) {
         for (final PropertyDealStatus deal in PropertyDealStatus.values) {
-          final bool closedOffered = dealChoicesFor(_p('x', offer: offer, deal: deal)).contains(PropertyDealStatus.closed);
-          expect(closedOffered, offer.group == PropertyOfferGroup.wanted || deal == PropertyDealStatus.closed,
-              reason: '${offer.name} ${deal.name}');
-          expect(dealChoicesFor(_p('x', offer: offer, deal: deal)).take(2), <PropertyDealStatus>[PropertyDealStatus.available, PropertyDealStatus.reserved]);
+          final Property p = _p('x', offer: offer, deal: deal);
+          final bool met = offer.group == PropertyOfferGroup.wanted && deal == PropertyDealStatus.closed;
+          expect(p.wishMet, met, reason: '${offer.name} ${deal.name}');
+          expect(dealChoicesFor(p), <PropertyDealStatus>[
+            if (!met) ...<PropertyDealStatus>[PropertyDealStatus.available, PropertyDealStatus.reserved],
+            if (!met && deal == PropertyDealStatus.closed) PropertyDealStatus.closed,
+          ], reason: '${offer.name} ${deal.name}');
         }
       }
     });

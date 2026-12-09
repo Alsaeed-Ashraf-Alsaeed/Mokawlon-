@@ -188,11 +188,12 @@ final Finder _message = find.text('مراسلة');
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
 
-  test('the closed word is the offer\'s own verb: a sale, a rental, and a neutral one for the rest', () {
+  // A met «مطلوب» post says «تمت تلبية الطلب» since 0570 (closed only by the yes of the person who met it, as goods' wanted post).
+  test('the closed word is the offer\'s own verb: a sale, a rental, a met wanted post, and a neutral one for the rest', () {
     expect(<String>[
       closedAdWord(PropertyOfferGroup.sale), closedAdWord(PropertyOfferGroup.rent),
       closedAdWord(PropertyOfferGroup.wanted), closedAdWord(PropertyOfferGroup.other), closedAdWord(null),
-    ], <String>['تم البيع', 'تم التأجير', 'تمت الصفقة', 'تمت الصفقة', 'تمت الصفقة']);
+    ], <String>['تم البيع', 'تم التأجير', 'تمت تلبية الطلب', 'تمت الصفقة', 'تمت الصفقة']);
   });
 
   group('the person who TOOK it (the server says so: takenByYou)', () {
@@ -244,14 +245,15 @@ void main() {
   // The owner, walking «محل للإيجار السنوي في حي السداد» on 25 Nov 2026: the taker read «تم التأجير» and the OWNER read «تم البيع / التأجير» on the
   // same page, two label paths for one fact. Every viewer reads the offer's own verb now, by whichever door they hold the advert.
   group('the closed word is the offer\'s own verb for EVERY viewer of the advert: the owner as well as the taker', () {
-    const List<String> words = <String>['تم البيع', 'تم التأجير', 'تمت الصفقة', 'تم البيع / التأجير'];
+    const List<String> words = <String>['تم البيع', 'تم التأجير', 'تمت تلبية الطلب', 'تمت الصفقة', 'تم البيع / التأجير'];
     List<int> found() => <int>[for (final String w in words) find.text(w).evaluate().length];
 
     for (final (String offerName, PropertyOfferType offer, String word) in <(String, PropertyOfferType, String)>[
       ('a sale', PropertyOfferType.sale, 'تم البيع'),
       ('an annual rent', PropertyOfferType.yearlyRent, 'تم التأجير'),
       ('a monthly rent', PropertyOfferType.monthlyRent, 'تم التأجير'),
-      ('a wanted post', PropertyOfferType.wantedBuy, 'تمت الصفقة'),
+      ('a wanted post', PropertyOfferType.wantedBuy, 'تمت تلبية الطلب'),
+      ('a partnership', PropertyOfferType.partnership, 'تمت الصفقة'),
     ]) {
       for (final (String who, bool mine, bool taker, String ownerPhone) in <(String, bool, bool, String)>[
         ('the taker', false, true, ''),

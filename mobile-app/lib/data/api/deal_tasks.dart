@@ -58,8 +58,9 @@ class DealTask {
   /// A property's is never one, and a server from before RT2 does not say, so absent reads as a sale: today's words.
   final bool rent;
 
-  /// A good's task (goods B10, the wanted half, 0568): the deal was a WANTED post's (the server's `goodWanted`): the supplier is asked
-  /// «هل لبّيت الطلب؟», and the customer asked to rate the supplier who met it. Absent reads as no.
+  /// The deal was a WANTED post's: a good's (goods B10, the wanted half, 0568: the server's `goodWanted`) or a «مطلوب» property's
+  /// (0570: `propertyWanted`). The person asked is asked «هل لبّيت الطلب؟», and the customer asked to rate the one who met it. Absent
+  /// reads as no.
   final bool wish;
 
   /// Null for anything that is not a row to act on: no deal id, no chat, or a kind this build cannot name.
@@ -80,7 +81,7 @@ class DealTask {
       unitKey: good ? _word(json['goodUnitKey']) : null,
       unitRaw: good ? _word(json['goodUnitRaw']) : null,
       rent: good && json['goodRent'] == true,
-      wish: good && json['goodWanted'] == true,
+      wish: good ? json['goodWanted'] == true : json['propertyWanted'] == true,
     );
   }
 }

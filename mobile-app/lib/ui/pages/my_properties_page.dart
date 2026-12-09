@@ -444,8 +444,9 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhen
                 size: 20.r, color: AppTheme.textSecondary),
             onSelected: (String action) => _handle(property, action),
             itemBuilder: (BuildContext ctx) => <PopupMenuEntry<String>>[
-              // No switch on a FAL-hidden advertisement either: the server refuses it (fal_hidden) until the renewal.
-              if (property.status == PropertyStatus.approved && !runOver && !property.falHidden)
+              // No switch on a FAL-hidden advertisement either: the server refuses it (fal_hidden) until the renewal. A met
+              // «مطلوب» post (0570) offers «حذف» only: it is closed for good (Property.wishMet).
+              if (property.status == PropertyStatus.approved && !runOver && !property.falHidden && !property.wishMet)
                 PopupMenuItem<String>(
                   value: 'toggleActive',
                   child: Text(
@@ -453,7 +454,7 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhen
                     style: TextStyle(fontSize: 12.5.r),
                   ),
                 ),
-              if (property.status == PropertyStatus.approved)
+              if (property.status == PropertyStatus.approved && !property.wishMet)
                 PopupMenuItem<String>(
                   value: 'deal',
                   child: Text('تحديث حالة الصفقة',

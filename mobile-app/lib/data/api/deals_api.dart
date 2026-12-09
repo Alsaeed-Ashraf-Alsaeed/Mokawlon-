@@ -131,9 +131,10 @@ class Deal {
   /// from before RT2 does not say, so absent reads as a sale: today's words.
   final bool rent;
 
-  /// A good's deal (goods B10, the wanted half, 0568): it was a WANTED post's when it was proposed (the server's `goodWanted`, the
-  /// deal's own copy of its mode). Its owner is the customer who asks and its taker the supplier who met the need; the supplier's
-  /// «نعم» closes the post for good, and the CUSTOMER rates the supplier. Its words say «تلبية الطلب». Absent reads as no.
+  /// A WANTED post's deal: a good's (goods B10, the wanted half, 0568: the server's `goodWanted`, the deal's own copy of its mode) or
+  /// a «مطلوب» property's (0570, the owner's «3-a wanted propterties like wanted goods»: the server's `propertyWanted`). Its owner is
+  /// the customer who asks and its taker the person who met the need; that person's «نعم» closes the post for good, and the CUSTOMER
+  /// rates them. Its words say «تلبية الطلب». Absent reads as no.
   final bool wish;
 
   /// Who rates this deal (0568's listing_deals.rater_id): the person who took a property or a good, and on a wanted post its
@@ -173,7 +174,7 @@ class Deal {
       left: good ? _amountOrZero(json['goodLeft']) : null,
       closes: !good || json['goodCloses'] != false,
       rent: good && json['goodRent'] == true,
-      wish: good && json['goodWanted'] == true,
+      wish: good ? json['goodWanted'] == true : json['propertyWanted'] == true,
     );
   }
 }
@@ -264,8 +265,8 @@ class DealCandidate {
   /// a server from before RT2 does not say, so absent reads as a sale: today's words.
   final bool rent;
 
-  /// The good is a WANTED post, the caller its customer (goods B10, the wanted half, 0568): the dialog asks «تأكيد تلبية الطلب», and
-  /// the supplier's yes closes the post for good. Taken whole. Absent reads as no.
+  /// The good or the property is a WANTED post, the caller its customer (goods B10, the wanted half, 0568; a «مطلوب» property since
+  /// 0570): the dialog asks «تأكيد تلبية الطلب», and the yes of the person asked closes the post for good. Absent reads as no.
   final bool wish;
 }
 
@@ -307,7 +308,7 @@ class ThreadDeal {
           priceClears: good && row['priceClears'] == true,
           priceIsText: good && row['priceIsText'] == true,
           rent: good && row['rent'] == true,
-          wish: good && row['wanted'] == true,
+          wish: row['wanted'] == true,
         ));
         if (candidates.length == maxCandidates) break;
       }

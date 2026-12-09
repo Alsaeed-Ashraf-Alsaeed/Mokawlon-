@@ -891,8 +891,11 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
       // The page's reading of the ad was stale: its run ended, or its licence lapsed, after
       // «عقاراتي» was read, and a fresh card draws no switch. So the list is read again, as the
       // site's apiMyPropertyEngine does, and only then the failure, which the page reads as the
-      // cubit's last state.
-      if (e is ApiException && staleSwitchCodes.contains(e.code)) await loadMine(reset: true);
+      // cubit's last state. A «مطلوب» post met in the chat since (0570: `409 conflict`, reason `wish_met`) is the same: its
+      // fresh card offers no deal status and no switch.
+      if (e is ApiException && (staleSwitchCodes.contains(e.code) || (e.code == 'conflict' && e.reason == 'wish_met'))) {
+        await loadMine(reset: true);
+      }
       if (!isClosed) {
         emit(PropertiesActionFailureState(
           operation: 'setOwnerFlags',

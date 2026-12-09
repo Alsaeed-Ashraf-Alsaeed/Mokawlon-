@@ -53,7 +53,7 @@ const Map<String, String> kApiMessages = <String, String>{
   'taken_since': 'تغيّرت الكمية المتوفرة أثناء تعديلك، راجعها ثم احفظ',
   // goods B10, the wanted half (0568; the owner, 9 Dec 2026): a wanted post its supplier met through the chat never reopens and is not
   // edited (`409 conflict`, reason `wish_met`), and an open one closes only through the chat (`chat_only`). Conflict reasons, so in
-  // BOTH tables, word for word.
+  // BOTH tables, word for word. A «مطلوب» property's flags door answers the same two since 0570, in the same words.
   'wish_met': 'تمت تلبية هذا الطلب ولا يُفتح من جديد. إن احتجت المزيد فانشر طلبًا جديدًا.',
   'chat_only': 'يُغلق الطلب من المحادثة مع من لبّاه.',
   // Goods E1 (goods DECISIONS R72 (lead), plan §10b, 4 Dec 2026): the words an old listing carried («٥٠٠٠», «من ٥٠٠ إلى ١٠٠٠») describe another price than the one sent, so the
