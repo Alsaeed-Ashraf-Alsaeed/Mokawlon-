@@ -234,24 +234,30 @@ table('listing_types', ['key', 'group_key', 'label', 'ordinal'],
 // A type's pairs: every one it had before goods plan B4 (the frozen record, each with the ordinal it had), then the ones the app's
 // catalogue lists now that it did not, each next after them in the catalogue's own order. The app stopped OFFERING `clearance`, `exchange`,
 // the four old rents and the two time words as a sale unit, but a phone built before that batch still publishes them and every row written
-// under them keeps its foreign key to the pair, so none leaves the seed until the contract step marks it `retired` (plan §7.8). Nothing a
-// database already holds changes: a migrated one gains rows, and `rent` takes the ordinal migration 0517 gave it (the next one).
+// under them keeps its foreign key to the pair, so none leaves the seed: the contract step (goods B12a, 0574) marks it `retired` instead.
+// Nothing a database already holds changes but that flag: a migrated one gains rows, and `rent` takes the ordinal migration 0517 gave it
+// (the next one).
+//
+// RETIRED is exactly «in the frozen record, and not in the app's catalogue now»: a pair the app lists is never retired, whatever the
+// record says, and a pair only the app lists is new, so it is not retired either. Written on every run (`ON CONFLICT … DO UPDATE`), so a
+// database seeded before B12a takes the flags from its next seed, and a pair the app lists again one day loses its flag the same way.
 function pairsOf(type, kind, offered) {
   const before = PAIRS_BEFORE_B4[type.key]?.[kind] ?? [];
-  const rows = before.map((key, i) => [key, i + 1]);
+  const now = offered ?? [];
+  const rows = before.map((key, i) => [key, i + 1, !now.includes(key)]);
   let next = before.length + 1;
-  for (const key of offered ?? []) if (!before.includes(key)) rows.push([key, next++]);
+  for (const key of now) if (!before.includes(key)) rows.push([key, next++, false]);
   return rows;
 }
 
-table('listing_type_units', ['type_key', 'unit_key', 'ordinal'],
+table('listing_type_units', ['type_key', 'unit_key', 'ordinal', 'retired'],
   list.LISTING_TYPES.flatMap((t) =>
-    pairsOf(t, 'units', t.units).map(([u, ordinal]) => [lit(t.key), lit(u), num(ordinal)])),
+    pairsOf(t, 'units', t.units).map(([u, ordinal, retired]) => [lit(t.key), lit(u), num(ordinal), String(retired)])),
   ['type_key', 'unit_key']);
 
-table('listing_type_offers', ['type_key', 'offer_key', 'ordinal'],
+table('listing_type_offers', ['type_key', 'offer_key', 'ordinal', 'retired'],
   list.LISTING_TYPES.flatMap((t) =>
-    pairsOf(t, 'offers', t.offerTypes).map(([o, ordinal]) => [lit(t.key), lit(o), num(ordinal)])),
+    pairsOf(t, 'offers', t.offerTypes).map(([o, ordinal, retired]) => [lit(t.key), lit(o), num(ordinal), String(retired)])),
   ['type_key', 'offer_key']);
 
 // --- Project catalogue -----------------------------------------------------

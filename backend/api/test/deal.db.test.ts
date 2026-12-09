@@ -975,7 +975,7 @@ describe('S-G2: a good\'s deal and rating, through the routes a property\'s use'
       assert.deepEqual(refusal(await avail({ dealStatus: 'reserved' })), { status: 409, code: 'conflict', reason: 'wish_met' });
       assert.equal((await avail({ dealStatus: 'sold' })).statusCode, 200, 'the state it is in, from an app before 0568: a no-op, not chat_only');
       const edit = await app.inject({ method: 'PUT', url: `/api/v1/listings/${wish}`, headers: o.headers,
-        payload: { title: 'مطلوب أسمنت مقاوم للأملاح', categoryKey: 'cement', offerType: 'wantedBuy', photos: [] } });
+        payload: { title: 'مطلوب أسمنت مقاوم للأملاح', categoryKey: 'cement', offerType: 'wantedBuy', unitKey: 'كيس', quantity: 10, photos: [] } });
       assert.deepEqual(refusal(edit), { status: 409, code: 'conflict', reason: 'wish_met' });
       assert.equal((await owner!.query('SELECT title FROM listings WHERE id = $1', [wish])).rows[0].title, 'مطلوب أسمنت مقاوم', 'nothing written');
       assert.equal((await avail({ isActive: false })).statusCode, 200, 'a met post may still be paused');

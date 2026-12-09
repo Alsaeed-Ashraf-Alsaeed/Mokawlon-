@@ -129,8 +129,8 @@ const openProject = async (customer) => (await db.query(
   `INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at)
    VALUES ($1, $2, 'تشطيب شقة من ثلاث غرف', 'open', now(), now()) RETURNING id`, [customer, `${TAG}${++n}`])).rows[0].id;
 const good = (who, role = 'user') => inOne(role, who, [
-  [`INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, price, is_active)
-    VALUES ($1, $2, 'إسمنت مقاوم', 'cement', 'sale', 'sale', 22, true) RETURNING id`, [who, `${TAG}${++n}`]],
+  [`INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, price, price_unit, unit_key, quantity, is_active)
+    VALUES ($1, $2, 'إسمنت مقاوم', 'cement', 'sale', 'sale', 22, 'perUnit', 'كيس', 10, true) RETURNING id`, [who, `${TAG}${++n}`]],
   [`INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1, 1, 'https://files.mokawlon.com/public/images/q497-' || $2 || '.webp')`,
     (id) => [id, `${n}`]],
 ]);

@@ -139,10 +139,10 @@ async function uploaded(app: Server): Promise<string> {
   return id;
 }
 
-// An excavator, for sale. Its machine block carries two INTEGER questions (`manufactureYear` 1950..2100, `operatingHours` 0..200000),
+// An excavator, for sale in its mode (goods B12a: its unit, a quantity, its price per that unit). Its machine block carries two INTEGER questions (`manufactureYear` 1950..2100, `operatingHours` 0..200000),
 // its own block a DECIMAL one (`enginePowerHp`, 0..10000) and a boolean (`cabinAc`): the control kept by every save below, so a dropped
 // answer is the filter's judgment and not a write that did not run.
-const EXCAVATOR = { title: 'حفار للبيع', categoryKey: 'excavator', offerType: 'sale' };
+const EXCAVATOR = { title: 'حفار للبيع', categoryKey: 'excavator', offerType: 'sale', unitKey: 'وحدة', quantity: 1, priceUnit: 'perUnit' };
 const CONTROL = { cabinAc: true };
 const body = (uploadIds: string[], over: Record<string, unknown> = {}) => ({ ...EXCAVATOR, cityId: city, price: 100, uploadIds, ...over });
 

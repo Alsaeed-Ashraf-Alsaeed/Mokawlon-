@@ -76,8 +76,8 @@ const tag = () => `ps1-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 /** An approved listing, its run either over (a minute ago) or still going (a month ahead). */
 async function approvedListing(t: string, runEnded: boolean): Promise<string> {
   await owner!.query('BEGIN');
-  const id = (await owner!.query(`INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, quantity)
-    VALUES ($1, $2, 'خلاطة خرسانة', 'cement', 'sale', 'sale', 1) RETURNING id`, [A.id, t])).rows[0].id as string;
+  const id = (await owner!.query(`INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, unit_key, quantity)
+    VALUES ($1, $2, 'خلاطة خرسانة', 'cement', 'sale', 'sale', 'كيس', 1) RETURNING id`, [A.id, t])).rows[0].id as string;
   await owner!.query(`INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1, 1, $2)`, [id, `https://x/${t}.webp`]);
   await owner!.query('COMMIT');
   await owner!.query(`UPDATE listings SET status = 'approved', reviewed_at = now(), expires_at = now() + $2::interval WHERE id = $1`,
@@ -98,7 +98,7 @@ async function lapsedProperty(t: string): Promise<string> {
   await owner!.query(`UPDATE properties SET status = 'approved', reviewed_at = now(), expires_at = now() + interval '60 days' WHERE id = $1`, [id]);
   return id;
 }
-const listingDraft = (t: string) => ({ title: 'خلاطة خرسانة محدثة', categoryKey: 'cement', offerType: 'sale', quantity: 1, photos: [{ keep: `https://x/${t}.webp` }] });
+const listingDraft = (t: string) => ({ title: 'خلاطة خرسانة محدثة', categoryKey: 'cement', offerType: 'sale', unitKey: 'كيس', quantity: 1, photos: [{ keep: `https://x/${t}.webp` }] });
 // 0484: the remedy is a licence checked at REGA (its own number, for this type and city), named in the edit.
 const propertyDraft = async (t: string) => ({ title: 'فيلا للبيع محدثة', propertyType: 'villa', offerType: 'sale', cityId: CITY, price: 2500000, area: 400,
   ...(await adCheck(owner!, A.id, { cityId: CITY })), photos: [1, 2, 3].map((n) => ({ keep: `https://x/${t}${n}.webp` })) });

@@ -87,8 +87,8 @@ async function asOwner(who, fn, etl = false) {
 }
 const born = {
   listings: (who = 'seller', title = 'أسمنت مقاوم للرطوبة للبيع بالجملة') => asOwner(who, async () => {
-    const l = (await db.query(`INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group)
-      VALUES (app_account_id(), $1, $2, 'cement', 'sale', 'sale') RETURNING id`, [`r504-l-${process.pid}-${++seq}`, title])).rows[0].id;
+    const l = (await db.query(`INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, unit_key, quantity)
+      VALUES (app_account_id(), $1, $2, 'cement', 'sale', 'sale', 'كيس', 10) RETURNING id`, [`r504-l-${process.pid}-${++seq}`, title])).rows[0].id;
     await db.query("INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1, 1, 'https://x/1.webp')", [l]);
     return l;
   }),

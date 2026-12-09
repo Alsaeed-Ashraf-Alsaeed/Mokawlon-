@@ -82,8 +82,8 @@ describe('0374 a notice about no one row still opens a page', () => {
   test('each writer names its place: the five submission digests, the report digest, the register digest, the welcome', async () => {
     await fresh();
     const [{ id: cityId, region_id: regionId }] = (await db.query('SELECT id, region_id FROM cities WHERE NOT is_region ORDER BY id LIMIT 1')).rows;
-    await as(id.seller, `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group)
-      VALUES ($1, $2, 'أسمنت مطلوب للشراء', 'cement', 'wantedBuy', 'wanted')`, [id.seller, `place-l-${process.pid}-${++seq}`]);
+    await as(id.seller, `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, unit_key, quantity)
+      VALUES ($1, $2, 'أسمنت مطلوب للشراء', 'cement', 'wantedBuy', 'wanted', 'كيس', 10)`, [id.seller, `place-l-${process.pid}-${++seq}`]);
     await as(id.seller, `INSERT INTO sponsored_ads (publisher_id, slug, title, details, city_id, region_id)
       VALUES ($1, $2, 'تشطيبات داخلية بالرياض', 'فريق كامل جاهز للتنفيذ خلال أسبوع.', $3, $4)`, [id.seller, `place-a-${process.pid}-${++seq}`, cityId, regionId]);
     await as(id.seller, `INSERT INTO requests (customer_id, slug, details) VALUES ($1, $2, 'مشروع تشطيب شقة كاملة في الرياض بمساحة مئة وعشرين مترًا')`,

@@ -98,48 +98,65 @@ export function takesTimedPrice(offerType: string, offerGroup: string): boolean 
 }
 
 /**
- * What the price and the quantity of a draft may not say, refused by name before the row is written (goods plan §7.2, B1b). The rules a
- * draft alone decides: the one about a time unit on an offer that is not a hire needs the offer's GROUP (a row of the catalogue) and, on an
- * edit, the row itself, so it is asked in `createListing` and `editListing` (`price_unit_not_for_offer`, beside this).
- * `rent_has_no_quantity` also says WHICH field is the offender: the unit (`unitKey`, a catalogue unit or the seller's own words), or the
- * amount (the available quantity and the lowest order are both «كمية»).
+ * THE FOUR MODES (goods plan §2.1, the contract of B12a): للبيع, للإيجار, مطلوب للشراء, مطلوب للإيجار. Every other offer the catalogue
+ * still names (`clearance`, `exchange`, the four old rents) is a pair the seed marks retired, and the door refuses it as an offer the type
+ * is not listed under (`offer_not_for_category`), whatever the flag says: 0574's `listing_mode_problem` answers the same, so the door and
+ * the database cannot disagree on a database seeded before the flags.
+ */
+export const LISTING_MODES: readonly string[] = ['sale', 'rent', 'wantedBuy', 'wantedRent'];
+
+/**
+ * What the price and the quantity of a draft may not say, refused by name before the row is written (goods plan §7.2, B1b; §4 of the B12
+ * plan). The rules a draft alone decides: the one about a time unit on an offer that is not a hire needs the offer's GROUP (a row of the
+ * catalogue), so it is asked in `createListing` and `editListing` (`price_unit_not_for_offer`, beside this). `rent_has_no_quantity` also
+ * says WHICH field is the offender: the unit (`unitKey`, a catalogue unit or the seller's own words), or the amount (the available
+ * quantity and the lowest order are both «كمية»); each of the others names its own field in the route.
  */
 export type PriceRefusal =
-  | { outcome: 'rent_period_required' | 'min_order_above_quantity' }
+  | { outcome: 'rent_period_required' | 'min_order_above_quantity' | 'unit_required' | 'quantity_required'
+      | 'wish_has_no_lowest_order' | 'unit_price_required' }
   | { outcome: 'rent_has_no_quantity'; field: 'quantity' | 'unitKey' };
 
 /**
- * THE MODE RULES THE DOOR HOLDS, for the NEW offer `rent` only, plus the one that holds for every offer. Pure: it asks the draft, never
- * the database, so a create and an edit cannot disagree about it.
+ * THE MODE RULES THE DOOR HOLDS (B12a). Pure: it asks the draft, never the database, so a create and an edit cannot disagree about it. In
+ * the order 0574's `listing_mode_problem` asks them, with its names, so the door and the database name the same first problem.
  *
- * `rent` (a rental is priced by time and by nothing else — the owner's G9/D2):
+ * للإيجار · مطلوب للإيجار (a rental is priced by time and counts nothing — the owner's G9/D2; a wish to rent since B12a):
  *   * `priceUnit` must be one of the six periods (`TIMED_PRICE_UNITS`). None sent, null, `unstated`, `total` or `perUnit` — anything that is
  *     not a period — is `rent_period_required`: kept even when there is no price, because «إيجار يومي · السعر عند الطلب» still says its period.
  *   * no `unitKey` and no `unitRaw` (any string, the empty one included: a rent is counted in nothing, and the unit check below would
  *     otherwise answer an unknown unit) and no quantity or lowest order above 0: `rent_has_no_quantity`, on the field `unitKey` for the unit
  *     words, a catalogue unit or the seller's own, and `quantity` for the amounts.
  *
- * EVERY offer: a lowest order above a quantity that was given is `min_order_above_quantity`, where the 0090 CHECK
- * (`min_order <= quantity OR quantity = 0`) answered 500 to a wanted post or a sale whose form allowed it (F10).
+ * للبيع · مطلوب للشراء (counted, and priced per one of what is counted):
+ *   * a unit of the catalogue (`unitKey`; the seller's own words alone are no unit): `unit_required`. WHICH units the type takes is the
+ *     door's next question (`unknown_unit`, a retired one included), asked of the database.
+ *   * a quantity above 0: `quantity_required`.
+ *   * a wish to buy has no lowest order: `wish_has_no_lowest_order`.
+ *   * a price is per unit (`perUnit`), and no price says no «per» (none, null or `unstated`, the two spellings of 0216):
+ *     `unit_price_required`. A time unit on either is the time-unit rule's, asked before this (`price_unit_not_for_offer`).
+ *   * a sale's lowest order is not above its quantity: `min_order_above_quantity`, where the 0090 CHECK answered 500 (F10).
  *
- * NOT HERE, on purpose: a six-months or yearly price on an offer that is not a hire. That is the time-unit rule pathwalk wrote
- * (`price_unit_not_for_offer`, `takesTimedPrice`), and it already covers every time unit, the two new ones included.
- * WHAT IS NOT HELD: the four old rent offers, `clearance`, `exchange`, a sale priced `total`, a `wantedRent` with no period. An app built
- * before this keeps publishing every one of them until the contract step (B12), and they all pass. (A sale priced by an old time unit is
- * pathwalk's refusal on a CREATE; only an EDIT of a row that already holds it keeps it.)
+ * Any other offer is not a mode, and the door has refused it before this is asked.
  */
 export function priceRefusal(draft: ListingDraft): PriceRefusal | null {
   const unit = draft.priceUnit ?? null;
   const quantity = draft.quantity ?? 0;
   const minOrder = draft.minOrder ?? 0;
-  if (draft.offerType === 'rent') {
+  if (draft.offerType === 'rent' || draft.offerType === 'wantedRent') {
     if (unit === null || !TIMED_PRICE_UNITS.includes(unit)) return { outcome: 'rent_period_required' };
     if (draft.unitKey !== undefined && draft.unitKey !== null) return { outcome: 'rent_has_no_quantity', field: 'unitKey' };
     if (draft.unitRaw !== undefined && draft.unitRaw !== null) return { outcome: 'rent_has_no_quantity', field: 'unitKey' };
     if (quantity > 0 || minOrder > 0) return { outcome: 'rent_has_no_quantity', field: 'quantity' };
     return null;
   }
-  if (quantity > 0 && minOrder > quantity) return { outcome: 'min_order_above_quantity' };
+  if (draft.offerType !== 'sale' && draft.offerType !== 'wantedBuy') return null;
+  if (draft.unitKey === undefined || draft.unitKey === null) return { outcome: 'unit_required' };
+  if (quantity <= 0) return { outcome: 'quantity_required' };
+  if (draft.offerType === 'wantedBuy' && minOrder > 0) return { outcome: 'wish_has_no_lowest_order' };
+  const priced = draft.price !== undefined && draft.price !== null;
+  if (priced ? unit !== 'perUnit' : unit !== null && unit !== 'unstated') return { outcome: 'unit_price_required' };
+  if (draft.offerType === 'sale' && minOrder > quantity) return { outcome: 'min_order_above_quantity' };
   return null;
 }
 
@@ -222,14 +239,16 @@ export async function createListing(
   const { rows: [type] } = await tx.query(
     'SELECT 1 AS ok FROM listing_types WHERE key = $1', [draft.categoryKey]);
   if (!type) return { outcome: 'unknown_category' };
-  // 0239 refuses this in a trigger; asking first turns a 23514 into an answer with a name.
+  // One of the four modes, and a pair the type is listed under TODAY: 0239 refuses a missing pair and 0574 a retired one (or an offer that
+  // is no mode), each in a trigger; asking first turns a 23514 into an answer with a name. An old build's `dailyRent` is refused here (G9).
+  if (!LISTING_MODES.includes(draft.offerType)) return { outcome: 'offer_not_for_category' };
   const { rows: [pair] } = await tx.query(
-    'SELECT 1 AS ok FROM listing_type_offers WHERE type_key = $1 AND offer_key = $2',
+    'SELECT 1 AS ok FROM listing_type_offers WHERE type_key = $1 AND offer_key = $2 AND NOT retired',
     [draft.categoryKey, draft.offerType]);
   if (!pair) return { outcome: 'offer_not_for_category' };
 
   // WHAT THE PRICE IS PER must be a thing the offer can be priced by: the hour, day, week, month, six months or year only for a hire. A
-  // create has no row that could already hold it, so it is refused outright (the edit spares one that does).
+  // create has no row that could already hold it, so it is refused outright (and since goods B12a the edit asks it the same way).
   if (TIMED_PRICE_UNITS.includes(draft.priceUnit ?? '') && !takesTimedPrice(draft.offerType, offerGroup)) {
     return { outcome: 'price_unit_not_for_offer' };
   }
@@ -240,12 +259,13 @@ export async function createListing(
   // THE WORDS AND THE NUMBER (E1): `listings_check5`, asked first. A draft with no words asks nothing.
   if (await priceTextDisagrees(tx, draft)) return { outcome: 'price_text_disagrees' };
 
-  // The unit is one the category sells in (`listing_type_units`, a composite key with the
-  // category) — asked by name like the offer above it; NULL is exempt from the key, an empty
-  // string is not, and either way the answer is a word, not a 500 (53a fix, mokawlon-c8).
+  // The unit is one the category sells in TODAY (`listing_type_units`, a composite key with the
+  // category, and not retired: 0574) — asked by name like the offer above it; NULL is exempt from
+  // the key, an empty string is not, and either way the answer is a word, not a 500 (53a fix,
+  // mokawlon-c8). A sale and a wish to buy always reach it (`unit_required` before it).
   if (draft.unitKey !== undefined && draft.unitKey !== null) {
     const { rows: [u] } = await tx.query(
-      'SELECT 1 AS ok FROM listing_type_units WHERE type_key = $1 AND unit_key = $2',
+      'SELECT 1 AS ok FROM listing_type_units WHERE type_key = $1 AND unit_key = $2 AND NOT retired',
       [draft.categoryKey, draft.unitKey]);
     if (!u) return { outcome: 'unknown_unit' };
   }
@@ -380,24 +400,18 @@ export async function editListing(
   const { rows: [type] } = await tx.query(
     'SELECT 1 AS ok FROM listing_types WHERE key = $1', [draft.categoryKey]);
   if (!type) return { outcome: 'unknown_category' };
+  if (!LISTING_MODES.includes(draft.offerType)) return { outcome: 'offer_not_for_category' };
   const { rows: [pair] } = await tx.query(
-    'SELECT 1 AS ok FROM listing_type_offers WHERE type_key = $1 AND offer_key = $2',
+    'SELECT 1 AS ok FROM listing_type_offers WHERE type_key = $1 AND offer_key = $2 AND NOT retired',
     [draft.categoryKey, draft.offerType]);
   if (!pair) return { outcome: 'offer_not_for_category' };
 
-  // The same refusal as a create's, with one exception that is the point of asking the row: a listing that ALREADY holds a
-  // time unit on an offer that takes none (a migrated «للبيع» advert read «يومي» out of its free text: backend/tools/migrate_goods.mjs's
-  // `guessPriceUnit`) keeps it through an edit that leaves it alone, as the owner's «an edit keeps its saved choice» has it. Only that
-  // unit, and only on the SAME offer type the row already holds: the unit is left alone because the whole pairing is. Moving the row to
-  // another offer (even another non-hire one, «مطلوب للشراء» for «للبيع»), or a hire to a sale carrying its period, is a new pairing and is
-  // refused (the review of pwK, N1). A row that is not the caller's is not asked about: the update below answers it `unknown`, as it
-  // always has.
+  // WHAT THE PRICE IS PER, asked as a create asks it. Until B12a an edit spared a row that ALREADY held a time unit on the same offer
+  // that takes none (a migrated «للبيع» advert that read «يومي» out of its free text), as «an edit keeps its saved choice» had it. The
+  // contract ends that (plan D2, D3: every edit is in a mode, a migrated good's included; the app's form sends a sale «per unit» and
+  // never a period), so the row is no longer read for it, and the edit answers what a create answers.
   if (TIMED_PRICE_UNITS.includes(draft.priceUnit ?? '') && !takesTimedPrice(draft.offerType, offerGroup)) {
-    const { rows: [held] } = await tx.query(
-      `SELECT offer_type, price_unit::text AS price_unit FROM listings
-        WHERE id = $1 AND owner_id = app_account_id() AND deleted_at IS NULL`, [id]);
-    const alreadyThatWay = held !== undefined && held.price_unit === draft.priceUnit && held.offer_type === draft.offerType;
-    if (held !== undefined && !alreadyThatWay) return { outcome: 'price_unit_not_for_offer' };
+    return { outcome: 'price_unit_not_for_offer' };
   }
 
   // WHAT THE OFFER MAY SAY ABOUT ITS PRICE AND QUANTITY, before the unit is looked up: a unit on a rent is refused as a rent's, not as an unknown one.
@@ -406,12 +420,13 @@ export async function editListing(
   // THE WORDS AND THE NUMBER (E1): `listings_check5`, asked first. A draft with no words asks nothing.
   if (await priceTextDisagrees(tx, draft)) return { outcome: 'price_text_disagrees' };
 
-  // The unit is one the category sells in (`listing_type_units`, a composite key with the
-  // category) — asked by name like the offer above it; NULL is exempt from the key, an empty
-  // string is not, and either way the answer is a word, not a 500 (53a fix, mokawlon-c8).
+  // The unit is one the category sells in TODAY (`listing_type_units`, a composite key with the
+  // category, and not retired: 0574) — asked by name like the offer above it; NULL is exempt from
+  // the key, an empty string is not, and either way the answer is a word, not a 500 (53a fix,
+  // mokawlon-c8). A sale and a wish to buy always reach it (`unit_required` before it).
   if (draft.unitKey !== undefined && draft.unitKey !== null) {
     const { rows: [u] } = await tx.query(
-      'SELECT 1 AS ok FROM listing_type_units WHERE type_key = $1 AND unit_key = $2',
+      'SELECT 1 AS ok FROM listing_type_units WHERE type_key = $1 AND unit_key = $2 AND NOT retired',
       [draft.categoryKey, draft.unitKey]);
     if (!u) return { outcome: 'unknown_unit' };
   }

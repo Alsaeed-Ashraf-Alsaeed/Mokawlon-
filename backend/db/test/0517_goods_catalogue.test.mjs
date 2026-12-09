@@ -218,11 +218,12 @@ describe('0517 over a catalogue with offers and no `rent` GROUP (the group the o
 });
 
 describe('the real tables', () => {
-  test('`retired` is on both pair tables, boolean NOT NULL DEFAULT false, and nothing is retired yet (unused until the contract step)', async () => {
+  // WHAT is retired is the contract's since 0574 (goods B12a): the reference seed retires the pairs the app's catalogue no longer lists, and
+  // 0574's test (R) holds those flags by key. Until then this test held that nothing was retired yet; the shape is all that stays here.
+  test('`retired` is on both pair tables, boolean NOT NULL DEFAULT false (what the seed retires is 0574\'s, and its test holds it)', async () => {
     for (const t of ['listing_type_offers', 'listing_type_units']) {
       const [c] = await all("SELECT data_type, is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1 AND column_name = 'retired'", [t]);
       assert.deepEqual([c.data_type, c.is_nullable, c.column_default], ['boolean', 'NO', 'false'], t);
-      assert.equal((await all(`SELECT count(*)::int AS c FROM public.${t} WHERE retired`))[0].c, 0, `${t}: a pair is retired, and nothing reads the mark yet`);
     }
   });
 

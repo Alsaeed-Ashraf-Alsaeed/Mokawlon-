@@ -219,7 +219,7 @@ describe('a generator set keeps its year and its hours (D5)', () => {
 });
 
 describe('a demolition hammer keeps «طريقة التشغيل» and still takes the old shape (D3, R2)', () => {
-  const sale = asSale('demolitionHammer', 'هلتي هدم للبيع'), hire = asRent('demolitionHammer', 'هلتي هدم للإيجار');
+  const sale = asSale('demolitionHammer', 'هلتي هدم للبيع', 'قطعة'), hire = asRent('demolitionHammer', 'هلتي هدم للإيجار');
 
   test('a SALE and a HIRE carry «بطارية (شحن)», read back on the row, the page and «عروضي»; the control is the kind', async (t) => {
     if (needDb(t)) return;

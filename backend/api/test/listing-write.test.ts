@@ -17,10 +17,10 @@ import { SpecNotWhole } from '../../core/src/spec-filter.ts';
 /** Answers the catalogue lookups from a table, and records everything it is asked. */
 function fakeDb(known: {
   offers?: Record<string, string>; types?: string[]; pairs?: string[]; cities?: Record<number, number>;
+  /** The live (type, unit) pairs, as `type/unit` (goods B12a: a sale and a wish to buy are in a unit of the type's list). */
+  units?: string[];
   /** How many of the seller's listings are waiting (H4a's cap). */
   waiting?: number;
-  /** The row an edit holds already, as pathwalk's time-unit rule asks for it (offer and price unit); none: the row is not the caller's. */
-  held?: { offer_type: string; price_unit: string };
   /** The spec catalogue the filter reads (`spec_fields`, the types' groups, the groups' families): none, and the filter keeps nothing. */
   catalogue?: { fields: Record<string, unknown>[]; typeGroups: Record<string, unknown>[]; families: Record<string, unknown>[] };
   /** What the database answers to the question «do the seller's words and the number disagree?» (E1), as the row `disagrees` of that one query; omitted: false. */
@@ -29,6 +29,7 @@ function fakeDb(known: {
   const offers = known.offers ?? { sale: 'sale', wantedBuy: 'wanted', dailyRent: 'rent' };
   const types = known.types ?? ['cement'];
   const pairs = known.pairs ?? ['cement/sale', 'cement/wantedBuy'];
+  const units = known.units ?? ['cement/كيس', 'cement/طن', 'excavator/وحدة'];
   const cities = known.cities ?? { 7: 3 };
   const sql: string[] = [];
   const writes: unknown[][] = [];
@@ -61,7 +62,9 @@ function fakeDb(known: {
         return { rows: r === undefined ? [] : [{ region_id: r }] };
       }
       if (/FROM districts/.test(text)) return { rows: [] };
-      if (/^SELECT offer_type, price_unit::text AS price_unit FROM listings/.test(text.trim())) return { rows: known.held === undefined ? [] : [known.held] };
+      if (/FROM listing_type_units/.test(text)) {
+        return { rows: units.includes(`${String(values[0])}/${String(values[1])}`) ? [{ ok: 1 }] : [] };
+      }
       // The seller's queue (H4a): a count always answers one row, so the fake does too.
       if (/SELECT count\(\*\)::int AS n FROM \(SELECT 1 FROM listings/.test(text)) return { rows: [{ n: known.waiting ?? 0 }] };
       // The row the insert answers with. Without it the module reads `row.id` off nothing,
@@ -86,9 +89,16 @@ function fakeDb(known: {
   };
 }
 
+/** A sale in its mode (goods B12a, the contract): a unit of the type's list and a quantity, and no price, so no «per». */
 const draft = (over: Partial<ListingDraft> = {}): ListingDraft => ({
-  title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', uploadIds: ['x'], ...over,
+  title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', unitKey: 'كيس', quantity: 10, uploadIds: ['x'], ...over,
 });
+/** A good with nothing counted (no unit, no quantity): what a rental and a wish to rent send. */
+const bare = (over: Partial<ListingDraft> = {}): ListingDraft => ({
+  title: 'حفار للإيجار', categoryKey: 'excavator', offerType: 'rent', uploadIds: ['x'], ...over,
+});
+/** A price as the app sends one: per one unit. */
+const priced = (price: number): Partial<ListingDraft> => ({ price, priceUnit: 'perUnit' });
 
 describe('createListing refuses before it writes', () => {
   test('a full queue — ten waiting — is refused before any row is written or any savepoint opened (H4a)', async () => {
@@ -115,6 +125,30 @@ describe('createListing refuses before it writes', () => {
       // And nothing was even opened: a refusal this early needs no savepoint to undo.
       assert.ok(!f.sql.some((s) => /^SAVEPOINT/.test(s)), `${what} opened a savepoint it did not need`);
     }
+  });
+
+  test('THE FOUR MODES (goods B12a): every old offer is refused as one the type is not listed under, before its pair is asked, whatever the flag says', async () => {
+    const known = {
+      offers: { sale: 'sale', clearance: 'sale', exchange: 'sale', dailyRent: 'rent', weeklyRent: 'rent', monthlyRent: 'rent', withOperator: 'rent' },
+      types: ['cement'],
+      // Every old pair is in the catalogue here, as on a database seeded before the retired flags: the door refuses it all the same.
+      pairs: ['cement/sale', 'cement/clearance', 'cement/exchange', 'cement/dailyRent', 'cement/weeklyRent', 'cement/monthlyRent', 'cement/withOperator'],
+    };
+    for (const offerType of ['clearance', 'exchange', 'dailyRent', 'weeklyRent', 'monthlyRent', 'withOperator']) {
+      for (const [door, run] of [
+        ['create', (f: ReturnType<typeof fakeDb>) => createListing(f.db, draft({ offerType }))],
+        ['edit', (f: ReturnType<typeof fakeDb>) => editListing(f.db, '01890a5d-ac96-774b-bcce-b30209a00001', draft({ offerType }))],
+      ] as const) {
+        const f = fakeDb(known);
+        assert.equal((await run(f)).outcome, 'offer_not_for_category', `${door} ${offerType}`);
+        assert.ok(!f.sql.some((s) => /FROM listing_type_offers/.test(s)), `${door} ${offerType}: its pair was asked, so a database seeded before the flags lets it through`);
+        assert.equal(f.wrote(), false, `${door} ${offerType}: written before it was refused`);
+      }
+    }
+    // The four modes go on to their pair: a sale is asked about and written.
+    const f = fakeDb(known);
+    assert.equal((await createListing(f.db, draft())).outcome, 'created');
+    assert.ok(f.sql.some((s) => /FROM listing_type_offers/.test(s)));
   });
 
   test('a place that is not a real city, and a district without one', async () => {
@@ -166,10 +200,11 @@ describe('createListing refuses before it writes', () => {
   });
 });
 
-// THE MODE RULES OF THE DOOR (goods plan B1b). `priceRefusal` is pure, so each rule is a row; the createListing/editListing tests below
-// hold WHERE it runs (before any row is written, and before the unit is looked up), and the database half proves the status and the field.
+// THE MODE RULES OF THE DOOR (goods plan B1b, and the four modes of B12a: goods/b12 PLAN v2 §4). `priceRefusal` is pure, so each rule is
+// a row; the createListing/editListing tests below hold WHERE it runs (before any row is written, and before the unit is looked up), and
+// the database half proves the status and the field. 0574's `listing_mode_problem` holds the same rules under the door, in the same order.
 describe('what the door holds a rent, a long period and a lowest order to', () => {
-  const rent = (over: Partial<ListingDraft> = {}): ListingDraft => draft({ categoryKey: 'excavator', offerType: 'rent', ...over });
+  const rent = (over: Partial<ListingDraft> = {}): ListingDraft => bare(over);
 
   test('the six periods are the enum\'s time members, in the order a reader counts them', () => {
     assert.deepEqual([...TIMED_PRICE_UNITS], ['perHour', 'perDay', 'perWeek', 'perMonth', 'perSixMonths', 'perYear']);
@@ -220,23 +255,40 @@ describe('what the door holds a rent, a long period and a lowest order to', () =
     assert.deepEqual(priceRefusal(rent({ ...day, unitRaw: 'رول', quantity: 2 })), { outcome: 'rent_has_no_quantity', field: 'unitKey' });
   });
 
-  test('this rule speaks of a rent only: nothing about a time unit on any other offer, and what a build older than this sends passes', () => {
-    // Six months and the year on an offer that is not a hire are pathwalk's refusal (`takesTimedPrice`, asked with the offer's group in
-    // createListing and editListing, below), not this function's.
-    for (const offerType of ['sale', 'clearance', 'exchange', 'wantedBuy', 'wantedRent', 'dailyRent', 'weeklyRent', 'monthlyRent', 'withOperator']) {
-      for (const priceUnit of TIMED_PRICE_UNITS) assert.equal(priceRefusal(draft({ offerType, priceUnit })), null, `${offerType} ${priceUnit}`);
+  test('THE FOUR MODES (goods B12a): a sale and a wish to buy are in a unit, with a quantity, priced per unit or not at all; a wish has no lowest order', () => {
+    const wish = (over: Partial<ListingDraft> = {}) => draft({ offerType: 'wantedBuy', ...over });
+    // What the app sends passes: a unit, a quantity, a price per unit or none (null and `unstated` are both «no per»).
+    for (const d of [draft(), draft(priced(22)), draft({ priceUnit: 'unstated' }), draft({ minOrder: 10 }), draft({ quantity: 0.001 }),
+      wish(), wish(priced(20)), wish({ minOrder: 0 }), wish({ priceUnit: 'unstated' })]) {
+      assert.equal(priceRefusal(d), null, JSON.stringify(d));
     }
-    // What a build older than this sends passes: its sale priced `total`, its old rents with a time unit, a wish to rent with none.
-    for (const d of [
-      draft({ price: 18000, priceUnit: 'total', quantity: 10, unitKey: 'طن' }),
-      draft({ offerType: 'dailyRent', priceUnit: 'perDay', quantity: 3, unitKey: 'وحدة', minOrder: 1 }),
-      draft({ offerType: 'withOperator', priceUnit: 'perHour', quantity: 1 }),
-      draft({ offerType: 'monthlyRent', priceUnit: 'total', price: 9000 }),
-      draft({ offerType: 'wantedRent' }),
-      draft({ offerType: 'clearance', price: 5 }),
-      draft({ offerType: 'exchange' }),
-      draft({ offerType: 'wantedBuy', quantity: 5, price: null, priceUnit: 'unstated' }),
-    ]) assert.equal(priceRefusal(d), null, JSON.stringify(d));
+    for (const [d, outcome] of [
+      [draft({ unitKey: null }), 'unit_required'],
+      [draft({ unitKey: undefined, unitRaw: 'شيكارة' }), 'unit_required'],
+      [wish({ unitKey: undefined }), 'unit_required'],
+      [draft({ quantity: 0 }), 'quantity_required'],
+      [draft({ quantity: undefined }), 'quantity_required'],
+      [wish({ quantity: 0, price: 20, priceUnit: 'total' }), 'quantity_required'],
+      [wish({ minOrder: 1 }), 'wish_has_no_lowest_order'],
+      [wish({ minOrder: 0.001, price: 20, priceUnit: 'total' }), 'wish_has_no_lowest_order'],
+      [draft({ price: 18000, priceUnit: 'total' }), 'unit_price_required'],
+      [draft({ price: 500 }), 'unit_price_required'],
+      [draft({ price: 500, priceUnit: 'unstated' }), 'unit_price_required'],
+      [draft({ priceUnit: 'perUnit' }), 'unit_price_required'],
+      [draft({ priceUnit: 'total' }), 'unit_price_required'],
+      [wish({ price: 20, priceUnit: 'total' }), 'unit_price_required'],
+      [draft({ price: 500, priceUnit: 'total', minOrder: 11 }), 'unit_price_required'],
+      // A time unit on either is the time-unit rule's, which the door asks first (below); alone, this rule calls it not a unit price.
+      [draft({ priceUnit: 'perDay' }), 'unit_price_required'],
+    ] as const) assert.deepEqual(priceRefusal(d), { outcome }, JSON.stringify(d));
+  });
+
+  test('an old offer is not this rule\'s: priceRefusal says nothing of it, because the door refuses it as an offer first (above)', () => {
+    for (const offerType of ['clearance', 'exchange', 'dailyRent', 'weeklyRent', 'monthlyRent', 'withOperator']) {
+      for (const priceUnit of [...TIMED_PRICE_UNITS, 'total', null]) {
+        assert.equal(priceRefusal(draft({ offerType, priceUnit, price: 900, minOrder: 11 })), null, `${offerType} ${priceUnit}`);
+      }
+    }
   });
 
   test('pathwalk\'s time-unit rule: the six periods count as time, and `rent` is a hire like the four old ones and a wish to rent', () => {
@@ -251,7 +303,7 @@ describe('what the door holds a rent, a long period and a lowest order to', () =
   test('createListing and editListing refuse a time unit on an offer that is not a hire, all six of them, by pathwalk\'s one reason', async () => {
     const known = {
       offers: { sale: 'sale', rent: 'rent', wantedRent: 'wanted' }, types: ['excavator', 'cement'],
-      pairs: ['cement/sale', 'excavator/rent', 'excavator/wantedRent'], held: { offer_type: 'sale', price_unit: 'perUnit' },
+      pairs: ['cement/sale', 'excavator/rent', 'excavator/wantedRent'],
     };
     for (const unit of TIMED_PRICE_UNITS) {
       const f = fakeDb(known);
@@ -264,29 +316,39 @@ describe('what the door holds a rent, a long period and a lowest order to', () =
       assert.ok(!g.sql.some((s) => /^UPDATE listings/.test(s)), `${unit}: the edit wrote before it refused`);
       // A hire takes it: `rent` and a wish to rent are past that rule (and write).
       const h = fakeDb(known);
-      assert.equal((await createListing(h.db, draft({ categoryKey: 'excavator', offerType: 'rent', priceUnit: unit }))).outcome, 'created', `rent ${unit}`);
+      assert.equal((await createListing(h.db, bare({ priceUnit: unit }))).outcome, 'created', `rent ${unit}`);
       const w = fakeDb(known);
-      assert.equal((await createListing(w.db, draft({ categoryKey: 'excavator', offerType: 'wantedRent', priceUnit: unit, uploadIds: [] }))).outcome, 'created', `wantedRent ${unit}`);
+      assert.equal((await createListing(w.db, bare({ offerType: 'wantedRent', priceUnit: unit, uploadIds: [] }))).outcome, 'created', `wantedRent ${unit}`);
     }
   });
 
-  test('a lowest order above the quantity is refused for EVERY offer, and only when a quantity was given', () => {
-    for (const offerType of ['sale', 'clearance', 'exchange', 'wantedBuy', 'wantedRent', 'dailyRent', 'weeklyRent', 'monthlyRent', 'withOperator']) {
-      assert.deepEqual(priceRefusal(draft({ offerType, quantity: 10, minOrder: 11 })), { outcome: 'min_order_above_quantity' }, offerType);
-      assert.deepEqual(priceRefusal(draft({ offerType, quantity: 0.5, minOrder: 0.501 })), { outcome: 'min_order_above_quantity' }, `${offerType} by a thousandth`);
-      assert.equal(priceRefusal(draft({ offerType, quantity: 10, minOrder: 10 })), null, `${offerType}: equal is fine`);
-      assert.equal(priceRefusal(draft({ offerType, quantity: 10, minOrder: 1 })), null);
-      assert.equal(priceRefusal(draft({ offerType, quantity: 0, minOrder: 5 })), null, `${offerType}: no quantity, the table's CHECK lets the lowest order stand`);
-      assert.equal(priceRefusal(draft({ offerType, minOrder: 5 })), null, `${offerType}: quantity not sent`);
+  test('THE EDIT KEEPS NO OLD TIME UNIT (goods B12a, D2): the row is not read for one, and an edit keeping it on a sale is refused like a create', async () => {
+    const known = { offers: { sale: 'sale' }, types: ['cement'], pairs: ['cement/sale'] };
+    for (const unit of TIMED_PRICE_UNITS) {
+      const f = fakeDb(known);
+      assert.equal((await editListing(f.db, '01890a5d-ac96-774b-bcce-b30209a00001', draft({ ...priced(45), priceUnit: unit }))).outcome, 'price_unit_not_for_offer', unit);
+      assert.ok(!f.sql.some((s) => /FROM listings\b/.test(s) && /price_unit/.test(s) && !/^UPDATE/.test(s)), `${unit}: the row was read for the price unit it already holds`);
+    }
+  });
+
+  test('a lowest order above the quantity is a sale\'s refusal, by a thousandth too; a wish has none at all, a rental counts nothing', () => {
+    assert.deepEqual(priceRefusal(draft({ quantity: 10, minOrder: 11 })), { outcome: 'min_order_above_quantity' });
+    assert.deepEqual(priceRefusal(draft({ quantity: 0.5, minOrder: 0.501 })), { outcome: 'min_order_above_quantity' }, 'by a thousandth');
+    assert.equal(priceRefusal(draft({ quantity: 10, minOrder: 10 })), null, 'equal is fine');
+    assert.equal(priceRefusal(draft({ quantity: 10, minOrder: 1 })), null);
+    // A sale with no quantity is that refusal now (goods B12a), not a lowest order the table's CHECK lets stand.
+    assert.deepEqual(priceRefusal(draft({ quantity: 0, minOrder: 5 })), { outcome: 'quantity_required' });
+    assert.deepEqual(priceRefusal(draft({ quantity: undefined, minOrder: 5 })), { outcome: 'quantity_required' }, 'quantity not sent');
+    assert.deepEqual(priceRefusal(draft({ offerType: 'wantedBuy', quantity: 10, minOrder: 11 })), { outcome: 'wish_has_no_lowest_order' });
+    for (const offerType of ['rent', 'wantedRent']) {
+      assert.deepEqual(priceRefusal(bare({ offerType, priceUnit: 'perDay', minOrder: 1 })), { outcome: 'rent_has_no_quantity', field: 'quantity' }, offerType);
     }
   });
 
   test('a draft that earns two refusals gets pathwalk\'s first: a time unit on a sale, then a lowest order above the quantity', async () => {
-    const known = {
-      offers: { sale: 'sale' }, types: ['cement'], pairs: ['cement/sale'], held: { offer_type: 'sale', price_unit: 'perUnit' },
-    };
+    const known = { offers: { sale: 'sale' }, types: ['cement'], pairs: ['cement/sale'] };
     const both = draft({ priceUnit: 'perYear', quantity: 1, minOrder: 2 });
-    assert.deepEqual(priceRefusal(both), { outcome: 'min_order_above_quantity' }, 'this rule alone would say the lowest order');
+    assert.deepEqual(priceRefusal(both), { outcome: 'unit_price_required' }, 'this rule alone would say the price is not per unit');
     assert.equal((await createListing(fakeDb(known).db, both)).outcome, 'price_unit_not_for_offer', 'create');
     assert.equal((await editListing(fakeDb(known).db, '01890a5d-ac96-774b-bcce-b30209a00001', both)).outcome, 'price_unit_not_for_offer', 'edit');
     // And with the time unit gone, the lowest order is what is said.
@@ -294,13 +356,21 @@ describe('what the door holds a rent, a long period and a lowest order to', () =
   });
 
   test('createListing and editListing refuse by name before any write, and before the unit is looked up', async () => {
-    const known = { offers: { rent: 'rent', sale: 'sale' }, types: ['excavator', 'cement'], pairs: ['excavator/rent', 'cement/sale'] };
+    const known = {
+      offers: { rent: 'rent', sale: 'sale', wantedBuy: 'wanted' }, types: ['excavator', 'cement'],
+      pairs: ['excavator/rent', 'cement/sale', 'cement/wantedBuy'],
+    };
     for (const [what, d] of [
       ['rent_period_required', rent()],
       ['rent_period_required', rent({ priceUnit: 'total' })],
       ['rent_has_no_quantity', rent({ priceUnit: 'perDay', unitKey: 'a-unit-the-catalogue-does-not-have' })],
       ['rent_has_no_quantity', rent({ priceUnit: 'perDay', unitRaw: 'رول' })],
       ['min_order_above_quantity', draft({ quantity: 1, minOrder: 2 })],
+      // goods B12a: the unit's absence is said before the unit is looked up, so it is never called unknown.
+      ['unit_required', draft({ unitKey: null })],
+      ['quantity_required', draft({ quantity: 0 })],
+      ['wish_has_no_lowest_order', draft({ offerType: 'wantedBuy', minOrder: 1 })],
+      ['unit_price_required', draft({ price: 500, priceUnit: 'total' })],
     ] as const) {
       const f = fakeDb(known);
       const made = await createListing(f.db, d);
@@ -377,7 +447,7 @@ describe('the seller\'s words and the number are asked BEFORE anything is writte
   const asksWords = (sql: string[]) => sql.filter((q) => /parse_loose_price/.test(q)).length;
 
   test('empty words ask nothing at all: no round trip on the common path, however the price is', async () => {
-    for (const over of [{}, { priceText: '' }, { price: 500 }, { priceText: '', price: null }]) {
+    for (const over of [{}, { priceText: '' }, priced(500), { priceText: '', price: null }]) {
       const f = fakeDb();
       assert.equal((await createListing(f.db, draft(over))).outcome, 'created', JSON.stringify(over));
       assert.equal(asksWords(f.sql), 0, `${JSON.stringify(over)}: the database was asked about words that are not there`);
@@ -394,12 +464,12 @@ describe('the seller\'s words and the number are asked BEFORE anything is writte
 
   test('createListing: words the database says disagree are refused by name before the savepoint and the INSERT; agreeing words write', async () => {
     const f = fakeDb({ disagrees: true });
-    assert.deepEqual(await createListing(f.db, draft({ priceText: '5000', price: 4000 })), { outcome: 'price_text_disagrees' });
+    assert.deepEqual(await createListing(f.db, draft({ priceText: '5000', ...priced(4000) })), { outcome: 'price_text_disagrees' });
     assert.equal(f.wrote(), false, 'the row was written before the words were refused');
     assert.ok(!f.sql.some((s) => /^SAVEPOINT/.test(s)), 'a savepoint was opened for a draft that could not be written');
     assert.equal(asksWords(f.sql), 1, 'the words were never asked about, so this refused nothing');
     const g = fakeDb({ disagrees: false });
-    assert.equal((await createListing(g.db, draft({ priceText: '5000', price: 5000 }))).outcome, 'created');
+    assert.equal((await createListing(g.db, draft({ priceText: '5000', ...priced(5000) }))).outcome, 'created');
     assert.equal(g.wrote(), true, 'agreeing words were refused');
   });
 
@@ -410,13 +480,13 @@ describe('the seller\'s words and the number are asked BEFORE anything is writte
     assert.ok(!f.sql.some((s) => /^UPDATE listings/.test(s)), 'the edit wrote before it refused the words');
     assert.equal(asksWords(f.sql), 1);
     const g = fakeDb({ disagrees: false });
-    await editListing(g.db, ID, draft({ priceText: '5000', price: 5000 }));
+    await editListing(g.db, ID, draft({ priceText: '5000', ...priced(5000) }));
     assert.ok(g.sql.some((s) => /^UPDATE listings/.test(s)), 'agreeing words were refused');
   });
 
   test('the database is asked with the RAW words and the price as sent (null when there is none), and its answer is only ever `true` for a refusal', async () => {
     const f = fakeDb();
-    await createListing(f.db, draft({ priceText: ' ٥٠٠٠ ', price: 4000 }));
+    await createListing(f.db, draft({ priceText: ' ٥٠٠٠ ', ...priced(4000) }));
     await createListing(f.db, draft({ priceText: '5000' }));
     await editListing(f.db, ID, draft({ priceText: 'من 500 إلى 1000', price: null }));
     assert.deepEqual(f.asked, [[' ٥٠٠٠ ', 4000], ['5000', null], ['من 500 إلى 1000', null]]);
@@ -429,7 +499,7 @@ describe('the seller\'s words and the number are asked BEFORE anything is writte
   });
 
   test('the pure refusals come first: a lowest order above the quantity is that refusal, and the words are not asked about', async () => {
-    const d = draft({ priceText: '5000', price: 4000, quantity: 1, minOrder: 2 });
+    const d = draft({ priceText: '5000', ...priced(4000), quantity: 1, minOrder: 2 });
     const f = fakeDb({ disagrees: true });
     assert.equal((await createListing(f.db, d)).outcome, 'min_order_above_quantity');
     assert.equal(asksWords(f.sql), 0);

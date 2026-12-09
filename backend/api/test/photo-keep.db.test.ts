@@ -126,7 +126,7 @@ const refusal = (res: { statusCode: number; json(): { error: { code: string; fie
 const BOARD = {
   listing: {
     route: '/api/v1/listings', mine: '/api/v1/me/listings', child: 'listing_images', fk: 'listing_id', uploads: 1,
-    draft: async () => ({ title: 'أسمنت أبيض للتشطيبات', categoryKey: 'cement', offerType: 'sale', cityId: city }),
+    draft: async () => ({ title: 'أسمنت أبيض للتشطيبات', categoryKey: 'cement', offerType: 'sale', unitKey: 'كيس', quantity: 10, cityId: city }),
   },
   property: {
     route: '/api/v1/properties', mine: '/api/v1/me/properties', child: 'property_images', fk: 'property_id', uploads: 3,

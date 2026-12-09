@@ -119,7 +119,7 @@ async function uploaded(app: Server): Promise<string> {
 // A tile, for sale. Its own questions include a choice (`surfaceFinish`, `tileBody`) and a multi-choice (`application`),
 // and each declares a plain «أخرى» option too. `tileBody` is the CONTROL in every refusal below: a declared option, kept
 // by the same save, so a dropped answer is the filter's judgment and not a write that did not run.
-const TILE = { title: 'بلاط سيراميك للأرضيات', categoryKey: 'ceramicPorcelain', offerType: 'sale' };
+const TILE = { title: 'بلاط سيراميك للأرضيات', categoryKey: 'ceramicPorcelain', offerType: 'sale', unitKey: 'متر مربع', quantity: 100 };
 const CONTROL = { tileBody: 'سيراميك' };
 
 const post = (app: Server, payload: object) =>

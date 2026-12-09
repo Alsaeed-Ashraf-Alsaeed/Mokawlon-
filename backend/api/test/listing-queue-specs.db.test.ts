@@ -128,9 +128,11 @@ async function uploaded(app: Server): Promise<string> {
 
 // An excavator, for sale: `maintenanceStatus` is a choice that offers «أخرى» (the machine block), `serialNumber` is a TEXT answer.
 const EXCAVATOR = { title: 'حفار للمراجعة', categoryKey: 'excavator', offerType: 'sale' };
+// The same excavator for sale in its mode (goods B12a): its unit and a quantity, and its price per that unit.
+const EXCAVATOR_SALE = { ...EXCAVATOR, unitKey: 'وحدة', quantity: 1, priceUnit: 'perUnit' };
 // A tile, for sale: its own `tileBody` is the CONTROL (a declared option, kept by the same save), and it carries `condition`
 // and `deliveryScope`, the two questions the board folds.
-const TILE = { title: 'بلاط سيراميك للأرضيات', categoryKey: 'ceramicPorcelain', offerType: 'sale' };
+const TILE = { title: 'بلاط سيراميك للأرضيات', categoryKey: 'ceramicPorcelain', offerType: 'sale', unitKey: 'متر مربع', quantity: 100 };
 const CONTROL = { tileBody: 'سيراميك' };
 
 const post = (app: Server, payload: object) => app.inject({ method: 'POST', url: '/api/v1/listings', payload, headers: me.headers });
@@ -156,7 +158,7 @@ describe('F1: a moderator reads a pending good\'s answers in the queue, before h
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     try {
       const specs = { maintenanceStatus: 'أخرى: صيانة كل 250 ساعة', serialNumber: 'SN-QUEUE-1', availability: 'متوفر الآن' };
-      const made = await post(app, { ...EXCAVATOR, cityId: city, price: 100, specs, uploadIds: [await uploaded(app)] });
+      const made = await post(app, { ...EXCAVATOR_SALE, cityId: city, price: 100, specs, uploadIds: [await uploaded(app)] });
       assert.equal(made.statusCode, 200, `the create was refused: ${made.body}`);
       const id = made.json().id as string;
       // THE PRECONDITION the whole review rests on: the good is pending, holds all three, and no door a moderator may use but the queue serves it.
@@ -179,7 +181,7 @@ describe('F1: a moderator reads a pending good\'s answers in the queue, before h
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     try {
       const specs = { maintenanceStatus: 'أخرى: صيانة دورية', serialNumber: 'SN-QUEUE-2' };
-      const body = { ...EXCAVATOR, cityId: city, price: 100, specs };
+      const body = { ...EXCAVATOR_SALE, cityId: city, price: 100, specs };
       const a = (await post(app, { ...body, uploadIds: [await uploaded(app)] })).json().id as string;
       const b = (await post(app, { ...body, uploadIds: [await uploaded(app)] })).json().id as string;
       const decide = (id: string, payload: object) => app.inject({ method: 'POST', url: `/api/v1/admin/listings/${id}/decision`, payload, headers: mod.headers });
@@ -286,7 +288,7 @@ describe('G1: the queue row carries everything the page publishes', () => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     try {
-      const made = await post(app, { ...TILE, cityId: city, price: 90, brand: 'ماركة-G1-ب', model: 'موديل-G1-ب', uploadIds: [await uploaded(app)] });
+      const made = await post(app, { ...TILE, cityId: city, price: 90, priceUnit: 'perUnit', brand: 'ماركة-G1-ب', model: 'موديل-G1-ب', uploadIds: [await uploaded(app)] });
       assert.equal(made.statusCode, 200, made.body);
       const id = made.json().id as string;
       const row = await queueRow(app, id, 'all');

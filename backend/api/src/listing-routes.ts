@@ -349,6 +349,12 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'rent_period_required': return fail(reply, 409, 'conflict', { reason: 'rent_period_required', field: 'priceUnit' });
       case 'rent_has_no_quantity': return fail(reply, 409, 'conflict', { reason: 'rent_has_no_quantity', field: field ?? 'quantity' });
       case 'min_order_above_quantity': return fail(reply, 409, 'conflict', { reason: 'min_order_above_quantity', field: 'minOrder' });
+      // The contract's four (goods B12a, 0574): a sale and a wish to buy are counted in a unit of the list, have a quantity, are priced per
+      // one unit, and a wish to buy has no lowest order. Each names the box the form asks it in.
+      case 'unit_required': return fail(reply, 409, 'conflict', { reason: 'unit_required', field: 'unitKey' });
+      case 'quantity_required': return fail(reply, 409, 'conflict', { reason: 'quantity_required', field: 'quantity' });
+      case 'wish_has_no_lowest_order': return fail(reply, 409, 'conflict', { reason: 'wish_has_no_lowest_order', field: 'minOrder' });
+      case 'unit_price_required': return fail(reply, 409, 'conflict', { reason: 'unit_price_required', field: 'priceUnit' });
       // The seller's old words describe another price than the one sent (`listings_check5`). The box they can edit is the price's.
       case 'price_text_disagrees': return fail(reply, 409, 'conflict', { reason: 'price_text_disagrees', field: 'price' });
       case 'unknown_city': return fail(reply, 409, 'conflict', { reason: 'unknown_city', field: 'cityId' });

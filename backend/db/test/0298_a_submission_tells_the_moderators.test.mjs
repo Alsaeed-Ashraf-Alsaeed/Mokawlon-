@@ -54,8 +54,8 @@ async function as(who, fn, etl = false) {
 }
 const listing = (owner, wanted = false, actor = owner, etl = false) => as(actor, async () => {
   const l = (await db.query(
-    `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group)
-     VALUES ($1, $2, 'أسمنت للبيع هنا', 'cement', $3, $4) RETURNING id`,
+    `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, unit_key, quantity)
+     VALUES ($1, $2, 'أسمنت للبيع هنا', 'cement', $3, $4, 'كيس', 10) RETURNING id`,
     [owner, `tell-${process.pid}-${++seq}`, wanted ? 'wantedBuy' : 'sale', wanted ? 'wanted' : 'sale'])).rows[0].id;
   if (!wanted) await db.query("INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1, 1, 'https://x/1.webp')", [l]);
   return l;

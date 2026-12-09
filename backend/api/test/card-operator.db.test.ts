@@ -127,8 +127,8 @@ const GOODS: Good[] = [
   { name: 'a hire that did not say', payload: { ...RENT, specs: {} }, photo: true, expect: null, detailKey: null },
   { name: 'a wish to rent WITHOUT an operator', payload: { ...WISH, specs: { requestScope: 'تأجير بدون مشغل' } }, photo: false, expect: 'تأجير بدون مشغل', detailKey: 'requestScope' },
   { name: 'a wish to rent WITH one', payload: { ...WISH, specs: { requestScope: 'تأجير مع مشغل' } }, photo: false, expect: 'تأجير مع مشغل', detailKey: 'requestScope' },
-  { name: 'a wish to BUY answering «تأجير مع مشغل»', payload: { categoryKey: 'excavator', offerType: 'wantedBuy', specs: { requestScope: 'تأجير مع مشغل' } }, photo: false, expect: null, detailKey: 'requestScope' },
-  { name: 'a SALE', payload: { categoryKey: 'excavator', offerType: 'sale', price: 250000, priceUnit: 'total' }, photo: true, expect: null, detailKey: null },
+  { name: 'a wish to BUY answering «تأجير مع مشغل»', payload: { categoryKey: 'excavator', offerType: 'wantedBuy', unitKey: 'وحدة', quantity: 1, specs: { requestScope: 'تأجير مع مشغل' } }, photo: false, expect: null, detailKey: 'requestScope' },
+  { name: 'a SALE', payload: { categoryKey: 'excavator', offerType: 'sale', unitKey: 'وحدة', quantity: 1, price: 250000, priceUnit: 'perUnit' }, photo: true, expect: null, detailKey: null },
 ];
 
 const get = async (app: Server, url: string, headers: Record<string, string> = APP) => {

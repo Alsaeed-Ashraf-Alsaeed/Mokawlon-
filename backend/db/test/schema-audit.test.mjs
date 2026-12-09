@@ -3310,6 +3310,8 @@ describe('nothing is declared and then forgotten', () => {
       'trg_listings_met_wish_stays_closed',               // 0568: a met wanted post never leaves «تم البيع» (wish_met)
       'trg_property_deals_mode',                          // 0570: a property's deal keeps its own copy of the property's group
       'trg_properties_met_wish_stays_closed',             // 0570: a met wanted property never leaves «مغلق» (wish_met)
+      'listing_mode_problem', 'listing_mode_folded',      // 0574: the rules of a good's four modes, once; and what a good written the old way becomes
+      'listing_fold_old_modes', 'trg_listings_fit_their_mode',  // 0574: the fold, once and quietly; a person's write outside its mode refused
       'trg_property_reviews_wake', 'trg_listing_reviews_wake',                    // 0520: a rating moves the strip too, so its chat is told
       'notice_cut',                                       // what a notice quotes, cut at a word with «…» (0454)
       'notice_money', 'notice_quote',                     // 0512: a notice's money (two decimals only when not zero) and its quoted message (isolated)
@@ -4016,7 +4018,11 @@ describe('a grant cannot be talked into anything', () => {
         'notice_first_name',
         // 0555 (goods PT1c-a): an amount with its count words in its case, «120 كيسًا», written into a part take's notices when the
         // deal is answered. A notice is a message about a moment, so a new rule on the words must not re-word the notices already written.
-        'listing_count_words']],
+        'listing_count_words',
+        // 0574 (goods B12a): what a good written in an old mode becomes, written ONCE by listing_fold_old_modes (the migration's own
+        // run, and the loader's at ship, B12c). From then on the values are the seller's, changed only by their own edit, so a new
+        // fold rule must not re-fold the goods already folded.
+        'listing_mode_folded']],
       ['decides WHETHER or WHERE a write happens — a guard, a lookup, a limit, a configured ceiling — and its '
        + 'answer is not the value stored',
        ['app_is_etl', 'app_is_moderator', 'app_session_assert', 'app_is_system', 'blocked_between', 'conversation_blocked',

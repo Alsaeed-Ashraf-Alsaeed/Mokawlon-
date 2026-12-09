@@ -111,6 +111,8 @@ async function uploaded(app: ReturnType<typeof buildServer>): Promise<string> {
 }
 const post = (app: ReturnType<typeof buildServer>, payload: object) =>
   app.inject({ method: 'POST', url: '/api/v1/listings', payload, headers: me.headers });
+/** A sale and a wish to buy are counted (goods B12a, 0574): cement by the sack, ten of them. Written out by hand, never read from the catalogue. */
+const SACKS = { unitKey: 'كيس', quantity: 10 };
 /** The sign door allows an account a hundred pictures a day (`upload_sign`); a describe that buys many starts with an empty meter. */
 const freshUploadMeter = () => owner!.query("DELETE FROM rate_limits WHERE scope = 'uploads' AND key = $1", [String(me.id)]);
 
@@ -134,10 +136,11 @@ describe('the write door speaks the database\'s words (53a)', () => {
       assert.ok(MODERATION_DECISIONS.every((w) => (mod.words as string[]).includes(w)) && MODERATION_DECISIONS.length === 2 && !MODERATION_DECISIONS.includes('pending' as never),
         'the decisions are two of the enum\'s words and never pending');
       const pic = await uploaded(app);
-      const base = { title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', uploadIds: [pic] };
+      const base = { title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', ...SACKS, uploadIds: [pic] };
       // `perUnit`, not `perMonth`: base is a SALE, and a time unit on a sale is refused by name (F42, below). The word still
-      // passes the schema — 409 with the offer's reason, never a 400 — which is the pin this test is for.
-      const ok = await post(app, { ...base, condition: 'isNew', priceUnit: 'perUnit', deliveryScope: 'kingdom' });
+      // passes the schema — 409 with the offer's reason, never a 400 — which is the pin this test is for. And priced: a sale's
+      // «per its unit» is its price's (0574), so `perUnit` with no price is refused too.
+      const ok = await post(app, { ...base, condition: 'isNew', price: 22, priceUnit: 'perUnit', deliveryScope: 'kingdom' });
       assert.ok(ok.statusCode < 300, `the enum's own words were refused: ${ok.statusCode} ${ok.body}`);
       const timed = await post(app, { ...base, priceUnit: 'perMonth' });
       assert.deepEqual([timed.statusCode, timed.json().error.reason], [409, 'price_unit_not_for_offer'],
@@ -147,15 +150,18 @@ describe('the write door speaks the database\'s words (53a)', () => {
         assert.equal(r.statusCode, 400, `${JSON.stringify(bad)} answered ${r.statusCode}: ${r.body}`);
       }
       // The unit (53a fix, c8): the one vocabulary that is a TABLE, composite with the category.
-      // Four arms — a unit cement sells in, a real unit cement does not sell in, a unit that is
-      // nobody's, and the empty string (exempt from the key as NULL is not) — the last three 409
-      // `unknown_unit` by name, where the foreign key answered 500.
-      const { rows: [sold] } = await owner!.query("SELECT unit_key FROM listing_type_units WHERE type_key = 'cement' ORDER BY ordinal LIMIT 1");
+      // Five arms — a unit cement sells in, a real unit cement does not sell in, a unit that is
+      // nobody's, the empty string (exempt from the key as NULL is not), and a unit cement was sold
+      // in and is no longer (retired by the reference seed, goods B12a) — the last four 409
+      // `unknown_unit` by name, where the foreign key answered 500 and a retired unit was saved.
+      const { rows: [sold] } = await owner!.query("SELECT unit_key FROM listing_type_units WHERE type_key = 'cement' AND NOT retired ORDER BY ordinal LIMIT 1");
       const { rows: [other] } = await owner!.query("SELECT u.key FROM listing_units u WHERE NOT EXISTS (SELECT 1 FROM listing_type_units t WHERE t.type_key = 'cement' AND t.unit_key = u.key) ORDER BY u.key LIMIT 1");
       assert.ok(sold && other, 'the seed has a unit cement sells in and one it does not');
+      // CONTROL: «وحدة» is a pair of cement's, retired, so its refusal below is the flag's and not a pair that never was.
+      assert.deepEqual((await owner!.query("SELECT retired FROM listing_type_units WHERE type_key = 'cement' AND unit_key = 'وحدة'")).rows, [{ retired: true }]);
       const withUnit = await post(app, { ...base, uploadIds: [await uploaded(app)], unitKey: sold.unit_key });
       assert.ok(withUnit.statusCode < 300, `a unit cement sells in was refused: ${withUnit.body}`);
-      for (const unit of [other.key, 'no-such-unit', '']) {
+      for (const unit of [other.key, 'no-such-unit', '', 'وحدة']) {
         const r = await post(app, { ...base, unitKey: unit });
         assert.deepEqual([r.statusCode, r.json().error.reason, r.json().error.field], [409, 'unknown_unit', 'unitKey'], `unitKey=${JSON.stringify(unit)} answered ${r.statusCode}: ${r.body}`);
       }
@@ -173,7 +179,7 @@ describe('publishing a listing (H4, H9)', () => {
     const a = await uploaded(app); const b = await uploaded(app);
     const made = await post(app, {
       title: 'أسمنت مقاوم للكبريتات', description: 'خمسون طنًا', categoryKey: 'cement',
-      offerType: 'sale', price: 22.5, quantity: 50, cityId: city, uploadIds: [a, b],
+      offerType: 'sale', price: 22.5, priceUnit: 'perUnit', unitKey: 'طن', quantity: 50, cityId: city, uploadIds: [a, b],
       contactPhone: '+966552170079', specs: { brandOrigin: 'سعودي', notAKeyAnybodyDeclared: 'x' },
     });
     assert.equal(made.statusCode, 200);
@@ -239,12 +245,12 @@ describe('publishing a listing (H4, H9)', () => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     const pic = await uploaded(app);
-    const base = { title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', uploadIds: [pic] };
+    const base = { title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', ...SACKS, uploadIds: [pic] };
     const before = Number((await owner!.query('SELECT count(*) FROM listings WHERE owner_id = $1', [me.id])).rows[0].count);
 
-    // Cement is not rented by the day — `listing_type_offers` says which offers each type is
-    // listed under, and until 0239 nothing referenced it.
-    const wrong = await post(app, { ...base, offerType: 'dailyRent' });
+    // Cement is not rented — `listing_type_offers` says which offers each type is listed under, and until 0239 nothing
+    // referenced it. A rent in its own mode (a period, nothing counted), so the refusal is the pair's and no other rule's.
+    const wrong = await post(app, { title: base.title, categoryKey: 'cement', offerType: 'rent', priceUnit: 'perDay', uploadIds: [pic] });
     assert.deepEqual([wrong.statusCode, wrong.json().error.reason], [409, 'offer_not_for_category']);
     const noType = await post(app, { ...base, categoryKey: 'nothingLikeThis' });
     assert.deepEqual([noType.statusCode, noType.json().error.reason], [409, 'unknown_category']);
@@ -284,7 +290,7 @@ describe('publishing a listing (H4, H9)', () => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     const pic = await uploaded(app);
-    const base = { title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', uploadIds: [pic] };
+    const base = { title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', ...SACKS, uploadIds: [pic] };
     for (const extra of [
       { status: 'approved' },            // the moderator's
       { expiresAt: '2030-01-01' },       // the moderator's, through listing_review
@@ -332,7 +338,7 @@ describe('publishing a listing (H4, H9)', () => {
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     const pic = await uploaded(app);
     const { id } = (await post(app, {
-      title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', uploadIds: [pic],
+      title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', ...SACKS, uploadIds: [pic],
     })).json();
     // Approved, so the edit has an approval to lose.
     await owner!.query("UPDATE listings SET status = 'approved', reviewed_at = now(), review_note = 'تمام' WHERE id = $1", [id]);
@@ -340,14 +346,14 @@ describe('publishing a listing (H4, H9)', () => {
     const fresh = await uploaded(app);
     const edited = await app.inject({ method: 'PUT', url: `/api/v1/listings/${id}`, payload: {
       title: 'أسمنت مقاوم محدّث', description: 'وصف جديد', categoryKey: 'cement',
-      offerType: 'clearance', price: 19, uploadIds: [fresh],
+      offerType: 'sale', unitKey: 'طن', quantity: 5, price: 19, priceUnit: 'perUnit', uploadIds: [fresh],
     }, headers: me.headers });
     assert.equal(edited.statusCode, 200);
     // THE NEW STATUS, said out loud: a seller not told will think it is still on the board.
     assert.equal(edited.json().status, 'pending');
     const row = (await owner!.query(
-      'SELECT title, offer_type, status, review_note, price FROM listings WHERE id = $1', [id])).rows[0];
-    assert.deepEqual([row.title, row.offer_type, row.status], ['أسمنت مقاوم محدّث', 'clearance', 'pending']);
+      'SELECT title, offer_type, unit_key, status, review_note, price FROM listings WHERE id = $1', [id])).rows[0];
+    assert.deepEqual([row.title, row.offer_type, row.unit_key, row.status], ['أسمنت مقاوم محدّث', 'sale', 'طن', 'pending']);
     assert.equal(row.review_note, '', 'the old moderator note survived an edit');
     // The pictures are the new list, and the one it replaced was let go.
     const photos = (await owner!.query(
@@ -358,7 +364,7 @@ describe('publishing a listing (H4, H9)', () => {
     // A REFUSED edit changes nothing at all.
     const before = (await owner!.query('SELECT title, category_key FROM listings WHERE id = $1', [id])).rows[0];
     const bad = await app.inject({ method: 'PUT', url: `/api/v1/listings/${id}`, payload: {
-      title: 'أسمنت مقاوم محدّث', categoryKey: 'cement', offerType: 'dailyRent', uploadIds: [fresh],
+      title: 'أسمنت مقاوم محدّث', categoryKey: 'cement', offerType: 'rent', priceUnit: 'perDay', uploadIds: [fresh],
     }, headers: me.headers });
     assert.deepEqual([bad.statusCode, bad.json().error.reason], [409, 'offer_not_for_category']);
     assert.deepEqual(
@@ -369,7 +375,7 @@ describe('publishing a listing (H4, H9)', () => {
     // good and the PICTURE is not, so the UPDATE has already run when the refusal comes.
     const wasTitle = (await owner!.query('SELECT title FROM listings WHERE id = $1', [id])).rows[0].title;
     const photoRefused = await app.inject({ method: 'PUT', url: `/api/v1/listings/${id}`, payload: {
-      title: 'عنوان لا يجب أن يبقى', categoryKey: 'cement', offerType: 'sale',
+      title: 'عنوان لا يجب أن يبقى', categoryKey: 'cement', offerType: 'sale', ...SACKS,
       uploadIds: ['01890a5d-ac96-774b-bcce-b30209a00999'],
     }, headers: me.headers });
     assert.deepEqual([photoRefused.statusCode, photoRefused.json().error.reason], [409, 'unknown_photo']);
@@ -393,7 +399,7 @@ describe('publishing a listing (H4, H9)', () => {
     await owner!.query("INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1, 1, 'https://files.mokawlon.com/x.webp')", [theirs]);
     await owner!.query('COMMIT');
     const notMine = await app.inject({ method: 'PUT', url: `/api/v1/listings/${theirs}`, payload: {
-      title: 'أسمنت مسروق', categoryKey: 'cement', offerType: 'sale', uploadIds: [fresh],
+      title: 'أسمنت مسروق', categoryKey: 'cement', offerType: 'sale', ...SACKS, uploadIds: [fresh],
     }, headers: me.headers });
     assert.equal(notMine.statusCode, 404);
     assert.equal((await owner!.query('SELECT title FROM listings WHERE id = $1', [theirs])).rows[0].title, 'أسمنت الغريب');
@@ -405,7 +411,7 @@ describe('publishing a listing (H4, H9)', () => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     const [a, b] = [await uploaded(app), await uploaded(app)];
-    const words = { title: 'أسمنت بورتلاندي عادي', categoryKey: 'cement', offerType: 'sale' };
+    const words = { title: 'أسمنت بورتلاندي عادي', categoryKey: 'cement', offerType: 'sale', ...SACKS };
     const { id } = (await post(app, { ...words, uploadIds: [a, b] })).json();
     const approve = () => owner!.query(
       "UPDATE listings SET status = 'approved', reviewed_at = now(), review_note = 'تمام' WHERE id = $1", [id]);
@@ -433,7 +439,7 @@ describe('publishing a listing (H4, H9)', () => {
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     const pic = await uploaded(app);
     const { id } = (await post(app, {
-      title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', uploadIds: [pic],
+      title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', ...SACKS, uploadIds: [pic],
     })).json();
     await owner!.query("UPDATE listings SET status = 'approved', reviewed_at = now() WHERE id = $1", [id]);
 
@@ -457,7 +463,7 @@ describe('publishing a listing (H4, H9)', () => {
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     const pic = await uploaded(app);
     const { id } = (await post(app, {
-      title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', uploadIds: [pic],
+      title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', ...SACKS, uploadIds: [pic],
     })).json();
     await owner!.query("UPDATE listings SET status = 'approved', reviewed_at = now() WHERE id = $1", [id]);
     const patch = (payload: object) => app.inject({ method: 'PATCH', url: `/api/v1/listings/${id}/availability`, payload, headers: me.headers });
@@ -512,7 +518,7 @@ describe('publishing a listing (H4, H9)', () => {
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     const pic = await uploaded(app);
     const { id } = (await post(app, {
-      title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', uploadIds: [pic],
+      title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', ...SACKS, uploadIds: [pic],
     })).json();
     const key = (await owner!.query('SELECT object_key FROM uploads WHERE id = $1', [pic])).rows[0].object_key;
 
@@ -545,7 +551,7 @@ describe('publishing a listing (H4, H9)', () => {
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     const pic = await uploaded(app);
     const { id } = (await post(app, {
-      title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', uploadIds: [pic],
+      title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', ...SACKS, uploadIds: [pic],
     })).json();
 
     // THE SELLER, signed in and not a moderator at all.
@@ -573,14 +579,14 @@ describe('publishing a listing (H4, H9)', () => {
       // The second states what an approval vouches for beside its photographs, so the queue's serving it is measured.
       const second = (await post(app, {
         title: 'حديد تسليح مقاس ١٢', categoryKey: 'cement', offerType: 'sale', uploadIds: [await uploaded(app)],
-        condition: 'isNew', quantity: 40, price: 30, priceUnit: 'perUnit',
+        condition: 'isNew', unitKey: 'كيس', quantity: 40, price: 30, priceUnit: 'perUnit',
       })).json().id;
       const approvedOne = (await post(app, {
-        title: 'رمل أبيض مغسول', categoryKey: 'cement', offerType: 'sale', uploadIds: [await uploaded(app)],
+        title: 'رمل أبيض مغسول', categoryKey: 'cement', offerType: 'sale', ...SACKS, uploadIds: [await uploaded(app)],
       })).json().id;
       await owner!.query("UPDATE listings SET status = 'approved', reviewed_at = now() WHERE id = $1", [approvedOne]);
       const withdrawn = (await post(app, {
-        title: 'بلوك خرساني مفرغ', categoryKey: 'cement', offerType: 'sale', uploadIds: [await uploaded(app)],
+        title: 'بلوك خرساني مفرغ', categoryKey: 'cement', offerType: 'sale', ...SACKS, uploadIds: [await uploaded(app)],
       })).json().id;
       await app.inject({ method: 'DELETE', url: `/api/v1/listings/${withdrawn}`, headers: me.headers });
       // `id` is the oldest pending one because it was made first, and nothing has touched it
@@ -600,7 +606,7 @@ describe('publishing a listing (H4, H9)', () => {
       // second listing's as it stated them.
       for (const k of ['priceUnit', 'quantity', 'unitKey', 'unitRaw', 'condition']) assert.ok(k in mine, `the queue serves ${k}`);
       const stated = (items as unknown as Record<string, unknown>[]).find((i) => i.id === second)!;
-      assert.deepEqual([stated.condition, stated.quantity, stated.priceUnit], ['isNew', 40, 'perUnit']);
+      assert.deepEqual([stated.condition, stated.quantity, stated.unitKey, stated.priceUnit], ['isNew', 40, 'كيس', 'perUnit']);
       // PENDING ONLY, by default: an approved listing is not waiting for anybody.
       assert.ok(items.every((i) => i.status === 'pending'), 'the queue carries rows nobody is waiting on');
       assert.ok(!items.some((i) => i.id === approvedOne), 'an approved listing is in the pending queue');
@@ -774,7 +780,7 @@ describe('the seller\'s own listing, whole — and a queue one seller cannot pap
       const a = await uploaded(app); const b = await uploaded(app);
       const draft = {
         title: 'أسمنت أبيض للتشطيبات', description: 'عشرون كيسًا', categoryKey: 'cement', offerType: 'sale',
-        price: 18, quantity: 20, cityId: city, contactPhone: '+966552170079', brand: 'الجزيرة',
+        price: 18, priceUnit: 'perUnit', unitKey: 'كيس', quantity: 20, cityId: city, contactPhone: '+966552170079', brand: 'الجزيرة',
         priceNegotiable: true, vatIncluded: true, priceText: 'للكيس', uploadIds: [a, b],
         specs: { brandOrigin: 'سعودي' },
       };
@@ -784,7 +790,7 @@ describe('the seller\'s own listing, whole — and a queue one seller cannot pap
       const got = await mine(app, id);
       assert.equal(got.statusCode, 200, got.body);
       const d = got.json();
-      for (const k of ['title', 'description', 'categoryKey', 'offerType', 'price', 'quantity', 'cityId', 'contactPhone',
+      for (const k of ['title', 'description', 'categoryKey', 'offerType', 'price', 'priceUnit', 'unitKey', 'quantity', 'cityId', 'contactPhone',
         'brand', 'priceNegotiable', 'vatIncluded', 'priceText'] as const) {
         assert.deepEqual(d[k], draft[k], k);
       }
@@ -848,7 +854,7 @@ describe('the seller\'s own listing, whole — and a queue one seller cannot pap
     try {
       // From an empty queue of my own: the earlier tests left listings waiting.
       await owner!.query('DELETE FROM listings WHERE owner_id = $1', [me.id]);
-      const wanted = (n: number) => ({ title: `مطلوب أسمنت رقم ${n}`, categoryKey: 'cement', offerType: 'wantedBuy', uploadIds: [] });
+      const wanted = (n: number) => ({ title: `مطلوب أسمنت رقم ${n}`, categoryKey: 'cement', offerType: 'wantedBuy', ...SACKS, uploadIds: [] });
       const ids: string[] = [];
       for (let n = 1; n <= MAX_PENDING; n++) {
         const r = await post(app, wanted(n));
@@ -905,8 +911,8 @@ describe('the seller\'s own listing, whole — and a queue one seller cannot pap
     const seed = async (who: string, n: number, tag: string) => {
       await owner!.query("SELECT set_config('app.account_id', $1, false)", [who]);
       await owner!.query(
-        `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group)
-         SELECT $1, $2 || g, 'مطلوب أسمنت للقياس', 'cement', 'wantedBuy', 'wanted' FROM generate_series(1, $3::int) g`,
+        `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, unit_key, quantity)
+         SELECT $1, $2 || g, 'مطلوب أسمنت للقياس', 'cement', 'wantedBuy', 'wanted', 'كيس', 10 FROM generate_series(1, $3::int) g`,
         [who, `cap-${tag}-${process.pid}-`, n]);
       await owner!.query("SELECT set_config('app.account_id', '', false)");
     };
@@ -985,7 +991,7 @@ describe("a region's own entry is a city (the owner, 22 October 2026)", () => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     const seat = await regionEntryWithADistrict();
-    const made = await post(app, { title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', uploadIds: [await uploaded(app)], cityId: seat.id, districtId: seat.district });
+    const made = await post(app, { title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', ...SACKS, uploadIds: [await uploaded(app)], cityId: seat.id, districtId: seat.district });
     assert.equal(made.statusCode, 200, JSON.stringify(made.json()));
     const row = (await owner!.query('SELECT city_id, region_id, district_id FROM listings WHERE id = $1', [made.json().id])).rows[0];
     assert.deepEqual([Number(row.city_id), Number(row.region_id), Number(row.district_id)], [seat.id, seat.region, seat.district]);
@@ -997,10 +1003,10 @@ describe("a region's own entry is a city (the owner, 22 October 2026)", () => {
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     const seat = await regionEntryWithADistrict();
     const { id } = (await post(app, {
-      title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', uploadIds: [await uploaded(app)], cityId: city,
+      title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', ...SACKS, uploadIds: [await uploaded(app)], cityId: city,
     })).json();
     const edited = await app.inject({ method: 'PUT', url: `/api/v1/listings/${id}`, payload: {
-      title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', uploadIds: [await uploaded(app)],
+      title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', ...SACKS, uploadIds: [await uploaded(app)],
       cityId: seat.id, districtId: seat.district,
     }, headers: me.headers });
     assert.equal(edited.statusCode, 200, JSON.stringify(edited.json()));
@@ -1010,67 +1016,107 @@ describe("a region's own entry is a city (the owner, 22 October 2026)", () => {
   });
 });
 
-// pathwalk F42 (the owner, 25 Nov 2026: «30-fix it» — per hour, day, week or month only when the listing is for rent). The goods form
-// stopped offering a time unit on an item for sale; the door refuses one too, so a client that is not the form, or an old build, cannot
-// file «٤٥ ريال / ساعة» on a bag of cement. THE NINE OFFER TYPES are written out below, not read from `takesTimedPrice`.
-describe('a price per hour, day, week, month, six months or year is a hire\'s (pathwalk F42 and goods B1)', () => {
-  // This grid saves a row for every offer that takes a unit (about seventy pictures); the describes before it have bought some of the day's hundred.
+// pathwalk F42 (the owner, 25 Nov 2026: «30-fix it» — per hour, day, week or month only when the listing is for rent), goods B1 (the two long
+// periods), and since goods B12a (0574; the owner, 9 Dec 2026: «1-a») THE FOUR MODES: a sale and a wish to buy are counted in a unit of their
+// type and priced per one unit, or not priced; a rent and a wish to rent are priced by one of the six periods, even with no price, and count
+// nothing; and the six old offers are refused by name, whatever they carry. The door holds it, and so does the database (`listing_mode_problem`).
+// EVERY ANSWER BELOW IS WRITTEN OUT BY HAND, never read from the door's `priceRefusal`, the database's function or the catalogue.
+describe('a price per hour, day, week, month, six months or year is a hire\'s, and a good is priced as its mode says (pathwalk F42, goods B1 and B12a)', () => {
+  // The grid saves a row for every cell a mode accepts (thirty, fifteen with a picture); the describes before it have bought some of the day's hundred.
   before(async () => { if (owner) await freshUploadMeter(); });
-  /** The offers, with the group the catalogue gives each, and whether its price may count time. */
-  const OFFERS: [offer: string, group: string, timed: boolean][] = [
-    ['sale', 'sale', false], ['clearance', 'sale', false], ['exchange', 'sale', false],
-    ['dailyRent', 'rent', true], ['weeklyRent', 'rent', true], ['monthlyRent', 'rent', true], ['withOperator', 'rent', true],
-    ['wantedBuy', 'wanted', false], ['wantedRent', 'wanted', true],
+  // THE TEN OFFERS of the catalogue's table, with the group it gives each: the four modes, and the six old offers no app sends now (the
+  // reference seed retires every pair of theirs, goods B12a). An eleventh is a new row here.
+  const OFFERS: [offer: string, group: string][] = [
+    ['sale', 'sale'], ['clearance', 'sale'], ['exchange', 'sale'],
+    ['rent', 'rent'], ['dailyRent', 'rent'], ['weeklyRent', 'rent'], ['monthlyRent', 'rent'], ['withOperator', 'rent'],
+    ['wantedBuy', 'wanted'], ['wantedRent', 'wanted'],
   ];
-  // The six time units of `price_unit`: the two long ones (goods batch B1, 0516) are this refusal's too, on all nine offers below.
+  const MODES = ['sale', 'wantedBuy', 'rent', 'wantedRent'];
+  const OLD_OFFERS = ['clearance', 'exchange', 'dailyRent', 'weeklyRent', 'monthlyRent', 'withOperator'];
+  // The six periods of `price_unit` (the two long ones are goods batch B1's, 0516), and every price unit with them, and none.
   const TIMED = ['perHour', 'perDay', 'perWeek', 'perMonth', 'perSixMonths', 'perYear'];
-  const PLAIN = ['total', 'perUnit'];
-
-  /** A category that takes [offer], from the catalogue's own table. */
-  async function categoryFor(offer: string): Promise<string> {
-    const { rows: [r] } = await owner!.query('SELECT type_key FROM listing_type_offers WHERE offer_key = $1 ORDER BY type_key LIMIT 1', [offer]);
-    assert.ok(r, `no category takes ${offer}`);
-    return String(r.type_key);
-  }
-  // A photograph is a real upload only where the draft is meant to SAVE: a refusal answers before the photographs are read, and the
-  // sign door meters an account, so a grid of refusals does not buy an upload each (`refused`: any well-formed id will do).
+  const UNITS: (string | null)[] = ['total', 'perUnit', ...TIMED, 'unstated', null];
+  // Each offer's good, written out: cement sold and wished for by the sack, an excavator hired and wished for. An old offer goes on a type the
+  // old app offered it for (cement's «تصفية», an air conditioner's «تبادل», an excavator's four old hires), with what that app sent beside it.
+  const GOOD: Record<string, Record<string, unknown>> = {
+    sale: { categoryKey: 'cement', unitKey: 'كيس', quantity: 10 }, wantedBuy: { categoryKey: 'cement', unitKey: 'كيس', quantity: 10 },
+    rent: { categoryKey: 'excavator' }, wantedRent: { categoryKey: 'excavator' },
+    clearance: { categoryKey: 'cement', unitKey: 'كيس', quantity: 10 }, exchange: { categoryKey: 'airConditioner' },
+    dailyRent: { categoryKey: 'excavator' }, weeklyRent: { categoryKey: 'excavator' }, monthlyRent: { categoryKey: 'excavator' },
+    withOperator: { categoryKey: 'excavator', quantity: 1 },
+  };
+  // A photograph is a real upload only where the draft is meant to SAVE: a refusal answers before the photographs are read, and the sign door
+  // meters an account, so a grid of refusals does not buy an upload each (`refused`: any well-formed id will do).
   const GHOST = '01a0c1d2-0000-7000-8000-00000000f00d';
   const draftOf = async (app: ReturnType<typeof buildServer>, offer: string, extra: object = {}, refused = false) => ({
-    title: 'عرض لاختبار وحدة السعر', categoryKey: await categoryFor(offer), offerType: offer, price: 450,
+    title: 'عرض لاختبار وحدة السعر', offerType: offer, price: 450, ...GOOD[offer],
     uploadIds: offer.startsWith('wanted') ? [] : [refused ? GHOST : await uploaded(app)], ...extra,
   });
   const edit = (app: ReturnType<typeof buildServer>, id: string, payload: object) =>
     app.inject({ method: 'PUT', url: `/api/v1/listings/${id}`, payload, headers: me.headers });
-  const refusal = (r: { statusCode: number; json(): { error: { reason?: string; field?: string } } }) =>
-    [r.statusCode, r.json().error.reason, r.json().error.field];
+  const refusal = (r: { statusCode: number; json(): { error?: { reason?: string; field?: string } } }) =>
+    [r.statusCode, r.json().error?.reason, r.json().error?.field];
+  const row = async (id: string) =>
+    (await owner!.query('SELECT offer_type, price_unit::text AS u, unit_key FROM listings WHERE id = $1', [id])).rows[0];
+  // The answers: saved, or the refusal and the box it names.
+  const SAVED = [200, undefined, undefined];
+  const NOT_PER_UNIT = [409, 'unit_price_required', 'priceUnit'];
+  const A_HIRES = [409, 'price_unit_not_for_offer', 'priceUnit'];
+  const NO_PERIOD = [409, 'rent_period_required', 'priceUnit'];
+  const OLD = [409, 'offer_not_for_category', 'offerType'];
+  //                         total         perUnit       perHour  perDay   perWeek  perMonth perSixM  perYear  unstated      none
+  const COUNTED_PRICED =   [NOT_PER_UNIT, SAVED,        A_HIRES, A_HIRES, A_HIRES, A_HIRES, A_HIRES, A_HIRES, NOT_PER_UNIT, NOT_PER_UNIT];
+  const COUNTED_UNPRICED = [NOT_PER_UNIT, NOT_PER_UNIT, A_HIRES, A_HIRES, A_HIRES, A_HIRES, A_HIRES, A_HIRES, SAVED,        SAVED];
+  const RENTED =           [NO_PERIOD,    NO_PERIOD,    SAVED,   SAVED,   SAVED,   SAVED,   SAVED,   SAVED,   NO_PERIOD,    NO_PERIOD];
+  // Priced at 450, then with no price: a hire's period is asked either way.
+  const ANSWERS: Record<string, [unknown[][], unknown[][]]> = {
+    sale: [COUNTED_PRICED, COUNTED_UNPRICED], wantedBuy: [COUNTED_PRICED, COUNTED_UNPRICED], rent: [RENTED, RENTED], wantedRent: [RENTED, RENTED],
+  };
 
-  // THE TEN: the nine this grid walks, and `rent`, «للإيجار» (goods B1b, 0517; the app's catalogue carries it since goods B2, so the reference seed does).
-  // `rent` is not a row of OFFERS because the grid sends every offer a plain unit and no period, which is exactly what a `rent` refuses (`rent_period_required`);
-  // its own describe walks it. It is still a row the catalogue must hold, in the group `rent`, and an eleventh offer is a new row here.
-  test('THE TEN OFFERS are the catalogue\'s nine and `rent`, with the groups this table says (an eleventh is a new row here)', async (t) => {
+  test('THE TEN OFFERS are the catalogue\'s, with the groups this table says (an eleventh is a new row here)', async (t) => {
     if (needDb(t)) return;
     const { rows } = await owner!.query('SELECT key, group_key FROM listing_offer_types ORDER BY key');
-    const ten: [string, string][] = [...OFFERS.map(([o, g]): [string, string] => [o, g]), ['rent', 'rent']];
-    assert.deepEqual(rows.map((r) => [r.key, r.group_key]), ten.sort((a, b) => a[0].localeCompare(b[0])));
+    assert.deepEqual(rows.map((r) => [r.key, r.group_key]), [...OFFERS].sort((a, b) => a[0].localeCompare(b[0])));
   });
 
-  test('A CREATE: every offer takes the plain units; a time unit only a rent and a wish to rent — every other answers 409 by name, and leaves no row', async (t) => {
+  test('THE GOODS THIS GRID WRITES stand where it says: every mode\'s pair is offered, every old offer\'s is retired, and cement sells by the sack', async (t) => {
+    if (needDb(t)) return;
+    for (const [offer, good] of Object.entries(GOOD)) {
+      const { rows } = await owner!.query('SELECT retired FROM listing_type_offers WHERE type_key = $1 AND offer_key = $2', [good.categoryKey, offer]);
+      assert.deepEqual(rows, [{ retired: !MODES.includes(offer) }], `${String(good.categoryKey)} × ${offer}`);
+    }
+    assert.deepEqual((await owner!.query("SELECT retired FROM listing_type_units WHERE type_key = 'cement' AND unit_key = 'كيس'")).rows, [{ retired: false }]);
+  });
+
+  test('A CREATE: each mode answers each price unit as written out above, priced and not; every old offer is refused by name whatever it carries; a refusal leaves no row', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     try {
       await owner!.query('DELETE FROM listings WHERE owner_id = $1', [me.id]);
-      for (const [offer, , timedOffer] of OFFERS) {
-        for (const unit of [...PLAIN, ...TIMED, null]) {
-          const isTimedUnit = unit !== null && TIMED.includes(unit);
-          const refused = isTimedUnit && !timedOffer;
-          const r = await post(app, await draftOf(app, offer, { priceUnit: unit }, refused));
-          if (refused) {
-            assert.deepEqual(refusal(r), [409, 'price_unit_not_for_offer', 'priceUnit'], `${offer} + ${unit}: ${r.statusCode} ${r.body}`);
-          } else {
-            assert.equal(r.statusCode, 200, `${offer} + ${unit} was refused: ${r.body}`);
-            // Row by row: the cap of ten waiting is a different test's, and a hire's grid is bigger than ten.
+      let saved = 0;
+      for (const offer of MODES) {
+        for (const [p, price] of [450, null].entries()) {
+          for (const [i, unit] of UNITS.entries()) {
+            const want = ANSWERS[offer][p][i];
+            const r = await post(app, await draftOf(app, offer, { price, priceUnit: unit }, want !== SAVED));
+            assert.deepEqual(refusal(r), want, `${offer} + ${unit} at ${price}: ${r.statusCode} ${r.body}`);
+            if (want !== SAVED) continue;
+            saved++;
+            const got = await row(r.json().id);
+            assert.equal(got.offer_type, offer, `${offer} + ${unit} at ${price}`);
+            if (unit === 'perUnit' || TIMED.includes(unit as string)) assert.equal(got.u, unit, `${offer} + ${unit} at ${price}: the unit as sent`);
+            // Row by row: the cap of ten waiting is a different test's, and the grid saves more than ten.
             await owner!.query('DELETE FROM listings WHERE owner_id = $1', [me.id]);
           }
+        }
+      }
+      // The grid is not all one answer: a sale and a wish to buy save three cells each (per unit at a price; «unstated» and none without),
+      // a rent and a wish to rent twelve each (the six periods, priced and not).
+      assert.equal(saved, 30, 'the cells saved are not the thirty written out above');
+      for (const offer of OLD_OFFERS) {
+        for (const unit of UNITS) {
+          const r = await post(app, await draftOf(app, offer, { priceUnit: unit }, true));
+          assert.deepEqual(refusal(r), OLD, `${offer} + ${unit}: ${r.statusCode} ${r.body}`);
         }
       }
       assert.equal((await owner!.query('SELECT count(*)::int AS n FROM listings WHERE owner_id = $1', [me.id])).rows[0].n, 0,
@@ -1081,55 +1127,116 @@ describe('a price per hour, day, week, month, six months or year is a hire\'s (p
     }
   });
 
-  test('AN EDIT: a sale cannot be given a time unit, nor a hire moved to a sale carrying its «لكل يوم»; an unchanged one a migrated sale already holds is left alone', async (t) => {
+  // THE TWO COPIES OF THE RULES: the door asks them in TypeScript (`createListing`: the offer, the time unit, `priceRefusal`, the unit) and the
+  // database in SQL (`listing_mode_problem`, which its trigger and the seed's and the fold's tests ask). 0574 says they name the same first
+  // problem for every good; this is that sentence, held over a grid, by DIFFERENCE: neither side's answer is written here, only that they agree.
+  test('THE DOOR AND THE DATABASE NAME THE SAME PROBLEM: over offers, types, units, quantities, lowest orders, prices and price units, the door\'s refusal is `listing_mode_problem`\'s answer, and a draft the door lets through is NULL (0574)', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     try {
       await owner!.query('DELETE FROM listings WHERE owner_id = $1', [me.id]);
-      // A sale priced per unit, and a daily hire priced per day.
-      const sale = (await post(app, await draftOf(app, 'sale', { priceUnit: 'perUnit' }))).json().id as string;
-      const hire = (await post(app, await draftOf(app, 'dailyRent', { priceUnit: 'perDay' }))).json().id as string;
-      // (a) Giving the sale a time unit is refused, whichever one, and the row is as it was.
-      for (const unit of TIMED) {
-        const r = await edit(app, sale, await draftOf(app, 'sale', { priceUnit: unit }, true));
-        assert.deepEqual(refusal(r), [409, 'price_unit_not_for_offer', 'priceUnit'], `${unit}: ${r.statusCode} ${r.body}`);
+      // A unit of cement's, a unit retired for cement and live for an excavator, nobody's, none, and the seller's own words. Never a unit and
+      // words together: the table's own CHECK refuses that pair (listings_check1), which is no mode's rule.
+      const UNIT_PAIRS: [string | null, string | null][] = [[null, null], ['كيس', null], ['وحدة', null], ['', null], [null, 'رول']];
+      type Cell = { offer: string; type: string; unitKey: string | null; unitRaw: string | null; quantity: number; minOrder: number; price: number | null; priceUnit: string | null };
+      const cells: Cell[] = [];
+      for (const offer of ['sale', 'wantedBuy', 'rent', 'wantedRent', 'clearance', 'dailyRent'])
+        for (const type of ['cement', 'excavator'])
+          for (const [unitKey, unitRaw] of UNIT_PAIRS)
+            for (const quantity of [0, 5])
+              for (const minOrder of [0, 3, 9])
+                for (const price of [null, 450])
+                  for (const priceUnit of [null, 'unstated', 'total', 'perUnit', 'perDay', 'perYear'])
+                    cells.push({ offer, type, unitKey, unitRaw, quantity, minOrder, price, priceUnit });
+      // The database's answer for every cell, in one round trip.
+      const { rows: asked } = await owner!.query(
+        `SELECT listing_mode_problem(c, o, uk, ur, q, m, p, pu::price_unit) AS problem
+           FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::numeric[], $6::numeric[], $7::numeric[], $8::text[])
+             WITH ORDINALITY AS g(c, o, uk, ur, q, m, p, pu, n)
+          ORDER BY n`,
+        [cells.map((c) => c.type), cells.map((c) => c.offer), cells.map((c) => c.unitKey), cells.map((c) => c.unitRaw),
+          cells.map((c) => c.quantity), cells.map((c) => c.minOrder), cells.map((c) => c.price), cells.map((c) => c.priceUnit)]);
+      assert.equal(asked.length, cells.length, 'the database did not answer every cell');
+      const MODE_PROBLEMS = ['offer_not_for_category', 'price_unit_not_for_offer', 'rent_period_required', 'rent_has_no_quantity', 'unit_required',
+        'quantity_required', 'wish_has_no_lowest_order', 'unit_price_required', 'min_order_above_quantity', 'unknown_unit'];
+      const seen = new Map<string, number>();
+      for (const [i, c] of cells.entries()) {
+        const r = await post(app, {
+          title: 'عرض لمقارنة الباب بالقاعدة', categoryKey: c.type, offerType: c.offer, unitKey: c.unitKey, unitRaw: c.unitRaw, quantity: c.quantity,
+          minOrder: c.minOrder, price: c.price, priceUnit: c.priceUnit, uploadIds: c.offer.startsWith('wanted') ? [] : [GHOST],
+        });
+        const reason = r.statusCode === 409 ? (r.json().error.reason as string) : undefined;
+        let door: string | null;
+        if (r.statusCode === 200) {
+          door = null;
+          await owner!.query('DELETE FROM listings WHERE owner_id = $1', [me.id]);
+        } else if (reason === 'unknown_photo') {
+          door = null; // every rule of its mode passed, and only the ghost photograph is refused, after the row was written
+        } else if (reason !== undefined && MODE_PROBLEMS.includes(reason)) {
+          door = reason;
+        } else {
+          assert.fail(`${JSON.stringify(c)}: the door answered ${r.statusCode} ${r.body}, which is no mode's answer`);
+        }
+        assert.equal(door, asked[i].problem, `${JSON.stringify(c)}: the door says ${door}, the database ${asked[i].problem}`);
+        seen.set(String(door), (seen.get(String(door)) ?? 0) + 1);
       }
-      assert.equal((await owner!.query('SELECT price_unit::text AS u FROM listings WHERE id = $1', [sale])).rows[0].u, 'perUnit');
-      // (b) A hire moved to a sale WITH its period is a new combination: refused. Without it, saved.
-      const moved = await edit(app, hire, await draftOf(app, 'sale', { priceUnit: 'perDay' }, true));
-      assert.deepEqual(refusal(moved), [409, 'price_unit_not_for_offer', 'priceUnit'], `${moved.statusCode} ${moved.body}`);
-      assert.equal((await owner!.query('SELECT offer_type FROM listings WHERE id = $1', [hire])).rows[0].offer_type, 'dailyRent');
+      // Not all one answer: every one of the ten problems, and none, is somewhere in the grid.
+      assert.deepEqual([...seen.keys()].sort(), [...MODE_PROBLEMS, 'null'].sort(), JSON.stringify(Object.fromEntries(seen)));
+    } finally {
+      await owner!.query('DELETE FROM listings WHERE owner_id = $1', [me.id]);
+      await app.close();
+    }
+  });
+
+  test('AN EDIT is asked as a create is: a sale is never given a time unit, a hire moved to a sale brings a unit and a quantity and leaves its period, a sale moved to a hire leaves its unit, and an old sale priced by a period keeps no exemption (0574)', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      await owner!.query('DELETE FROM listings WHERE owner_id = $1', [me.id]);
+      // A sale priced per sack, and a hire priced per day.
+      const sale = (await post(app, await draftOf(app, 'sale', { priceUnit: 'perUnit' }))).json().id as string;
+      const hire = (await post(app, await draftOf(app, 'rent', { priceUnit: 'perDay' }))).json().id as string;
+      // (a) Giving the sale a time unit is refused, whichever one, and so is giving it an old offer; the row is as it was.
+      for (const unit of TIMED) assert.deepEqual(refusal(await edit(app, sale, await draftOf(app, 'sale', { priceUnit: unit }, true))), A_HIRES, unit);
+      for (const offer of OLD_OFFERS) assert.deepEqual(refusal(await edit(app, sale, await draftOf(app, offer, { priceUnit: 'perUnit' }, true))), OLD, offer);
+      assert.deepEqual(await row(sale), { offer_type: 'sale', u: 'perUnit', unit_key: 'كيس' }, 'a refused edit changed the sale');
+      // (b) The hire moved to a sale: keeping its period, with no unit, with no quantity, or priced as a whole, refused; in its mode, saved.
+      for (const [over, want] of [
+        [{ priceUnit: 'perDay' }, A_HIRES],
+        [{ priceUnit: 'perUnit', unitKey: null }, [409, 'unit_required', 'unitKey']],
+        [{ priceUnit: 'perUnit', quantity: 0 }, [409, 'quantity_required', 'quantity']],
+        [{ priceUnit: 'total' }, NOT_PER_UNIT],
+      ] as [object, unknown[]][]) {
+        assert.deepEqual(refusal(await edit(app, hire, await draftOf(app, 'sale', over, true))), want, JSON.stringify(over));
+      }
+      assert.deepEqual(await row(hire), { offer_type: 'rent', u: 'perDay', unit_key: null }, 'a refused edit changed the hire');
       assert.equal((await edit(app, hire, await draftOf(app, 'sale', { priceUnit: 'perUnit' }))).statusCode, 200);
-      // (c) A hire stays a hire: any period, any plain unit.
-      const stillHire = (await post(app, await draftOf(app, 'monthlyRent', { priceUnit: 'perMonth' }))).json().id as string;
-      for (const unit of [...TIMED, ...PLAIN]) {
-        const r = await edit(app, stillHire, await draftOf(app, 'weeklyRent', { priceUnit: unit }));
-        assert.equal(r.statusCode, 200, `${unit}: ${r.body}`);
+      assert.deepEqual(await row(hire), { offer_type: 'sale', u: 'perUnit', unit_key: 'كيس' });
+      // (c) The sale moved to a hire: keeping its unit, or its quantity, refused; in its mode, saved. A hire then takes any of the six periods,
+      // and never a plain unit.
+      const toHire = await draftOf(app, 'rent', { priceUnit: 'perDay' }, true);
+      assert.deepEqual(refusal(await edit(app, sale, { ...toHire, unitKey: 'كيس' })), [409, 'rent_has_no_quantity', 'unitKey']);
+      assert.deepEqual(refusal(await edit(app, sale, { ...toHire, quantity: 10 })), [409, 'rent_has_no_quantity', 'quantity']);
+      assert.equal((await edit(app, sale, await draftOf(app, 'rent', { priceUnit: 'perWeek' }))).statusCode, 200);
+      assert.deepEqual(await row(sale), { offer_type: 'rent', u: 'perWeek', unit_key: null });
+      for (const unit of TIMED) assert.equal((await edit(app, sale, await draftOf(app, 'rent', { priceUnit: unit }))).statusCode, 200, unit);
+      for (const unit of ['total', 'perUnit', 'unstated', null]) {
+        assert.deepEqual(refusal(await edit(app, sale, await draftOf(app, 'rent', { priceUnit: unit }, true))), NO_PERIOD, String(unit));
       }
 
-      // (d) THE MIGRATED SALE that read «يومي» out of its free text (backend/tools/migrate_goods.mjs's guessPriceUnit): written as the
-      // loader writes it, a sale holding «perDay». An edit that leaves the unit alone saves; any other time unit is refused; a plain one saves.
+      // (d) THE OLD SALE PRICED BY A PERIOD (the loader's «يومي» out of free text, backend/tools/migrate_goods.mjs's guessPriceUnit), written as
+      // the loader writes it. 0574's fold makes every one a total and the app's form asks its price again, so an edit no longer keeps «perDay»
+      // because the row holds it (goods B1's exemption is gone): kept, refused; the fold's own total, refused; the form's two saves, an emptied
+      // price and a price per sack, saved.
       const legacy = (await post(app, await draftOf(app, 'sale', { priceUnit: 'perUnit' }))).json().id as string;
       await owner!.query("UPDATE listings SET price_unit = 'perDay' WHERE id = $1", [legacy]);
-      const kept = await edit(app, legacy, await draftOf(app, 'sale', { priceUnit: 'perDay', title: 'عنوان معدل للعرض القديم' }));
-      assert.equal(kept.statusCode, 200, `an unchanged unit on a row that already holds it was refused: ${kept.body}`);
-      const other = await edit(app, legacy, await draftOf(app, 'sale', { priceUnit: 'perHour' }, true));
-      assert.deepEqual(refusal(other), [409, 'price_unit_not_for_offer', 'priceUnit'], `another time unit: ${other.statusCode} ${other.body}`);
-      // …and the exemption is the PAIRING's, not the unit's (the review of pwK, N1): the row moved to another offer — «تصفية», another sale,
-      // or «مطلوب للشراء», which takes no time unit either — and still carrying «perDay» is a new pairing and is refused. Same unit, same offer,
-      // saves; and so does the move once the unit goes (perUnit, below). The row is as it was after each refusal.
-      for (const other of ['clearance', 'exchange', 'wantedBuy']) {
-        const r = await edit(app, legacy, await draftOf(app, other, { priceUnit: 'perDay' }, true));
-        assert.deepEqual(refusal(r), [409, 'price_unit_not_for_offer', 'priceUnit'], `sale + perDay moved to ${other}: ${r.statusCode} ${r.body}`);
-      }
-      assert.deepEqual((await owner!.query('SELECT offer_type, price_unit::text AS u FROM listings WHERE id = $1', [legacy])).rows[0], { offer_type: 'sale', u: 'perDay' });
-      assert.equal((await edit(app, legacy, await draftOf(app, 'sale', { priceUnit: 'perDay' }))).statusCode, 200, 'the same offer and the same unit is still saved');
-      const fresh = (await post(app, await draftOf(app, 'sale', { priceUnit: 'perUnit' }))).json().id as string;
-      assert.deepEqual(refusal(await edit(app, fresh, await draftOf(app, 'sale', { priceUnit: 'perDay' }, true))), [409, 'price_unit_not_for_offer', 'priceUnit'],
-        'the legacy row\'s exemption leaked to another row');
+      assert.deepEqual(refusal(await edit(app, legacy, await draftOf(app, 'sale', { priceUnit: 'perDay', title: 'عنوان معدل للعرض القديم' }, true))), A_HIRES,
+        'a time unit the row already holds is asked as a new one');
+      assert.deepEqual(refusal(await edit(app, legacy, await draftOf(app, 'sale', { priceUnit: 'total' }, true))), NOT_PER_UNIT);
+      assert.deepEqual(await row(legacy), { offer_type: 'sale', u: 'perDay', unit_key: 'كيس' }, 'a refused edit changed the row');
+      assert.equal((await edit(app, legacy, await draftOf(app, 'sale', { price: null, priceUnit: null }))).statusCode, 200, 'the form\'s save of an emptied price');
+      assert.deepEqual(await row(legacy), { offer_type: 'sale', u: null, unit_key: 'كيس' });
       assert.equal((await edit(app, legacy, await draftOf(app, 'sale', { priceUnit: 'perUnit' }))).statusCode, 200);
-      // Once moved off it, the time unit is not kept: putting it back is refused like any new one.
-      assert.deepEqual(refusal(await edit(app, legacy, await draftOf(app, 'sale', { priceUnit: 'perDay' }, true))), [409, 'price_unit_not_for_offer', 'priceUnit']);
     } finally {
       await owner!.query('DELETE FROM listings WHERE owner_id = $1', [me.id]);
       await app.close();
@@ -1138,22 +1245,25 @@ describe('a price per hour, day, week, month, six months or year is a hire\'s (p
 
   // The review of pwK, B1: «عروضي في السوق» (H9, /me/listings) carried NO unit at all, so a seller's own card read «2,990 ريال» for «2,990 ريال / طن»,
   // where the board, the page and the chat said the unit. The card carries what it is priced per and what the item is counted in.
-  test('THE SELLER\'S OWN CARD (H9) carries what the price is per and the unit — the catalogue\'s, or the seller\'s own words — and null where none was said', async (t) => {
+  test('THE SELLER\'S OWN CARD (H9) carries what the price is per and the unit — the catalogue\'s, or the words an old good was moved with — and null where none was said', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     try {
       await owner!.query('DELETE FROM listings WHERE owner_id = $1', [me.id]);
-      const { rows: [u] } = await owner!.query('SELECT unit_key FROM listing_type_units WHERE type_key = $1 ORDER BY ordinal LIMIT 1', [await categoryFor('sale')]);
-      const unit = String(u.unit_key);
-      const sold = (await post(app, await draftOf(app, 'sale', { price: 2990, priceUnit: 'perUnit', unitKey: unit, quantity: 500 }))).json().id as string;
-      const words = (await post(app, await draftOf(app, 'dailyRent', { price: 450, priceUnit: 'perDay', unitRaw: 'رول' }))).json().id as string;
+      const sold = (await post(app, await draftOf(app, 'sale', { price: 2990, priceUnit: 'perUnit', quantity: 500 }))).json().id as string;
+      const hired = (await post(app, await draftOf(app, 'rent', { price: 450, priceUnit: 'perDay' }))).json().id as string;
+      // The seller's own unit words («رول») are written by no door now: only a good the old migration moved out of free text holds them, so
+      // the owner writes them as it did, on a sale made through the door.
+      const words = (await post(app, await draftOf(app, 'sale', { price: 18, priceUnit: 'perUnit' }))).json().id as string;
+      await owner!.query("UPDATE listings SET unit_key = NULL, unit_raw = 'رول' WHERE id = $1", [words]);
       const bare = (await post(app, await draftOf(app, 'sale', { price: null }))).json().id as string;
       const cards = (await app.inject({ method: 'GET', url: '/api/v1/me/listings', headers: me.headers })).json().items as Record<string, unknown>[];
       const of = (id: string) => cards.find((c) => c.id === id)!;
       const unitsOf = (id: string) => [of(id).price, of(id).priceUnit, of(id).unitKey, of(id).unitRaw];
-      assert.deepEqual(unitsOf(sold), [2990, 'perUnit', unit, null]);
-      assert.deepEqual(unitsOf(words), [450, 'perDay', null, 'رول']);
-      assert.deepEqual(unitsOf(bare), [null, null, null, null], 'a listing that names no price names no unit');
+      assert.deepEqual(unitsOf(sold), [2990, 'perUnit', 'كيس', null]);
+      assert.deepEqual(unitsOf(hired), [450, 'perDay', null, null]);
+      assert.deepEqual(unitsOf(words), [18, 'perUnit', null, 'رول']);
+      assert.deepEqual(unitsOf(bare), [null, null, 'كيس', null], 'a sale that names no price names no «per», and still what it is counted in');
       // THE WIRE SHAPE, written out: the app's «عروضي في السوق» test (mobile-app/test/goods_prices_test.dart, `_mineItem`) feeds the real reader
       // exactly these keys, so a key added here without it there is red, and the app is never tested against a card the API does not send.
       // Goods B3a: the board's card keys as well (brand … vatIncluded), held to the board's card key by key in mine-card.db.test.ts. Goods B3c:
@@ -1169,7 +1279,7 @@ describe('a price per hour, day, week, month, six months or year is a hire\'s (p
     }
   });
 
-  test('A LISTING THAT IS NOT THE CALLER\'S answers 404 as it always did, with a time unit or without — the refusal does not speak for it', async (t) => {
+  test('A LISTING THAT IS NOT THE CALLER\'S answers as one that is not there: 404 to a draft in its mode, and the same refusal, word for word, to one that is not', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     const STRANGER = '+966552170080'; // declared in backend/etl/fixtures/known-numbers.txt
@@ -1182,12 +1292,16 @@ describe('a price per hour, day, week, month, six months or year is a hire\'s (p
          VALUES ($1, $2, 'أسمنت الغريب', 'cement', 'sale', 'sale', 30, 'perDay') RETURNING id`, [stranger, `غريب-${Date.now()}`])).rows[0].id as string;
       await owner!.query("INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1, 1, 'https://files.mokawlon.com/public/images/theirs.webp')", [theirs]);
       await owner!.query('COMMIT');
+      // The draft is asked before the row is read, so a draft outside its mode is told the same thing for a stranger's row and for none.
+      const told: string[] = [];
       for (const id of [theirs, '01a0c1d2-0000-7000-8000-00000000dead']) {
-        for (const unit of ['perDay', 'perUnit']) {
-          const r = await edit(app, id, await draftOf(app, 'sale', { priceUnit: unit }, true));
-          assert.equal(r.statusCode, 404, `${id} + ${unit}: ${r.statusCode} ${r.body}`);
-        }
+        const inMode = await edit(app, id, await draftOf(app, 'sale', { priceUnit: 'perUnit' }, true));
+        assert.equal(inMode.statusCode, 404, `${id} in its mode: ${inMode.statusCode} ${inMode.body}`);
+        const timed = await edit(app, id, await draftOf(app, 'sale', { priceUnit: 'perDay' }, true));
+        assert.deepEqual(refusal(timed), A_HIRES, `${id} + perDay: ${timed.statusCode} ${timed.body}`);
+        told.push(timed.body);
       }
+      assert.equal(told[0], told[1], 'a stranger\'s listing and none were told apart');
     } finally {
       await owner!.query('DELETE FROM accounts WHERE phone = $1', [STRANGER]);
       await app.close();
@@ -1201,6 +1315,8 @@ describe('a price per hour, day, week, month, six months or year is a hire\'s (p
 // catalogue's own decision (B4). So this describe runs the migration's own file once more over the seeded catalogue — every statement of it is idempotent —
 // and removes exactly what it added, recorded BEFORE it runs, row by row (the offer if it was not there, the units that were not there, and the
 // `rent` pairs of the types that had none), so the reference suite's counts (the app's catalogue, 10 offers and 19 units, and its pairs) still hold afterwards.
+// Since goods B12a (0574) the rules are four modes' and the database's too (`listing_mode_problem`): the old rents are refused by name, a sale
+// and a wish to buy are counted, and the tests below that met an old offer or an uncounted sale say so.
 describe('a rent is an offer of its own, and the door holds the mode rules (goods plan B1b)', () => {
   const MIGRATION = readdirSync(new URL('../../db/migrations/', import.meta.url)).find((f) => f.startsWith('0517_'))!;
   const added = { offer: false, units: [] as string[], pairsBefore: [] as string[] };
@@ -1330,20 +1446,28 @@ describe('a rent is an offer of its own, and the door holds the mode rules (good
     } finally { await gone(); await app.close(); }
   });
 
-  test('six months and the year are a hire\'s, by pathwalk\'s one rule for every time unit: a sale, a clearance and a wish to buy are refused `price_unit_not_for_offer`; `rent`, the four old rents and a wish to rent accept both', async (t) => {
+  test('six months and the year are a hire\'s, by pathwalk\'s one rule for every time unit: a sale and a wish to buy are refused `price_unit_not_for_offer`; `rent` and a wish to rent take both; the four old rents are refused as the old offers they are (0574)', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     try {
       const before = await rows();
-      for (const [categoryKey, offerType] of [['cement', 'sale'], ['cement', 'clearance'], ['cement', 'wantedBuy'], ['excavator', 'sale']]) {
+      // Each in its mode but for the period: counted in a unit of its type, one of it.
+      for (const [categoryKey, offerType, unitKey] of [['cement', 'sale', 'كيس'], ['cement', 'wantedBuy', 'كيس'], ['excavator', 'sale', 'وحدة']]) {
         for (const priceUnit of ['perSixMonths', 'perYear']) {
-          const r = await post(app, { title: 'عرض بسعر طويل', categoryKey, offerType, priceUnit, price: 10, uploadIds: [GHOST] });
+          const r = await post(app, { title: 'عرض بسعر طويل', categoryKey, offerType, unitKey, quantity: 1, priceUnit, price: 10, uploadIds: [GHOST] });
           assert.deepEqual(refused(r), [409, 'price_unit_not_for_offer', 'priceUnit'], `${offerType} ${priceUnit}: ${r.body}`);
         }
       }
+      // The four old rents were hires, and are old offers now: refused by name, whatever period they carry.
+      for (const offerType of ['dailyRent', 'weeklyRent', 'monthlyRent', 'withOperator']) {
+        for (const priceUnit of ['perSixMonths', 'perYear']) {
+          const r = await post(app, { title: 'حفارة للإيجار الطويل', categoryKey: 'excavator', offerType, priceUnit, price: 900, uploadIds: [GHOST] });
+          assert.deepEqual(refused(r), [409, 'offer_not_for_category', 'offerType'], `${offerType} ${priceUnit}: ${r.body}`);
+        }
+      }
       assert.equal(await rows(), before);
-      // …and the hires take both: the new offer, the four old ones (they are hires too: the group is the rule) and a wish to rent.
-      for (const offerType of ['rent', 'dailyRent', 'weeklyRent', 'monthlyRent', 'withOperator', 'wantedRent']) {
+      // …and the hires take both: «للإيجار» and a wish to rent.
+      for (const offerType of ['rent', 'wantedRent']) {
         for (const priceUnit of ['perSixMonths', 'perYear']) {
           const body = { title: 'حفارة للإيجار الطويل', categoryKey: 'excavator', offerType, priceUnit, price: 900, uploadIds: offerType === 'wantedRent' ? [] : [await uploaded(app)] };
           const r = await post(app, body);
@@ -1355,7 +1479,7 @@ describe('a rent is an offer of its own, and the door holds the mode rules (good
     } finally { await gone(); await app.close(); }
   });
 
-  test('a lowest order above the quantity is 409 `min_order_above_quantity` on `minOrder` for every offer, where the table\'s CHECK answered 500', async (t) => {
+  test('a lowest order above the quantity is 409 `min_order_above_quantity` on `minOrder`, where the table\'s CHECK answered 500: a sale\'s, since a wish to buy has no lowest order and a hire counts nothing (0574)', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     try {
@@ -1368,17 +1492,24 @@ describe('a rent is an offer of its own, and the door holds the mode rules (good
         (e: { code?: string; constraint?: string }) => { named = e.constraint ?? ''; return e.code === '23514'; });
       assert.match((await owner!.query('SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = $1', [named])).rows[0].def,
         /min_order <= quantity/, 'the CHECK that answered 500 is no longer the lowest-order one');
-      for (const [categoryKey, offerType] of [['cement', 'sale'], ['cement', 'wantedBuy'], ['cement', 'clearance'], ['excavator', 'dailyRent'], ['excavator', 'wantedRent']]) {
-        const body = { title: 'حديد تسليح للبيع', categoryKey, offerType, quantity: 5, minOrder: 9, uploadIds: [] as string[] };
-        if (!offerType.startsWith('wanted')) body.uploadIds = [GHOST];
-        const r = await post(app, body);
-        assert.deepEqual(refused(r), [409, 'min_order_above_quantity', 'minOrder'], `${offerType}: ${r.body}`);
+      // Five of them lowest order 9 over a quantity of 5, each answered by its own mode's rule; and the sixth sale has no quantity at all.
+      for (const [body, want] of [
+        [{ categoryKey: 'cement', offerType: 'sale', unitKey: 'كيس', quantity: 5, minOrder: 9, uploadIds: [GHOST] }, [409, 'min_order_above_quantity', 'minOrder']],
+        [{ categoryKey: 'cement', offerType: 'wantedBuy', unitKey: 'كيس', quantity: 5, minOrder: 9, uploadIds: [] }, [409, 'wish_has_no_lowest_order', 'minOrder']],
+        [{ categoryKey: 'excavator', offerType: 'rent', priceUnit: 'perDay', quantity: 5, minOrder: 9, uploadIds: [GHOST] }, [409, 'rent_has_no_quantity', 'quantity']],
+        [{ categoryKey: 'excavator', offerType: 'wantedRent', priceUnit: 'perDay', quantity: 5, minOrder: 9, uploadIds: [] }, [409, 'rent_has_no_quantity', 'quantity']],
+        [{ categoryKey: 'cement', offerType: 'clearance', unitKey: 'كيس', quantity: 5, minOrder: 9, uploadIds: [GHOST] }, [409, 'offer_not_for_category', 'offerType']],
+        [{ categoryKey: 'cement', offerType: 'sale', unitKey: 'كيس', quantity: 0, minOrder: 9, uploadIds: [GHOST] }, [409, 'quantity_required', 'quantity']],
+      ] as [Record<string, unknown>, unknown[]][]) {
+        const r = await post(app, { title: 'حديد تسليح للبيع', ...body });
+        assert.deepEqual(refused(r), want, `${JSON.stringify(body)}: ${r.body}`);
       }
       assert.equal(await rows(), before);
-      // The edges that pass: equal, below, and no quantity at all (the CHECK lets a lowest order stand beside none).
-      for (const [quantity, minOrder] of [[5, 5], [5, 1], [0, 9]]) {
-        const ok = await post(app, { title: 'أسمنت مطلوب للمشروع', categoryKey: 'cement', offerType: 'wantedBuy', quantity, minOrder, uploadIds: [] });
-        assert.equal(ok.statusCode, 200, `${quantity}/${minOrder}: ${ok.body}`);
+      // The edges that pass: a sale's lowest order equal to its quantity, below it, and none; a wish to buy with none.
+      for (const [offerType, minOrder] of [['sale', 5], ['sale', 1], ['sale', 0], ['wantedBuy', 0]] as [string, number][]) {
+        const ok = await post(app, { title: 'أسمنت للمشروع', categoryKey: 'cement', offerType, unitKey: 'كيس', quantity: 5, minOrder,
+          uploadIds: offerType === 'sale' ? [await uploaded(app)] : [] });
+        assert.equal(ok.statusCode, 200, `${offerType} 5/${minOrder}: ${ok.body}`);
       }
     } finally { await gone(); await app.close(); }
   });
@@ -1400,9 +1531,15 @@ describe('a rent is an offer of its own, and the door holds the mode rules (good
         [{ priceUnit: 'perDay', unitRaw: 'رول' }, [409, 'rent_has_no_quantity', 'unitKey']],
         [{ priceUnit: 'perDay', quantity: 2 }, [409, 'rent_has_no_quantity', 'quantity']],
         [{ priceUnit: 'perDay', minOrder: 2 }, [409, 'rent_has_no_quantity', 'quantity']],
-        // The rent moved to a sale that keeps its «لكل سنة»: pathwalk's refusal, whole pairing (the row held no such unit on a sale).
-        [{ offerType: 'sale', categoryKey: 'excavator', priceUnit: 'perYear' }, [409, 'price_unit_not_for_offer', 'priceUnit']],
-        [{ offerType: 'dailyRent', priceUnit: 'perDay', quantity: 2, minOrder: 3 }, [409, 'min_order_above_quantity', 'minOrder']],
+        // The rent moved to a sale: keeping its «لكل سنة» is pathwalk's refusal, whole pairing; with no unit, with no quantity, with a lowest
+        // order above it, or priced as a whole, the sale's own (0574).
+        [{ offerType: 'sale', priceUnit: 'perYear', price: 450 }, [409, 'price_unit_not_for_offer', 'priceUnit']],
+        [{ offerType: 'sale', priceUnit: 'perUnit', price: 450 }, [409, 'unit_required', 'unitKey']],
+        [{ offerType: 'sale', priceUnit: 'perUnit', price: 450, unitKey: 'وحدة' }, [409, 'quantity_required', 'quantity']],
+        [{ offerType: 'sale', priceUnit: 'perUnit', price: 450, unitKey: 'وحدة', quantity: 2, minOrder: 3 }, [409, 'min_order_above_quantity', 'minOrder']],
+        [{ offerType: 'sale', priceUnit: 'total', price: 450, unitKey: 'وحدة', quantity: 2 }, [409, 'unit_price_required', 'priceUnit']],
+        // And an old rent, as an app built before the four modes sends it.
+        [{ offerType: 'dailyRent', priceUnit: 'perDay' }, [409, 'offer_not_for_category', 'offerType']],
       ] as [Record<string, unknown>, unknown[]][]) {
         const r = await put(over);
         assert.deepEqual(refused(r), want, `${JSON.stringify(over)}: ${r.body}`);
@@ -1414,34 +1551,95 @@ describe('a rent is an offer of its own, and the door holds the mode rules (good
     } finally { await gone(); await app.close(); }
   });
 
-  test('everything an app built before this still sends is accepted: a sale priced `total`, a wish to rent with no period, the four old rents, `clearance`, `exchange`', async (t) => {
+  test('AN APP BUILT BEFORE THE FOUR MODES is answered by name: what it sends outside a mode is refused with the box to fix and writes nothing; what it sends in one is saved (0574)', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     try {
-      const { rows: [swap] } = await owner!.query("SELECT type_key FROM listing_type_offers WHERE offer_key = 'exchange' ORDER BY type_key LIMIT 1");
-      assert.ok(swap, 'the seed has a type that is offered `exchange`');
-      const photo = async () => [await uploaded(app)];
-      // Not on this list: a sale priced by a time unit («للبيع» + perMonth). That was an old build's payload until pathwalk's F42 (25 Nov 2026), whose
-      // form no longer offers it and whose door refuses it (`price_unit_not_for_offer`, the describe above); a row that already holds one is edited
-      // as it was.
-      const old: [string, Record<string, unknown>][] = [
-        ['sale priced total', { categoryKey: 'cement', offerType: 'sale', price: 18000, priceUnit: 'total', quantity: 10, unitKey: 'طن', minOrder: 2, uploadIds: await photo() }],
-        ['wantedBuy per unit', { categoryKey: 'cement', offerType: 'wantedBuy', price: 20, priceUnit: 'perUnit', quantity: 50, unitKey: 'طن', uploadIds: [] }],
-        ['wantedRent with no period', { categoryKey: 'excavator', offerType: 'wantedRent', price: 400, uploadIds: [] }],
-        ['wantedRent with a period', { categoryKey: 'excavator', offerType: 'wantedRent', price: 400, priceUnit: 'perDay', uploadIds: [] }],
-        ['dailyRent with a unit and a quantity', { categoryKey: 'excavator', offerType: 'dailyRent', price: 450, priceUnit: 'perDay', quantity: 3, unitKey: 'وحدة', minOrder: 1, uploadIds: await photo() }],
-        ['weeklyRent', { categoryKey: 'excavator', offerType: 'weeklyRent', price: 2500, priceUnit: 'perWeek', uploadIds: await photo() }],
-        ['monthlyRent priced total', { categoryKey: 'excavator', offerType: 'monthlyRent', price: 9000, priceUnit: 'total', uploadIds: await photo() }],
-        ['withOperator', { categoryKey: 'excavator', offerType: 'withOperator', price: 700, priceUnit: 'perHour', quantity: 1, uploadIds: await photo() }],
-        ['clearance', { categoryKey: 'cement', offerType: 'clearance', price: 12, uploadIds: await photo() }],
-        ['exchange', { categoryKey: swap.type_key, offerType: 'exchange', uploadIds: await photo() }],
+      const { rows: [swap] } = await owner!.query("SELECT type_key, retired FROM listing_type_offers WHERE offer_key = 'exchange' ORDER BY type_key LIMIT 1");
+      // CONTROL: the old offer's pair exists and is retired, so its refusal below is the old offer's, not a pair that never was.
+      assert.equal(swap?.retired, true, 'the seed has a type that was offered `exchange`, retired');
+      const OLD = [409, 'offer_not_for_category', 'offerType'];
+      const before = await rows();
+      // What the old app's offer sheet sent (no real photograph: a refusal answers before the photographs are read).
+      const outside: [string, Record<string, unknown>, unknown[]][] = [
+        ['sale priced total', { categoryKey: 'cement', offerType: 'sale', price: 18000, priceUnit: 'total', quantity: 10, unitKey: 'طن', minOrder: 2, uploadIds: [GHOST] }, [409, 'unit_price_required', 'priceUnit']],
+        ['wantedRent with no period', { categoryKey: 'excavator', offerType: 'wantedRent', price: 400, uploadIds: [] }, [409, 'rent_period_required', 'priceUnit']],
+        ['dailyRent with a unit and a quantity', { categoryKey: 'excavator', offerType: 'dailyRent', price: 450, priceUnit: 'perDay', quantity: 3, unitKey: 'وحدة', minOrder: 1, uploadIds: [GHOST] }, OLD],
+        ['weeklyRent', { categoryKey: 'excavator', offerType: 'weeklyRent', price: 2500, priceUnit: 'perWeek', uploadIds: [GHOST] }, OLD],
+        ['monthlyRent priced total', { categoryKey: 'excavator', offerType: 'monthlyRent', price: 9000, priceUnit: 'total', uploadIds: [GHOST] }, OLD],
+        ['withOperator', { categoryKey: 'excavator', offerType: 'withOperator', price: 700, priceUnit: 'perHour', quantity: 1, uploadIds: [GHOST] }, OLD],
+        ['clearance', { categoryKey: 'cement', offerType: 'clearance', price: 12, uploadIds: [GHOST] }, OLD],
+        ['exchange', { categoryKey: swap.type_key, offerType: 'exchange', uploadIds: [GHOST] }, OLD],
       ];
-      for (const [what, body] of old) {
+      for (const [what, body, want] of outside) {
+        const r = await post(app, { title: 'عرض بالشكل القديم', cityId: city, ...body });
+        assert.deepEqual(refused(r), want, `${what}: ${r.body}`);
+      }
+      assert.equal(await rows(), before, 'a refused old payload left a row behind');
+      // …and what it sent in a mode is saved as it was sent: a wish to buy per unit, and a wish to rent with its period.
+      for (const [what, body] of [
+        ['wantedBuy per unit', { categoryKey: 'cement', offerType: 'wantedBuy', price: 20, priceUnit: 'perUnit', quantity: 50, unitKey: 'طن', uploadIds: [] }],
+        ['wantedRent with a period', { categoryKey: 'excavator', offerType: 'wantedRent', price: 400, priceUnit: 'perDay', uploadIds: [] }],
+      ] as [string, Record<string, unknown>][]) {
         const r = await post(app, { title: 'عرض بالشكل القديم', cityId: city, ...body });
         assert.equal(r.statusCode, 200, `${what}: ${r.body}`);
         assert.equal((await stored(r.json().id)).offer_type, body.offerType, what);
         await gone();
       }
     } finally { await gone(); await app.close(); }
+  });
+
+  test('an old offer is refused by its NAME, not only by its retired pair: with cement\'s «تصفية» live again, a create and an edit of it are still 409 `offer_not_for_category` on `offerType`, and write nothing (0574)', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    // The seed retires every old pair; this test makes one live for itself alone and retires it again whatever happens, since the tests and
+    // files after it read the seed's catalogue. Without it, every old offer above is refused by its retired pair, and a door that took the old
+    // offers for modes again would still answer them all.
+    const pairLive = (live: boolean) => owner!.query(
+      "UPDATE listing_type_offers SET retired = $1 WHERE type_key = 'cement' AND offer_key = 'clearance'", [!live]);
+    try {
+      const wish = await post(app, { title: 'أسمنت مطلوب للمشروع', categoryKey: 'cement', offerType: 'wantedBuy', unitKey: 'كيس', quantity: 10, uploadIds: [] });
+      assert.equal(wish.statusCode, 200, wish.body);
+      const id = wish.json().id as string;
+      const before = [await rows(), await stored(id)];
+      // CONTROL: the pair exists, and is live now, so a refusal below is the offer's name and not its pair.
+      assert.equal((await pairLive(true)).rowCount, 1, 'the seed has cement offered `clearance`');
+      const clearance = { title: 'أسمنت للتصفية', categoryKey: 'cement', offerType: 'clearance', unitKey: 'كيس', quantity: 10, price: 12, priceUnit: 'perUnit', uploadIds: [GHOST] };
+      const OLD = [409, 'offer_not_for_category', 'offerType'];
+      const made = await post(app, clearance);
+      assert.deepEqual(refused(made), OLD, `a create: ${made.body}`);
+      const edited = await app.inject({ method: 'PUT', url: `/api/v1/listings/${id}`, payload: clearance, headers: me.headers });
+      assert.deepEqual(refused(edited), OLD, `an edit: ${edited.body}`);
+      assert.deepEqual([await rows(), await stored(id)], before, 'a refused old offer wrote something');
+    } finally { await pairLive(false); await gone(); await app.close(); }
+  });
+
+  test('WHAT IS RETIRED IS ASKED BY THE DOOR, a create and an edit alike: a pair of one of the four modes retired is 409 `offer_not_for_category` on `offerType`, and an edit into a retired unit 409 `unknown_unit` on `unitKey`, where the database\'s own rule would answer 500 (0574)', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    // The seed retires only old offers' pairs, which the mode list refuses first, so without this test the door's own `NOT retired` on a pair
+    // is never what answers. Cement wanted to buy is retired here for this test alone, and made live again whatever happens.
+    const pairRetired = (retired: boolean) => owner!.query(
+      "UPDATE listing_type_offers SET retired = $1 WHERE type_key = 'cement' AND offer_key = 'wantedBuy'", [retired]);
+    try {
+      const wish = { title: 'أسمنت مطلوب للمشروع', categoryKey: 'cement', offerType: 'wantedBuy', unitKey: 'كيس', quantity: 10, uploadIds: [] };
+      const made = await post(app, wish);
+      assert.equal(made.statusCode, 200, made.body);
+      const id = made.json().id as string;
+      const before = [await rows(), await stored(id)];
+      const edit = (body: object) => app.inject({ method: 'PUT', url: `/api/v1/listings/${id}`, payload: body, headers: me.headers });
+      // CONTROL: cement by «وحدة» exists, and the seed retires it, so the refusal is the flag's and not a unit that never was.
+      const { rows: [unit] } = await owner!.query("SELECT retired FROM listing_type_units WHERE type_key = 'cement' AND unit_key = 'وحدة'");
+      assert.equal(unit?.retired, true, 'the seed retires cement by وحدة');
+      const inUnit = await edit({ ...wish, unitKey: 'وحدة' });
+      assert.deepEqual(refused(inUnit), [409, 'unknown_unit', 'unitKey'], `an edit into a retired unit: ${inUnit.body}`);
+      assert.equal((await pairRetired(true)).rowCount, 1, 'the seed has cement wanted to buy');
+      const OFF = [409, 'offer_not_for_category', 'offerType'];
+      const created = await post(app, wish);
+      assert.deepEqual(refused(created), OFF, `a create on a retired pair: ${created.body}`);
+      const edited = await edit(wish);
+      assert.deepEqual(refused(edited), OFF, `an edit on a retired pair: ${edited.body}`);
+      assert.deepEqual([await rows(), await stored(id)], before, 'a refused write changed something');
+    } finally { await pairRetired(false); await gone(); await app.close(); }
   });
 });

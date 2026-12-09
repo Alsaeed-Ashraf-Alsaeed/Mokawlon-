@@ -72,8 +72,8 @@ const BOARD = {
 };
 const make = {
   listing: () => db.query(
-    `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group)
-     VALUES ($1, $2, 'أسمنت للبيع هنا', 'cement', 'sale', 'sale') RETURNING id`, [id.seller, `w13c-l-${process.pid}-${++seq}`]),
+    `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, unit_key, quantity)
+     VALUES ($1, $2, 'أسمنت للبيع هنا', 'cement', 'sale', 'sale', 'كيس', 10) RETURNING id`, [id.seller, `w13c-l-${process.pid}-${++seq}`]),
   property: () => db.query(
     `INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group, ad_license_number, ad_license_expiry)
      VALUES ($1, $2, 'فيلا للبيع في الحي', 'villa', 'sale', 'sale', '7200123', (now() + interval '1 year')::date) RETURNING id`,

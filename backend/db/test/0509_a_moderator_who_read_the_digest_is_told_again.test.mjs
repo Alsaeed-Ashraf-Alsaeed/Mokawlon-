@@ -88,8 +88,8 @@ const upload = async () => (await db.query(
 /** One new arrival of each kind. Each call is a new item (a verification: the first, then a resubmission while it waits). */
 const arrive = {
   listings: () => asSeller(async () => {
-    const l = (await db.query(`INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group)
-      VALUES (app_account_id(), $1, 'أسمنت للبيع بالجملة', 'cement', 'sale', 'sale') RETURNING id`, [`r509-l-${process.pid}-${++seq}`])).rows[0].id;
+    const l = (await db.query(`INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, unit_key, quantity)
+      VALUES (app_account_id(), $1, 'أسمنت للبيع بالجملة', 'cement', 'sale', 'sale', 'كيس', 10) RETURNING id`, [`r509-l-${process.pid}-${++seq}`])).rows[0].id;
     await db.query("INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1, 1, 'https://x/1.webp')", [l]);
   }),
   properties: () => asSeller(async () => {

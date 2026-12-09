@@ -142,8 +142,11 @@ async function uploaded(app: Server): Promise<string> {
 }
 
 const SELLER_WORDS = { error: { code: 'conflict', reason: 'price_text_disagrees', field: 'price' } };
-const EXCAVATOR = { title: 'حفار للبيع', categoryKey: 'excavator', offerType: 'sale' };
-const body = (uploadIds: string[], over: Record<string, unknown> = {}) => ({ ...EXCAVATOR, cityId: city, uploadIds, ...over });
+// A sale in its mode, as the app sends one (goods B12a): its unit and a quantity, and the price, when there is one, per that unit (the form's
+// own rule, listing_form_page.dart: `perUnit` with a price, no «per» without one), unless the body says otherwise.
+const EXCAVATOR = { title: 'حفار للبيع', categoryKey: 'excavator', offerType: 'sale', unitKey: 'وحدة', quantity: 1 };
+const body = (uploadIds: string[], over: Record<string, unknown> = {}) =>
+  ({ ...EXCAVATOR, cityId: city, uploadIds, priceUnit: over.price == null ? null : 'perUnit', ...over });
 
 const post = (app: Server, payload: object) => app.inject({ method: 'POST', url: '/api/v1/listings', payload, headers: me.headers });
 const put = (app: Server, id: string, payload: object) => app.inject({ method: 'PUT', url: `/api/v1/listings/${id}`, payload, headers: me.headers });
