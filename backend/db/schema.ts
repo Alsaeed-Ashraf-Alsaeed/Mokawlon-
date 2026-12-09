@@ -1914,6 +1914,10 @@ export interface PropertiesLive {
 export interface PropertyDeals {
   answeredAt: Timestamp | null;
   id: Generated<string>;
+  /**
+   * 0570 (pathwalk, wanted properties): the property's group when this deal was written (properties.offer_group), copied by trg_property_deals_mode as property_title is, so a later change of the post cannot change what the deal was. rater_id / rated_id are generated from it.
+   */
+  offerGroup: string;
   ownerId: string;
   propertyId: string;
   propertyTitle: string;
@@ -1922,6 +1926,14 @@ export interface PropertyDeals {
    */
   proposalNoticeId: string | null;
   proposedAt: Generated<Timestamp>;
+  /**
+   * 0570 (pathwalk, wanted properties): who is rated on this deal, the other party to rater_id: on a wanted post the person who met it (taker_id), otherwise the owner.
+   */
+  ratedId: Generated<string>;
+  /**
+   * 0570 (pathwalk, wanted properties): who rates on this deal, from its own group (offer_group): on a wanted post its owner, the customer, rates the person who met it (taker_id); otherwise the taker rates the owner. property_reviews_deal_parties binds a rating to it.
+   */
+  raterId: Generated<string>;
   /**
    * 0424: when the ad this confirmed deal closed was reopened (left deal_status closed). NULL while the deal is what keeps its ad closed; «عقاراتي» names that deal's taker.
    */

@@ -164,9 +164,10 @@ test('T: the migrated schema\'s triggers that fire on UPDATE and never on INSERT
   assert.deepEqual([r.ok, r.detail], [true, []], 'T refuses the schema the migrations build: ' + JSON.stringify(r));
   // Seventy-one and six planned until 0544 dropped the payment plan's `plan_stage_move` (pathwalk D5b); seventy-one again
   // from 0553's `listings_sold_round_resets` (goods PT1a), excused by name; seventy-two from 0568's `listings_met_wish_stays_closed`
-  // (goods B10, the wanted half), excused by name.
-  assert.deepEqual(r.counts, { onUpdateNeverInsert: 72, planned: 5, excused: 67 },
-    'the seventy-two, five planned and sixty-seven excused by name');
+  // (goods B10, the wanted half), excused by name; seventy-three from 0570's `properties_met_wish_stays_closed` (wanted properties),
+  // excused by name.
+  assert.deepEqual(r.counts, { onUpdateNeverInsert: 73, planned: 5, excused: 68 },
+    'the seventy-three, five planned and sixty-eight excused by name');
 });
 
 // AND THE TWO WITNESSES AGREE, run rather than written down. T's comment once said both read "applications,
@@ -182,7 +183,7 @@ test('the text witness reads the same triggers as the catalogue, each with its f
       WHERE NOT t.tgisinternal AND rel.relnamespace = 'public'::regnamespace
         AND t.tgtype & 16 <> 0 AND t.tgtype & 4 = 0`);
   const catalogue = rows.map((r) => r.k).sort();
-  assert.equal(catalogue.length, 72, 'the control: the catalogue query found the set');
+  assert.equal(catalogue.length, 73, 'the control: the catalogue query found the set');
   assert.deepEqual(text, catalogue);
 });
 
@@ -221,7 +222,7 @@ const BODIES = {
   trg_messages_immutable: '958ac33bcde268d9983910cf0a7885e9',
   trg_poster_first_name: 'c7227cd246ef0964418d65c2465770e3',
   trg_properties_reopen_deals: '66d7e0aff54bd982924fcfa27e5b4910', // 0424
-  trg_properties_void_deals: 'e8f605a3840fe5df5caa0c6e913dbbad', // 0434: + the notice to the person named; 0450: it opens the deal's chat; 0454: its title cut at a word, with «…» (excuse re-read each time)
+  trg_properties_void_deals: 'bd2543eafe7eb430a9e2d75b719adf7c', // 0570: a wanted post's words, read from the deal's own offer_group in its RETURNING (VOIDS_DEAL re-read: it still voids only, tells only the person named, and tells nobody in ETL mode); 0434: + the notice to the person named; 0450: it opens the deal's chat; 0454: its title cut at a word, with «…» (excuse re-read each time)
   trg_rating_delta: '2d4d4bb51d8572af757695f072c77b7d',
   trg_report_closed_lets_held_photos_go: '960b26c992defd96b3acd278169eff3a',
   // 0507: a return to pending is told on its own, unread, naming the item; 0509: a new one rides the quarter hour's notice
@@ -241,6 +242,9 @@ const BODIES = {
   // 0568 (goods B10, the wanted half): refuses a met wanted post leaving «تم البيع», and writes nothing (REFUSES); it opens with the
   // load's bypass, and no loader writes `listing_deals`.
   trg_listings_met_wish_stays_closed: 'fd0af5e33d377ed8e6b5f22ba90c4528',
+  // 0570 (wanted properties): the same for a property: refuses a met wanted property leaving «مغلق», and writes nothing (REFUSES);
+  // it opens with the load's bypass, and no loader writes `property_deals`.
+  trg_properties_met_wish_stays_closed: 'ccbfae1d24359f15107b9356b62c4d2a',
   // 0479: passes over a quote the hire turned out (the hire tells it); still notices only, still returns at once in ETL mode.
   trg_saved_project_tells_savers: '184e5918944773cda9cf79af1e98355a',
   // 0479: clears the hire mark when a status other than rejected is written; the load writes no mark.

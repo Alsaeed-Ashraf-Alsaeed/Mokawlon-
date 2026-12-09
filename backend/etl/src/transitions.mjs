@@ -1,7 +1,7 @@
 // منصة مقاولون — where the ETL must present a transition, not an end state.
 //
-// Seventy-two triggers in this schema fire on UPDATE and never on INSERT, by
-// `pg_trigger`'s own bits at 0568, which added the goods wanted half's `listings_met_wish_stays_closed` (seventy-one at 0553, which added the goods round's `listings_sold_round_resets`, seventy at 0544, which dropped the payment plan's `plan_stage_move`, seventy-one before it, sixty-nine at 0515, sixty-six at 0503, sixty-five at 0498, fifty-nine at 0487, fifty-eight at 0479, fifty-seven at 0476, fifty-six at 0472, fifty-one at 0447, forty-seven at 0424, forty-two at 0396, thirty-nine at 0370). A loader that inserts a row
+// Seventy-three triggers in this schema fire on UPDATE and never on INSERT, by
+// `pg_trigger`'s own bits at 0570, which added wanted properties' `properties_met_wish_stays_closed` (seventy-two at 0568, which added the goods wanted half's `listings_met_wish_stays_closed`, seventy-one at 0553, which added the goods round's `listings_sold_round_resets`, seventy at 0544, which dropped the payment plan's `plan_stage_move`, seventy-one before it, sixty-nine at 0515, sixty-six at 0503, sixty-five at 0498, fifty-nine at 0487, fifty-eight at 0479, fifty-seven at 0476, fifty-six at 0472, fifty-one at 0447, forty-seven at 0424, forty-two at 0396, thirty-nine at 0370). A loader that inserts a row
 // at its final state does not fire them, gets no error, and produces a table that looks
 // right. Five of them have work a load must present:
 //
@@ -280,6 +280,9 @@ export const NO_TRANSITION = {
     properties_chats_follow: by('trg_advert_chats_follow', MARKS_CHATS),
     properties_reserved_tells: by('trg_advert_reserved_tells', TELLS_RESERVED),
     properties_saved_tells: by('trg_saved_advert_tells_savers', TELLS_ADVERT_SAVERS),
+    // 0570 (wanted properties): a met wanted property never leaves «مغلق»; it opens with the load's bypass, and no loader writes
+    // `property_deals`, so a load meets no met post.
+    properties_met_wish_stays_closed: by('trg_properties_met_wish_stays_closed', REFUSES),
   },
   property_reviews: { property_reviews_rating_delta_edit: by('trg_rating_delta', COUNTS_BY_DELTA) },
   // 0370 (REPORT-HOLD): a report leaving pending lets go the pictures it held. What a report holds is written only by

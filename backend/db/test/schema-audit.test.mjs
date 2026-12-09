@@ -3308,6 +3308,8 @@ describe('nothing is declared and then forgotten', () => {
       'deal_chat_wake', 'trg_property_deals_move', 'trg_listing_deals_move',      // 0520: a deal that moves tells its chat and reads its question
       'trg_listing_deals_mode',                           // 0561: a good's deal keeps its own copy of the good's mode (a rental's words)
       'trg_listings_met_wish_stays_closed',               // 0568: a met wanted post never leaves «تم البيع» (wish_met)
+      'trg_property_deals_mode',                          // 0570: a property's deal keeps its own copy of the property's group
+      'trg_properties_met_wish_stays_closed',             // 0570: a met wanted property never leaves «مغلق» (wish_met)
       'trg_property_reviews_wake', 'trg_listing_reviews_wake',                    // 0520: a rating moves the strip too, so its chat is told
       'notice_cut',                                       // what a notice quotes, cut at a word with «…» (0454)
       'notice_money', 'notice_quote',                     // 0512: a notice's money (two decimals only when not zero) and its quoted message (isolated)
@@ -3743,6 +3745,9 @@ describe('a grant cannot be talked into anything', () => {
       // function, so they cannot go stale the way this test looks for; and they are not left unchecked: 0568's test (S) builds a deal
       // of each mode and reads both columns against the deal's mode.
       'listing_deals.rater_id', 'listing_deals.rated_id',
+      // 0570's two, for a property, for the same reasons: a deal needs a live property and a party who contacted it; 0570's test (S)
+      // builds a deal of each group and reads both columns against the deal's group.
+      'property_deals.rater_id', 'property_deals.rated_id',
     ]);
     // THE ROWS THIS TEST NEEDS, CREATED RATHER THAN BORROWED. Five of the ten
     // generated columns live on `accounts`, `contractor_profiles` and

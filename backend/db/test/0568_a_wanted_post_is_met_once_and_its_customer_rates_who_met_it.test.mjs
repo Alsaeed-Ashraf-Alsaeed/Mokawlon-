@@ -415,11 +415,14 @@ describe('0568 K the comments the file states are the ones the database holds', 
       'listing_review_can_write(uuid)', 'listing_review_write(uuid, numeric, text)', 'listing_review_reply(uuid, text)']);
     for (const { on, target, text } of all) {
       assert.ok(text.length > 40 && !/COMMENT ON|REVOKE|GRANT|;\s*$/.test(text), `${target}: the literal was not read alone: ${text.slice(-60)}`);
+      // A later migration that states the same target again is the one installed (0570 restates advert_contact_note's: a wanted
+      // property is recorded too); its own test holds it, as T holds a body.
+      const later = FILES.filter((f) => f > FILE).flatMap((f) => stated(f)).filter((c) => c.target === target);
       const { rows: [r] } = on === 'FUNCTION'
         ? await db.query("SELECT obj_description($1::regprocedure, 'pg_proc') AS c", [target])
         : await db.query('SELECT col_description($1::regclass, a.attnum) AS c FROM pg_attribute a WHERE a.attrelid = $1::regclass AND a.attname = $2',
           target.split('.'));
-      assert.equal(r.c, text, `${target}: the database holds another comment`);
+      assert.equal(r.c, later.length ? later.at(-1).text : text, `${target}: the database holds another comment`);
     }
   });
 });
@@ -482,16 +485,14 @@ describe('0568 C a wanted listing\'s supplier is recorded, and the chats from be
   const contactOf = async (g, who) => (await db.query(
     `SELECT kind, advert_id, owner_id, other_id, first_at FROM advert_contacts WHERE kind = 'listing' AND advert_id = $1 AND other_id = $2`, [g, who])).rows;
 
-  test('W1: the door records a live wanted listing; it still refuses a wanted property, one\'s own post, and a post off the board', async () => {
+  // A wanted property is recorded too since 0570 (wanted properties), whose own test holds it; this one keeps to listings.
+  test('W1: the door records a live wanted listing; it still refuses one\'s own post, and a post off the board', async () => {
     const g = await good('wantedBuy', { contacts: [] });
     assert.equal((await asApp(ids.supplier, 'SELECT advert_contact_note($1, $2) AS v', ['listing', g])).rows[0].v, true);
     assert.equal((await contactOf(g, ids.supplier)).length, 1);
     assert.equal((await asApp(ids.customer, 'SELECT advert_contact_note($1, $2) AS v', ['listing', g])).rows[0].v, false, 'one\'s own post');
     await db.query('UPDATE listings SET is_active = false WHERE id = $1', [g]);
     assert.equal((await asApp(ids.other, 'SELECT advert_contact_note($1, $2) AS v', ['listing', g])).rows[0].v, false, 'off the board');
-    const p = await property();
-    await inEtl(`UPDATE properties SET offer_type = 'wantedBuy', offer_group = 'wanted' WHERE id = $1`, [p]);
-    assert.equal((await asApp(ids.other, 'SELECT advert_contact_note($1, $2) AS v', ['property', p])).rows[0].v, false, 'a wanted property');
   });
 
   test('W2: the backfill, the migration\'s own statement: a door-shaped row from the chat\'s start, once, for a live party only', async () => {

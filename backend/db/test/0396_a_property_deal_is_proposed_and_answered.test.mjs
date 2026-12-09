@@ -127,18 +127,20 @@ describe('0396 who contacted an ad', () => {
     assert.equal((await asApp(ids.taker, 'SELECT count(*)::int AS n FROM advert_contacts WHERE advert_id = $1', [ad])).rows[0].n, 0, 'the contacting side reads nothing');
     assert.equal((await asApp(ids.stranger, 'SELECT count(*)::int AS n FROM advert_contacts WHERE advert_id = $1', [ad])).rows[0].n, 0);
   });
-  test('the owner\'s own ad, a wanted ad, an ad that is not live and a signed-out caller record nothing', async () => {
+  // 0570 (wanted properties): a wanted ad IS recorded now: its customer agrees in the chat with the person who met it (0570's test
+  // holds it). The rest record nothing, as before.
+  test('the owner\'s own ad, an ad that is not live and a signed-out caller record nothing; a wanted ad is recorded (0570)', async () => {
     const own = await advert();
     assert.equal((await contact(ids.owner, own)).rows[0].v, false);
     const wanted = await advert({ group: 'wanted' });
-    assert.equal((await contact(ids.taker, wanted)).rows[0].v, false);
+    assert.equal((await contact(ids.taker, wanted)).rows[0].v, true);
     const paused = await advert();
     await inEtl('UPDATE properties SET is_active = false WHERE id = $1', [paused]);
     assert.equal((await contact(ids.taker, paused)).rows[0].v, false);
     const unknown = await refusalOf(() => asApp(null, "SELECT advert_contact_note('property', $1)", [own]));
     assert.equal(unknown.code, '42501');
     assert.equal((await contact(ids.taker, '01890a5d-ac96-774b-bcce-b30209a00396')).rows[0].v, false);
-    assert.equal((await db.query('SELECT count(*)::int AS n FROM advert_contacts WHERE advert_id = ANY($1)', [[own, wanted, paused]])).rows[0].n, 0);
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM advert_contacts WHERE advert_id = ANY($1)', [[own, paused]])).rows[0].n, 0);
   });
   test('a property names only a property, a kind with no deal is refused, and the table cannot be written to by the app', async () => {
     const ad = await advert();
@@ -206,10 +208,11 @@ describe('0396 the owner proposes', () => {
     const r = await refusalOf(() => asApp(null, 'SELECT * FROM property_deal_propose($1, $2)', [ad, threads.taker]));
     assert.equal(r.code, '42501'); assert.equal(r.constraint, 'signed_in');
   });
-  test('a wanted ad has no deal; an ad that is not live (paused, pending, closed, deleted, lapsed by time) cannot be proposed; reserved can', async () => {
+  // 0570 (wanted properties): a wanted ad is proposed too, its customer asking the person who met it (0570's test holds its words).
+  test('a wanted ad is proposed (0570); an ad that is not live (paused, pending, closed, deleted, lapsed by time) cannot be; reserved can', async () => {
     const wanted = await advert({ group: 'wanted' });
     await inEtl("INSERT INTO advert_contacts (kind, advert_id, owner_id, other_id) VALUES ('property', $1, $2, $3)", [wanted, ids.owner, ids.taker]);
-    assert.equal((await propose(ids.owner, wanted, threads.taker)).outcome, 'wanted');
+    assert.equal((await propose(ids.owner, wanted, threads.taker)).outcome, 'proposed');
     for (const [label, sql] of [['paused', 'is_active = false'], ['rejected', "status = 'rejected'"], ['closed', "deal_status = 'closed'"],
       ['deleted', 'deleted_at = now()'], ['hidden owner', 'owner_visible = false'], ['lapsed by time', "expires_at = now() - interval '1 hour'"]]) {
       const ad = await contacted();

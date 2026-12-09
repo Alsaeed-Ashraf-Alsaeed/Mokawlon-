@@ -37,8 +37,10 @@ describe('0409/0410 a rating notice opens the ratings page, and the banner reads
     // condition, and a (taker_id, state, …) index would be walked by taker_id alone, out of order.
     assert.equal(await indexdef('property_deals_taker_proposed'),
       "CREATE INDEX property_deals_taker_proposed ON public.property_deals USING btree (taker_id, proposed_at DESC, id DESC) WHERE (state = 'proposed'::property_deal_state)");
-    assert.equal(await indexdef('property_deals_taker_confirmed'),
-      "CREATE INDEX property_deals_taker_confirmed ON public.property_deals USING btree (taker_id, proposed_at DESC, id DESC) WHERE (state = 'confirmed'::property_deal_state)");
+    // 0570 (wanted properties) replaced the confirmed one by the RATER's, the same shape: the «to rate» list asks by rater (a sale's
+    // taker, a wanted post's customer). 0570's test holds it; the shape this test asks of it is unchanged.
+    assert.equal(await indexdef('property_deals_rater_confirmed'),
+      "CREATE INDEX property_deals_rater_confirmed ON public.property_deals USING btree (rater_id, proposed_at DESC, id DESC) WHERE (state = 'confirmed'::property_deal_state)");
     assert.equal((await db.query("SELECT p.proleakproof AS v FROM pg_proc p WHERE p.proname = 'enum_eq'")).rows[0].v, false,
       'CONTROL: enum equality became leakproof, and the reason for two indexes went with it');
     // The foreign key's referencing side for an account's deletion still sees every state.
@@ -59,12 +61,13 @@ describe('0409/0410 a rating notice opens the ratings page, and the banner reads
     // The notice statements, read from the live bodies. 0458 gave each the id of the rating it wrote (`target_id`), and 0461
     // wrote it only to a live account (an INSERT … SELECT over the recipient), the two changes to them since; those files' tests
     // hold each body to its last statement with its changes and no other.
-    assert.match(pr, /INSERT INTO notifications \(account_id, type, title, body, opens, target_id, actor_id, by_system\)\s+SELECT a\.id, 'propertyRated',[\s\S]*?'ratings', review_id, me, false\s+FROM accounts a WHERE a\.id = d\.owner_id AND a\.deleted_at IS NULL;/);
+    assert.match(pr, /INSERT INTO notifications \(account_id, type, title, body, opens, target_id, actor_id, by_system\)\s+SELECT a\.id, 'propertyRated',[\s\S]*?'ratings', review_id, me, false\s+FROM accounts a WHERE a\.id = d\.rated_id AND a\.deleted_at IS NULL;/);
     assert.match(rw, /INSERT INTO notifications \(account_id, type, title, body, opens, target_id, actor_id, by_system\)\s+SELECT a\.id, 'newRating',[\s\S]*?'ratings', rid, me, false\s+FROM accounts a WHERE a\.id = p_subject AND a\.deleted_at IS NULL;/);
     assert.doesNotMatch(rw, /target_type|'request', p_request/, 'the project notice still names a target');
     assert.doesNotMatch(pr, /'account', me/, 'the property notice still opens the profile');
     // The rest of each body is what 0406 and 0389 left: their rules, in order (a body cut short would lose one of these).
-    for (const rule of ["outcome := 'bad_rate'", "outcome := 'unknown'", 'FROM accounts WHERE id = v_owner FOR KEY SHARE',
+    // 0570: the deal's RATED (the owner, or the person who met a wanted post) is told and locked, by the same statements.
+    for (const rule of ["outcome := 'bad_rate'", "outcome := 'unknown'", 'FROM accounts WHERE id = v_rated FOR KEY SHARE',
       'FROM properties WHERE id = v_property FOR UPDATE', "outcome := 'not_confirmed'", 'ON CONFLICT DO NOTHING', "outcome := 'already_rated'",
       "outcome := 'written'"]) assert.ok(pr.includes(rule), rule);
     for (const rule of ["CONSTRAINT = 'review_required'", "CONSTRAINT = 'review_rate'", "CONSTRAINT = 'review_self'", "CONSTRAINT = 'criteria_unknown'",
