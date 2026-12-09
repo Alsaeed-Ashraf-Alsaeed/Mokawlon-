@@ -5061,3 +5061,14 @@ whose text becomes a value, test «what is sent» against «what is drawn», not
 EMPTY box as a failure, never skip it (`place.single` threw, and that crash was the finding). And check that the catalogue holds
 texts that ARE drawn reversed and hidden, so the check is seen to bite. The rule is `amountTextDrawnOtherThanRead` in
 `mobile-app/lib/data/amount_box_text.dart`, and the oracle is `mobile-app/test/amount_box_bidi_draw_test.dart`.
+
+## 2026-12-09 — A plan pin over an empty table is decided by its page counts: a gate database copied from a used base flips it (goods B10)
+
+`0447_a_chat_closes_with_its_listing.test.mjs` pins `conversations_about` for the sync's read (`enable_seqscan = off`) on a table
+the suite leaves empty. On the goods gate container every database is a copy of a base `mokawlon` that had been migrated and used:
+its `conversations` held 0 rows in 5 pages, its two indexes 30 and 33 pages, and with those page counts the planner chose
+`conversations_pair_advert`. The full suite failed that one test on the head with migration 0568. It failed the same way on a copy
+of the head before the rebase, which is how it was told apart from the change. After `VACUUM FULL conversations` in a copy (0
+pages, as a database built from scratch has) it passed 34/34. The hook builds from scratch and passes it. **How to apply:** when a
+plan pin fails on a copied gate database, run it on a copy of the previous head first, and compare `relpages` with a fresh build
+(or `VACUUM FULL` the table in a copy) before reading it as your change. Never move the pin to the plan a bloated base produced.

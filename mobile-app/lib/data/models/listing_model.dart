@@ -676,15 +676,24 @@ class Listing {
           : dealWord(state, forChoice: true);
 
   /// What «حالة الصفقة» in «عروضي» offers this good (D5; the owner, 25 Nov 2026, first-hand: «rmeove this button it should be in thr
-  /// chat only»). «متاح» and «محجوز» on every good: neither closes it. The closed state only where nothing else closes the good, a
-  /// wanted post (the chat's «تم الاتفاق؟» refuses one: «أغلقه من إعلاناتي»), and on a good closed already, as the state it is in,
-  /// which a tap leaves as it is. A sale and a rent close through «تم الاتفاق؟» in the chat, which names who took them, so that
+  /// chat only»). «متاح» and «محجوز» on every good: neither closes it. The closed state only on a good closed already, as the state it
+  /// is in, which a tap leaves as it is. A sale and a rent close through «تم الاتفاق؟» in the chat, which names who took them, so that
   /// person can rate the deal; the menu named nobody. (The property half, pathwalk's dealChoicesFor, says the same.)
-  List<ListingDealStatus> get dealChoices => <ListingDealStatus>[
-        ListingDealStatus.available,
-        ListingDealStatus.reserved,
-        if (mode.isWanted || dealStatus == ListingDealStatus.sold) ListingDealStatus.sold,
-      ];
+  /// A WANTED POST closes the same way since 0568 (goods B10, the wanted half; the owner, 9 Dec 2026, «1-a»): its customer asks the
+  /// supplier who met it in the chat, so an open one is offered «مفتوح» and «قيد الاتفاق» only (the door refuses «تمت تلبية الطلب» by
+  /// hand: `chat_only`), and a met one nothing ([wishMet]: it never reopens).
+  List<ListingDealStatus> get dealChoices => wishMet
+      ? const <ListingDealStatus>[]
+      : <ListingDealStatus>[
+          ListingDealStatus.available,
+          ListingDealStatus.reserved,
+          // A wanted post closed is met ([wishMet], above): only a sale or a rent closed already reaches here closed.
+          if (dealStatus == ListingDealStatus.sold) ListingDealStatus.sold,
+        ];
+
+  /// A wanted post that is closed (0568): met through the chat, for good, since nothing else closes one now. «عروضي» offers it
+  /// «حذف» only: no edit, no pause, no deal status (the doors refuse its edit and its reopening: `wish_met`).
+  bool get wishMet => mode.isWanted && dealStatus == ListingDealStatus.sold;
 
   /// The seller's pill on a good that deals sold out ([mustRestate]; goods PT2c, partial plan §2.6, §3.5): «بيعت الكمية كلها (500 كيس)»,
   /// what deals sold this round, nominative; with no figure from the server, the words alone.

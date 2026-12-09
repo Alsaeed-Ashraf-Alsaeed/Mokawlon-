@@ -85,6 +85,7 @@ class Deal {
     this.left,
     this.closes = true,
     this.rent = false,
+    this.wish = false,
   });
 
   final String id;
@@ -130,6 +131,15 @@ class Deal {
   /// from before RT2 does not say, so absent reads as a sale: today's words.
   final bool rent;
 
+  /// A good's deal (goods B10, the wanted half, 0568): it was a WANTED post's when it was proposed (the server's `goodWanted`, the
+  /// deal's own copy of its mode). Its owner is the customer who asks and its taker the supplier who met the need; the supplier's
+  /// «نعم» closes the post for good, and the CUSTOMER rates the supplier. Its words say «تلبية الطلب». Absent reads as no.
+  final bool wish;
+
+  /// Who rates this deal (0568's listing_deals.rater_id): the person who took a property or a good, and on a wanted post its
+  /// customer, who rates the supplier who met it.
+  DealSide get rater => wish ? DealSide.owner : DealSide.taker;
+
   /// The server's DEAL object, or null for anything that is not one: a deal with no id, a kind this build cannot name, no ad
   /// of its kind, or a side that is neither, is not something to draw a question about.
   static Deal? tryParse(Object? json) {
@@ -163,6 +173,7 @@ class Deal {
       left: good ? _amountOrZero(json['goodLeft']) : null,
       closes: !good || json['goodCloses'] != false,
       rent: good && json['goodRent'] == true,
+      wish: good && json['goodWanted'] == true,
     );
   }
 }
@@ -219,6 +230,7 @@ class DealCandidate {
     this.priceClears = false,
     this.priceIsText = false,
     this.rent = false,
+    this.wish = false,
   });
 
   final DealThing thing;
@@ -251,6 +263,10 @@ class DealCandidate {
   /// The good is on offer for RENT (goods B10, RT2), so the seller's dialog asks «تأكيد استئجار السلعة». A property is never one, and
   /// a server from before RT2 does not say, so absent reads as a sale: today's words.
   final bool rent;
+
+  /// The good is a WANTED post, the caller its customer (goods B10, the wanted half, 0568): the dialog asks «تأكيد تلبية الطلب», and
+  /// the supplier's yes closes the post for good. Taken whole. Absent reads as no.
+  final bool wish;
 }
 
 /// What the chat strip needs about one thread.
@@ -291,6 +307,7 @@ class ThreadDeal {
           priceClears: good && row['priceClears'] == true,
           priceIsText: good && row['priceIsText'] == true,
           rent: good && row['rent'] == true,
+          wish: good && row['wanted'] == true,
         ));
         if (candidates.length == maxCandidates) break;
       }

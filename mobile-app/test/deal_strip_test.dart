@@ -37,6 +37,7 @@ Deal _deal({
   double? left,
   bool closes = true,
   bool rent = false,
+  bool wish = false,
 }) =>
     Deal(
         id: id,
@@ -53,7 +54,8 @@ Deal _deal({
         unitRaw: unitRaw,
         left: left,
         closes: closes,
-        rent: rent);
+        rent: rent,
+        wish: wish);
 
 DealCandidate _ad(int n, [String? title]) => DealCandidate(advertId: 'a-$n', title: title ?? 'إعلان رقم $n');
 
@@ -429,6 +431,81 @@ void main() {
       store.thread = ThreadDeal(deal: _deal(ad: 'g-2', title: 'حفارة كاتربيلر', phase: DealPhase.declined, thing: DealThing.good, rent: true));
       await pumpStrip(tester);
       expect(find.text('\u2068سلطان\u2069 لم يؤكد استئجار السلعة «حفارة كاتربيلر»'), findsOneWidget);
+    });
+
+    // A WANTED POST (goods B10, the wanted half, 0568; the owner, 9 Dec 2026: «there should be only one rating that the user will give the
+    // supplier then the ad should be closed whatever happens for this»): its customer asks the supplier who met it, in a wish's words
+    // (goods/wanted/PLAN.md §6); the supplier is told the yes is final; the CUSTOMER rates, and the supplier is never asked.
+    const DealCandidate wish = DealCandidate(thing: DealThing.good, advertId: 'g-3', title: 'مطلوب أسمنت مقاوم', wish: true);
+    Deal wishDeal({DealSide mine = DealSide.owner, DealPhase phase = DealPhase.proposed, bool canRate = false, DealReview? review, String title = 'مطلوب أسمنت مقاوم'}) =>
+        _deal(ad: 'g-3', title: title, mine: mine, phase: phase, canRate: canRate, review: review, thing: DealThing.good, wish: true);
+
+    testWidgets('A WANTED POST, to its customer: asked in a wish\'s words, the dialog says it closes for good and then they rate, and the wait says «لتلبية الطلب»',
+        (WidgetTester tester) async {
+      store.thread = const ThreadDeal(candidates: <DealCandidate>[wish]);
+      await pumpStrip(tester);
+      expect(find.text('تأكيد تلبية الطلب يتيح لك تقييمه، وتقييمك يظهر للجميع ويساعدهم على اختيار من يتعاملون معه'), findsOneWidget);
+      await tester.tap(_key('dealPropose'));
+      await tester.pumpAndSettle();
+      expect(find.text('تأكيد تلبية الطلب'), findsOneWidget, reason: 'the dialog\'s title');
+      expect(tester.widget<Text>(_key('dealDialogBody')).data,
+          'سيُغلق طلبك نهائيًا بعد أن يؤكد \u2068سلطان\u2069 أنه لبّاه، ثم يمكنك تقييمه. التقييمات تظهر للآخرين وتساعدهم على اختيار من يتعاملون معه.');
+      store.thread = ThreadDeal(deal: wishDeal(title: ''));
+      await tester.tap(_key('dealDialogConfirm'));
+      await tester.pumpAndSettle();
+      expect(store.calls, <String>['propose good g-3 $_chat'], reason: 'a wanted post is proposed at the good\'s own door, whole');
+      expect(find.text('بانتظار تأكيد \u2068سلطان\u2069 لتلبية الطلب'), findsOneWidget);
+    });
+
+    testWidgets('A WANTED POST, to its supplier: «لبّيت طلبه», the line on what the yes does, «نعم، لبّيت الطلب»; then «أكدت تلبية الطلب», and NO rating asked',
+        (WidgetTester tester) async {
+      store.thread = ThreadDeal(deal: wishDeal(mine: DealSide.taker));
+      await pumpStrip(tester);
+      expect(find.text('\u2068سلطان\u2069 يؤكد أنك لبّيت طلبه. هل هذا صحيح؟'), findsOneWidget);
+      expect(tester.widget<Text>(_key('dealWishNote')).data, 'تأكيدك يُغلق طلبه نهائيًا ويتيح له تقييمك.');
+      expect(find.text('نعم، لبّيت الطلب'), findsOneWidget);
+      expect(find.text('نعم، أخذت السلعة'), findsNothing);
+      // canRate true on purpose: the strip asks the RATER only, whatever a server says (a supplier is never the rater of a wish).
+      store.thread = ThreadDeal(deal: wishDeal(mine: DealSide.taker, phase: DealPhase.confirmed, canRate: true));
+      await tester.tap(_key('dealYes'));
+      await tester.pumpAndSettle();
+      expect(store.calls, <String>['answer d-1 true']);
+      expect(find.text('أكدت تلبية الطلب وأُغلق الإعلان «مطلوب أسمنت مقاوم»'), findsOneWidget);
+      expect(_key('dealRatePrompt'), findsNothing);
+      expect(_key('dealWishNote'), findsNothing, reason: 'the note is the question\'s');
+    });
+
+    testWidgets('CONTROL: a SALE\'s question carries no such line', (WidgetTester tester) async {
+      store.thread = ThreadDeal(deal: _deal(ad: 'g-1', title: 'خلاطة خرسانة', mine: DealSide.taker, thing: DealThing.good));
+      await pumpStrip(tester);
+      expect(find.text('نعم، أخذت السلعة'), findsOneWidget);
+      expect(_key('dealWishNote'), findsNothing);
+    });
+
+    testWidgets('A WANTED POST MET, to its customer: «وأُغلق الطلب», and THEY are asked to rate the supplier', (WidgetTester tester) async {
+      store.thread = ThreadDeal(deal: wishDeal(phase: DealPhase.confirmed, canRate: true));
+      await pumpStrip(tester);
+      expect(find.text('تم الاتفاق مع \u2068سلطان\u2069 وأُغلق الطلب «مطلوب أسمنت مقاوم»'), findsOneWidget);
+      expect(_key('dealRatePrompt'), findsOneWidget);
+      expect(find.text('قيّم \u2068سلطان\u2069'), findsOneWidget);
+    });
+
+    testWidgets('A WANTED POST RATED: its customer reads «قيّمت سلطان», its supplier «سلطان قيّمك»', (WidgetTester tester) async {
+      const DealReview r = DealReview(id: 'r-1', rate: 5, body: 'وصلت الكمية في موعدها');
+      final Map<DealSide, String?> line = <DealSide, String?>{};
+      for (final DealSide side in DealSide.values) {
+        store.thread = ThreadDeal(deal: wishDeal(mine: side, phase: DealPhase.confirmed, review: r));
+        await pumpStrip(tester);
+        final Finder rated = find.descendant(of: _key('dealRated'), matching: find.textContaining('قيّم'));
+        line[side] = rated.evaluate().isEmpty ? null : tester.widget<Text>(rated.first).data;
+      }
+      expect(line, <DealSide, String?>{DealSide.owner: 'قيّمت \u2068سلطان\u2069', DealSide.taker: '\u2068سلطان\u2069 قيّمك'});
+    });
+
+    testWidgets('A WANTED POST said no to is told to its customer in a wish\'s words', (WidgetTester tester) async {
+      store.thread = ThreadDeal(deal: wishDeal(phase: DealPhase.declined));
+      await pumpStrip(tester);
+      expect(find.text('\u2068سلطان\u2069 لم يؤكد تلبية الطلب «مطلوب أسمنت مقاوم»'), findsOneWidget);
     });
 
     testWidgets('A RENTAL BESIDE A SALE: the note says «تأكيد الاتفاق», and the dialog\'s title and body follow the ad picked',
@@ -1117,6 +1194,45 @@ void main() {
       expect(find.descendant(of: dialog, matching: find.text('«أسمنت»')), findsNothing, reason: 'named in the question only');
       expect(find.descendant(of: _key('dealAnswerYes'), matching: find.text('نعم، هذا صحيح')), findsOneWidget);
       store.thread = ThreadDeal(deal: sacks(quantity: 1, mine: DealSide.taker, phase: DealPhase.confirmed, left: 499));
+      await tester.tap(_key('dealAnswerYes'));
+      await tester.pumpAndSettle();
+      expect(store.calls, <String>['answer d-1 true']);
+      expect(dialog, findsNothing, reason: 'answered: the dialog closes itself');
+    });
+
+    // goods B10, the wanted half (0568; plan §1.3): the supplier's yes is final, so the dialog the chat opens by itself says what it does too.
+    testWidgets('A WANTED POST\'S DIALOG (E6) asks the band\'s question, names the post, says the yes closes it for good, and answers «نعم، لبّيت الطلب»',
+        (WidgetTester tester) async {
+      final Deal asked = _deal(ad: 'g-3', title: 'مطلوب أسمنت مقاوم', thing: DealThing.good, mine: DealSide.taker, wish: true);
+      store.thread = ThreadDeal(deal: asked);
+      cubit = DealCubit(store, _chat);
+      addTearDown(cubit.close);
+      await cubit.load();
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => MaterialApp(
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: Scaffold(
+              body: Builder(
+                builder: (BuildContext context) => TextButton(
+                  key: const ValueKey<String>('open'),
+                  onPressed: () => showDealAnswerDialog(context, cubit: cubit, deal: asked, name: _name),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(_key('open'));
+      await tester.pumpAndSettle();
+      final Finder dialog = _key('dealAnswerDialog');
+      expect(find.descendant(of: dialog, matching: find.text('\u2068سلطان\u2069 يؤكد أنك لبّيت طلبه. هل هذا صحيح؟')), findsOneWidget);
+      expect(find.descendant(of: dialog, matching: find.text('«مطلوب أسمنت مقاوم»')), findsOneWidget);
+      expect(tester.widget<Text>(find.descendant(of: dialog, matching: _key('dealAnswerWishNote'))).data, 'تأكيدك يُغلق طلبه نهائيًا ويتيح له تقييمك.');
+      expect(find.descendant(of: _key('dealAnswerYes'), matching: find.text('نعم، لبّيت الطلب')), findsOneWidget);
+      store.thread = ThreadDeal(deal: _deal(ad: 'g-3', title: 'مطلوب أسمنت مقاوم', thing: DealThing.good, mine: DealSide.taker, wish: true, phase: DealPhase.confirmed));
       await tester.tap(_key('dealAnswerYes'));
       await tester.pumpAndSettle();
       expect(store.calls, <String>['answer d-1 true']);

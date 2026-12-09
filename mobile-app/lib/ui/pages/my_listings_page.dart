@@ -311,6 +311,8 @@ class _MyListingsPageState extends State<MyListingsPage> with ReadsAgainWhenShow
                     size: 20.r, color: AppTheme.textSecondary),
                 onSelected: (String action) => _handle(listing, action),
                 itemBuilder: (BuildContext ctx) => <PopupMenuEntry<String>>[
+                  // A met wanted post (0568) offers «حذف» only: it is closed for good (Listing.wishMet).
+                  if (!listing.wishMet)
                   PopupMenuItem<String>(
                     value: 'edit',
                     child: Text(
@@ -323,7 +325,7 @@ class _MyListingsPageState extends State<MyListingsPage> with ReadsAgainWhenShow
                   // Not over an ended run, sold or not: the sweep switches it
                   // off again within the interval, so «إعادة التشغيل» would
                   // loop.
-                  if (listing.status == ListingStatus.approved && !runOver)
+                  if (listing.status == ListingStatus.approved && !runOver && !listing.wishMet)
                     PopupMenuItem<String>(
                       value: 'toggleActive',
                       child: Text(
@@ -333,7 +335,7 @@ class _MyListingsPageState extends State<MyListingsPage> with ReadsAgainWhenShow
                     ),
                   // A good deals sold out goes back on sale only with what it has now (goods PT2c, partial plan §2.6): the door refuses
                   // «متاح» and «محجوز» (`restate_quantity`) until «تعديل» says it and it is approved, so the menu offers that instead.
-                  if (listing.status == ListingStatus.approved)
+                  if (listing.status == ListingStatus.approved && !listing.wishMet)
                     PopupMenuItem<String>(
                       value: listing.mustRestate ? 'restate' : 'deal',
                       child: Text(listing.mustRestate ? kListingRestate : 'تحديث حالة الصفقة',

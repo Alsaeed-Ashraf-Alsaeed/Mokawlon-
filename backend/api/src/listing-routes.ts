@@ -365,6 +365,8 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'too_many_pending': return fail(reply, 409, 'conflict', { reason: 'too_many_pending' });
       // An edit only (B10 PT1c-d): a deal took some of the good after the form was read. The box to look at again is the quantity's.
       case 'taken_since': return fail(reply, 409, 'conflict', { reason: 'taken_since', field: 'quantity' });
+      // An edit only (goods B10, the wanted half, 0568): a wanted post its supplier met through the chat is closed for good.
+      case 'wish_met': return fail(reply, 409, 'conflict', { reason: 'wish_met' });
       default: return fail(reply, 409, 'conflict', { reason: 'unknown_photo', field: gallery });
     }
   };
@@ -432,6 +434,9 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     // draft's, because the answer is a sentence and a form to open, not a field to fix here.
     if (out.outcome !== 'saved') {
       if (out.outcome === 'restate_quantity') return fail(reply, 409, 'conflict', { reason: 'restate_quantity' });
+      // A wanted post (goods B10, the wanted half, 0568): a met one stays closed (`wish_met`), and an open one closes only through
+      // the chat (`chat_only`, the owner's «1-a»). Each a sentence, by reason, like restate_quantity.
+      if (out.outcome === 'wish_met' || out.outcome === 'chat_only') return fail(reply, 409, 'conflict', { reason: out.outcome });
       return out.outcome === 'run_ended' ? fail(reply, 422, 'run_ended') : fail(reply, 404, 'not_found');
     }
     return reply.code(200).send({ isActive: out.isActive, dealStatus: out.dealStatus });

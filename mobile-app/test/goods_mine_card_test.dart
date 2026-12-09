@@ -471,4 +471,53 @@ void main() {
       await tester.pump(const Duration(seconds: 8));
     });
   });
+
+  // goods B10, the wanted half (0568; the owner, 9 Dec 2026, «1-a», and «the ad should be closed whatever happens for this»): a wanted post
+  // is closed by its customer's «تم الاتفاق» in the chat with the supplier who met it, for good. So «عروضي» offers an open one «مفتوح» and
+  // «قيد الاتفاق» only (the door refuses «تمت تلبية الطلب» by hand: `chat_only`), and a met one «حذف» alone (the doors refuse its edit
+  // and its reopening: `wish_met`), as goods/wanted/PLAN.md §6 says.
+  group('6. A WANTED POST IN «عروضي»: OPEN, «مفتوح» OR «قيد الاتفاق»; MET, «حذف» ALONE (0568, 1-a)', () {
+    const List<String> menu = <String>['تعديل (يعيد المراجعة)', 'إيقاف مؤقت', 'تحديث حالة الصفقة', 'حذف'];
+    Finder inSheet(String text) => find.descendant(of: find.byType(BottomSheet), matching: find.text(text));
+    Map<String, dynamic> wish(String offerType, {String dealStatus = 'available'}) => <String, dynamic>{
+          'status': 'approved', 'offerType': offerType, 'offerGroup': 'wanted', 'dealStatus': dealStatus,
+        };
+    Future<List<bool>> menuShown(WidgetTester tester) async {
+      await tester.tap(find.byTooltip('إجراءات'));
+      await _frames(tester, 4);
+      return <bool>[for (final String item in menu) find.text(item).evaluate().isNotEmpty];
+    }
+
+    for (final String offerType in <String>['wantedBuy', 'wantedRent']) {
+      testWidgets('$offerType OPEN: the whole menu, and its sheet offers «مفتوح» and «قيد الاتفاق», never «تمت تلبية الطلب»', (WidgetTester tester) async {
+        await _pump(tester, MyListingsPage(user: _user()), _Server()..row = wish(offerType), _Public());
+        expect(await menuShown(tester), <bool>[true, true, true, true]);
+        await tester.tap(find.text('تحديث حالة الصفقة'));
+        await _frames(tester, 6);
+        expect(<bool>[inSheet('مفتوح').evaluate().isNotEmpty, inSheet('قيد الاتفاق').evaluate().isNotEmpty, inSheet('تمت تلبية الطلب').evaluate().isNotEmpty],
+            <bool>[true, true, false]);
+      });
+
+      testWidgets('$offerType RESERVED: the same sheet, the state it is in among it', (WidgetTester tester) async {
+        await _pump(tester, MyListingsPage(user: _user()), _Server()..row = wish(offerType, dealStatus: 'reserved'), _Public());
+        expect(find.text('قيد الاتفاق'), findsOneWidget, reason: 'the pill');
+        expect(await menuShown(tester), <bool>[true, true, true, true]);
+        await tester.tap(find.text('تحديث حالة الصفقة'));
+        await _frames(tester, 6);
+        expect(<bool>[inSheet('مفتوح').evaluate().isNotEmpty, inSheet('قيد الاتفاق').evaluate().isNotEmpty, inSheet('تمت تلبية الطلب').evaluate().isNotEmpty],
+            <bool>[true, true, false]);
+      });
+
+      testWidgets('$offerType MET: its pill says «تمت تلبية الطلب», and its menu offers «حذف» alone: no edit, no pause, no deal status', (WidgetTester tester) async {
+        await _pump(tester, MyListingsPage(user: _user()), _Server()..row = wish(offerType, dealStatus: 'sold'), _Public());
+        expect(find.text('تمت تلبية الطلب'), findsOneWidget, reason: 'the pill');
+        expect(await menuShown(tester), <bool>[false, false, false, true]);
+      });
+    }
+
+    testWidgets('CONTROL: a SALE closed keeps the whole menu: only a wanted post never reopens', (WidgetTester tester) async {
+      await _pump(tester, MyListingsPage(user: _user()), _Server()..row = <String, dynamic>{'status': 'approved', 'dealStatus': 'sold'}, _Public());
+      expect(await menuShown(tester), <bool>[true, true, true, true]);
+    });
+  });
 }

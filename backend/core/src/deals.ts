@@ -54,6 +54,10 @@ export interface Deal {
    *  deal's own copy, so a later edit of the good does not change it), for the strip to say «استئجار» where a sale says «أخذ». Absent
    *  for a property. */
   goodRent?: boolean;
+  /** A good's deal (goods B10, the wanted half, 0568): whether it was a WANTED post's when it was proposed (the deal's own copy of its
+   *  mode, as goodRent): its owner is the customer who asks, its taker the supplier who met the need, and the customer rates the
+   *  supplier (listing_deals.rater_id). Absent for a property. */
+  goodWanted?: boolean;
   state: DealState;
   /** Which side the CALLER is: the advert's owner who proposed, or the person named. */
   mine: 'owner' | 'taker';
@@ -77,10 +81,12 @@ export interface Deal {
  *    priceClears  a part take of it clears its price to «السعر عند الطلب» (0555's rule: a total, unstated or unit-less price, or one
  *                 in words); false for a good taken whole;
  *    priceIsText  its price is written in words;
- *    rent         it is on offer for RENT (goods B10, RT2): the seller's dialog asks «تأكيد استئجار السلعة». */
+ *    rent         it is on offer for RENT (goods B10, RT2): the seller's dialog asks «تأكيد استئجار السلعة».
+ *    wanted       it is a WANTED post (goods B10, the wanted half, 0568), the caller its customer: the dialog asks whether this person
+ *                 met the need, and their yes closes the post for good. Taken whole (wholeOnly). */
 export type DealCandidate = { kind: 'property'; propertyId: string; title: string } | {
   kind: 'good'; goodId: string; title: string; wholeOnly: boolean; free: number | null; quantity: number | null; unitKey: string | null;
-  unitRaw: string | null; decimals: number | null; priceClears: boolean; priceIsText: boolean; rent: boolean;
+  unitRaw: string | null; decimals: number | null; priceClears: boolean; priceIsText: boolean; rent: boolean; wanted: boolean;
 };
 
 export interface ThreadDeal {
@@ -90,7 +96,8 @@ export interface ThreadDeal {
   deal: Deal | null;
   /**
    * The caller's adverts (properties and goods) the other party contacted, whose deal THIS thread would show (`dealThreadSql`; an
-   * advert's own thread offers that advert alone), live, not wanted, with no open proposal: at most five across both kinds, newest
+   * advert's own thread offers that advert alone), live (a wanted property is not offered, its door refuses it; a wanted good is, since
+   * 0568: its customer asks the supplier who met it), with no open proposal: at most five across both kinds, newest
    * contact first. A good taken in parts (0556) is offered while some of it is free and THIS pair has no open proposal on it, as its
    * door proposes it then; one taken whole, as a property, while nobody's proposal is open on it.
    * One THIS person declined is offered again at once, as the door proposes it again at once (0445, owner 13 Nov 2026:
@@ -122,13 +129,15 @@ const dealThreadOf = (k: DealKind, a: string): string => dealThreadSql(
  *         have, and the price rules a part take reads (0555). Taken in parts: proposed while some of it is free and THIS pair has no
  *         open proposal on it (the door refuses the pair's second, and an amount over what is free). Taken whole: as a property.
  */
-const OFFER_EXTRA: Record<DealKind, { columns: string; join: string; open: string }> = {
+const OFFER_EXTRA: Record<DealKind, { columns: string; join: string; open: string; offered: string }> = {
   property: {
     columns: `NULL::boolean AS part, NULL::numeric AS free, NULL::numeric AS stock, NULL::text AS unit_key, NULL::text AS unit_raw,
            NULL::smallint AS decimals,
-           NULL::boolean AS price_clears, NULL::boolean AS price_is_text, NULL::boolean AS rent`,
+           NULL::boolean AS price_clears, NULL::boolean AS price_is_text, NULL::boolean AS rent, NULL::boolean AS wanted`,
     join: '',
     open: `NOT EXISTS (SELECT 1 FROM property_deals o WHERE o.property_id = l.id AND o.state = 'proposed')`,
+    // A wanted property is not offered: its door refuses it (`wanted`), as it records no contact for one (advert_contact_note).
+    offered: `l.offer_group <> 'wanted'`,
   },
   good: {
     columns: `p.part, CASE WHEN p.part THEN listing_free(l.id) END AS free, CASE WHEN p.part THEN l.quantity END AS stock,
@@ -137,12 +146,15 @@ const OFFER_EXTRA: Record<DealKind, { columns: string; join: string; open: strin
            coalesce(p.part AND (coalesce(l.price > 0 AND (l.price_unit IS NULL OR l.price_unit IN ('total', 'unstated')), false)
                                 OR l.price_text <> ''), false) AS price_clears,
            coalesce(l.price_text <> '', false) AS price_is_text,
-           l.offer_group = 'rent' AS rent`,
+           l.offer_group = 'rent' AS rent, l.offer_group = 'wanted' AS wanted`,
     join: `CROSS JOIN LATERAL (SELECT listing_takes_in_part(l.offer_group, l.quantity, l.unit_key, l.unit_raw) AS part) p`,
     open: `CASE WHEN p.part
                 THEN listing_free(l.id) > 0
                      AND NOT EXISTS (SELECT 1 FROM listing_deals o WHERE o.listing_id = l.id AND o.taker_id = $2 AND o.state = 'proposed')
                 ELSE NOT EXISTS (SELECT 1 FROM listing_deals o WHERE o.listing_id = l.id AND o.state = 'proposed') END`,
+    // 0568 (goods B10, the wanted half): every live good, a wanted post too: its customer asks the supplier who met it (taken whole,
+    // so one open request per post, as `open` says for any good taken whole).
+    offered: 'true',
   },
 };
 
@@ -180,9 +192,9 @@ const dealColumns = (k: DealKind): string => {
   const t = SIDES[k];
   const amount = k === 'good'
     ? `d.quantity AS good_quantity, d.unit_key AS good_unit_key, d.unit_raw AS good_unit_raw, d.left_after AS good_left,
-        ${goodClosesSql('d')} AS good_closes, d.offer_group = 'rent' AS good_rent`
+        ${goodClosesSql('d')} AS good_closes, d.offer_group = 'rent' AS good_rent, d.offer_group = 'wanted' AS good_wanted`
     : `NULL::numeric AS good_quantity, NULL::text AS good_unit_key, NULL::text AS good_unit_raw, NULL::numeric AS good_left,
-        NULL::boolean AS good_closes, NULL::boolean AS good_rent`;
+        NULL::boolean AS good_closes, NULL::boolean AS good_rent, NULL::boolean AS good_wanted`;
   return `'${k}' AS kind, d.id, d.${t.advert} AS advert_id, d.${t.title} AS advert_title, d.proposed_at, d.answered_at,
         (d.owner_id = app_account_id()) AS is_owner,
         ${amount},
@@ -217,6 +229,7 @@ const deal = (r: Record<string, unknown>): Deal => {
         goodId: String(r.advert_id), goodTitle: String(r.advert_title),
         goodQuantity: numOrNull(r.good_quantity), goodUnitKey: textOrNull(r.good_unit_key), goodUnitRaw: textOrNull(r.good_unit_raw),
         goodLeft: numOrNull(r.good_left), goodCloses: r.good_closes === true, goodRent: r.good_rent === true,
+        goodWanted: r.good_wanted === true,
       }
       : { propertyId: String(r.advert_id), propertyTitle: String(r.advert_title) }),
     state: String(r.state) as DealState,
@@ -251,7 +264,7 @@ export async function threadDeal(tx: Queryer, threadId: string): Promise<ThreadD
     `SELECT t.party_low, t.party_high, app_account_id() AS me,
             account_is_live(CASE WHEN t.party_low = app_account_id() THEN t.party_high ELSE t.party_low END) AS other_live
        FROM chat_threads_open t WHERE t.id = $1`, [threadId]);
-  if (!t) return blockedTakerDeal(tx, threadId);
+  if (!t) return blockedRaterDeal(tx, threadId);
   const me = String(t.me);
   const other = String(t.party_low) === me ? String(t.party_high) : String(t.party_low);
   // Open NOW is a proposal whose advert is still live: one whose advert left the live set by time reads 'voided' and must not hide
@@ -274,7 +287,7 @@ export async function threadDeal(tx: Queryer, threadId: string): Promise<ThreadD
   if (t.other_live !== true) return { deal: d ? deal(d) : null, candidates: [] };
   const offer = (k: DealKind) => `(SELECT '${k}' AS kind, l.id AS advert_id, l.title, c.first_at, ${OFFER_EXTRA[k].columns}
        FROM advert_contacts c JOIN ${SIDES[k].live} l ON l.id = c.advert_id ${OFFER_EXTRA[k].join}
-      WHERE c.kind = '${SIDES[k].contact}' AND c.owner_id = $1 AND c.other_id = $2 AND l.offer_group <> 'wanted'
+      WHERE c.kind = '${SIDES[k].contact}' AND c.owner_id = $1 AND c.other_id = $2 AND ${OFFER_EXTRA[k].offered}
         AND ${OFFER_EXTRA[k].open}
         AND ${dealThreadSql('LEAST($1::uuid, $2::uuid)', 'GREATEST($1::uuid, $2::uuid)', SIDES[k].contact, 'l.id')} = $3
       ORDER BY c.first_at DESC, c.advert_id DESC
@@ -288,34 +301,42 @@ export async function threadDeal(tx: Queryer, threadId: string): Promise<ThreadD
       ? {
         kind: 'good', goodId: String(r.advert_id), title: String(r.title), wholeOnly: r.part !== true, free: numOrNull(r.free),
         quantity: numOrNull(r.stock), unitKey: textOrNull(r.unit_key), unitRaw: textOrNull(r.unit_raw), decimals: numOrNull(r.decimals),
-        priceClears: r.price_clears === true, priceIsText: r.price_is_text === true, rent: r.rent === true,
+        priceClears: r.price_clears === true, priceIsText: r.price_is_text === true, rent: r.rent === true, wanted: r.wanted === true,
       }
       : { kind: 'property', propertyId: String(r.advert_id), title: String(r.title) })),
   };
 }
 
 /**
- * A BLOCKED pair's thread is taken out of `chat_threads_open`, so the strip's usual read finds nothing. The person who TOOK the property
- * or the good must still be able to rate its publisher (the owner, 12 Nov 2026: a block buys silence, not a better rating; the doors
- * property_review_write and listing_review_write rate through a block on purpose). So when the open view has no such thread, and the
- * caller is a party of the thread itself (`chat_threads` is read under the caller's row security), the answer is the caller's own
- * newest CONFIRMED deal as the taker, of either kind, and nothing else: no proposed, declined or withdrawn deal, no candidates, and
- * nothing at all for the publisher, whose side of a block stays shut. The caller already knows everything in it: it is their own deal.
- * Only a deal shown in THIS thread (`dealThreadSql`, which reads a closed thread too): a pair's other adverts answer in their own.
+ * A BLOCKED pair's thread is taken out of `chat_threads_open`, so the strip's usual read finds nothing. A deal's RATER must still be
+ * able to rate (the owner, 12 Nov 2026: a block buys silence, not a better rating; the doors property_review_write and
+ * listing_review_write rate through a block on purpose): the person who TOOK the property or the good, who rates its publisher, and
+ * on a wanted post its customer, who rates the supplier who met it (0568, goods B10, the wanted half: listing_deals.rater_id). So
+ * when the open view has no such thread, and the caller is a party of the thread itself (`chat_threads` is read under the caller's
+ * row security), the answer is the caller's own newest CONFIRMED deal as its rater, of either kind, and nothing else: no proposed,
+ * declined or withdrawn deal, no candidates, and nothing at all for the RATED (a publisher, or the supplier who met a wanted post),
+ * whose side of a block stays shut. The caller already knows everything in it: it is their own deal. Only a deal shown in THIS
+ * thread (`dealThreadSql`, which reads a closed thread too): a pair's other adverts answer in their own.
  */
-async function blockedTakerDeal(tx: Queryer, threadId: string): Promise<ThreadDeal | null> {
+const RATER_OF: Record<DealKind, string> = {
+  // a property's deal is rated by its taker
+  property: 'd.owner_id = $2 AND d.taker_id = $1',
+  // a good's by its rater (0568): a sale's or a rental's taker, a wanted post's customer; over listing_deals_rater_confirmed
+  good: 'd.rater_id = $1 AND d.rated_id = $2',
+};
+async function blockedRaterDeal(tx: Queryer, threadId: string): Promise<ThreadDeal | null> {
   const { rows: [t] } = await tx.query(
     'SELECT t.party_low, t.party_high, app_account_id() AS me FROM chat_threads t WHERE t.id = $1', [threadId]);
   if (!t) return null;
   const me = String(t.me);
   const other = String(t.party_low) === me ? String(t.party_high) : String(t.party_low);
-  const mineTaken = (k: DealKind) => `(SELECT ${dealColumns(k)}
+  const mineToRate = (k: DealKind) => `(SELECT ${dealColumns(k)}
        FROM ${SIDES[k].deals} d
-      WHERE d.owner_id = $2 AND d.taker_id = $1 AND d.state = 'confirmed' AND ${dealThreadOf(k, 'd')} = $3
+      WHERE ${RATER_OF[k]} AND d.state = 'confirmed' AND ${dealThreadOf(k, 'd')} = $3
       ORDER BY d.proposed_at DESC, d.id DESC
       LIMIT 1)`;
   const { rows: [d] } = await tx.query(
-    `SELECT * FROM (${KINDS.map(mineTaken).join(' UNION ALL ')}) x ORDER BY x.proposed_at DESC, x.id DESC LIMIT 1`,
+    `SELECT * FROM (${KINDS.map(mineToRate).join(' UNION ALL ')}) x ORDER BY x.proposed_at DESC, x.id DESC LIMIT 1`,
     [me, other, threadId]);
   return d ? { deal: deal(d), candidates: [] } : null;
 }

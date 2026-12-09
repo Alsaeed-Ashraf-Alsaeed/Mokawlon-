@@ -308,7 +308,7 @@ describe('S-H: what a deal still asks of the caller', () => {
       const gd = await proposeGood(g1, gThread);
       // Each task names its own advert's thread. A good's says how much it takes (goods PT1c-c): this one, proposed with no
       // amount, takes the whole good, in no unit of its own.
-      const WHOLE = { goodQuantity: null, goodUnitKey: null, goodUnitRaw: null, goodRent: false };
+      const WHOLE = { goodQuantity: null, goodUnitKey: null, goodUnitRaw: null, goodRent: false, goodWanted: false };
       assert.deepEqual(await body(app, t), { toAnswer: [
         { dealId: gd.id, kind: 'good', title: GOOD, threadId: gThread, at: gd.proposedAt, ...WHOLE },
         { dealId: pd.id, kind: 'property', title: TITLE, threadId: thread, at: pd.proposedAt },

@@ -10,7 +10,7 @@ import '../../../data/marketplace/listing_words.dart' show ArCase, listingCountT
 import '../../../logic/push/push_service.dart';
 import '../../../styles/app_theme.dart';
 import '../chat/deal_review_sheet.dart';
-import '../chat/deal_strip.dart' show dealYes, kDealNo, kDealRateButton, kDealRateNote, kDealRateThanks, kDealYesAmount;
+import '../chat/deal_strip.dart' show dealYes, kDealNo, kDealRateButton, kDealRateNote, kDealRateThanks, kDealWishYesNote, kDealYesAmount;
 import '../reviews/review_widgets.dart' show kStarGold;
 
 // THE DEAL BANNER (S-H; owner, 12 Nov 2026, to the server's lane: when one party presses «did you sell / take this property» in the
@@ -33,18 +33,30 @@ String dealTaskQuestion(DealTask task) {
     final String amount = listingCountTogether(q, task.unitKey, task.unitRaw, grammaticalCase: ArCase.acc);
     return 'هل أخذت $amount${task.title.isEmpty ? '' : ' من «${task.title}»'}؟';
   }
-  // A rental (goods B10, RT2): «هل استأجرت السلعة «…»؟», as the strip and the server's notice ask (0561).
-  if (task.thing == DealThing.good) return task.rent ? 'هل استأجرت السلعة${_ad(task.title)}؟' : 'هل أخذت السلعة${_ad(task.title)}؟';
+  // A rental (goods B10, RT2): «هل استأجرت السلعة «…»؟», as the strip and the server's notice ask (0561). A wanted post's supplier
+  // (goods B10, the wanted half, 0568): «هل لبّيت الطلب «…»؟».
+  if (task.thing == DealThing.good) {
+    if (task.wish) return 'هل لبّيت الطلب${_ad(task.title)}؟';
+    return task.rent ? 'هل استأجرت السلعة${_ad(task.title)}؟' : 'هل أخذت السلعة${_ad(task.title)}؟';
+  }
   return 'هل أخذت العقار${_ad(task.title)}؟';
 }
 
 /// Under the question: why it is asked now.
 const String kDealTaskWaiting = 'الناشر ينتظر ردك على طلب التأكيد';
 
-String dealTaskYes(DealTask task) => task.quantity == null ? dealYes(task.thing, rent: task.rent) : kDealYesAmount;
+/// The line under the question: why it is asked now, or, on a wanted post (0568), what the yes does, as the strip and the chat's dialog
+/// say it (goods/wanted/PLAN.md §1.3: a supplier's yes closes the post for good, and the banner's «نعم» is one tap too).
+String dealTaskNote(DealTask task) => task.wish && task.thing == DealThing.good ? kDealWishYesNote : kDealTaskWaiting;
 
-/// Who is rated, as the rating sheet's «قيّم …» takes it: the publisher of this advert.
-String dealTaskRatee(DealTask task) => task.title.isEmpty ? 'ناشر الإعلان' : 'ناشر «${task.title}»';
+String dealTaskYes(DealTask task) => task.quantity == null ? dealYes(task.thing, rent: task.rent, wish: task.wish) : kDealYesAmount;
+
+/// Who is rated, as the rating sheet's «قيّم …» takes it: the publisher of this advert; on a wanted post (0568), asked of its
+/// customer, the supplier who met it.
+String dealTaskRatee(DealTask task) {
+  if (task.wish && task.thing == DealThing.good) return task.title.isEmpty ? 'من لبّى طلبك' : 'من لبّى طلب «${task.title}»';
+  return task.title.isEmpty ? 'ناشر الإعلان' : 'ناشر «${task.title}»';
+}
 
 String dealTaskRateTitle(DealTask task) => 'قيّم ${dealTaskRatee(task)}';
 
@@ -273,7 +285,7 @@ class _Question extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
                           Text(dealTaskQuestion(task), key: const ValueKey<String>('dealTaskTitle'), maxLines: 2, overflow: TextOverflow.ellipsis, style: _titleStyle),
-                          Text(kDealTaskWaiting, style: _noteStyle),
+                          Text(dealTaskNote(task), key: const ValueKey<String>('dealTaskNote'), style: _noteStyle),
                         ],
                       ),
                     ),

@@ -111,6 +111,36 @@ void main() {
       expect(find.text('نعم، أخذت السلعة'), findsNothing);
     });
 
+    // goods B10, the wanted half (0568; goods/wanted/PLAN.md §6, §1.3): a wanted post's supplier is asked «هل لبّيت الطلب …؟», and the line
+    // under it says what the one-tap yes does, as the strip and the chat's dialog do; its customer is asked to rate «من لبّى طلب …».
+    testWidgets('a question about a WANTED POST says «هل لبّيت الطلب …؟», what the yes does, and «نعم، لبّيت الطلب»', (WidgetTester tester) async {
+      await pump(tester);
+      await serve(tester, DealTasksData(toAnswer: <DealTask>[
+        DealTask(dealId: 'd-1', thing: DealThing.good, title: 'مطلوب أسمنت مقاوم', threadId: 'chat-1', at: DateTime.utc(2026, 12, 9, 10), wish: true),
+      ]));
+      expect(find.text('هل لبّيت الطلب «مطلوب أسمنت مقاوم»؟'), findsOneWidget);
+      expect(tester.widget<Text>(_key('dealTaskNote')).data, 'تأكيدك يُغلق طلبه نهائيًا ويتيح له تقييمك.');
+      expect(find.text('الناشر ينتظر ردك على طلب التأكيد'), findsNothing);
+      expect(find.text('نعم، لبّيت الطلب'), findsOneWidget);
+    });
+
+    testWidgets('CONTROL: a sale\'s and a rental\'s question keep «الناشر ينتظر ردك على طلب التأكيد»', (WidgetTester tester) async {
+      for (final bool rent in <bool>[false, true]) {
+        await pump(tester);
+        await serve(tester, DealTasksData(toAnswer: <DealTask>[taskOf('d-1', thing: DealThing.good, title: 'حفارة كاتربيلر', rent: rent)]));
+        expect(tester.widget<Text>(_key('dealTaskNote')).data, 'الناشر ينتظر ردك على طلب التأكيد', reason: 'rent: $rent');
+      }
+    });
+
+    testWidgets('a WANTED POST to rate: its customer is asked «قيّم من لبّى طلب «…»»', (WidgetTester tester) async {
+      await pump(tester);
+      await serve(tester, DealTasksData(toRate: <DealTask>[
+        DealTask(dealId: 'd-1', thing: DealThing.good, title: 'مطلوب أسمنت مقاوم', threadId: 'chat-1', at: DateTime.utc(2026, 12, 9, 10), wish: true),
+      ]));
+      expect(find.text('قيّم من لبّى طلب «مطلوب أسمنت مقاوم»'), findsOneWidget);
+      expect(find.textContaining('ناشر'), findsNothing);
+    });
+
     // goods PT2b (partial plan §3.2): a good's deal that says how much it takes asks about that amount, accusative after «أخذت» (1 and 2
     // are the counts whose words change with the case: acc «كيسًا واحدًا», «كيسين»; nom «كيس واحد», «كيسان»), and its yes says
     // «نعم، هذا صحيح». Written out by hand.

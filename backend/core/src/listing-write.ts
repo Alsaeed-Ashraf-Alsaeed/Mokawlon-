@@ -350,7 +350,7 @@ export type EditOutcome =
   | { outcome: 'saved'; status: string }
   | { outcome: 'unknown' | 'unknown_category' | 'unknown_offer' | 'offer_not_for_category'
       | 'unknown_unit' | 'unknown_city' | 'unknown_photo' | 'needs_a_photo' | 'price_unit_not_for_offer' | 'price_text_disagrees'
-      | 'taken_since' | KeepRefusal }
+      | 'taken_since' | 'wish_met' | KeepRefusal }
   | PriceRefusal;
 
 /**
@@ -457,6 +457,7 @@ export async function editListing(
             location_url = $23, delivery_scope = $24::delivery_scope, specs = $25
       WHERE id = $1 AND owner_id = app_account_id() AND deleted_at IS NULL
         AND ($26::numeric IS NULL OR sold_quantity = $26::numeric)
+        AND NOT ${wishMetSql('listings')}
       RETURNING id`,
     [id, draft.title, draft.description ?? '', draft.categoryKey, draft.offerType, offerGroup,
      draft.contactPhone ?? null, draft.condition ?? null, draft.brand ?? '', draft.model ?? '',
@@ -467,6 +468,11 @@ export async function editListing(
      JSON.stringify(specs), draft.soldQuantity ?? null]);
   if (!row) {
     await tx.query('ROLLBACK TO SAVEPOINT listing_edit');
+    // 0568 (goods B10, the wanted half): a wanted post its customer agreed through the chat is met for good; an edit would send a
+    // closed post back for review, so it is refused by name, as «عروضي» offers it none.
+    const { rows: [met] } = await tx.query(
+      `SELECT 1 FROM listings l WHERE l.id = $1 AND l.owner_id = app_account_id() AND l.deleted_at IS NULL AND ${wishMetSql('l')}`, [id]);
+    if (met) return { outcome: 'wish_met' };
     // goods PT1c-d (partial plan §2.7): the form read the good when `soldQuantity` had been sold, and a deal has taken some since
     // (the answer door moves sold_quantity under the row's lock, and the WHERE above is read under the same lock). The seller's
     // quantity was typed against a stock that is gone: nothing is written, and they are told to look again.
@@ -494,7 +500,7 @@ export async function editListing(
 }
 
 export type AvailabilityOutcome = { outcome: 'saved'; isActive: boolean; dealStatus: string }
-  | { outcome: 'unknown' | 'run_ended' | 'restate_quantity' };
+  | { outcome: 'unknown' | 'run_ended' | 'restate_quantity' | 'wish_met' | 'chat_only' };
 
 /**
  * An approved listing whose run is over: `retire_expired_listings`' own predicate, so the door refuses exactly what the
@@ -523,6 +529,16 @@ export const mustRestateSql = (a: string): string =>
                    AND coalesce(${a}.reviewed_at, '-infinity'::timestamptz) < d.answered_at))`;
 
 /**
+ * 0568 (goods B10, the wanted half): a wanted post its customer agreed through the chat is MET FOR GOOD, as SQL over the listing row
+ * aliased `a`: a confirmed deal whose own mode is `wanted` (the deal's copy, 0561, so an edit of the post's type does not free it:
+ * the database's lock asks the same, listings_met_wish_stays_closed). The lock refuses taking it out of «تم البيع» from any writer;
+ * the doors here answer by name first (`wish_met`): setAvailability's, and editListing's, whose edit would send a closed post back
+ * for review. Pausing and deleting it stay free. One probe of listing_deals_listing_taker's prefix.
+ */
+export const wishMetSql = (a: string): string =>
+  `EXISTS (SELECT 1 FROM listing_deals d WHERE d.listing_id = ${a}.id AND d.state = 'confirmed' AND d.offer_group = 'wanted')`;
+
+/**
  * H6. Pausing a listing, and marking it reserved or sold.
  *
  * NOT AN EDIT, and the difference is the whole reason this is its own route: `is_active` and
@@ -538,6 +554,10 @@ export const mustRestateSql = (a: string): string =>
  * TAKING A GOOD OUT OF «تم البيع» THAT DEALS SOLD OUT IS REFUSED (`restate_quantity`, goods PT1c-d) while `mustRestateSql`
  * holds: to «متاح» or to «محجوز» (both live). The way back is «تعديل» with the quantity it has now, and its approval. In the
  * same WHERE, under the same row lock as the answer door's close.
+ *
+ * A WANTED POST (0568, goods B10, the wanted half; the owner, 9 Dec 2026: «1-a»): it closes ONLY through the chat, when the supplier
+ * who met it says yes, so marking an open one «تم البيع» by hand is refused (`chat_only`); «مفتوح» and «قيد الاتفاق» stay free. A
+ * met one never leaves «تم البيع» (`wish_met`, `wishMetSql`; the database's lock refuses it too). Both in the same WHERE.
  */
 export async function setAvailability(
   tx: Queryer, id: string, patch: { isActive?: boolean; dealStatus?: string },
@@ -552,6 +572,8 @@ export async function setAvailability(
       WHERE id = $1 AND owner_id = app_account_id() AND deleted_at IS NULL
         AND NOT ($2::boolean IS TRUE AND ${RUN_ENDED_SQL})
         AND NOT ($3::listing_deal_status IS NOT NULL AND $3::listing_deal_status <> 'sold' AND ${mustRestateSql('listings')})
+        AND NOT ($3::listing_deal_status IS NOT NULL AND $3::listing_deal_status <> 'sold' AND ${wishMetSql('listings')})
+        AND NOT ($3::listing_deal_status IS NOT NULL AND $3::listing_deal_status = 'sold' AND offer_group = 'wanted' AND deal_status <> 'sold')
       RETURNING is_active, deal_status::text AS deal_status`,
     [id, patch.isActive ?? null, patch.dealStatus ?? null]);
   if (row) return { outcome: 'saved', isActive: row.is_active === true, dealStatus: String(row.deal_status) };
@@ -564,6 +586,15 @@ export async function setAvailability(
     const { rows: [held] } = await tx.query(
       `SELECT 1 FROM listings l WHERE l.id = $1 AND l.owner_id = app_account_id() AND l.deleted_at IS NULL AND ${mustRestateSql('l')}`, [id]);
     if (held) return { outcome: 'restate_quantity' };
+    const { rows: [met] } = await tx.query(
+      `SELECT 1 FROM listings l WHERE l.id = $1 AND l.owner_id = app_account_id() AND l.deleted_at IS NULL AND ${wishMetSql('l')}`, [id]);
+    if (met) return { outcome: 'wish_met' };
+  }
+  if (patch.dealStatus === 'sold') {
+    const { rows: [wish] } = await tx.query(
+      `SELECT 1 FROM listings l WHERE l.id = $1 AND l.owner_id = app_account_id() AND l.deleted_at IS NULL
+          AND l.offer_group = 'wanted' AND l.deal_status <> 'sold'`, [id]);
+    if (wish) return { outcome: 'chat_only' };
   }
   return { outcome: 'unknown' };
 }

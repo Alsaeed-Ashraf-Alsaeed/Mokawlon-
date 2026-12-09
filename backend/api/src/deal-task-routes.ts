@@ -26,6 +26,9 @@ export const DEAL_TASK_SCHEMA = {
     goodQuantity: { type: ['number', 'null'] }, goodUnitKey: { type: ['string', 'null'] }, goodUnitRaw: { type: ['string', 'null'] },
     // A good's task only (goods B10, RT2): the deal was a rental (0561), so the banner asks «هل استأجرت السلعة؟».
     goodRent: { type: 'boolean' },
+    // A good's task only (goods B10, the wanted half, 0568): the deal was a wanted post's, so the supplier is asked «هل لبّيت هذا
+    // الطلب؟» and the customer is asked to rate the supplier who met it.
+    goodWanted: { type: 'boolean' },
   },
 } as const;
 

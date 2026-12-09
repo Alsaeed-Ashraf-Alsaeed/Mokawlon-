@@ -26,7 +26,8 @@
 //
 // WHAT AN ITEM CARRIES, and what it does not. `thingId` is what the rating is ABOUT — the property's id, the project's (request's) id —
 // and null for a project rating migrated from the old app with no hire behind it (`legacy`); the caller's own things, so nothing new is
-// disclosed. `title` is never empty: the ad's title as it was at the deal (`property_deals.property_title`, the ad may since be
+// disclosed. A good's rating on a WANTED post (0568, goods B10, the wanted half) is about the customer's post, which its subject, the
+// supplier, met and dealt on in the chat: nothing new to them either. `title` is never empty: the ad's title as it was at the deal (`property_deals.property_title`, the ad may since be
 // closed), the project type's Arabic label for a project, and a fallback word where neither is readable. The WRITER's id is withheld on
 // purpose (contractor-reviews.ts says why: a uuid is a perfect grouping key); the name and the picture are what a reader needs.
 //

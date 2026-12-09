@@ -447,7 +447,7 @@ void main() {
           <bool>[true, true, false, false]);
     });
 
-    testWidgets('THE SHEET of a wish: «مفتوح» (its owner picks it), «قيد الاتفاق», «تمت تلبية الطلب»', (WidgetTester tester) async {
+    testWidgets('THE SHEET of a wish: «مفتوح» (its owner picks it) and «قيد الاتفاق», never «تمت تلبية الطلب» (0568, 1-a)', (WidgetTester tester) async {
       final ApiClient client = _client((String path) => <String, dynamic>{
             'items': <Map<String, dynamic>>[_mineItem('01a0c1d2-0000-7000-8000-00000000cc22', 'wantedBuy', 'wanted', 900, priceUnit: 'perUnit', unitKey: 'طن')],
             'nextCursor': null,
@@ -458,10 +458,11 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('تحديث حالة الصفقة'));
       await tester.pumpAndSettle();
-      // A wish is still closed here: no chat closes it (goods PT2c, D5).
+      // A wish is closed in the chat since 0568, as a sale and a rent are (goods B10, the wanted half; the owner, 9 Dec 2026, «1-a»):
+      // its customer asks the supplier who met it «تم الاتفاق؟», and the door refuses «تمت تلبية الطلب» by hand (`chat_only`).
       Finder inSheet(String text) => find.descendant(of: find.byType(BottomSheet), matching: find.text(text));
       expect(<bool>[_drawn(inSheet('مفتوح')), _drawn(inSheet('قيد الاتفاق')), _drawn(inSheet('تمت تلبية الطلب')), _drawn(inSheet('محجوز')), _drawn(inSheet('متاح'))],
-          <bool>[true, true, true, false, false]);
+          <bool>[true, true, false, false, false]);
     });
   });
 
