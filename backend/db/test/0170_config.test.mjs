@@ -607,6 +607,24 @@ describe('consent is recorded by the platform, to the texts it published', () =>
     assert.equal(await published('privacy'), `privacy-${sha12(PRIVACY)}`);
   });
 
+  test('and the app and the website show the published texts, by the published versions', async () => {
+    // The website's drift test holds the copy above and the app's version constants to the Dart, but the push hook
+    // does not run the site's checks while the site is paused (owner, 24 Nov 2026). This suite it does run, so an
+    // edit to the app's terms that leaves the copy or a version behind is red here too (legal issue 12, 9 Dec 2026).
+    const { TERMS } = await import('@/lib/generated/legal');
+    const { LEGAL_VERSIONS } = await import('@/lib/legalVersions');
+    const dart = read('mobile-app/lib/data.dart');
+    const open = "String conditions = '''";
+    const at = dart.indexOf(open);
+    assert.ok(at >= 0, 'the terms are no longer `conditions` in mobile-app/lib/data.dart');
+    assert.equal(dart.slice(at + open.length, dart.indexOf("'''", at + open.length)), TERMS,
+      'the app\'s terms are not the website\'s copy: copy them to webapp/src/lib/generated/legal.ts and move the version');
+    const declared = (file, name) => new RegExp(`const String ${name} = '([^']*)';`).exec(read(file))?.[1];
+    assert.equal(declared('mobile-app/lib/data.dart', 'termsVersion'), await published('terms'));
+    assert.equal(declared('mobile-app/lib/data/privacy_policy.dart', 'privacyPolicyVersion'), await published('privacy'));
+    assert.deepEqual({ ...LEGAL_VERSIONS }, { terms: await published('terms'), privacy: await published('privacy') });
+  });
+
   test('a session naming an account that is not there is told so, not shown a constraint',
     async () => {
       // `app.account_id` is a string the API sets, and the function checked only
