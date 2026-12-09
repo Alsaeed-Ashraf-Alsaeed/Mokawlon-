@@ -71,7 +71,7 @@ const WORKS = [
   {
     id: "work2-web-and-backend",
     title: "موقع مقاولون وخدماته الخلفية",
-    roots: ["webapp/src", "functions"],
+    roots: ["webapp/src", "backend/functions"],
     exts: [".ts", ".tsx", ".js"],
     languages: "TypeScript، JavaScript",
     platforms: "الويب (متصفحات سطح المكتب والجوال)، Node.js",
