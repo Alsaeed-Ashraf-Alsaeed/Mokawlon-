@@ -55,7 +55,7 @@ import {
   resolveRequest, requestById, REQUEST_DETAIL_SCHEMA, posterReviews, POSTER_REVIEW_PAGE_SCHEMA, POSTER_REVIEWS_MAX,
 } from '../../core/src/request-detail.ts';
 import {
-  resolveListing, listingById, LISTING_DETAIL_SCHEMA,
+  resolveListing, resolveClosedListing, listingById, LISTING_DETAIL_SCHEMA,
 } from '../../core/src/listing-detail.ts';
 import {
   propertyPins, parseBbox, PIN_LIMIT, PIN_COLLECTION_SCHEMA, type PinQuery,
@@ -1307,6 +1307,8 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       response: {
         200: LISTING_DETAIL_SCHEMA,
         301: ERROR_ONLY,
+        // Goods P1b: the detail asks who is reading, so a token that does not verify is the 401 every viewer route gives.
+        401: ERROR_ONLY,
         404: ERROR_ONLY,
         503: ERROR_ONLY,
       },
@@ -1314,22 +1316,35 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   }, async (req, reply) => {
     if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
     const { slugOrId } = req.params as { slugOrId: string };
+    // GOODS P1b (the owner, 9 Dec 2026: «4-a»): a CLOSED good opens for its owner and its takers, as G5's closed property does since
+    // 25 Nov, so the page is read as whoever asks (a guest on the pool, a signed-in caller as themselves) and answers per caller.
+    perCaller(reply);
+    const who = await viewer(req, reply); if (!who) return reply;
 
-    const hit = await resolveListing(deps.db, slugOrId);
-    if (hit === null) return reply.code(404).send({ error: { code: 'not_found' } });
-
-    if (hit.matchedBy === 'legacy' && hit.slug !== null) {
-      // 301 to the canonical slug, and no body. The address that arrived may
-      // contain the seller's phone; the reply must not repeat it.
+    // The answer is worked out inside the caller's own transaction and SENT after it: nothing is replied to while it is open.
+    const found = await asCaller(who, deps.db, async (db): Promise<
+      { is: 'miss' } | { is: 'moved'; slug: string } | { is: 'page'; page: NonNullable<Awaited<ReturnType<typeof listingById>>> }> => {
+      const hit = await resolveListing(db, slugOrId);
+      if (hit === null) {
+        // A guest has no closed good: the 404 is the live set's, and nothing more is asked.
+        const closed = who.guest ? null : await resolveClosedListing(db, slugOrId);
+        if (closed === null) return { is: 'miss' };
+        const page = await listingById(db, closed.id, true);
+        return page === null ? { is: 'miss' } : { is: 'page', page };
+      }
+      // 301 to the canonical slug, and no body. The address that arrived may contain the seller's phone; the reply must not repeat it.
+      if (hit.matchedBy === 'legacy' && hit.slug !== null) return { is: 'moved', slug: hit.slug };
+      const page = await listingById(db, hit.id);
+      return page === null ? { is: 'miss' } : { is: 'page', page };
+    });
+    if (found.is === 'miss') return reply.code(404).send({ error: { code: 'not_found' } });
+    if (found.is === 'moved') {
       return reply
         .code(301)
-        .header('location', `/api/v1/listings/${encodeURIComponent(hit.slug)}`)
+        .header('location', `/api/v1/listings/${encodeURIComponent(found.slug)}`)
         .send({ error: { code: 'moved' } });
     }
-
-    const body = await listingById(deps.db, hit.id);
-    if (body === null) return reply.code(404).send({ error: { code: 'not_found' } });
-    return body;
+    return found.page;
   });
 
   // D2. One request's page — the click-through from either tab of D1: open, closed, under way or

@@ -80,6 +80,7 @@
 // `listing_groups.family_key`. 33 of the 221 keys are declared under no real
 // type, so a read by `owner_key` alone drops them exactly as it would elsewhere.
 import { type Queryer } from './properties.ts';
+import { CLOSED_GOOD, TAKER_OF_A_GOOD } from './listings.ts';
 import { RATING_SUMMARY_SCHEMA, ratingSummaryColumns, ratingSummaryFrom, type RatingSummary } from './ratings.ts';
 import {
   type Catalogue, readCatalogue, compose, filterValues,
@@ -225,6 +226,41 @@ export async function resolveListing(
 }
 
 /**
+ * WHO MAY OPEN A CLOSED GOOD (goods P1b; the owner, 9 Dec 2026: «4-a», a sold, rented or met good still opens for its owner and its
+ * taker, as a closed property does since 25 Nov, property-detail.ts CLOSED_PARTY_GATE). `listings_live` hides a good that closed by
+ * its deal from everybody, so the person who TOOK it (the buyer, the renter, the supplier who met a wish) met the 404 every stranger
+ * meets. A closed good is now opened by its OWNER and by its TAKERS, and by nobody else: a stranger, a guest and a person who only
+ * wrote to it all meet the same miss as a good that never existed.
+ *
+ * ONE GATE, WRITTEN ONCE, used by the resolver and by the read, so the two cannot name different sets. `l` is the `listings` row:
+ *   - approved, «تم البيع», not deleted ([CLOSED_GOOD]);
+ *   - the caller is its owner, or a TAKER of a confirmed deal on it that was never reopened ([TAKER_OF_A_GOOD]): a good taken in
+ *     parts has one per confirmed deal. A good closed by hand names no taker, so only its owner opens it;
+ *   - for a taker, the owner is still visible (`owner_visible`): a suspended or deleted seller's good is nobody else's to read, as the
+ *     live set says. The row policy (`listings_board`) is WIDER than this (it admits every approved good of a live owner), so this
+ *     gate is the one refusing, and the owner-role tests hold it with no row policy at all.
+ * `app_account_id()` is NULL for a guest, so a guest matches neither arm. Read as the CALLER, never on the pool.
+ */
+export const CLOSED_GOOD_PARTY_GATE = `${CLOSED_GOOD}
+   AND (l.owner_id = app_account_id() OR (l.owner_visible AND ${TAKER_OF_A_GOOD}))`;
+
+/**
+ * The closed good `address` names, when the caller may open it ([CLOSED_GOOD_PARTY_GATE]): by id or by its canonical slug. A legacy
+ * address is not resolved here: it answers a redirect only for a live good, and a closed one has no old link worth keeping. Call it
+ * only AFTER {@link resolveListing} found nothing, and as the caller.
+ */
+export async function resolveClosedListing(
+  db: Queryer, address: string,
+): Promise<{ id: string; slug: string | null; matchedBy: 'id' | 'slug' } | null> {
+  const byId = UUID.test(address);
+  const { rows } = await db.query(
+    `SELECT l.id, l.slug FROM listings l WHERE ${byId ? 'l.id = $1::uuid' : 'l.slug = $1'} AND ${CLOSED_GOOD_PARTY_GATE}`, [address]);
+  if (rows.length === 0) return null;
+  const r = rows[0];
+  return { id: String(r.id), slug: r.slug === null || r.slug === undefined ? null : String(r.slug), matchedBy: byId ? 'id' : 'slug' };
+}
+
+/**
  * Whether Postgres holds ANY listing at a legacy address — live or not.
  *
  * `resolveListing` answers null both for an address nobody's listing ever had and for one
@@ -291,6 +327,11 @@ export interface ListingDetail {
    * 14 Nov 2026: «Show the publisher's stars on … the goods page»). From `public_profile`'s counters in this same read.
    */
   sellerRatings: RatingSummary;
+  /**
+   * Goods P1b: the caller TOOK this closed good (a confirmed deal of theirs on it, never reopened), so «مراسلة» opens THEIR chat with
+   * the seller and never a new one (`openThreadByAdvert`). False for a live good, for its owner and for everyone else.
+   */
+  takenByYou: boolean;
 }
 
 function iso(v: unknown): string {
@@ -313,8 +354,26 @@ function iso(v: unknown): string {
  * suspended account), as the profile page the seller line opens. Never an id.
  */
 export async function listingById(
-  db: Queryer, id: string,
+  db: Queryer, id: string, closedParty = false,
 ): Promise<ListingDetail | null> {
+  // `closedParty` reads the CLOSED good its owner or its taker may open ([CLOSED_GOOD_PARTY_GATE], re-asked HERE, so this read is
+  // never the one that forgot it): from `listings` instead of the live view, and told who is asking. Fixed texts, never built from a
+  // request. What the live-only definer below answers for a closed good is nothing (`public_profile` resolves a good through
+  // `listings_live`, profile_subject 0460), so the ratings come back empty and the page draws none.
+  const source = closedParty ? 'listings' : 'listings_live';
+  const gate = closedParty ? `AND ${CLOSED_GOOD_PARTY_GATE}` : '';
+  const takenByYou = closedParty
+    ? `(l.owner_id <> app_account_id() AND ${TAKER_OF_A_GOOD})`
+    : 'false';
+  // THE SELLER'S NAME AND PICTURE. A live good reads them through the profile door the live page has always used (0427), which
+  // answers only for a row `listings_live` shows. A closed good is no such row, so its party reads them from the account itself, AS
+  // THEMSELVES: `accounts_read` admits the account of the person you have a conversation with (the taker has the one the deal was
+  // agreed in) and your own, and nothing else, so what comes back is what the chat already shows. Only those two columns, never a
+  // phone or an id (property-detail.ts reads a closed advert's publisher the same way).
+  const seller = closedParty
+    ? { name: `(SELECT nullif(app_trim(a.name), '') FROM accounts a WHERE a.id = l.owner_id)`,
+        image: `(SELECT nullif(app_trim(a.image_url), '') FROM accounts a WHERE a.id = l.owner_id)` }
+    : { name: 'pub.name', image: 'pub.image_url' };
   const { rows } = await db.query(
     `SELECT l.id, l.slug, l.title, l.description, l.category_key, l.offer_type,
             l.offer_group, l.condition, l.brand, l.model, l.quantity, l.min_order,
@@ -327,11 +386,12 @@ export async function listingById(
                      '{}') AS images,
             COALESCE((SELECT v.views FROM content_view_counts v
                        WHERE v.target = 'listing' AND v.content_id = l.id), 0) AS views,
-            pub.name AS seller_name, pub.image_url AS seller_image, ${ratingSummaryColumns('pub')}
-       FROM listings_live l
+            ${seller.name} AS seller_name, ${seller.image} AS seller_image, ${ratingSummaryColumns('pub')},
+            ${takenByYou} AS taken_by_you
+       FROM ${source} l
        -- S-C3: the header the profile shows through this door (0427); no row for a miss, so a LEFT join.
        LEFT JOIN LATERAL public_profile('listing', l.id::text) pub ON true
-      WHERE l.id = $1::uuid`, [id]);
+      WHERE l.id = $1::uuid ${gate}`, [id]);
   if (rows.length === 0) return null;
   const r = rows[0];
 
@@ -384,6 +444,7 @@ export async function listingById(
     sellerName: String(r.seller_name ?? ''),
     sellerImageUrl: str(r.seller_image),
     sellerRatings: ratingSummaryFrom(r),
+    takenByYou: r.taken_by_you === true,
   };
 }
 
@@ -428,6 +489,7 @@ export const LISTING_DETAIL_SCHEMA = {
     sellerName: { type: 'string' },
     sellerImageUrl: { type: ['string', 'null'] },
     sellerRatings: RATING_SUMMARY_SCHEMA,
+    takenByYou: { type: 'boolean' },
   },
   required: ['id', 'title', 'postedAt', 'specs', 'images', 'views'],
 } as const;

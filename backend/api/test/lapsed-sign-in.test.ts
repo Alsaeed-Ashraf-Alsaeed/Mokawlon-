@@ -52,9 +52,11 @@ const ROUTES: [string, 'GET' | 'POST', string, object | undefined][] = [
   ['I1', 'GET', '/api/v1/ads/strip', undefined],
   ['H1', 'GET', '/api/v1/listings', undefined],
   ['H2', 'GET', '/api/v1/listings/strip', undefined],
+  // H3 (goods P1b, 9 Dec 2026): a CLOSED good opens for its owner and its takers, so the detail asks who is reading.
+  ['H3', 'GET', `/api/v1/listings/${ID}`, undefined],
 ];
 // The reads among them: from another site a read answers a guest, where the others refuse.
-const READS = new Set(['D1', 'D2', 'D2b', 'P1', 'P1b', 'P1c', 'P1d', 'P1e', 'G1', 'G2', 'G5', 'C1', 'C7', 'I1', 'H1', 'H2']);
+const READS = new Set(['D1', 'D2', 'D2b', 'P1', 'P1b', 'P1c', 'P1d', 'P1e', 'G1', 'G2', 'G5', 'C1', 'C7', 'I1', 'H1', 'H2', 'H3']);
 
 async function serve() {
   const r = await authFromEnv(ENV, () => {});

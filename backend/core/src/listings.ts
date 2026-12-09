@@ -67,6 +67,25 @@ export { BadCursorError };
 
 export interface Queryer { query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }> }
 
+/**
+ * A GOOD THAT CLOSED BY ITS DEAL is still the good it was: approved, «تم البيع» (`deal_status = 'sold'`: a sale sold out, a rental
+ * taken, a wish met, 0568), not deleted (a withdrawal or a moderator's takedown). SQL over a `listings l`. A pause and the clock are
+ * not read: they move nothing a party already agreed on, as a closed property's CLOSED_AD reads neither (goods P1b, the owner,
+ * 9 Dec 2026: «4-a», a sold, rented or met good still opens for its owner and its taker, as a closed property does since 25 Nov).
+ */
+export const CLOSED_GOOD = `l.status = 'approved' AND l.deal_status = 'sold' AND l.deleted_at IS NULL`;
+
+/**
+ * THE TAKER OF A CLOSED GOOD, written once: a party to a CONFIRMED deal on it that was never reopened (`listing_deals.reopened_at`,
+ * 0447's twin of 0424), the caller its taker. A good is taken in parts (0553), so a sold-out good has as many takers as confirmed
+ * deals; on a wanted post the taker is the supplier who met it (0568). SQL over a `listings l`; `listing_deals_party` (row security)
+ * bounds it again underneath, and the owner-role tests hold THIS predicate itself. Used by the closed page's gate
+ * (listing-detail.ts CLOSED_GOOD_PARTY_GATE), the page's `takenByYou` and the taker's chat (chat.ts openTakenGoodThread): three
+ * readers of one fact, as TAKER_OF_THE_CLOSING is a property's.
+ */
+export const TAKER_OF_A_GOOD = `EXISTS (SELECT 1 FROM listing_deals d
+         WHERE d.listing_id = l.id AND d.taker_id = app_account_id() AND d.state = 'confirmed' AND d.reopened_at IS NULL)`;
+
 export interface ListingCard {
   id: string;
   slug: string | null;

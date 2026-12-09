@@ -238,8 +238,9 @@ describe('G1: the queue row carries everything the page publishes', () => {
     'unitKey', 'unitRaw', 'updatedAt', 'vatIncluded',
   ].sort();
   // The page's keys the row leaves out, and why: `images` is the row's `photos`; `views` and `sellerRatings` are the page's counters (the
-  // public view count, the seller's stars), not what the seller wrote.
-  const PAGE_ONLY = ['images', 'sellerRatings', 'views'];
+  // public view count, the seller's stars), not what the seller wrote; `takenByYou` is the READER's own standing (whether the one reading
+  // took this good in a confirmed deal: goods P1b, the owner's «4-a» of 9 December), computed per reader and never written by the seller.
+  const PAGE_ONLY = ['images', 'sellerRatings', 'takenByYou', 'views'];
 
   test('A GOOD CREATED THROUGH POST WITH EVERY ONE SET: the pending list and «الكل», read as the elevated moderator, carry each value as sent', async (t) => {
     if (needDb(t)) return;
@@ -281,7 +282,7 @@ describe('G1: the queue row carries everything the page publishes', () => {
     } finally { await app.close(); }
   });
 
-  test('THE KEYS THE PAGE HAS THAT THE ROW DOES NOT are exactly images, views and sellerRatings: nothing the seller wrote is left for the page to publish unread', async (t) => {
+  test('THE KEYS THE PAGE HAS THAT THE ROW DOES NOT are exactly images, views, sellerRatings and takenByYou: nothing the seller wrote is left for the page to publish unread', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     try {

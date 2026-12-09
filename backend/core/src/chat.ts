@@ -15,6 +15,7 @@
 // lost the send (decision P refuses both directions) — a block closes the pair, and nothing is
 // erased, so lifting it restores the history to both (c8 measured both arms, batch 40 fix).
 import { publishedCount, type Queryer, CLOSED_AD, TAKER_OF_THE_CLOSING } from './properties.ts';
+import { CLOSED_GOOD, TAKER_OF_A_GOOD } from './listings.ts';
 // The cursor is `cursor.ts`'s — the module whose header records the defect this batch earned a
 // THIRD time before finding it: minting from the display value of a timestamp (milliseconds)
 // where the key has microseconds. `sort_key` is selected `::text` and minted from, never from a Date.
@@ -706,7 +707,8 @@ const ADVERT_SOURCE: Record<Advert['kind'], { view: string; owner: string }> = {
  * contact is through the app only, so the ad's call button gives way to this one). The owner is found HERE, from the live
  * view as the caller reads it — the detail's own set (D1) — so an advert pending or rejected, paused, closed or sold,
  * expired, its licence lapsed, deleted, or whose owner is suspended or deleted is `unknown`, the 404 every other miss is —
- * EXCEPT a closed property, for the person who took it: they are answered with their existing thread (`openTakenPropertyThread`).
+ * EXCEPT a closed property or a closed good, for the person who took it: they are answered with their existing thread
+ * (`openTakenPropertyThread`, `openTakenGoodThread`, goods P1b).
  * The rest is `openThread`'s: the caller's own advert is `self`, a pair with a block and no thread `blocked`, an owner no
  * longer an account `unknown`; a pair blocked AFTER their thread exists is answered with that thread, `created: false`,
  * as by account (0150: a block is checked on creation only), its `otherId` null, and J3 then answers 404, the thread
@@ -731,7 +733,11 @@ export async function openThreadByAdvert(
     // F34/item 26: «it should just open the chat»). The advert left the live set when the deal closed it, so the live read above
     // finds nothing; this finds the thread that already exists. Nothing is created, so a pair that has no thread about the
     // advert gets the 404 every other miss gets, and a stranger never reaches here as anything but that 404.
-    return advert.kind === 'property' ? openTakenPropertyThread(tx, advert.id) : { outcome: 'unknown' };
+    // THE TAKER OF A CLOSED GOOD likewise (goods P1b; the owner, 9 Dec 2026: «4-a», as a closed property): the buyer, the
+    // renter, or the supplier who met a wish opens THEIR chat with the seller, never a new one.
+    if (advert.kind === 'property') return openTakenPropertyThread(tx, advert.id);
+    if (advert.kind === 'listing') return openTakenGoodThread(tx, advert.id);
+    return { outcome: 'unknown' };
   }
   const summary = projectSummary?.trim() ? projectSummary : String(ad.title ?? '');
   const out = await openThread(tx, String(ad.owner_id), summary, null, advert);
@@ -763,6 +769,28 @@ async function openTakenPropertyThread(tx: Queryer, advertId: string): Promise<O
   const { rows: [t] } = await tx.query(
     `SELECT ${dealThreadSql('LEAST(app_account_id(), $2::uuid)', 'GREATEST(app_account_id(), $2::uuid)', 'property', '$1::uuid')} AS id`,
     [advertId, String(taken.owner_id)]);
+  if (!t || t.id === null || t.id === undefined) return { outcome: 'unknown' };
+  const id = String(t.id);
+  return { outcome: 'opened', id, created: false, otherId: await threadOther(tx, id) };
+}
+
+/**
+ * The thread of a person who TOOK a closed good with its seller (goods P1b): found, never made, as [openTakenPropertyThread] for a
+ * property. The good must be CLOSED and the caller a taker of a confirmed deal on it that was never reopened (the page's own gate,
+ * `CLOSED_GOOD_PARTY_GATE` in listing-detail.ts, minus the owner's arm: the owner has no chat with themselves; the two share
+ * CLOSED_GOOD and TAKER_OF_A_GOOD). A good taken in parts has several takers: each finds the thread of THEIR pair. The thread is the
+ * deal's own ([dealThreadSql]: the pair's thread about this good, else the pair's general or oldest one), read under the caller's row
+ * security. Answers like J2: `otherId` null when a block has closed the thread since.
+ */
+async function openTakenGoodThread(tx: Queryer, listingId: string): Promise<OpenOutcome> {
+  const { rows: [taken] } = await tx.query(
+    `SELECT l.owner_id FROM listings l
+      WHERE l.id = $1 AND ${CLOSED_GOOD} AND l.owner_visible AND ${TAKER_OF_A_GOOD}`,
+    [listingId]);
+  if (!taken) return { outcome: 'unknown' };
+  const { rows: [t] } = await tx.query(
+    `SELECT ${dealThreadSql('LEAST(app_account_id(), $2::uuid)', 'GREATEST(app_account_id(), $2::uuid)', 'listing', '$1::uuid')} AS id`,
+    [listingId, String(taken.owner_id)]);
   if (!t || t.id === null || t.id === undefined) return { outcome: 'unknown' };
   const id = String(t.id);
   return { outcome: 'opened', id, created: false, otherId: await threadOther(tx, id) };
