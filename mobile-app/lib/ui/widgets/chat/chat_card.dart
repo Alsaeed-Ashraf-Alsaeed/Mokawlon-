@@ -124,8 +124,10 @@ ChatKindMark chatKindMark(String advertKind) {
 /// Who the other person is to the caller, in one word (PLAN §7, §19.5): on a property or a good, «المعلن» who published it, or
 /// «مهتم» who wrote about the caller's; on a good that is a wish, the board's own parties (goods plan §4.3, [listingParties]): «صاحب
 /// الطلب» who posted it, or on the caller's own wish «المورّد» (a wanted buy) or «المؤجّر» (a wanted rent) who answered it, not «مهتم»,
-/// a sale's word for a buyer (pathwalk's walk, 9 Dec); on a project, «العميل» or «مقاول»; on a chat about no listing, the person's
-/// public kind, in the public profile's own words. '' when the card cannot tell (a server before `about` and `person`).
+/// a sale's word for a buyer (pathwalk's walk, 9 Dec); on a property that is wanted, the same turn in the property's own words: «صاحب
+/// الطلب» who posted it, or on the caller's own wanted post «البائع» (a wanted buy) or «المؤجّر» (a wanted rent) who answered it
+/// (pathwalk, 9 Dec, goods' note); on a project, «العميل» or «مقاول»; on a chat about no listing, the person's public kind, in the
+/// public profile's own words. '' when the card cannot tell (a server before `about` and `person`).
 String chatRoleWord(ChatThreadModel thread) {
   final ChatAbout? about = thread.about;
   if (thread.tabKind == ChatTabKind.people) {
@@ -139,7 +141,20 @@ String chatRoleWord(ChatThreadModel thread) {
     final ListingParties parties = listingParties(mode);
     return about.mine ? parties.other : parties.publisher;
   }
+  final PropertyOfferType? offer = about is ChatAboutProperty ? _propertyOfferOf(about) : null;
+  if (offer == PropertyOfferType.wantedBuy) return about.mine ? 'البائع' : 'صاحب الطلب';
+  if (offer == PropertyOfferType.wantedRent) return about.mine ? 'المؤجّر' : 'صاحب الطلب';
   return about.mine ? 'مهتم' : 'المعلن';
+}
+
+/// A property's offer by the word the wire names, only when this build knows it: not [propertyOfferTypeFrom], whose fallback
+/// guesses a wanted buy from the `wanted` group alone (a parser's fallback is not a fact: LESSONS). Null from an older server that
+/// names none, which keeps today's words.
+PropertyOfferType? _propertyOfferOf(ChatAboutProperty a) {
+  for (final PropertyOfferType t in PropertyOfferType.values) {
+    if (t.name == a.offerType) return t;
+  }
+  return null;
 }
 
 /// A good's mode by the offer the wire names, only when this build knows the word (a parser's fallback is not a fact: LESSONS); null

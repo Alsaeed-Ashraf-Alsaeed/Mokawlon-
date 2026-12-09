@@ -18,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/chat_store.dart';
 import 'package:real_state/data/models/chat_about_model.dart';
 import 'package:real_state/data/models/chat_thread_model.dart';
+import 'package:real_state/data/properties/property_schema.dart' show PropertyOfferType;
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/widgets/chat/chat_card.dart';
 import 'package:real_state/ui/widgets/sponsored/sponsored_card.dart' show SponsoredPalette;
@@ -203,6 +204,59 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(<String?>[for (final String id in <String>['nm', 'no', 'um', 'uo']) _text(tester, id, 'chatCardRole')],
           <String?>['مهتم', 'المعلن', 'مهتم', 'المعلن']);
+    });
+
+    // A property the wire names: its offer word and board, as `backend/core/src/chat.ts` sends them (offerType, offerGroup).
+    ChatAboutProperty home(String offerType, String offerGroup, {required bool mine}) => ChatAboutProperty(
+        status: ChatAboutStatus.live, title: 'شقة في النرجس', mine: mine, propertyType: 'apartment', offerType: offerType,
+        offerGroup: offerGroup);
+
+    testWidgets('a WANTED property says who is who as a wanted good does (pathwalk, 9 Dec, goods\' note): on the caller\'s own wanted post '
+        'the one who answered it, «البائع» or «المؤجّر», never a sale\'s «مهتم»; on someone else\'s, «صاحب الطلب»', (WidgetTester tester) async {
+      await _pump(tester, <ChatThreadModel>[
+        _t('wb', kind: 'property', about: home('wantedBuy', 'wanted', mine: true)),
+        _t('wr', kind: 'property', about: home('wantedRent', 'wanted', mine: true)),
+        _t('ob', kind: 'property', about: home('wantedBuy', 'wanted', mine: false)),
+        _t('or', kind: 'property', about: home('wantedRent', 'wanted', mine: false)),
+      ]);
+      expect(tester.takeException(), isNull);
+      expect(<String?>[for (final String id in <String>['wb', 'wr', 'ob', 'or']) _text(tester, id, 'chatCardRole')],
+          <String?>['البائع', 'المؤجّر', 'صاحب الطلب', 'صاحب الطلب']);
+    });
+
+    testWidgets('every other property offer keeps «مهتم» / «المعلن», and so do an older server that names no offer and an offer word this '
+        'build does not know, even on the wanted board: the parser would guess a wanted buy there, and its fallback is not a fact',
+        (WidgetTester tester) async {
+      final List<PropertyOfferType> others = <PropertyOfferType>[
+        for (final PropertyOfferType t in PropertyOfferType.values)
+          if (t != PropertyOfferType.wantedBuy && t != PropertyOfferType.wantedRent) t,
+      ];
+      expect(others, hasLength(PropertyOfferType.values.length - 2));
+      // Two offers to a pump: a list builds only the rows on screen, so a longer one would read null for the rest (LESSONS).
+      for (int i = 0; i < others.length; i += 2) {
+        final List<PropertyOfferType> pair = others.sublist(i, i + 2 > others.length ? others.length : i + 2);
+        await _pump(tester, <ChatThreadModel>[
+          for (final PropertyOfferType t in pair) ...<ChatThreadModel>[
+            _t('m-${t.name}', kind: 'property', about: home(t.name, t.group.name, mine: true)),
+            _t('o-${t.name}', kind: 'property', about: home(t.name, t.group.name, mine: false)),
+          ],
+        ]);
+        expect(tester.takeException(), isNull);
+        for (final PropertyOfferType t in pair) {
+          expect(<String?>[_text(tester, 'm-${t.name}', 'chatCardRole'), _text(tester, 'o-${t.name}', 'chatCardRole')],
+              <String?>['مهتم', 'المعلن'], reason: t.name);
+        }
+      }
+      await _pump(tester, <ChatThreadModel>[
+        _t('nm', kind: 'property', about: home('', '', mine: true)),
+        _t('no', kind: 'property', about: home('', '', mine: false)),
+        _t('gm', kind: 'property', about: home('', 'wanted', mine: true)),
+        _t('um', kind: 'property', about: home('wantedSwap', 'wanted', mine: true)),
+        _t('uo', kind: 'property', about: home('wantedSwap', 'wanted', mine: false)),
+      ]);
+      expect(tester.takeException(), isNull);
+      expect(<String?>[for (final String id in <String>['nm', 'no', 'gm', 'um', 'uo']) _text(tester, id, 'chatCardRole')],
+          <String?>['مهتم', 'المعلن', 'مهتم', 'مهتم', 'المعلن']);
     });
 
     testWidgets('a project: «العميل», «يستقبل العروض», the budget; the customer\'s side: «مقاول», no budget for none', (WidgetTester tester) async {
