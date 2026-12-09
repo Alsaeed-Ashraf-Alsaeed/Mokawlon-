@@ -8,6 +8,9 @@
 // to calls, and let the bots of three named companies in; the policy said every word is filtered and did not name the
 // reCAPTCHA the website's SMS code goes through. None of those is true of the app. Each is held out here, each new sentence
 // is held in, and the two new sentences that rest on something outside the text are held to it.
+//
+// Issues 16 and 89 (the owner, the same day: «1-fix them 2-fix it»): the four unfair clauses are fixed, and Articles 7 to 10
+// and 13 are in our own words with the same rules.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -36,7 +39,7 @@ const List<String> _said = <String>[
   'لا تحوّل أي مبلغ قبل التأكد من هوية الطرف الآخر ومن السلعة أو الخدمة',
   'في حال تغيير رقم جوالك المرتبط بالعضوية أو فقدانه، تواصل مع الدعم عبر صفحة الدعم في المنصة.',
   'بعد إيصالها له عبر نظام الإشعارات في المنصة،',
-  'الإعلان عن شرائح اتصال او خدمات اتصالات من دون الحصول على التراخيص اللازمة.',
+  'شرائح الاتصال وخدمات الاتصالات دون الترخيص اللازم.',
   'لايقوم بالرد على الرسائل في المحادثة',
   'ويستثنى من ذلك محركات البحث العامة في صفحات الموقع الإلكتروني المتاحة للجميع.',
 ];
@@ -53,6 +56,92 @@ void main() {
     test('say what it does instead', () {
       for (final String s in _said) {
         expect(conditions, contains(s));
+      }
+    });
+  });
+
+  // Issue 16. The owner, 9 December 2026: «1-fix them». Four clauses were unfair to the user.
+  group('THE TERMS ARE FAIR', () {
+    const Map<String, String> unfair = <String, String>{
+      'وتتعهد بعدم نشر هذه الوقائع': 'a promise to stay silent online (Articles 4 and 12)',
+      'ولا يحق لك الإعتراض': 'a ban with no right to object (Article 2)',
+      'دون الحاجة لإخطارك': 'a ban with no notice (Article 2)',
+      'الحظر نهائي': 'a final ban (Article 7)',
+      'ليس هناك تنبيه قبل الحظر': 'no warning before a ban (Article 7)',
+      'من دون ذكر سبب الحذف': 'deletion for no reason (Article 5)',
+      'في حال تم رفع بلاغ أو شكوى ضدك': 'a suspension for being reported, not for a violation (Article 4)',
+    };
+    test('none of the four unfair clauses is left', () {
+      for (final MapEntry<String, String> e in unfair.entries) {
+        expect(conditions.contains(e.key), isFalse, reason: '${e.value}: «${e.key}»');
+      }
+    });
+
+    test('a suspension can be objected to on the complaints page, in Articles 2, 4, 7 and 13', () {
+      expect(conditions, contains('ولك أن تعترض على الإيقاف عبر صفحة الشكاوى في المنصة، ولا يجوز لك إنشاء حساب آخر ما دام حسابك موقوفًا.'));
+      expect(conditions, contains('إذا تبيّن لها بعد المراجعة أنك ارتكبت مخالفة تستحق الإيقاف، ولك أن تعترض على الإيقاف عبر صفحة الشكاوى.'));
+      expect(conditions, contains('وقد يُوقف حساب صاحبه، وله أن يعترض على الإيقاف عبر صفحة الشكاوى:'));
+      expect(conditions, contains('ولكل من أُوقف حسابه أن يعترض على الإيقاف عبر صفحة الشكاوى في المنصة.'));
+      expect(conditions, contains('يحق للمنصة حذف أي محتوى أو إعلان يخالف هذه الاتفاقية أو الأنظمة.'));
+    });
+  });
+
+  // Issue 89. The owner, 9 December 2026: «2-fix it». Articles 7 to 10 and 13 read as copied from another site, and spoke
+  // of replies under an advert, which the app does not have. Same rules, our own words.
+  group('ARTICLES 7 TO 10 AND 13 IN OUR OWN WORDS', () {
+    test('the copied headings and lines are gone', () {
+      for (final String copied in <String>[
+        'المادة السابعة: السلع الممنوعة\n',
+        'المادة الثامنة: الإعلانات الممنوعه',
+        'المادة التاسعة: الردود الممنوعة',
+        'المادة العاشرة: الرسائل الخاصة الممنوعة',
+        'المادة الثالث عشر: السياسة الأمنية لمقاولون',
+        'القائمة التالية تحتوي على أغلب',
+        'الإعلان في الردود',
+        'ونقوم بحظر من يتجاوب معه',
+        'الردود أو من خلال الرسائل الخاصة',
+      ]) {
+        expect(conditions.contains(copied), isFalse, reason: '«$copied»');
+      }
+    });
+
+    test('the new articles are there, in order, between Article 6 and Article 14', () {
+      final List<String> headings = <String>[
+        for (final String line in conditions.split('\n'))
+          if (line.startsWith('المادة ')) line,
+      ];
+      expect(headings, <String>[
+        'المادة الأولى : تعريف',
+        'المادة الثانية: شروط الاستخدام',
+        'المادة الثالثة: المسؤولية',
+        'المادة الرابعة: شروط العضوية',
+        'المادة الخامسة: شروط إضافة محتوى على المنصة',
+        'المادة السادسة: ضوابط الإعلان عن تقديم الخدمات العمالية:',
+        'المادة السابعة: السلع والخدمات الممنوعة',
+        'المادة الثامنة: الإعلانات الممنوعة',
+        'المادة التاسعة: التقييمات والردود عليها',
+        'المادة العاشرة: الرسائل الممنوعة في المحادثة',
+        'المادة الحادية عشر: الخدمات المدفوعة',
+        'المادة الثانية عشر: آلية الدفع والتعامل',
+        'المادة الثالث عشر: حماية المنصة ومستخدميها',
+        'المادة الرابع عشر: وثيقة الخصوصية',
+      ]);
+    });
+
+    test('the same rules are still there: a sample from each rewritten article', () {
+      for (final String rule in <String>[
+        'التسويق الشبكي بكل صوره.',
+        'التبغ ومنتجاته.',
+        'كل سلعة أو خدمة تحتاج ترخيصًا من الجهة المنظِّمة دون الحصول عليه.',
+        'عنوان يخالف مضمون الإعلان، كأن يقول العنوان «شيول للبيع» ويكون الإعلان طلبًا لشيول.',
+        'إعلان منسوخ من معلن آخر، كله أو بعضه.',
+        'السب والشتم، ولو كان له سبب.',
+        'إرسال إعلانات لم يطلبها الطرف الآخر.',
+        'التقييم الكاذب: إذا ثبت تواطؤ حسابين على تقييم كاذب يُوقف الحسابان',
+        'تلجأ المنصة إلى الجهات المختصة وفق نظام مكافحة الجرائم المعلوماتية.',
+        'ولا تقدّم المنصة بيانات أي مستخدم إلا بطلب رسمي من جهة مختصة.',
+      ]) {
+        expect(conditions, contains(rule));
       }
     });
   });
