@@ -110,15 +110,16 @@ class DealCubit extends Cubit<DealStripState> {
     return _call(open.thing, () => _store.withdraw(open.id), _keepCandidates);
   }
 
-  /// The person who took the property or the good rates its publisher, once per property or good (S-B, S-G2): for [dealId], the deal the rating sheet was
-  /// opened for, and only while the server says they may (`canRate`). The strip can move while the sheet is open (the publisher
+  /// The deal's RATER rates the other side (S-B, S-G2): the person who took a property or a good its publisher, once per property or good, and on a
+  /// wanted post its customer the supplier who met it (0568, [Deal.rater]: the strip offers «قيّم» to the same side, `dealNoteOf`). For [dealId], the
+  /// deal the rating sheet was opened for, and only while the server says they may (`canRate`). The strip can move while the sheet is open (the publisher
   /// confirms another ad, a read brings a newer deal): a rating is never sent to a deal the person was not looking at, and one
   /// that cannot go is SAID (kDealNotFound) and the strip read again, so a closed sheet never ends in silence. True when the
   /// server took it.
   Future<bool> rate(String dealId, double rate, String body) {
     final Deal? open = state.data?.deal;
     if (open == null) return Future<bool>.value(false);
-    if (open.id != dealId || !open.canRate || open.mine != DealSide.taker) return _notOffered();
+    if (open.id != dealId || !open.canRate || open.mine != open.rater) return _notOffered();
     return _call(open.thing, () => _store.review(open.id, rate: rate, body: body), _keepCandidates);
   }
 
@@ -128,7 +129,7 @@ class DealCubit extends Cubit<DealStripState> {
   Future<({bool done, String? retry})> rateFromBox(String dealId, double rate, String body) async {
     final Deal? open = state.data?.deal;
     if (open == null) return (done: false, retry: null);
-    if (open.id != dealId || !open.canRate || open.mine != DealSide.taker) {
+    if (open.id != dealId || !open.canRate || open.mine != open.rater) {
       await _notOffered();
       return (done: false, retry: null);
     }

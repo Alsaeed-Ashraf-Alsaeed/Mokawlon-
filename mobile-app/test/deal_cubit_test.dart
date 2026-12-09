@@ -21,10 +21,12 @@ Deal _deal({
   bool canRate = false,
   DealReview? review,
   DealThing thing = DealThing.property,
+  bool wish = false,
 }) =>
     Deal(
       id: id,
       thing: thing,
+      wish: wish,
       advertId: ad,
       advertTitle: 'شقة $ad',
       phase: phase,
@@ -503,6 +505,54 @@ void main() {
       store.writeFails = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'not_confirmed'});
       expect(await cubit.propose(goodA1), isFalse);
       expect(cubit.state.error, 'لا يمكن التقييم إلا بعد تأكيد أخذ السلعة');
+    });
+  });
+
+  // pathwalk's walk of 9 Dec 2026, case 4: the strip offered the customer «قيّم» (`dealNoteOf` asks [Deal.rater]) and the cubit refused it here,
+  // because it asked for the TAKER, so «أرسل التقييم» said «تعذّر إتمام هذا الإجراء…» and nothing reached the server. The words were tested; the
+  // send never was. Both arms below: the customer's rating goes, and the supplier's never does.
+  group('A WANTED POST\'S CUSTOMER rates the supplier who met it (goods B10, 0568: its owner is the rater, [Deal.rater])', () {
+    final Deal customer = _deal(thing: DealThing.good, wish: true, phase: DealPhase.confirmed, mine: DealSide.owner, canRate: true);
+    Deal rated(double rate, String body) => _deal(thing: DealThing.good, wish: true, phase: DealPhase.confirmed, mine: DealSide.owner,
+        review: DealReview(id: 'r-1', rate: rate, body: body));
+
+    test('from the box: the stars and the words go with the deal\'s id, and the box closes on the server\'s yes', () async {
+      store.thread = ThreadDeal(deal: customer);
+      await cubit.load();
+      store.writeAnswer = (String _) => rated(4, 'التزم بالموعد');
+      expect(await cubit.rateFromBox('d-1', 4, 'التزم بالموعد'), (done: true, retry: null));
+      expect(store.calls.where((String c) => c.startsWith('review')), <String>['review d-1 4.0 التزم بالموعد']);
+      expect(cubit.state.errors, 0, reason: 'nothing to say: the rating went');
+      expect(cubit.state.data!.deal!.review!.rate, 4);
+      expect(cubit.state.data!.deal!.canRate, isFalse, reason: 'rated once, for good');
+    });
+
+    test('from the sheet: the same rating, the same call', () async {
+      store.thread = ThreadDeal(deal: customer);
+      await cubit.load();
+      store.writeAnswer = (String _) => rated(5, '');
+      expect(await cubit.rate('d-1', 5, ''), isTrue);
+      expect(store.calls.where((String c) => c.startsWith('review')), <String>['review d-1 5.0 ']);
+      expect(cubit.state.errors, 0);
+    });
+
+    test('the SUPPLIER who met it never rates, whatever the flag: nothing is sent, from the sheet or the box', () async {
+      store.thread = ThreadDeal(deal: _deal(thing: DealThing.good, wish: true, phase: DealPhase.confirmed, mine: DealSide.taker, canRate: true));
+      await cubit.load();
+      expect(await cubit.rate('d-1', 5, ''), isFalse);
+      expect(await cubit.rateFromBox('d-1', 5, ''), (done: false, retry: null));
+      expect(store.calls.where((String c) => c.startsWith('review')), isEmpty);
+    });
+
+    test('a good SOLD or RENTED is still rated by the one who took it, and never by its publisher', () async {
+      store.thread = ThreadDeal(deal: _deal(thing: DealThing.good, phase: DealPhase.confirmed, mine: DealSide.owner, canRate: true));
+      await cubit.load();
+      expect(await cubit.rateFromBox('d-1', 5, ''), (done: false, retry: null), reason: 'a sale\'s publisher never rates their own deal');
+      expect(store.calls.where((String c) => c.startsWith('review')), isEmpty);
+      store.thread = ThreadDeal(deal: _deal(thing: DealThing.good, phase: DealPhase.confirmed, mine: DealSide.taker, canRate: true));
+      await cubit.load();
+      expect(await cubit.rateFromBox('d-1', 3, ''), (done: true, retry: null));
+      expect(store.calls.where((String c) => c.startsWith('review')), <String>['review d-1 3.0 ']);
     });
   });
 }
