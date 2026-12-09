@@ -125,8 +125,12 @@ describe('the demo seed', () => {
         assert.ok(photos >= 3, `${p.title}: ${photos} photos`);
         assert.equal((await db.query('SELECT property_licence_complete($1, $2, $3, $4) AS v',
           [p.ad_license_number, p.ad_license_expiry, p.advertiser_role, p.fal_license_number])).rows[0].v, true, `${p.title}: licence`);
+        // The mock's families (backend/api/src/rega-provider.ts: XX 10…99 is valid), never a number a real licence may carry.
+        assert.match(p.ad_license_number, /^70000000[1-9][0-9]$/, `${p.title}: the ad licence is not the mock's`);
       }
+      if (p.fal_license_number !== '') assert.match(p.fal_license_number, /^80000000[1-9][0-9]$/, `${p.title}: the FAL licence is not the mock's`);
     }
+    assert.ok(props.some((p) => p.fal_license_number !== ''), 'CONTROL: a broker\'s ad, so the FAL family was read');
     for (const q of (await db.query(`SELECT * FROM requests WHERE customer_id IN (${mine})`, [TAG])).rows) {
       assert.deepEqual(filterRequestSpecs(cat.spec.project, cat.scopes, q.project_type_key, q.contract_scope, q.specs), q.specs, `${q.project_type_key}: a spec the product drops`);
     }
@@ -371,6 +375,54 @@ describe('the demo seed', () => {
     } finally { await dropGuests(); }
   });
 
+  test('a pack under its own tag (--tag) leaves the default pack as it is: its run removes only its own rows first, its `down` only its own; a tag outside demo-seed: is refused and nothing is written', async () => {
+    await down(db);
+    const OTHER = `demo-seed:t${process.pid}`;
+    await down(db, { tag: OTHER });
+    const [c1, p1, c2, p2] = [await makeGuest(20), await makeGuest(21), await makeGuest(22), await makeGuest(23)];
+    try {
+      const { rows: [city] } = await db.query("SELECT id, region_id FROM cities WHERE name_ar = 'الرياض'");
+      for (const pro of [p1, p2]) {
+        await inEtl('UPDATE accounts SET signed_up_as = $2, city_id = $3, region_id = $4 WHERE id = $1', [pro, 'contractor', city.id, city.region_id]);
+        await inEtl('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [pro]);
+        for (const [i, t] of (await db.query('SELECT id FROM trades ORDER BY id LIMIT 2')).rows.entries()) {
+          await inEtl('INSERT INTO contractor_trades (account_id, trade_id, ordinal, is_primary) VALUES ($1, $2, $3, $4)', [pro, t.id, i + 1, i === 0]);
+        }
+        await inEtl('INSERT INTO contractor_service_areas (account_id, city_id, is_primary) VALUES ($1, $2, true)', [pro, city.id]);
+      }
+      const baseline = await census();
+      // refused, and nothing written or removed: a tag outside the seed's family, an empty name, upper case, a quote, a semicolon, none
+      for (const bad of ['v1', 'demo-seed:', 'other:x', 'demo-seed:V1', "demo-seed:x'", 'demo-seed:x;y', 'demo-seed:-x', '', null]) {
+        await assert.rejects(up(db, { images: IMAGES, base: BASE, guests: [c1, p1], only: true, tag: bad }), /refusing: tag/, `up ${bad}`);
+        await assert.rejects(down(db, { tag: bad }), /refusing: tag/, `down ${bad}`);
+      }
+      assert.deepEqual(await census(), baseline, 'a refused tag wrote or removed something');
+      const tagged = async (tag) => Object.fromEntries((await db.query(`SELECT t, count(*) AS n FROM (
+          SELECT 'requests' AS t FROM requests WHERE legacy_date_text = $1 UNION ALL SELECT 'properties' FROM properties WHERE legacy_date_text = $1
+          UNION ALL SELECT 'listings' FROM listings WHERE legacy_date_text = $1
+          UNION ALL SELECT 'notifications' FROM notifications WHERE legacy_date_text = $1) x GROUP BY t ORDER BY t`, [tag])).rows.map((r) => [r.t, Number(r.n)]));
+      const whole = (t) => t.requests > 0 && t.properties > 0 && t.listings > 0 && t.notifications > 0;
+      await up(db, { images: IMAGES, base: BASE, guests: [c1, p1], only: true });
+      const mine = await tagged(TAG);
+      assert.ok(whole(mine), `CONTROL: the default pack is there: ${JSON.stringify(mine)}`);
+      const other = await up(db, { images: IMAGES, base: BASE, guests: [c2, p2], only: true, tag: OTHER });
+      const theirs = await tagged(OTHER);
+      assert.ok(whole(theirs), `the other pack is there, under its own tag: ${JSON.stringify(theirs)}`);
+      assert.equal(other[c2].projects, theirs.requests, 'the run counts its own tag\'s rows');
+      assert.deepEqual(await tagged(TAG), mine, 'the other pack\'s run removed or retagged the default pack');
+      // its second run replaces only itself
+      await up(db, { images: IMAGES, base: BASE, guests: [c2, p2], only: true, tag: OTHER });
+      assert.deepEqual(await tagged(OTHER), theirs, 'the other pack\'s second run is not one pack');
+      assert.deepEqual(await tagged(TAG), mine, 'the other pack\'s second run touched the default pack');
+      await down(db, { tag: OTHER });
+      assert.deepEqual(await tagged(OTHER), {}, 'the other pack\'s down left some of it');
+      assert.deepEqual(await tagged(TAG), mine, 'the other pack\'s down removed the default pack');
+      await down(db);
+      assert.deepEqual(await tagged(TAG), {});
+      assert.deepEqual(await census(), baseline);
+    } finally { await down(db, { tag: OTHER }); await dropGuests(); }
+  });
+
   test('the plan hands each of the most guests it takes two different publishers\' ads, and no ad to two guests or to a seeded deal', async () => {
     const cat = await readSeedCatalogue(db);
     const guests = Array.from({ length: MAX_GUESTS }, (_, k) => ({ id: `0199ffff-0000-7000-8000-${String(k).padStart(12, '0')}` }));
@@ -420,8 +472,17 @@ describe('the demo seed', () => {
         await assert.rejects(up(db, { images: IMAGES, base: BASE, guests }), /refusing/, why);
         assert.deepEqual(await census(), baselineWithMany, `${why}: a refused run wrote something`);
       }
+      // seeded by the default pack, named as a guest of another: that pack's `down` would never take it, the default one's would
+      await assert.rejects(up(db, { images: IMAGES, base: BASE, guests: [seeded], tag: `demo-seed:t${process.pid}` }), /is a seeded account/, 'seeded by another pack');
+      assert.deepEqual(await census(), baselineWithMany, 'seeded by another pack: a refused run wrote something');
       await assert.rejects(up(db, { images: IMAGES, base: BASE, full: true }), /refusing/, 'the full pack with no guest');
       assert.deepEqual(await census(), baselineWithMany, 'a full pack with no guest wrote something');
+      // and the other way round: seeded by ANOTHER pack (planted under its tag), named as a guest of the default one
+      const otherSeeded = await makeGuest(30);
+      await inEtl('UPDATE accounts SET legacy_serial = $2 WHERE id = $1', [otherSeeded, `demo-seed:t${process.pid}`]);
+      const baselineWithOther = await census();
+      await assert.rejects(up(db, { images: IMAGES, base: BASE, guests: [otherSeeded] }), /is a seeded account/, 'seeded by another pack, named to the default one');
+      assert.deepEqual(await census(), baselineWithOther, 'seeded by another pack, named to the default one: a refused run wrote something');
       assert.deepEqual(await countsOf(db), once, 'a refused run replaced the seed');
     } finally { await dropGuests(); }
   });

@@ -45,6 +45,16 @@ guest an invitation to a customer guest's project: the first contractor on it is
 their inbox (those notices are tagged in `legacy_date_text`); no push is sent, and every meter the doors moved is put back, so the
 seed spends none of the real people's allowance. `down` removes it like the rest. `--only` and `--full` do not mix.
 
+**A pack of its own, `--tag=demo-seed:<name>`** (pathwalk, 9 Dec 2026; the owner: «make projects or seed to the db make a lot and
+test all the cases», for the tester accounts, while the owner's own `--only` pack of 14 Nov stays). Every run removes its tag's rows
+first, and only those, so a second pack under another tag sits beside the default one (`demo-seed:v1`) instead of replacing it;
+`down --tag=demo-seed:<name>` removes that pack alone. The name is lower-case letters, digits and dashes; anything else is refused
+before a row is read. An account seeded by any pack is refused as a guest. **Name the tag on every run of that pack, `up` and
+`down` alike**: a run with no `--tag` is the default pack's, and its first step removes the default pack.
+
+**Licences:** every published ad's numbers are the REGA mock's families (`backend/api/src/rega-provider.ts`): ad licence
+`70000000XX` and FAL `80000000XX`, XX 10–99, valid for a year. Never a number a real licence may carry.
+
 **No push is sent**: the outbox rows the run queued are deleted before it commits, so the notices are in the inbox and nobody's
 phone rings dozens of times. The guest's own meters (its saves, its decisions) stay the guest's, as for any action of theirs.
 

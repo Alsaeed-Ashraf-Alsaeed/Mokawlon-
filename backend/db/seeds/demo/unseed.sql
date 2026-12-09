@@ -1,5 +1,6 @@
--- منصة مقاولون — removes every row the demo seed made, by its tag (accounts.legacy_serial = 'demo-seed:v1'). Run by seed.mjs
--- inside a transaction that has declared app.role = etl (`down`, or the first step of `up`), never on its own.
+-- منصة مقاولون — removes every row the demo seed made, by its tag (accounts.legacy_serial = 'demo-seed:v1', or the tag `--tag`
+-- names: one pack per tag). Run by seed.mjs inside a transaction that has declared app.role = etl and `seed.tag` (`down`, or the
+-- first step of `up`), never on its own: with no `seed.tag` declared, the first statement fails and nothing is removed.
 --
 -- One DELETE is nearly enough: every table the seed writes hangs off an account by ON DELETE CASCADE (profiles, trades, areas,
 -- portfolio and its photos, jobs done, ads and their images, projects and their trades, photos and quotes, hires and their
@@ -12,13 +13,15 @@
 --     account (a guest who confirms a seeded deal and rates it queues three) and a moderator's decision ABOUT one. A job whose
 --     account is gone has nobody to reach.
 -- The images in the store are not touched here (README.md says how they are removed).
-CREATE TEMP TABLE _seeded ON COMMIT DROP AS SELECT id FROM accounts WHERE legacy_serial = 'demo-seed:v1';
+-- The pack this run removes: `seed.tag`, declared by seed.mjs for this transaction (no default: an undeclared run stops here).
+CREATE TEMP TABLE _tag ON COMMIT DROP AS SELECT current_setting('seed.tag') AS v;
+CREATE TEMP TABLE _seeded ON COMMIT DROP AS SELECT id FROM accounts WHERE legacy_serial = (SELECT v FROM _tag);
 -- The full guest pack (`--full`) gives each guest ads and projects of its OWN, which no seeded account's cascade reaches: they
 -- carry the tag in legacy_date_text instead (a column no reader shows and the app cannot write).
 CREATE TEMP TABLE _guest_owned ON COMMIT DROP AS
-  SELECT 'property'::notification_target AS target, p.id FROM properties p WHERE p.legacy_date_text = 'demo-seed:v1'
-  UNION ALL SELECT 'request', r.id FROM requests r WHERE r.legacy_date_text = 'demo-seed:v1'
-  UNION ALL SELECT 'listing', l.id FROM listings l WHERE l.legacy_date_text = 'demo-seed:v1';
+  SELECT 'property'::notification_target AS target, p.id FROM properties p WHERE p.legacy_date_text = (SELECT v FROM _tag)
+  UNION ALL SELECT 'request', r.id FROM requests r WHERE r.legacy_date_text = (SELECT v FROM _tag)
+  UNION ALL SELECT 'listing', l.id FROM listings l WHERE l.legacy_date_text = (SELECT v FROM _tag);
 CREATE TEMP TABLE _seeded_content ON COMMIT DROP AS
   SELECT 'property'::notification_target AS target, p.id FROM properties p WHERE p.owner_id IN (SELECT id FROM _seeded)
   UNION ALL SELECT 'request', r.id FROM requests r WHERE r.customer_id IN (SELECT id FROM _seeded)
@@ -53,7 +56,7 @@ INSERT INTO _rated
 DELETE FROM conversations c USING _guest_owned g
  WHERE (c.advert_kind = g.target::text AND c.advert_id = g.id) OR (g.target = 'request' AND c.request_id = g.id);
 DELETE FROM advert_contacts a USING _guest_owned g WHERE a.kind = g.target::text AND a.advert_id = g.id;
-DELETE FROM notifications WHERE legacy_date_text = 'demo-seed:v1';
+DELETE FROM notifications WHERE legacy_date_text = (SELECT v FROM _tag);
 DELETE FROM _rated WHERE id IN (SELECT id FROM _seeded);
 DELETE FROM notifications WHERE actor_id IN (SELECT id FROM _seeded) OR target_id IN (SELECT id FROM _seeded_content);
 DELETE FROM save_notices WHERE target_id IN (SELECT id FROM _seeded_content) OR target_id IN (SELECT id FROM _seeded);
@@ -70,3 +73,4 @@ DROP TABLE _seeded_content;
 DROP TABLE _rated;
 DROP TABLE _guest_owned;
 DROP TABLE _seeded;
+DROP TABLE _tag;

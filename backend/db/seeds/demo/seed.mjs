@@ -43,6 +43,17 @@ import { save } from '../../../core/src/social.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const TAG = 'demo-seed:v1';
+/**
+ * `--tag` (pathwalk, 9 Dec 2026; the owner: «make projects or seed to the db make a lot and test all the cases»): a pack of its own
+ * beside the default one, tagged `demo-seed:<name>`, so the testers get theirs while the owner's own 14 Nov pack (the default tag)
+ * stays as it is. Every run removes ITS tag's rows first and only those, and `down --tag=…` removes only that tag's. The shape is
+ * held here because the tag is the whole of what `down` matches on: anything outside `demo-seed:` could name rows no seed made.
+ */
+export const TAG_SHAPE = /^demo-seed:[a-z0-9][a-z0-9-]{0,23}$/;
+const tagOf = (tag) => {
+  if (typeof tag !== 'string' || !TAG_SHAPE.test(tag)) throw new Error(`refusing: tag ${JSON.stringify(tag)} is not demo-seed:<lower-case letters, digits and dashes>`);
+  return tag;
+};
 const DAY = 86_400_000;
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -204,7 +215,7 @@ export const ONLY_PROJECTS = ['quotes', 'open1', 'open2', 'free', 'hire', 'hireD
  * `images`: the curated set ([{id, pool, subject, trade}]), `base`: the files host, `now`: the instant the dates count back
  * from, `guests`: [{id}] of real accounts to hand a deal to answer and a deal to rate. Returns {tables: {name: rows}, hires: […], deals: […]} — the rows `load` writes, in its order.
  */
-export function plan({ cat, images, base, now, seed = 20261112, guests = [], full = false, only = false }) {
+export function plan({ cat, images, base, now, seed = 20261112, guests = [], full = false, only = false, tag = TAG }) {
   if (only && full) throw new Error('refusing: --only and --full are two different packs');
   if (only && guests.length < 2) throw new Error('refusing: --only needs at least two guests, who do everything to each other');
   const r = W.rng(seed);
@@ -232,7 +243,7 @@ export function plan({ cat, images, base, now, seed = 20261112, guests = [], ful
     T.accounts.push({ id, phone: phone(), name, slug: slugOf(name, id), city_id: c.id, region_id: c.region_id,
       image_url: extra.image_url ?? '', about_me: extra.about_me ?? '', signed_up_as: kind,
       verification_status: extra.verified ? 'verified' : 'unverified', verified_at: extra.verified ? iso(created + 20 * DAY) : null,
-      legacy_serial: TAG, created_at: iso(created) });
+      legacy_serial: tag, created_at: iso(created) });
     return id;
   };
 
@@ -347,9 +358,10 @@ export function plan({ cat, images, base, now, seed = 20261112, guests = [], ful
       national_address: wanted ? '' : `${r.pick(['RHMA', 'RRKB', 'JEDA', 'DMMB', 'KHBA', 'MDNA'])}${r.int(1000, 9999)}`,
       area, price: wanted ? null : (group === 'rent' ? priced(RENT[type] ?? [30_000, 90_000, 1000]) : priced(PRICE[type] ?? [500_000, 2_000_000, 10_000])),
       price_negotiable: r.chance(0.6), specs,
-      ad_license_number: wanted ? '' : `72${r.int(10_000_000, 99_999_999)}`,
+      // The mock's families (backend/api/src/rega-provider.ts: XX 10…99 is a valid licence), never a number a real licence may carry.
+      ad_license_number: wanted ? '' : `70000000${r.int(10, 99)}`,
       ad_license_expiry: wanted ? null : dateOnly(now + r.int(60, 500) * DAY),
-      fal_license_number: pub.broker ? `11${r.int(10_000_000, 99_999_999)}` : '',
+      fal_license_number: pub.broker ? `80000000${r.int(10, 99)}` : '',
       status, reviewed_at: status === 'pending' ? null : iso(posted + 3_600_000), is_active: true, posted_at: iso(posted),
       expires_at: iso(now + r.int(60, 90) * DAY), deal_status: taken ? 'closed' : 'available' };
     if (extra.note) row.review_note = extra.note;
@@ -513,7 +525,7 @@ export function plan({ cat, images, base, now, seed = 20261112, guests = [], ful
   const packs = full ? guests.map((guest, gi) => {
     const home = cat.cities.find((c) => c.id === guest.cityId) ?? cat.cities.find((c) => c.name_ar === 'الرياض') ?? cat.cities[0];
     const me = { id: guest.id, city: home, broker: false };
-    const own = (extra = {}) => ({ tag: TAG, ...extra });
+    const own = (extra = {}) => ({ tag, ...extra });
     // properties: four published (owner, 15 Nov 2026: «each user published at least three or four properties»), one waiting
     // for review, one refused with its reason
     const props = GUEST_PROPS.filter(([t, o]) => cat.propertyOffers.has(`${t}:${o}`))
@@ -578,7 +590,7 @@ export function plan({ cat, images, base, now, seed = 20261112, guests = [], ful
   // in it is another guest. The rows go in as the loader's do (no notice); `doors` is what onlyActivity then does through the
   // product's own doors, as the guests, so each guest's inbox holds the doors' own words.
   function planOnly() {
-    const own = (extra = {}) => ({ tag: TAG, ...extra });
+    const own = (extra = {}) => ({ tag, ...extra });
     const homeOf = (g) => cat.cities.find((c) => c.id === g.cityId) ?? cat.cities.find((c) => c.name_ar === 'الرياض') ?? cat.cities[0];
     const people = guests.map((g) => ({ ...g, home: homeOf(g) }));
     const othersOf = (g) => people.filter((x) => x.id !== g.id);
@@ -751,7 +763,8 @@ async function guestsOf(db, ids) {
     const { rows: [g] } = await db.query(`SELECT id, legacy_serial, account_is_live(id) AS live, city_id,
         EXISTS (SELECT 1 FROM contractor_profiles c WHERE c.account_id = a.id) AS contractor FROM accounts a WHERE id = $1`, [id]);
     if (!g) throw new Error(`refusing: no account ${id}`);
-    if (g.legacy_serial === TAG) throw new Error(`refusing: ${id} is a seeded account; a guest is one somebody signs into`);
+    // Seeded by ANY pack: another tag's `down` would take it from under this one.
+    if (typeof g.legacy_serial === 'string' && g.legacy_serial.startsWith('demo-seed:')) throw new Error(`refusing: ${id} is a seeded account; a guest is one somebody signs into`);
     if (!g.live) throw new Error(`refusing: ${id} is not a live account`);
     out.push({ id: g.id, contractor: g.contractor === true, cityId: g.city_id === null ? null : Number(g.city_id) });
   }
@@ -915,28 +928,35 @@ async function onlyActivity(db, { doors }, log) {
 
 /** The removal's statements (unseed.sql), run inside the caller's transaction after the declaration. */
 const UNSEED = () => readFileSync(join(HERE, 'unseed.sql'), 'utf8');
+/** The tag unseed.sql removes, for this transaction only: it reads `seed.tag` and nothing else. */
+const declareTag = (db, tag) => db.query("SELECT set_config('seed.tag', $1, true)", [tag]);
 
-/** Removes every row of the seed, in a transaction of its own. */
-export async function down(db) {
+/** Removes every row of one pack (the default tag's unless `tag` names another), in a transaction of its own. */
+export async function down(db, { tag = TAG } = {}) {
+  tag = tagOf(tag);
   await db.query('BEGIN');
   try {
     await db.query("SELECT set_config('app.role', 'etl', true)");
+    await declareTag(db, tag);
     await db.query(UNSEED());
     await db.query('COMMIT');
   } catch (e) { await db.query('ROLLBACK').catch(() => {}); throw e; }
 }
 
 /** Writes the plan. Returns the counts it made, read back from the database inside the transaction. */
-export async function up(db, { images, base, now = Date.now(), seed, guests = [], full = false, only = false, dryRun = false, log = () => {} }) {
+export async function up(db, { images, base, now = Date.now(), seed, guests = [], full = false, only = false, dryRun = false, tag = TAG, log = () => {} }) {
+  tag = tagOf(tag);
   await guard(db);
   const named = await guestsOf(db, guests);
   const cat = await readSeedCatalogue(db);
   if (full && !named.length) throw new Error('refusing: --full is the guests\' pack, and no guest is named');
-  const p = plan({ cat, images, base, now, seed, guests: named, full, only });
+  const p = plan({ cat, images, base, now, seed, guests: named, full, only, tag });
   await db.query('BEGIN');
   try {
     await db.query("SELECT set_config('app.role', 'etl', true)");
     // An earlier run's rows go first, in THIS transaction: a dry run changes nothing, and a failed run leaves the old seed.
+    // Only this tag's: another pack is another tag.
+    await declareTag(db, tag);
     await db.query(UNSEED());
     const before = Number((await db.query('SELECT count(*) AS n FROM notifications')).rows[0].n);
     for (const [table, rows] of Object.entries(p.tables)) log(`${table}: ${await insertAll(db, table, rows)}`);
@@ -985,7 +1005,7 @@ export async function up(db, { images, base, now = Date.now(), seed, guests = []
     if (only) {
       // what the doors told the guests is tagged, so `down` finds it (a notice about another guest's account or a chat names
       // no seeded content); nothing is pushed; and every meter the doors moved is as it was
-      await db.query('UPDATE notifications SET legacy_date_text = $1 WHERE created_at = now() AND legacy_date_text IS NULL', [TAG]);
+      await db.query('UPDATE notifications SET legacy_date_text = $1 WHERE created_at = now() AND legacy_date_text IS NULL', [tag]);
       const { rowCount } = await db.query('DELETE FROM outbox WHERE created_at = now()');
       await db.query(`DELETE FROM rate_limits r WHERE r.updated_at = now()
           AND NOT EXISTS (SELECT 1 FROM _meters m WHERE m.scope = r.scope AND m.key = r.key)`);
@@ -999,10 +1019,10 @@ export async function up(db, { images, base, now = Date.now(), seed, guests = []
     }
     if (full) {
       const { rows: [{ n: stray }] } = await db.query(`SELECT count(*) AS n FROM notifications WHERE created_at = now()
-          AND account_id <> ALL($1::uuid[]) AND account_id NOT IN (SELECT id FROM accounts WHERE legacy_serial = $2)`, [named.map((g) => g.id), TAG]);
+          AND account_id <> ALL($1::uuid[]) AND account_id NOT IN (SELECT id FROM accounts WHERE legacy_serial = $2)`, [named.map((g) => g.id), tag]);
       if (Number(stray) !== 0) throw new Error(`the guest pack told ${stray} account(s) that are neither a guest nor seeded`);
     }
-    const counts = { ...(only ? await onlyCountsOf(db, named.map((g) => g.id)) : await countsOf(db)), ...(told ? { guestNotices: told } : {}) };
+    const counts = { ...(only ? await onlyCountsOf(db, named.map((g) => g.id), tag) : await countsOf(db, tag)), ...(told ? { guestNotices: told } : {}) };
     if (dryRun) { await db.query('ROLLBACK'); return { ...counts, dryRun: true }; }
     await db.query('COMMIT');
     return counts;
@@ -1010,10 +1030,10 @@ export async function up(db, { images, base, now = Date.now(), seed, guests = []
 }
 
 /** What the guests-only mode made, per guest, as the product's own views read it. */
-export async function onlyCountsOf(db, ids) {
-  const out = { accountsSeeded: Number((await db.query('SELECT count(*) AS n FROM accounts WHERE legacy_serial = $1', [TAG])).rows[0].n) };
+export async function onlyCountsOf(db, ids, tag = TAG) {
+  const out = { accountsSeeded: Number((await db.query('SELECT count(*) AS n FROM accounts WHERE legacy_serial = $1', [tag])).rows[0].n) };
   for (const id of ids) {
-    const n = async (sql) => Number((await db.query(sql, [id, TAG])).rows[0].n);
+    const n = async (sql) => Number((await db.query(sql, [id, tag])).rows[0].n);
     out[id] = {
       properties: await n('SELECT count(*) AS n FROM properties WHERE owner_id = $1 AND legacy_date_text = $2'),
       propertiesLive: await n('SELECT count(*) AS n FROM properties_live v JOIN properties p USING (id) WHERE p.owner_id = $1 AND p.legacy_date_text = $2'),
@@ -1028,8 +1048,8 @@ export async function onlyCountsOf(db, ids) {
 }
 
 /** What the seed made, as the product's own views read it. */
-export async function countsOf(db) {
-  const n = async (sql) => Number((await db.query(sql, [TAG])).rows[0].n);
+export async function countsOf(db, tag = TAG) {
+  const n = async (sql) => Number((await db.query(sql, [tag])).rows[0].n);
   const mine = "SELECT id FROM accounts WHERE legacy_serial = $1";
   return {
     accounts: await n(`SELECT count(*) AS n FROM accounts WHERE legacy_serial = $1`),
@@ -1058,22 +1078,29 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [cmd, ...flags] = process.argv.slice(2);
   const url = process.env.DATABASE_URL ?? '';
   if (!url || !['up', 'down'].includes(cmd)) {
-    console.error('usage: DATABASE_URL=<owner url> [STORE_PUBLIC_BASE=<files host>] node seeds/demo/seed.mjs up|down [--dry-run] [--seed=N] [--guest=<account id>[,<account id>…]] [--full | --only]');
+    console.error('usage: DATABASE_URL=<owner url> [STORE_PUBLIC_BASE=<files host>] node seeds/demo/seed.mjs up|down [--tag=demo-seed:<name>] [--dry-run] [--seed=N] [--guest=<account id>[,<account id>…]] [--full | --only]');
     process.exit(2);
   }
   const db = new pg.Client({ connectionString: url });
   await db.connect();
   try {
-    if (cmd === 'down') { await guard(db); await down(db); console.log('removed: every row of the demo seed (tag demo-seed:v1)'); }
+    const tagFlags = flags.filter((f) => f.startsWith('--tag='));
+    if (tagFlags.length > 1) throw new Error('refusing: --tag is named twice');
+    const tag = tagOf(tagFlags.length ? tagFlags[0].slice(6) : TAG);
+    if (cmd === 'down') {
+      const unknownDown = flags.filter((f) => !f.startsWith('--tag='));
+      if (unknownDown.length) throw new Error(`unknown flag(s) for down: ${unknownDown.join(' ')}`);
+      await guard(db); await down(db, { tag }); console.log(`removed: every row of the demo seed tagged ${tag}`);
+    }
     else {
       const base = process.env.STORE_PUBLIC_BASE ?? '';
       if (!/^https:\/\/[a-z0-9.-]+$/i.test(base)) throw new Error('STORE_PUBLIC_BASE must be the files host, https://… with no path');
       const images = JSON.parse(readFileSync(join(HERE, 'images.json'), 'utf8'));
       const seedFlag = flags.find((f) => f.startsWith('--seed='));
       const guests = flags.filter((f) => f.startsWith('--guest=')).flatMap((f) => f.slice(8).split(',')).map((s) => s.trim()).filter(Boolean);
-      const unknown = flags.filter((f) => !(f === '--dry-run' || f === '--full' || f === '--only' || f.startsWith('--seed=') || f.startsWith('--guest=')));
+      const unknown = flags.filter((f) => !(f === '--dry-run' || f === '--full' || f === '--only' || f.startsWith('--seed=') || f.startsWith('--guest=') || f.startsWith('--tag=')));
       if (unknown.length) throw new Error(`unknown flag(s): ${unknown.join(' ')}`);
-      const counts = await up(db, { images, base, guests, full: flags.includes('--full'), only: flags.includes('--only'), dryRun: flags.includes('--dry-run'), seed: seedFlag ? Number(seedFlag.slice(7)) : undefined,
+      const counts = await up(db, { images, base, guests, tag, full: flags.includes('--full'), only: flags.includes('--only'), dryRun: flags.includes('--dry-run'), seed: seedFlag ? Number(seedFlag.slice(7)) : undefined,
         log: (s) => console.log(`  wrote ${s}`) });
       console.log(JSON.stringify(counts, null, 2));
     }
