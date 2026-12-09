@@ -5047,3 +5047,17 @@ itself» (the `pgrep -f run_mutants` waiter, an earlier entry's item 9). **How t
 class `[p]` matches «p», the argv holds «[p]»), or wait on a saved pid with `kill -0`. Show the gate opening once, on an idle
 machine, before trusting it in a loop. AGENTS.md's `ps … | grep -E 'git push|pre-push'` is for a person to READ; as a `! -q`
 gate it always closes.
+
+## 2026-12-09 — A box that READS a number must be checked against what it DRAWS: the bidi algorithm and the single line move or hide digits the reader takes (offrw AMOUNT-BIDI-DRAW)
+
+The money boxes write left to right inside a right-to-left page, and the reader took «ريال 4 500» as 4500 while the box drew it
+«500 4 ريال»: a space between two numbers turns right to left after an Arabic word or U+200F, so the two groups swap. Every reader
+test was green, because each compared a TEXT with a NUMBER and none looked at the screen. The oracle that found it draws the text in
+the box's own field (its formatter, `textDirection: ltr`, `textAlign: right`, inside an RTL `Directionality`) and reads each digit's
+x from `RenderEditable.getBoxesForSelection`. Its first run also found what no hand-written row had: a form feed (or U+2028, U+2029,
+CR) in a one-line field leaves every digit after it with NO box at all, so «4», a form feed, «500» showed «4» and sent 4500.
+`enterText` strips only `\n` (EditableText's single-line formatter), so the other breaks reach the box. **How to apply:** for a box
+whose text becomes a value, test «what is sent» against «what is drawn», not against a second reading of the text. Count an
+EMPTY box as a failure, never skip it (`place.single` threw, and that crash was the finding). And check that the catalogue holds
+texts that ARE drawn reversed and hidden, so the check is seen to bite. The rule is `amountTextDrawnOtherThanRead` in
+`mobile-app/lib/data/amount_box_text.dart`, and the oracle is `mobile-app/test/amount_box_bidi_draw_test.dart`.
