@@ -2374,7 +2374,7 @@ class UsersCubit extends Cubit<UserStates> {
     // State lifecycle to check. The context belongs to whichever screen called
     // in, and that screen can be popped while the write is in flight — showing
     // a toast through a defunct element throws. The toast is courtesy.
-    if (context.mounted) showDoneToast('تم تعديل الأسم', context);
+    if (context.mounted) showDoneToast('تم تعديل الاسم', context);
   }
 
   /// Moves the signed-in account to another city.

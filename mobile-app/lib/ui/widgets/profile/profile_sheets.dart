@@ -220,7 +220,7 @@ class _EditNameSheetState extends State<_EditNameSheet> {
   Future<void> _save() async {
     final String name = nameController.text.trim();
     if (name.length < 3) {
-      setState(() => error = 'يجب ان لا يقل الأسم عن 3 أحرف');
+      setState(() => error = 'يجب ألا يقل الاسم عن 3 أحرف');
       return;
     }
 
@@ -257,7 +257,7 @@ class _EditNameSheetState extends State<_EditNameSheet> {
   @override
   Widget build(BuildContext context) {
     return ProfileSheet(
-      title: 'تعديل الأسم',
+      title: 'تعديل الاسم',
       icon: Icons.drive_file_rename_outline,
       children: [
         if (error != null) ProfileErrorBanner(message: error!),
@@ -266,7 +266,7 @@ class _EditNameSheetState extends State<_EditNameSheet> {
           height: 46.h,
           controller: nameController,
           maxLength: _Limits.name,
-          hint: 'الأسم الجديد هنا',
+          hint: 'الاسم الجديد هنا',
           onTap: () => adjustCursor(nameController, setState),
         ),
         // Said before the save, not discovered after it: the badge is given for

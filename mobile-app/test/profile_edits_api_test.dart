@@ -182,6 +182,9 @@ void main() {
     expect(<Object>[cubit.currentUserModel!.isVerified, cubit.currentUserModel!.verifiedAt], <Object>[true, _verifiedAt],
         reason: 'CONTROL: held verified, with its date');
     await cubit.updateNameFromCubit(name: 'مؤسسة البناء', phone: _phone, context: context);
+    await tester.pump();
+    // W8-1: the toast spells «الاسم» (hamzat wasl), not «الأسم».
+    expect(find.text('تم تعديل الاسم'), findsOneWidget);
     await _toastsOut(tester);
     final UserModel me = cubit.currentUserModel!;
     expect(<Object>[me.name, me.verificationStatus, me.isVerified, me.verifiedAt], <Object>['مؤسسة البناء', VerificationStatus.unverified, false, '']);
@@ -209,10 +212,28 @@ void main() {
       final UsersCubit cubit = _cubit(_Server((_) => _me()), _me(verification: status));
       unawaited(showEditNameSheet(context, cubit: cubit, phone: _phone, currentName: 'مؤسسة الاختبار'));
       await tester.pumpAndSettle();
-      expect(find.text('تعديل الأسم'), findsOneWidget, reason: 'CONTROL: the sheet is open ($status)');
+      expect(find.text('تعديل الاسم'), findsOneWidget, reason: 'CONTROL: the sheet is open ($status)');
       expect(find.text(kRenameUnverifies), told ? findsOneWidget : findsNothing, reason: status);
       Navigator.of(context).pop();
       await tester.pumpAndSettle();
     }
+  });
+
+  testWidgets('W8-1: A NAME UNDER THREE LETTERS is refused on the sheet in its own words, «الاسم» spelt right, and nothing is sent',
+      (WidgetTester tester) async {
+    final BuildContext context = await _context(tester);
+    final _Server s = _Server((_) => _me());
+    final UsersCubit cubit = _cubit(s, _me(verification: 'unverified', verifiedAt: null));
+    unawaited(showEditNameSheet(context, cubit: cubit, phone: _phone, currentName: 'مؤسسة الاختبار'));
+    await tester.pumpAndSettle();
+    expect(<Object>[find.text('تعديل الاسم').evaluate().length, find.text('الاسم الجديد هنا').evaluate().length], <int>[1, 1],
+        reason: 'CONTROL: the sheet is open, its title and hint spelt «الاسم»');
+    await tester.enterText(find.byType(TextField), 'مب');
+    await tester.tap(find.text('حفظ'));
+    await tester.pumpAndSettle();
+    expect(find.text('يجب ألا يقل الاسم عن 3 أحرف'), findsOneWidget);
+    expect(s.heard, isEmpty);
+    Navigator.of(context).pop();
+    await tester.pumpAndSettle();
   });
 }

@@ -425,7 +425,7 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
       title: 'الملف الشخصي',
       children: [
         ProfileTile(
-          title: 'الأسم',
+          title: 'الاسم',
           value: user.name.trim().isEmpty ? 'أضف اسمك' : user.name,
           icon: Icons.drive_file_rename_outline,
           onTap: _openEditName,
