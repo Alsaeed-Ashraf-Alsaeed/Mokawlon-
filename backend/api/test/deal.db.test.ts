@@ -955,7 +955,7 @@ describe('S-G2: a good\'s deal and rating, through the routes a property\'s use'
     } finally { await app.close(); }
   });
 
-  test('a good\'s refusals answer as a property\'s: 404 not contacted, 409 wanted / already_proposed, 403 blocked, 429 the shared meter', async (c) => {
+  test('a good\'s refusals answer as a property\'s: 404 not contacted, 409 already_proposed, 403 blocked, 429 the shared meter; a contacted wanted post is proposed (0568)', async (c) => {
     if (needDb(c)) return; const app = serve();
     try {
       const { good, thread } = await goodContacted(app);
@@ -964,7 +964,11 @@ describe('S-G2: a good\'s deal and rating, through the routes a property\'s use'
       assert.deepEqual(refusal(await proposeGood(app, t, good, thread)), { status: 404, code: 'not_found' }, 'not the publisher');
       const wanted = await listing(o, 'مطلوب أسمنت', true);
       await inEtl("INSERT INTO advert_contacts (kind, advert_id, owner_id, other_id) VALUES ('listing', $1, $2, $3)", [wanted, o.id, t.id]);
-      assert.deepEqual(refusal(await proposeGood(app, o, wanted, thread)), { status: 409, code: 'conflict', reason: 'wanted' });
+      // 0568 (goods B10, the wanted half): no longer refused «wanted»: its customer asks the supplier who contacted it (the whole walk
+      // is WT2's «goods B10, the wanted half» test). A property's wanted ad is still refused (properties_live's offer_group <> 'wanted').
+      const asked = await proposeGood(app, o, wanted, thread);
+      assert.equal(asked.statusCode, 200, asked.body);
+      assert.deepEqual([asked.json().deal.state, asked.json().deal.kind], ['proposed', 'good']);
       assert.equal((await proposeGood(app, o, good, thread)).statusCode, 200);
       assert.deepEqual(refusal(await proposeGood(app, o, good, thread)), { status: 409, code: 'conflict', reason: 'already_proposed' });
       await inEtl('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [t.id, o.id]);
@@ -972,7 +976,7 @@ describe('S-G2: a good\'s deal and rating, through the routes a property\'s use'
       await inEtl("INSERT INTO advert_contacts (kind, advert_id, owner_id, other_id) VALUES ('listing', $1, $2, $3)", [third, o.id, t.id]);
       assert.deepEqual(refusal(await proposeGood(app, o, third, thread)), { status: 403, code: 'blocked' });
       await inEtl('DELETE FROM blocks WHERE blocker_id = $1', [t.id]);
-      // the pair's meter is the property's: three a day, whatever the advert (one taken above, two more here)
+      // the pair's meter is the property's: three a day, whatever the advert (two taken above, the wanted post's and the good's)
       await inEtl(`UPDATE rate_limits SET day_count = 3 WHERE scope = 'deal_propose_pair' AND key = $1`, [`${o.id}:${t.id}`]);
       const limited = await proposeGood(app, o, third, thread);
       assert.deepEqual(refusal(limited), { status: 429, code: 'rate_limited' });

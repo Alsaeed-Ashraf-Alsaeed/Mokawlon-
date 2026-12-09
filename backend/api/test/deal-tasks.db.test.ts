@@ -496,8 +496,9 @@ describe('S-H: what a deal still asks of the caller', () => {
         walk(plan as Node);
         return client.query(sql, params);
       } } as never);
-      // Each statement is the two kinds' branches, each on its own state's partial index (0410 for a property, 0426 for a good).
-      assert.deepEqual(used, ['property_deals_taker_proposed', 'listing_deals_taker_proposed', 'property_deals_taker_confirmed', 'listing_deals_taker_confirmed']);
+      // Each statement is the two kinds' branches, each on its own state's partial index (0410 for a property, 0426 for a good; a
+      // good's «to rate» by its rater since 0568, goods B10 the wanted half).
+      assert.deepEqual(used, ['property_deals_taker_proposed', 'listing_deals_taker_proposed', 'property_deals_taker_confirmed', 'listing_deals_rater_confirmed']);
     } finally { await client.query('ROLLBACK'); client.release(); }
   });
 });

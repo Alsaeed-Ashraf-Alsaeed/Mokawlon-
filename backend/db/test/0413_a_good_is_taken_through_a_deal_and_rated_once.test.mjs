@@ -94,7 +94,9 @@ beforeEach(async () => {
 });
 
 describe('0413 who contacted a listing', () => {
-  test('a listing\'s contact is noted once, and not for one\'s own, a wanted, a paused, or a kind that has no deal', async () => {
+  // 0568 (goods B10, the wanted half): a wanted LISTING is noted too since then, its customer agreeing in the chat with the supplier
+  // who met it (0568's own test holds it); a wanted property still is not.
+  test('a listing\'s contact is noted once, and not for one\'s own, a paused, or a kind that has no deal; a wanted one is, since 0568', async () => {
     const ad = await listing();
     assert.equal(await note(ids.taker, 'listing', ad), true);
     assert.equal(await note(ids.taker, 'listing', ad), true, 'a second contact is the same row');
@@ -102,13 +104,13 @@ describe('0413 who contacted a listing', () => {
       [{ kind: 'listing', owner_id: ids.owner, other_id: ids.taker }]);
     assert.equal(await note(ids.owner, 'listing', ad), false, 'one\'s own listing');
     const wanted = await listing({ wanted: true });
-    assert.equal(await note(ids.taker, 'listing', wanted), false, 'a wanted listing');
+    assert.equal(await note(ids.taker, 'listing', wanted), true, 'a wanted listing (0568)');
     const paused = await listing();
     await inEtl('UPDATE listings SET is_active = false WHERE id = $1', [paused]);
     assert.equal(await note(ids.taker, 'listing', paused), false, 'a paused listing');
     assert.equal(await note(ids.taker, 'property', ad), false, 'a listing named as a property is no property');
     assert.equal(await note(ids.taker, 'sponsoredAd', ad), false, 'a kind with no deal');
-    assert.equal((await db.query('SELECT count(*)::int AS n FROM advert_contacts WHERE advert_id = ANY($1)', [[wanted, paused]])).rows[0].n, 0);
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM advert_contacts WHERE advert_id = ANY($1)', [[wanted, paused]])).rows[0].n, 1, 'the wanted one\'s, not the paused one\'s');
     assert.equal((await refusalOf(() => db.query("INSERT INTO advert_contacts (kind, advert_id, owner_id, other_id) VALUES ('sponsoredAd', $1, $2, $3)", [ad, ids.owner, ids.other]))).code, '23514');
     assert.equal((await refusalOf(() => asApp(ids.taker, "INSERT INTO advert_contacts (kind, advert_id, owner_id, other_id) VALUES ('listing', $1, $2, $3)", [ad, ids.owner, ids.other]))).code, '42501');
   });
@@ -141,9 +143,8 @@ describe('0413 the publisher proposes', () => {
     await check('a thread not theirs', async () => propose(ids.owner, ad, await thread(ids.taker, ids.stranger)), ad, 'unknown');
     await check('a thread that is not there', () => propose(ids.owner, ad, '01890a5d-ac96-774b-bcce-b30209a00413'), ad, 'unknown');
     await check('never contacted THIS listing', async () => propose(ids.owner, ad, await thread(ids.owner, ids.other)), ad, 'unknown');
-    const wanted = await listing({ wanted: true });
-    await inEtl("INSERT INTO advert_contacts (kind, advert_id, owner_id, other_id) VALUES ('listing', $1, $2, $3)", [wanted, ids.owner, ids.taker]);
-    await check('a wanted listing', () => propose(ids.owner, wanted, th), wanted, 'wanted');
+    // 0568 (goods B10, the wanted half): a wanted listing is no longer refused; it is proposed like an offer, to the supplier who met
+    // it (0568's own test holds it).
     const paused = (await contacted()).ad;
     await inEtl('UPDATE listings SET is_active = false WHERE id = $1', [paused]);
     await check('a listing no longer live', () => propose(ids.owner, paused, th), paused, 'not_live');

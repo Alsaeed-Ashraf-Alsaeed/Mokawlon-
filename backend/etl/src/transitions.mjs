@@ -1,7 +1,7 @@
 // منصة مقاولون — where the ETL must present a transition, not an end state.
 //
-// Seventy-one triggers in this schema fire on UPDATE and never on INSERT, by
-// `pg_trigger`'s own bits at 0553, which added the goods round's `listings_sold_round_resets` (seventy at 0544, which dropped the payment plan's `plan_stage_move`, seventy-one before it, sixty-nine at 0515, sixty-six at 0503, sixty-five at 0498, fifty-nine at 0487, fifty-eight at 0479, fifty-seven at 0476, fifty-six at 0472, fifty-one at 0447, forty-seven at 0424, forty-two at 0396, thirty-nine at 0370). A loader that inserts a row
+// Seventy-two triggers in this schema fire on UPDATE and never on INSERT, by
+// `pg_trigger`'s own bits at 0568, which added the goods wanted half's `listings_met_wish_stays_closed` (seventy-one at 0553, which added the goods round's `listings_sold_round_resets`, seventy at 0544, which dropped the payment plan's `plan_stage_move`, seventy-one before it, sixty-nine at 0515, sixty-six at 0503, sixty-five at 0498, fifty-nine at 0487, fifty-eight at 0479, fifty-seven at 0476, fifty-six at 0472, fifty-one at 0447, forty-seven at 0424, forty-two at 0396, thirty-nine at 0370). A loader that inserts a row
 // at its final state does not fire them, gets no error, and produces a table that looks
 // right. Five of them have work a load must present:
 //
@@ -11,7 +11,7 @@
 //   sessions     . sessions_revoke_elevations  AFTER UPDATE OF revoked_at
 //   uploads      . uploads_held_stays     BEFORE UPDATE OF detached_at  (0304)
 //
-// and sixty-six have nothing to present on load, each declared in
+// and sixty-seven have nothing to present on load, each declared in
 // NO_TRANSITION below with the reason, by what its function does.
 //
 // The first of them already bit: `requests.mjs` inserted applications at their
@@ -262,6 +262,9 @@ export const NO_TRANSITION = {
     listings_reserved_tells: by('trg_advert_reserved_tells', TELLS_RESERVED),
     listings_saved_tells: by('trg_saved_advert_tells_savers', TELLS_ADVERT_SAVERS),
     listings_sold_round_resets: by('trg_listings_sold_round_resets', RESETS_SOLD_ROUND),
+    // 0568 (goods B10, the wanted half): a met wanted post never leaves «تم البيع»; it opens with the load's bypass, and no
+    // loader writes `listing_deals`, so a load meets no met post.
+    listings_met_wish_stays_closed: by('trg_listings_met_wish_stays_closed', REFUSES),
   },
   messages: { messages_immutable: by('trg_messages_immutable', REFUSES) },
   milestones: { milestones_offered_end_follows: by('trg_milestones_offered_end_follows', OFFERED_END_FOLLOWS) },

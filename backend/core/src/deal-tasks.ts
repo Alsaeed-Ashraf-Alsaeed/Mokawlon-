@@ -80,13 +80,15 @@ const task = (r: Record<string, unknown>): DealTask => {
 /** One kind's branch: its deal table, the advert it names, the live view that advert must be in, and its rating question. */
 const KINDS = [
   { kind: 'property', deals: 'property_deals', advert: 'property_id', title: 'property_title', live: 'properties_live', canRate: 'property_review_can_write(d.id)', thread: 'property',
-    amount: 'NULL::numeric AS quantity, NULL::text AS unit_key, NULL::text AS unit_raw, NULL::boolean AS rent' },
+    rater: 'taker_id', amount: 'NULL::numeric AS quantity, NULL::text AS unit_key, NULL::text AS unit_raw, NULL::boolean AS rent' },
   // A good's amount (goods PT1c-c): the deal's own quantity and unit (0556), for the banner to say how much it asks about.
   // 0558 (goods PT1d): a good asks once of each buyer, on the newest of their deals on it that may still be rated (listing_review_asks:
   // the button's question, listing_review_can_write, and that); a rental asks on each deal. The strip keeps the button's question.
   // goods RT2: whether the deal was a rental (0561, the deal's own copy of its good's mode), for the banner's words.
+  // 0568 (goods B10, the wanted half): a good's deal is rated by its RATER (rater_id: its taker, or a wanted post's customer), so the
+  // «to rate» list asks by rater, on listing_deals_rater_confirmed; a property's by its taker, as before.
   { kind: 'good', deals: 'listing_deals', advert: 'listing_id', title: 'listing_title', live: 'listings_live', canRate: 'listing_review_asks(d.id)', thread: 'listing',
-    amount: `d.quantity, d.unit_key, d.unit_raw, d.offer_group = 'rent' AS rent` },
+    rater: 'rater_id', amount: `d.quantity, d.unit_key, d.unit_raw, d.offer_group = 'rent' AS rent` },
 ] as const;
 
 /** The thread deal `d` of one kind is shown in (chat.ts's one rule, which the strip and «عقاراتي» read too). */
@@ -111,7 +113,7 @@ export async function myDealTasks(tx: Queryer): Promise<DealTasks> {
            d.answered_at AS at, d.proposed_at AS sort_at, ${k.amount}
       FROM ${k.deals} d
       JOIN chat_threads t ON t.id = ${threadOf(k)}
-     WHERE d.taker_id = app_account_id() AND d.state = 'confirmed'
+     WHERE d.${k.rater} = app_account_id() AND d.state = 'confirmed'
        AND ${k.canRate}
      ORDER BY d.proposed_at DESC, d.id DESC
      LIMIT $1)`);

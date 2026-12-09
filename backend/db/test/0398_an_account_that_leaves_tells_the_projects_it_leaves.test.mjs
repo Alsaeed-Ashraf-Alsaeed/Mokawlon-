@@ -434,7 +434,8 @@ describe('0398 who may call what, and what the bodies are', () => {
     const markG2 = now.match(/\n {2}-- \d{4} \(NOTIFY-ALL item 12, G2\)/);
     assert.ok(markG2, 'NOTIFY-ALL item 12 G2\'s statement is not in account_delete');
     const g2 = piece(now, markG2[0], '   ORDER BY v.target_type, v.target_id;\n');
-    assert.ok(g2.length < 2600 && g2.includes("UPDATE property_deals SET state = 'voided'") && g2.includes("UPDATE listing_deals SET state = 'voided'")
+    // 0568 (goods B10, E17) grew it: a good's deal is voided in its own mode's words (2385 -> 2762 characters), so the ceiling is 3000.
+    assert.ok(g2.length < 3000 && g2.includes("UPDATE property_deals SET state = 'voided'") && g2.includes("UPDATE listing_deals SET state = 'voided'")
       && !g2.includes('0398 (NOTIFY-ALL C)') && !g2.includes('(NOTIFY-ALL E)'), 'G2\'s statement was not isolated');
     // NOTIFY-ALL item 12, the complaints (0441, found by its mark, not its number; the owner, 13 Nov 2026) put one statement of its own
     // just after G2's: each open case against the leaver tells its complainant. Its own test holds what it says; it is taken out here

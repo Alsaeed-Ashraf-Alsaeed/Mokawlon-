@@ -1215,6 +1215,14 @@ export interface ListingDeals {
    */
   quantity: Numeric | null;
   /**
+   * 0568 (goods B10, the wanted half): who is rated on this deal, the other party to rater_id: on a wanted post the supplier who met it (taker_id), on a sale or a rental the owner.
+   */
+  ratedId: Generated<string>;
+  /**
+   * 0568 (goods B10, the wanted half): who rates on this deal, from its own mode (offer_group): on a wanted post its owner, the customer, rates the supplier who met it (taker_id); on a sale or a rental the taker rates the owner. listing_reviews_deal_parties holds every rating to it.
+   */
+  raterId: Generated<string>;
+  /**
    * 0447: when the good this confirmed deal was taken from was put back on sale (left deal_status sold). NULL until then, and while it is NULL its two people are agreed: their chat about the good stays open when the good is sold (advert_chats_sync and trg_conversation_born_closed ask whether ANY such deal names a chat's pair, goods PT1e). The twin of property_deals.reopened_at (0424).
    */
   reopenedAt: Timestamp | null;

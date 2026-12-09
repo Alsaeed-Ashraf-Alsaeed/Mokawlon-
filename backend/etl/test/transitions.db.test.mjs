@@ -163,9 +163,10 @@ test('T: the migrated schema\'s triggers that fire on UPDATE and never on INSERT
   const r = await triggersAsExpected.run({ sql: db });
   assert.deepEqual([r.ok, r.detail], [true, []], 'T refuses the schema the migrations build: ' + JSON.stringify(r));
   // Seventy-one and six planned until 0544 dropped the payment plan's `plan_stage_move` (pathwalk D5b); seventy-one again
-  // from 0553's `listings_sold_round_resets` (goods PT1a), excused by name.
-  assert.deepEqual(r.counts, { onUpdateNeverInsert: 71, planned: 5, excused: 66 },
-    'the seventy-one, five planned and sixty-six excused by name');
+  // from 0553's `listings_sold_round_resets` (goods PT1a), excused by name; seventy-two from 0568's `listings_met_wish_stays_closed`
+  // (goods B10, the wanted half), excused by name.
+  assert.deepEqual(r.counts, { onUpdateNeverInsert: 72, planned: 5, excused: 67 },
+    'the seventy-two, five planned and sixty-seven excused by name');
 });
 
 // AND THE TWO WITNESSES AGREE, run rather than written down. T's comment once said both read "applications,
@@ -181,7 +182,7 @@ test('the text witness reads the same triggers as the catalogue, each with its f
       WHERE NOT t.tgisinternal AND rel.relnamespace = 'public'::regnamespace
         AND t.tgtype & 16 <> 0 AND t.tgtype & 4 = 0`);
   const catalogue = rows.map((r) => r.k).sort();
-  assert.equal(catalogue.length, 71, 'the control: the catalogue query found the set');
+  assert.equal(catalogue.length, 72, 'the control: the catalogue query found the set');
   assert.deepEqual(text, catalogue);
 });
 
@@ -194,7 +195,7 @@ test('the text witness reads the same triggers as the catalogue, each with its f
 // its md5, written out, and so is each INSERT trigger an excuse rests on. A red here is a reason to
 // re-read the excuses naming that function, then re-pin — never to re-pin alone.
 const BODIES = {
-  // The twenty-six functions the excuses name.
+  // The twenty-seven functions the excuses name.
   // 0498: the Nafath guard of the owner's own put-backs, and the ETL bypass it asks through (nafath_stops_me, below).
   trg_needs_nafath: '1831e83ad63eed4bcaccff37c01b40cb',
   complaint_counter_guard: 'dd35b7c853fce3321d48802a5d90a629',
@@ -216,7 +217,7 @@ const BODIES = {
   // 0487: ends a hire's open requests when it ends; no loader writes `project_asks`, so a load finds none to end.
   trg_engagement_ends_open_asks: '4f9d9c2f74fc1b1053b7125425634206',
   trg_listings_reopen_deals: '3e62cf355ee37beab679fec825ff1876', // 0447: the twin of 0424
-  trg_listings_void_deals: '47e001c5795d024c7f1cad32dc0018fe', // 0434: + the notice to the person named; 0450: it opens the deal's chat; 0454: its title cut at a word, with «…»; 0561: a rental's notice says «استئجار» (excuse re-read each time)
+  trg_listings_void_deals: '3b60cedbf540940e6d0d2b62dd91fa7e', // 0434: + the notice to the person named; 0450: it opens the deal's chat; 0454: its title cut at a word, with «…»; 0561: a rental's notice says «استئجار»; 0568: a wanted post's says «تلبية» and «الطلب» (excuse re-read each time)
   trg_messages_immutable: '958ac33bcde268d9983910cf0a7885e9',
   trg_poster_first_name: 'c7227cd246ef0964418d65c2465770e3',
   trg_properties_reopen_deals: '66d7e0aff54bd982924fcfa27e5b4910', // 0424
@@ -237,6 +238,9 @@ const BODIES = {
   trg_saved_advert_tells_savers: 'db44790e8362e8f6ff6b19883a9611c2',
   // 0553: sets sold_quantity back to 0 when a good leaves sold; writes no other row and no notice (RESETS_SOLD_ROUND).
   trg_listings_sold_round_resets: '0db8afaef25ffa6c6d02ff60e506fa55',
+  // 0568 (goods B10, the wanted half): refuses a met wanted post leaving «تم البيع», and writes nothing (REFUSES); it opens with the
+  // load's bypass, and no loader writes `listing_deals`.
+  trg_listings_met_wish_stays_closed: 'fd0af5e33d377ed8e6b5f22ba90c4528',
   // 0479: passes over a quote the hire turned out (the hire tells it); still notices only, still returns at once in ETL mode.
   trg_saved_project_tells_savers: '184e5918944773cda9cf79af1e98355a',
   // 0479: clears the hire mark when a status other than rejected is written; the load writes no mark.

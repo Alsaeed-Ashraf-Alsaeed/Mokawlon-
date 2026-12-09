@@ -567,6 +567,11 @@ describe('M the file: each writer is its last migration\'s statement with counte
       const was = lastComment(w.sig, earlierFiles);
       assert.ok(was, `${w.sig}: no comment before ${FILE}`);
       const { rows: [r] } = await db.query("SELECT obj_description($1::regprocedure, 'pg_proc') AS c", [w.installed ?? w.sig]);
+      // A later migration that restates a comment owns it from then, and its own test holds it (0568, goods B10 the wanted half:
+      // the propose, answer and reply doors say what they do for a wanted post). The installed one is then that migration's.
+      const later = [w.sig, w.installed].filter(Boolean).map((sig) => lastComment(sig, FILES)).filter((c) => c && c.file > FILE)
+        .sort((x, y) => (x.file < y.file ? -1 : 1)).at(-1);
+      if (later) { assert.equal(r.c, later.text, `${w.sig}: the comment is not as ${later.file} left it`); continue; }
       const swap = COMMENTS[w.sig];
       if (!swap) { assert.equal(r.c, was.text, `${w.sig}: the comment is not as ${was.file} left it`); continue; }
       assert.equal(occurrences(was.text, swap[0]), 1, `${w.sig}: the clause is not in ${was.file}'s comment once`);

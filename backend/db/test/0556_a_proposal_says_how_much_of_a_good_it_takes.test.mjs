@@ -232,8 +232,13 @@ describe('T: the text is 0520\'s with the counted changes; the database runs it,
     const last = lastDefinition('listing_deal_propose', FILES);
     assert.equal(rows[0].prosrc, last.file === FILE ? mine[0] : last.body, `the database does not run ${last.file}'s text`);
     assert.equal((await db.query("SELECT to_regprocedure('listing_deal_propose(uuid,uuid)') AS f")).rows[0].f, null, 'the two-argument door is still there');
-    // the DROP took the door's comment with it: restated word for word as 0440 left it.
-    assert.equal((await db.query("SELECT obj_description('listing_deal_propose(uuid,uuid,numeric)'::regprocedure, 'pg_proc') AS c")).rows[0].c, DOOR_COMMENT);
+    // the DROP took the door's comment with it: restated word for word as 0440 left it, until a later migration restates the comment
+    // (0568: a wanted post is proposed too), whose own test holds it word for word.
+    const restated = FILES.filter((f) => f > FILE
+      && readFileSync(join(MIGRATIONS, f), 'utf8').includes('COMMENT ON FUNCTION listing_deal_propose(uuid, uuid, numeric) IS'));
+    if (restated.length === 0) {
+      assert.equal((await db.query("SELECT obj_description('listing_deal_propose(uuid,uuid,numeric)'::regprocedure, 'pg_proc') AS c")).rows[0].c, DOOR_COMMENT);
+    }
   });
 
   test('the database runs the file\'s two new functions', async () => {
@@ -393,12 +398,12 @@ describe('W: a good taken whole', () => {
     assert.equal(await outcome(g, ids.a), 'proposed');
   });
 
-  test('a wanted post is refused as before, with an amount too', async () => {
-    // The chat's door notes no contact on a wanted post, so the contact is written as the loader writes it (0413's test does the same).
+  test('a wanted post takes no amount: refused whole_only with one, proposed whole without (refused as «wanted» until 0568)', async () => {
+    // The contact is written as the loader writes it, as before; since 0568 the chat's door notes it too (0568's own test, W1).
     const g = await good({ offer_type: 'wantedBuy', offer_group: 'wanted' });
     await inEtl("INSERT INTO advert_contacts (kind, advert_id, owner_id, other_id) VALUES ('listing', $1, $2, $3)", [g, ids.seller, ids.a]);
-    assert.equal(await outcome(g, ids.a, '120'), 'wanted');
-    assert.equal(await outcome(g, ids.a), 'wanted');
+    assert.equal(await outcome(g, ids.a, '120'), 'whole_only');
+    assert.equal(await outcome(g, ids.a), 'proposed');
   });
 });
 
