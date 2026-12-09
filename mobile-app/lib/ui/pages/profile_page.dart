@@ -36,6 +36,7 @@ import 'package:real_state/ui/pages/notification_settings_page.dart';
 import 'package:real_state/logic/favourites/saved_contractors.dart';
 import 'package:real_state/ui/pages/saved_page.dart';
 import 'package:real_state/ui/pages/saved_requests_page.dart';
+import 'package:real_state/ui/pages/about_platform_page.dart';
 import 'package:real_state/ui/pages/district_data_sources_page.dart';
 import 'package:real_state/ui/pages/privacy_policy_page.dart';
 import 'package:real_state/ui/pages/terms_page.dart';
@@ -693,6 +694,14 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
           icon: Icons.description_outlined,
           onTap: _openTerms,
         ),
+        // Who runs the platform (legal audit issue 14): beside the two legal documents, for guests too, because anyone
+        // dealing with the platform may ask who it is.
+        ProfileTile(
+          title: AboutPlatformPage.title,
+          value: 'المؤسسة المالكة للمنصة وطريقة التواصل معها',
+          icon: Icons.info_outline,
+          onTap: _openAboutPlatform,
+        ),
         // The district outlines are open data and their licences ask for the credit: a row beside the legal ones, for
         // guests too, because the credit is owed to whoever sees the map.
         ProfileTile(
@@ -756,6 +765,13 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
   /// the verification page itself, directly (owner, 12 Nov 2026), as the band under every screen does.
   Future<void> _openSbcSeal() async {
     await openSbcVerification(context);
+  }
+
+  /// «عن المنصة»: guests too, as the row above says.
+  void _openAboutPlatform() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const AboutPlatformPage()),
+    );
   }
 
   /// The sources and licences of the district data: guests too (the credit is owed to whoever sees the map).
