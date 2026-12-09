@@ -585,7 +585,16 @@ async function setPhotos(tx: Queryer, id: string, list: DraftPhoto[]): Promise<R
 
 export type FlagsOutcome =
   | { outcome: 'saved'; isActive: boolean; dealStatus: string }
-  | { outcome: 'unknown' | 'run_ended' | 'fal_hidden' | LicenceRefusal };
+  | { outcome: 'unknown' | 'run_ended' | 'fal_hidden' | 'wish_met' | 'chat_only' | LicenceRefusal };
+
+/**
+ * 0570 (pathwalk, wanted properties; the owner, 9 Dec 2026: «3-a wanted propterties like wanted goods»): a wanted property its
+ * customer agreed through the chat is MET FOR GOOD, as SQL over the property row aliased `a`: a confirmed deal whose own mode is
+ * `wanted` (the deal's copy, so a change of the post's type does not free it: the database's lock asks the same,
+ * properties_met_wish_stays_closed). goods' wishMetSql (0568), for a property. One probe of property_deals_property_taker's prefix.
+ */
+export const propertyWishMetSql = (a: string): string =>
+  `EXISTS (SELECT 1 FROM property_deals d WHERE d.property_id = ${a}.id AND d.state = 'confirmed' AND d.offer_group = 'wanted')`;
 
 /**
  * G9. Pausing an advertisement, and marking the deal reserved or closed.
@@ -613,6 +622,11 @@ export type FlagsOutcome =
  * so it answers before the licence rule's trigger can: an ad whose licence has lapsed AND whose run is over is
  * `run_ended`, which a renewed licence alone would not cure: a published advertisement is not edited (legal issue 6), so its
  * owner deletes it and adds a new one.
+ *
+ * A WANTED POST (0570, goods' rule of 0568 for a property): it closes ONLY through the chat, when the person who met it says yes,
+ * so marking an open one «مغلق» by hand is refused (`chat_only`); «متاح» and «محجوز» stay free. A met one never leaves «مغلق»
+ * (`wish_met`, `propertyWishMetSql`; the database's lock refuses it too, and is answered by the same name if it fires first).
+ * Pausing and deleting it stay free. Both in the UPDATE's own WHERE.
  */
 export async function setPropertyFlags(
   tx: Queryer, id: string, patch: { isActive?: boolean; dealStatus?: string },
@@ -628,6 +642,8 @@ export async function setPropertyFlags(
               deal_status = coalesce($3::property_deal_status, deal_status)
         WHERE id = $1 AND owner_id = app_account_id() AND deleted_at IS NULL
           AND NOT ($2::boolean IS TRUE AND ${RUN_ENDED_SQL})
+          AND NOT ($3::property_deal_status IS NOT NULL AND $3::property_deal_status <> 'closed' AND ${propertyWishMetSql('properties')})
+          AND NOT ($3::property_deal_status IS NOT NULL AND $3::property_deal_status = 'closed' AND offer_group = 'wanted' AND deal_status <> 'closed')
         RETURNING is_active, deal_status::text AS deal_status`,
       [id, patch.isActive ?? null, patch.dealStatus ?? null]);
     await tx.query('RELEASE SAVEPOINT property_flags');
@@ -636,6 +652,17 @@ export async function setPropertyFlags(
       const { rows: [ended] } = await tx.query(
         `SELECT 1 FROM properties WHERE id = $1 AND owner_id = app_account_id() AND deleted_at IS NULL AND ${RUN_ENDED_SQL}`, [id]);
       if (ended) return { outcome: 'run_ended' };
+    }
+    if (patch.dealStatus !== undefined && patch.dealStatus !== 'closed') {
+      const { rows: [met] } = await tx.query(
+        `SELECT 1 FROM properties p WHERE p.id = $1 AND p.owner_id = app_account_id() AND p.deleted_at IS NULL AND ${propertyWishMetSql('p')}`, [id]);
+      if (met) return { outcome: 'wish_met' };
+    }
+    if (patch.dealStatus === 'closed') {
+      const { rows: [wish] } = await tx.query(
+        `SELECT 1 FROM properties p WHERE p.id = $1 AND p.owner_id = app_account_id() AND p.deleted_at IS NULL
+            AND p.offer_group = 'wanted' AND p.deal_status <> 'closed'`, [id]);
+      if (wish) return { outcome: 'chat_only' };
     }
     return { outcome: 'unknown' };
   } catch (err) {
@@ -653,6 +680,8 @@ export async function setPropertyFlags(
     const e = err as { code?: string; constraint?: string } | null;
     // 0484: hidden until the broker's FAL is renewed (F5, F8). The renewal brings it back; the switch cannot.
     if (e?.code === '23514' && e?.constraint === 'properties_fal_hidden') return { outcome: 'fal_hidden' };
+    // 0570: the database's own lock on a met wanted post (properties_met_wish_stays_closed), should it fire before the WHERE above.
+    if (e?.code === '23514' && e?.constraint === 'wish_met') return { outcome: 'wish_met' };
     if (e?.code === '23514' && e?.constraint === 'properties_licence_current') {
       // WHICH TERM, read from the row and asked the way the create asks it (PL3, rev): since 0322
       // the rule refuses an incomplete licence as well as a lapsed one, and each has its own
@@ -735,7 +764,8 @@ export interface MyProperty {
   takenDown: boolean;
   /** The person who took a closed ad through a deal, and the chat it was agreed in (0424); null otherwise. See {@link MyPropertyTaker}. */
   taker: MyPropertyTaker | null;
-  /** The rating this ad earned its owner (0402/0406: once per property, by the person who took it), live only; null when none. */
+  /** The rating this ad earned its owner (0402/0406: once per property, by the person who took it), live only; null when none, and
+   *  on a wanted post (0570), whose one rating its owner WROTE, of the person who met it. */
   rating: MyPropertyRating | null;
 }
 
@@ -840,12 +870,14 @@ export async function myProperties(
                 ORDER BY d.answered_at DESC, d.id DESC
                 LIMIT 1)
             END AS taker,
-            -- THE RATING OF THIS AD: one per property (property_reviews_one_per_property is the lookup), live only.
+            -- THE RATING OF THIS AD: one per property (property_reviews_one_per_property is the lookup), live only, and only one the
+            -- owner EARNED (its subject): a wanted post's (0570) is the owner's own rating of the person who met it, which «قيّمك …»
+            -- would name its own writer under.
             (SELECT json_build_object('rate', r.rate, 'body', r.body, 'writtenAt', r.written_at,
                       'raterLive', a.id IS NOT NULL AND a.deleted_at IS NULL, 'raterName', nullif(app_trim(a.name), ''))
                FROM property_reviews r
                LEFT JOIN accounts a ON a.id = r.rater_id
-              WHERE r.property_id = p.id AND r.deleted_at IS NULL
+              WHERE r.property_id = p.id AND r.subject_id = p.owner_id AND r.deleted_at IS NULL
               LIMIT 1) AS rating,
             p.posted_at::text AS sort_key
        FROM properties p

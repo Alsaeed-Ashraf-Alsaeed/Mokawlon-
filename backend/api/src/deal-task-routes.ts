@@ -29,6 +29,9 @@ export const DEAL_TASK_SCHEMA = {
     // A good's task only (goods B10, the wanted half, 0568): the deal was a wanted post's, so the supplier is asked «هل لبّيت هذا
     // الطلب؟» and the customer is asked to rate the supplier who met it.
     goodWanted: { type: 'boolean' },
+    // A property's task only (0570): the same for a wanted property, so the person who met it is asked «هل لبّيت هذا الطلب؟» and
+    // the customer is asked to rate that person.
+    propertyWanted: { type: 'boolean' },
   },
 } as const;
 

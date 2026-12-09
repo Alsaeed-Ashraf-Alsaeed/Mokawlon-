@@ -52,6 +52,8 @@ export const DEAL_SCHEMA = {
     // A good's deal only (goods B10, the wanted half, 0568): it was a wanted post's (the deal's copy): the customer asked the supplier
     // who met it, the supplier's yes closed the post for good, and the customer rates the supplier.
     goodWanted: { type: 'boolean' },
+    // A property's deal only (0570): it was a wanted post's (the deal's copy), the same as goodWanted for a wanted property.
+    propertyWanted: { type: 'boolean' },
     state: { type: 'string', enum: [...DEAL_STATES] }, mine: { type: 'string', enum: ['owner', 'taker'] },
     proposedAt: { type: 'string' }, answeredAt: { type: ['string', 'null'] },
     review: {
@@ -183,7 +185,7 @@ export function registerDealRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
                   // goods B10, RT2: the good is on offer for rent (its dialog asks «تأكيد استئجار السلعة»).
                   rent: { type: 'boolean' },
                   // goods B10, the wanted half (0568): the good is a wanted post, the caller its customer (its dialog asks whether this
-                  // person met the need; the yes closes the post for good).
+                  // person met the need; the yes closes the post for good). Sent with a property too since 0570: a wanted property.
                   wanted: { type: 'boolean' } },
                 required: ['kind', 'title'],
               },

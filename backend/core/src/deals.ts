@@ -1,7 +1,9 @@
 // منصة مقاولون — the property deal (S-A, migrations 0395/0396; owner, 10 Nov 2026), and the goods deal beside it (S-G, 0413; owner, 12 Nov
-// 2026: «goods too … like property»): one Deal shape with a `kind`, one strip read, one set of /deals/:id doors for both. The owner of a LIVE, non-wanted property
+// 2026: «goods too … like property»): one Deal shape with a `kind`, one strip read, one set of /deals/:id doors for both. The owner of a LIVE property
 // proposes «تم الاتفاق مع فلان» to a person who contacted THAT ad through the app; only the person named, by «نعم، أخذت العقار»,
-// closes the ad and opens one rating of the owner (S-B). contract-deal-rating-profile.md v2.2 is the design.
+// closes the ad and opens one rating of the owner (S-B). contract-deal-rating-profile.md v2.2 is the design. A WANTED property (0570,
+// the owner, 9 Dec 2026: «3-a wanted propterties like wanted goods»): its customer asks the person who met it, whose yes closes the
+// post for good, and the customer rates that person (property_deals.rater_id), as a wanted good's (0568).
 //
 // Every write is a database door (property_deal_propose / _answer / _withdraw): each takes the ad's row lock first and answers an
 // OUTCOME, never an exception, for a refusal, and writes nothing on one. This file maps outcomes to the shapes the routes send.
@@ -37,6 +39,10 @@ export interface Deal {
   /** A property's deal: the ad, and its title when it was proposed (a closed ad is no longer in the live view). Absent for a good. */
   propertyId?: string;
   propertyTitle?: string;
+  /** A property's deal (0570): whether it was a WANTED post's when it was proposed (property_deals.offer_group, the deal's own copy,
+   *  so a later change of the post does not change it): its owner is the customer who asks, its taker the person who met the need,
+   *  and the customer rates that person (property_deals.rater_id). Absent for a good. */
+  propertyWanted?: boolean;
   /** A good's deal: the listing, and its title when it was proposed (a sold listing is no longer in the live view). Absent for a property. */
   goodId?: string;
   goodTitle?: string;
@@ -65,7 +71,8 @@ export interface Deal {
   answeredAt: string | null;
   /** The live rating of this deal, as either party reads it; null when none (a taken-down one reads as none). */
   review: DealReview | null;
-  /** Whether the CALLER may rate this deal now: only the person named, on a confirmed deal, nothing rated for the property or the good. */
+  /** Whether the CALLER may rate this deal now: only its rater (the person named; on a wanted post its customer), on a confirmed deal,
+   *  nothing rated for the property or the good. */
   canRate: boolean;
 }
 
@@ -83,8 +90,9 @@ export interface Deal {
  *    priceIsText  its price is written in words;
  *    rent         it is on offer for RENT (goods B10, RT2): the seller's dialog asks «تأكيد استئجار السلعة».
  *    wanted       it is a WANTED post (goods B10, the wanted half, 0568), the caller its customer: the dialog asks whether this person
- *                 met the need, and their yes closes the post for good. Taken whole (wholeOnly). */
-export type DealCandidate = { kind: 'property'; propertyId: string; title: string } | {
+ *                 met the need, and their yes closes the post for good. Taken whole (wholeOnly).
+ *  A property says only the last: `wanted` (0570), the same question for a wanted property. */
+export type DealCandidate = { kind: 'property'; propertyId: string; title: string; wanted: boolean } | {
   kind: 'good'; goodId: string; title: string; wholeOnly: boolean; free: number | null; quantity: number | null; unitKey: string | null;
   unitRaw: string | null; decimals: number | null; priceClears: boolean; priceIsText: boolean; rent: boolean; wanted: boolean;
 };
@@ -96,8 +104,8 @@ export interface ThreadDeal {
   deal: Deal | null;
   /**
    * The caller's adverts (properties and goods) the other party contacted, whose deal THIS thread would show (`dealThreadSql`; an
-   * advert's own thread offers that advert alone), live (a wanted property is not offered, its door refuses it; a wanted good is, since
-   * 0568: its customer asks the supplier who met it), with no open proposal: at most five across both kinds, newest
+   * advert's own thread offers that advert alone), live (a wanted post too, since 0568 for a good and 0570 for a property: its
+   * customer asks the person who met it), with no open proposal: at most five across both kinds, newest
    * contact first. A good taken in parts (0556) is offered while some of it is free and THIS pair has no open proposal on it, as its
    * door proposes it then; one taken whole, as a property, while nobody's proposal is open on it.
    * One THIS person declined is offered again at once, as the door proposes it again at once (0445, owner 13 Nov 2026:
@@ -133,11 +141,12 @@ const OFFER_EXTRA: Record<DealKind, { columns: string; join: string; open: strin
   property: {
     columns: `NULL::boolean AS part, NULL::numeric AS free, NULL::numeric AS stock, NULL::text AS unit_key, NULL::text AS unit_raw,
            NULL::smallint AS decimals,
-           NULL::boolean AS price_clears, NULL::boolean AS price_is_text, NULL::boolean AS rent, NULL::boolean AS wanted`,
+           NULL::boolean AS price_clears, NULL::boolean AS price_is_text, NULL::boolean AS rent, l.offer_group = 'wanted' AS wanted`,
     join: '',
     open: `NOT EXISTS (SELECT 1 FROM property_deals o WHERE o.property_id = l.id AND o.state = 'proposed')`,
-    // A wanted property is not offered: its door refuses it (`wanted`), as it records no contact for one (advert_contact_note).
-    offered: `l.offer_group <> 'wanted'`,
+    // 0570 (wanted properties): every live property, a wanted post too: its customer asks the person who met it (one open request
+    // per post, as `open` says).
+    offered: 'true',
   },
   good: {
     columns: `p.part, CASE WHEN p.part THEN listing_free(l.id) END AS free, CASE WHEN p.part THEN l.quantity END AS stock,
@@ -192,9 +201,11 @@ const dealColumns = (k: DealKind): string => {
   const t = SIDES[k];
   const amount = k === 'good'
     ? `d.quantity AS good_quantity, d.unit_key AS good_unit_key, d.unit_raw AS good_unit_raw, d.left_after AS good_left,
-        ${goodClosesSql('d')} AS good_closes, d.offer_group = 'rent' AS good_rent, d.offer_group = 'wanted' AS good_wanted`
+        ${goodClosesSql('d')} AS good_closes, d.offer_group = 'rent' AS good_rent, d.offer_group = 'wanted' AS good_wanted,
+        NULL::boolean AS property_wanted`
     : `NULL::numeric AS good_quantity, NULL::text AS good_unit_key, NULL::text AS good_unit_raw, NULL::numeric AS good_left,
-        NULL::boolean AS good_closes, NULL::boolean AS good_rent, NULL::boolean AS good_wanted`;
+        NULL::boolean AS good_closes, NULL::boolean AS good_rent, NULL::boolean AS good_wanted,
+        d.offer_group = 'wanted' AS property_wanted`;
   return `'${k}' AS kind, d.id, d.${t.advert} AS advert_id, d.${t.title} AS advert_title, d.proposed_at, d.answered_at,
         (d.owner_id = app_account_id()) AS is_owner,
         ${amount},
@@ -231,7 +242,7 @@ const deal = (r: Record<string, unknown>): Deal => {
         goodLeft: numOrNull(r.good_left), goodCloses: r.good_closes === true, goodRent: r.good_rent === true,
         goodWanted: r.good_wanted === true,
       }
-      : { propertyId: String(r.advert_id), propertyTitle: String(r.advert_title) }),
+      : { propertyId: String(r.advert_id), propertyTitle: String(r.advert_title), propertyWanted: r.property_wanted === true }),
     state: String(r.state) as DealState,
     mine: r.is_owner === true ? 'owner' : 'taker',
     proposedAt: iso(r.proposed_at),
@@ -303,7 +314,7 @@ export async function threadDeal(tx: Queryer, threadId: string): Promise<ThreadD
         quantity: numOrNull(r.stock), unitKey: textOrNull(r.unit_key), unitRaw: textOrNull(r.unit_raw), decimals: numOrNull(r.decimals),
         priceClears: r.price_clears === true, priceIsText: r.price_is_text === true, rent: r.rent === true, wanted: r.wanted === true,
       }
-      : { kind: 'property', propertyId: String(r.advert_id), title: String(r.title) })),
+      : { kind: 'property', propertyId: String(r.advert_id), title: String(r.title), wanted: r.wanted === true })),
   };
 }
 
@@ -311,7 +322,7 @@ export async function threadDeal(tx: Queryer, threadId: string): Promise<ThreadD
  * A BLOCKED pair's thread is taken out of `chat_threads_open`, so the strip's usual read finds nothing. A deal's RATER must still be
  * able to rate (the owner, 12 Nov 2026: a block buys silence, not a better rating; the doors property_review_write and
  * listing_review_write rate through a block on purpose): the person who TOOK the property or the good, who rates its publisher, and
- * on a wanted post its customer, who rates the supplier who met it (0568, goods B10, the wanted half: listing_deals.rater_id). So
+ * on a wanted post its customer, who rates the person who met it (0568 for a good, 0570 for a property: the deal's rater_id). So
  * when the open view has no such thread, and the caller is a party of the thread itself (`chat_threads` is read under the caller's
  * row security), the answer is the caller's own newest CONFIRMED deal as its rater, of either kind, and nothing else: no proposed,
  * declined or withdrawn deal, no candidates, and nothing at all for the RATED (a publisher, or the supplier who met a wanted post),
@@ -319,8 +330,9 @@ export async function threadDeal(tx: Queryer, threadId: string): Promise<ThreadD
  * thread (`dealThreadSql`, which reads a closed thread too): a pair's other adverts answer in their own.
  */
 const RATER_OF: Record<DealKind, string> = {
-  // a property's deal is rated by its taker
-  property: 'd.owner_id = $2 AND d.taker_id = $1',
+  // a property's by its rater (0570): a sale's, a rental's or a partnership's taker, a wanted post's customer; over
+  // property_deals_rater_confirmed
+  property: 'd.rater_id = $1 AND d.rated_id = $2',
   // a good's by its rater (0568): a sale's or a rental's taker, a wanted post's customer; over listing_deals_rater_confirmed
   good: 'd.rater_id = $1 AND d.rated_id = $2',
 };

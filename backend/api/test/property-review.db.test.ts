@@ -194,7 +194,7 @@ describe('POST /api/v1/deals/:id/review — the person named rates the owner', (
       const row = (await reviewRows(id))[0];
       assert.equal(res.body, JSON.stringify({ deal: {
         id, kind: 'property', state: 'confirmed', mine: 'taker', proposedAt: d.proposedAt, answeredAt: d.answeredAt,
-        review: { id: row.id, rate: 4.5, body: 'ممتاز، شكراً', writtenAt: d.review.writtenAt, reply: null, repliedAt: null }, canRate: false, propertyId: ad, propertyTitle: TITLE } }));
+        review: { id: row.id, rate: 4.5, body: 'ممتاز، شكراً', writtenAt: d.review.writtenAt, reply: null, repliedAt: null }, canRate: false, propertyId: ad, propertyTitle: TITLE, propertyWanted: false } }));
       assert.ok(!Number.isNaN(Date.parse(d.review.writtenAt)));
       assert.deepEqual([row.subject_id, row.rater_id], [o.id, t.id]);
       assert.deepEqual(await counter(o), { project_count: 0, property_count: 1, property_sum: 4.5 });

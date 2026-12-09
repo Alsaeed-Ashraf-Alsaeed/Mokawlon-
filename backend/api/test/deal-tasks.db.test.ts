@@ -143,14 +143,14 @@ describe('S-H: what a deal still asks of the caller', () => {
       const thread = await contact(app, t, ad);
       const d = await propose(app, ad, thread);
       const asked = await tasks(app, t);
-      assert.deepEqual(JSON.parse(asked.body), { toAnswer: [{ dealId: d.id, kind: 'property', title: TITLE, threadId: thread, at: d.proposedAt }], toRate: [] });
+      assert.deepEqual(JSON.parse(asked.body), { toAnswer: [{ dealId: d.id, kind: 'property', title: TITLE, threadId: thread, at: d.proposedAt, propertyWanted: false }], toRate: [] });
       // Nothing of the publisher's rides on it: no account id, no phone.
       assert.ok(!asked.body.includes(o.id));
       for (const p of PHONES) assert.ok(!asked.body.includes(p.slice(4)));
       assert.deepEqual(await body(app, o), NONE, 'the publisher proposed and waits: it is asked nothing');
       assert.deepEqual(await body(app, s), NONE);
       const yes = await answer(app, t, d.id, true);
-      assert.deepEqual(await body(app, t), { toAnswer: [], toRate: [{ dealId: d.id, kind: 'property', title: TITLE, threadId: thread, at: yes.answeredAt }] });
+      assert.deepEqual(await body(app, t), { toAnswer: [], toRate: [{ dealId: d.id, kind: 'property', title: TITLE, threadId: thread, at: yes.answeredAt, propertyWanted: false }] });
       assert.deepEqual(await body(app, o), NONE, 'the publisher is never asked to rate');
       assert.equal((await rate(app, t, d.id)).statusCode, 200);
       assert.deepEqual(await body(app, t), NONE, 'rated: the banner has nothing left');
@@ -198,7 +198,7 @@ describe('S-H: what a deal still asks of the caller', () => {
       for (const [blocker, blocked] of [[o, t], [t, o]]) {
         await inEtl('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [blocker.id, blocked.id]);
         assert.deepEqual(await body(app, t),
-          { toAnswer: [], toRate: [{ dealId: took.id, kind: 'property', title: TITLE, threadId: thread, at: yes.answeredAt }] }, `${blocker === o ? 'o' : 't'} blocked`);
+          { toAnswer: [], toRate: [{ dealId: took.id, kind: 'property', title: TITLE, threadId: thread, at: yes.answeredAt, propertyWanted: false }] }, `${blocker === o ? 'o' : 't'} blocked`);
         const refused = await app.inject({ method: 'POST', url: `/api/v1/deals/${open.id}/answer`, headers: t.headers, payload: { accept: true } });
         assert.deepEqual([refused.statusCode, refused.json().error.code], [403, 'blocked'], 'CONTROL: the door refuses what the banner hides');
         await inEtl('DELETE FROM blocks WHERE blocker_id = $1', [blocker.id]);
@@ -311,12 +311,12 @@ describe('S-H: what a deal still asks of the caller', () => {
       const WHOLE = { goodQuantity: null, goodUnitKey: null, goodUnitRaw: null, goodRent: false, goodWanted: false };
       assert.deepEqual(await body(app, t), { toAnswer: [
         { dealId: gd.id, kind: 'good', title: GOOD, threadId: gThread, at: gd.proposedAt, ...WHOLE },
-        { dealId: pd.id, kind: 'property', title: TITLE, threadId: thread, at: pd.proposedAt },
+        { dealId: pd.id, kind: 'property', title: TITLE, threadId: thread, at: pd.proposedAt, propertyWanted: false },
       ], toRate: [] });
       assert.deepEqual(await body(app, o), NONE, 'the publisher of a good is asked nothing either');
       // Yes to the good: it is to rate; rated, it is gone, and the door refuses a second rating of that good.
       const yes = await answer(app, t, gd.id, true);
-      assert.deepEqual(await body(app, t), { toAnswer: [{ dealId: pd.id, kind: 'property', title: TITLE, threadId: thread, at: pd.proposedAt }],
+      assert.deepEqual(await body(app, t), { toAnswer: [{ dealId: pd.id, kind: 'property', title: TITLE, threadId: thread, at: pd.proposedAt, propertyWanted: false }],
         toRate: [{ dealId: gd.id, kind: 'good', title: GOOD, threadId: gThread, at: yes.answeredAt, ...WHOLE }] });
       assert.equal((await rate(app, t, gd.id)).statusCode, 200);
       assert.deepEqual((await body(app, t)).toRate, [], 'rated once: the good asks nothing more');
@@ -497,8 +497,8 @@ describe('S-H: what a deal still asks of the caller', () => {
         return client.query(sql, params);
       } } as never);
       // Each statement is the two kinds' branches, each on its own state's partial index (0410 for a property, 0426 for a good; a
-      // good's «to rate» by its rater since 0568, goods B10 the wanted half).
-      assert.deepEqual(used, ['property_deals_taker_proposed', 'listing_deals_taker_proposed', 'property_deals_taker_confirmed', 'listing_deals_rater_confirmed']);
+      // good's «to rate» by its rater since 0568, goods B10 the wanted half, and a property's since 0570, wanted properties).
+      assert.deepEqual(used, ['property_deals_taker_proposed', 'listing_deals_taker_proposed', 'property_deals_rater_confirmed', 'listing_deals_rater_confirmed']);
     } finally { await client.query('ROLLBACK'); client.release(); }
   });
 });

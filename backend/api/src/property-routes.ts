@@ -162,6 +162,10 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
       // nothing to correct in the form; the owner deletes it and adds a new one. Named, not left to the default below, which would
       // call it a bad photograph.
       case 'property_published': return fail(reply, 409, 'conflict', { reason: 'property_published' });
+      // A wanted property (0570, goods' rule of 0568): a met one stays closed (`wish_met`), and an open one closes only through the
+      // chat (`chat_only`). Each a sentence, by reason, as goods' availability door answers them; nothing in a form to correct.
+      case 'wish_met': return fail(reply, 409, 'conflict', { reason: 'wish_met' });
+      case 'chat_only': return fail(reply, 409, 'conflict', { reason: 'chat_only' });
       default: return fail(reply, 409, 'conflict', { reason: 'unknown_photo', field: gallery });
     }
   };

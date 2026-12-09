@@ -738,8 +738,8 @@ export async function openThreadByAdvert(
   // S-A (0396), S-G1 (0413): a property's or a listing's contact is written down once the thread is open, so the owner can later
   // name this person — and only a person who contacted THAT advert — in a deal. Only a thread the caller can read (`otherId` set:
   // not closed by a block), and only those two kinds: a sponsored ad's contact is not a deal's. The door re-reads the live set
-  // itself and records nothing for a wanted property, the owner's own advert, or one that is not live. A wanted listing is recorded
-  // since 0568 (goods B10, the wanted half): its customer agrees in the chat with the supplier who met it.
+  // itself and records nothing for the owner's own advert, or one that is not live. A wanted post is recorded since 0568 for a
+  // listing (goods B10, the wanted half) and 0570 for a property: its customer agrees in the chat with the person who met it.
   if (out.outcome === 'opened' && out.otherId !== null && (advert.kind === 'property' || advert.kind === 'listing')) {
     await tx.query('SELECT advert_contact_note($1, $2)', [advert.kind, advert.id]);
   }

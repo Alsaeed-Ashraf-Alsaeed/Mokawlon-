@@ -198,7 +198,7 @@ describe('the contact the chat route records (S-A)', () => {
     } finally { await app.close(); }
   });
 
-  test('opening by ACCOUNT, an ad of one\'s own, a wanted ad and a sponsored ad record no contact; a LISTING records its own (0413)', async (c) => {
+  test('opening by ACCOUNT, an ad of one\'s own and a sponsored ad record no contact; a WANTED ad records its own (0570); a LISTING records its own (0413)', async (c) => {
     if (needDb(c)) return; const app = serve();
     try {
       // By account: s opens a chat with o by o's id. A thread, and no contact (no ad was named).
@@ -209,10 +209,14 @@ describe('the contact the chat route records (S-A)', () => {
       const mine = await advert(t);
       assert.equal((await open(app, t, { propertyId: mine })).statusCode, 409);
       assert.equal(await count(), 0);
-      // A wanted ad opens a thread like any live ad, but is not an ad anybody takes: no contact.
+      // A wanted ad opens a thread like any live ad, and since 0570 records its contact like one (the owner, 9 Dec 2026: «3-a wanted
+      // propterties like wanted goods the customer rates the supplier»): its customer may ask the person who wrote «تم الاتفاق؟».
       const wanted = await advert(o, 'مطلوب شقة', 'wanted');
       const w = await open(app, t, { propertyId: wanted });
       assert.equal(w.statusCode, 200, w.body);
+      assert.deepEqual((await owner!.query('SELECT kind, owner_id, other_id FROM advert_contacts WHERE advert_id = $1', [wanted])).rows,
+        [{ kind: 'property', owner_id: o.id, other_id: t.id }]);
+      await inEtl('DELETE FROM advert_contacts WHERE advert_id = $1', [wanted]);
       assert.equal(await count(), 0);
       // A listing records ITS contact (S-G1, 0413: a good is taken through a deal too), under its own kind; a sponsored ad none.
       await owner!.query('BEGIN');
@@ -250,7 +254,7 @@ describe('POST /api/v1/properties/:id/deal — the owner proposes', () => {
       assert.equal(res.body, JSON.stringify({ deal: {
         id: row.id, kind: 'property', state: 'proposed', mine: 'owner',
         proposedAt: (await owner!.query('SELECT proposed_at FROM property_deals WHERE id = $1', [row.id])).rows[0].proposed_at.toISOString(), answeredAt: null,
-        review: null, canRate: false, propertyId: ad, propertyTitle: TITLE } }));
+        review: null, canRate: false, propertyId: ad, propertyTitle: TITLE, propertyWanted: false } }));
       for (const p of PHONES) assert.ok(!res.body.includes(p.slice(4)), 'a number is in the body');
       assert.deepEqual([row.owner_id, row.taker_id, row.state], [o.id, t.id, 'proposed']);
       // The person named is asked, once, by a notice that opens this ad's chat (0450: the chat the deal is shown in) and names the sender.
@@ -301,17 +305,11 @@ describe('POST /api/v1/properties/:id/deal — the owner proposes', () => {
     } finally { await app.close(); }
   });
 
-  test('409 conflict with its reason: a wanted ad, an ad off the live view, a second open proposal, a person who left; each writes nothing', async (c) => {
+  // A wanted ad is proposed like any since 0570 (the owner, 9 Dec 2026: «3-a wanted propterties like wanted goods»): the describe
+  // '0570: a wanted property, through the routes' at the end of this file walks it.
+  test('409 conflict with its reason: an ad off the live view, a second open proposal, a person who left; each writes nothing', async (c) => {
     if (needDb(c)) return; const app = serve();
     try {
-      const wanted = await advert(o, 'مطلوب شقة', 'wanted');
-      const w = await open(app, t, { propertyId: wanted }); assert.equal(w.statusCode, 200, w.body);
-      // The chat route records no contact for a wanted ad, so the owner cannot name anybody for it: the one 404.
-      assert.deepEqual(refusal(await propose(app, o, wanted, w.json().id)), { status: 404, code: 'not_found' });
-      // With a contact row planted (an ad that was contacted and then edited into a wanted ad), the reason is told.
-      await inEtl("INSERT INTO advert_contacts (kind, advert_id, owner_id, other_id) VALUES ('property', $1, $2, $3)", [wanted, o.id, t.id]);
-      assert.deepEqual(refusal(await propose(app, o, wanted, w.json().id)), { status: 409, code: 'conflict', reason: 'wanted' });
-
       const { ad, thread } = await contacted(app);
       await inEtl('UPDATE properties SET owner_visible = false WHERE id = $1', [ad]);
       assert.deepEqual(refusal(await propose(app, o, ad, thread)), { status: 409, code: 'conflict', reason: 'not_live' });
@@ -327,7 +325,6 @@ describe('POST /api/v1/properties/:id/deal — the owner proposes', () => {
       try { assert.deepEqual(refusal(await propose(app, o, gone, gThread)), { status: 409, code: 'conflict', reason: 'taker_gone' }); }
       finally { await inEtl('UPDATE accounts SET deleted_at = NULL WHERE id = $1', [g.id]); }
       assert.equal((await dealRows(gone)).length, 0);
-      assert.equal((await dealRows(wanted)).length, 0);
     } finally { await app.close(); }
   });
 
@@ -392,7 +389,7 @@ describe('POST /api/v1/deals/:id/answer — the person named answers', () => {
       const d = res.json().deal;
       assert.equal(res.body, JSON.stringify({ deal: {
         id, kind: 'property', state: 'confirmed', mine: 'taker', proposedAt: d.proposedAt, answeredAt: d.answeredAt,
-        review: null, canRate: true, propertyId: ad, propertyTitle: TITLE } }));   // the person named may rate it now (S-B, 0402)
+        review: null, canRate: true, propertyId: ad, propertyTitle: TITLE, propertyWanted: false } }));   // the person named may rate it now (S-B, 0402)
       assert.ok(typeof d.answeredAt === 'string' && !Number.isNaN(Date.parse(d.answeredAt)));
       assert.equal(await dealStatus(ad), 'closed');
       assert.deepEqual(await notices(o), [{
@@ -515,7 +512,7 @@ describe('POST /api/v1/deals/:id/withdraw — the owner takes it back', () => {
       assert.equal(res.statusCode, 200, res.body);
       const d = res.json().deal;
       assert.equal(res.body, JSON.stringify({ deal: {
-        id, kind: 'property', state: 'withdrawn', mine: 'owner', proposedAt: d.proposedAt, answeredAt: d.answeredAt, review: null, canRate: false, propertyId: ad, propertyTitle: TITLE } }));
+        id, kind: 'property', state: 'withdrawn', mine: 'owner', proposedAt: d.proposedAt, answeredAt: d.answeredAt, review: null, canRate: false, propertyId: ad, propertyTitle: TITLE, propertyWanted: false } }));
       assert.deepEqual(await notices(t), [{
         type: 'system', title: 'سحب صاحب الإعلان طلب التأكيد', body: `لم يعد مطلوبًا منك تأكيد أخذ «${TITLE}».`,
         target_type: 'chat', target_id: thread, opens: null, actor_id: o.id, by_system: false }]);
@@ -538,22 +535,22 @@ describe('POST /api/v1/deals/:id/withdraw — the owner takes it back', () => {
 });
 
 describe('GET /api/v1/chats/:id/deal — what the strip draws', () => {
-  test('no deal yet: null, and an ad\'s own thread offers that ad alone (0436) — a wanted or a paused ad nothing; the person named is offered none; a thread about none of the ads offers none', async (c) => {
+  test('no deal yet: null, and an ad\'s own thread offers that ad alone (0436) — a wanted ad too, flagged (0570), a paused ad nothing; the person named is offered none; a thread about none of the ads offers none', async (c) => {
     if (needDb(c)) return; const app = serve();
     try {
       const a = await contacted(app, 'الأولى'); const b = await contacted(app, 'الثانية');
       assert.notEqual(a.thread, b.thread, 'CONTROL: each ad has a thread of its own (0436)');
+      // A wanted ad's contact is recorded by the route since 0570, and its own thread offers it, flagged `wanted` (its dialog asks
+      // whether this person met the need); an ad contacted and then paused is offered nothing.
       const wanted = await advert(o, 'مطلوب', 'wanted'); const wThread = await contact(app, wanted);
-      // The route never records a contact for a wanted ad, so a contact row is planted (an ad edited into a wanted ad after it was
-      // contacted); and an ad contacted and then paused. Neither is offered: a filter that the route's own records never test.
-      await inEtl("INSERT INTO advert_contacts (kind, advert_id, owner_id, other_id) VALUES ('property', $1, $2, $3)", [wanted, o.id, t.id]);
       const paused = await advert(o, 'موقوفة'); const pThread = await contact(app, paused);
       await inEtl('UPDATE properties SET is_active = false WHERE id = $1', [paused]);
       const res = await strip(app, o, a.thread);
       assert.equal(res.statusCode, 200, res.body);
-      assert.equal(res.body, JSON.stringify({ deal: null, candidates: [{ kind: 'property', title: 'الأولى', propertyId: a.ad }] }));
-      assert.equal((await strip(app, o, b.thread)).body, JSON.stringify({ deal: null, candidates: [{ kind: 'property', title: 'الثانية', propertyId: b.ad }] }));
-      for (const th of [wThread, pThread]) assert.equal((await strip(app, o, th)).body, JSON.stringify({ deal: null, candidates: [] }));
+      assert.equal(res.body, JSON.stringify({ deal: null, candidates: [{ kind: 'property', title: 'الأولى', propertyId: a.ad, wanted: false }] }));
+      assert.equal((await strip(app, o, b.thread)).body, JSON.stringify({ deal: null, candidates: [{ kind: 'property', title: 'الثانية', propertyId: b.ad, wanted: false }] }));
+      assert.deepEqual((await strip(app, o, wThread)).json(), { deal: null, candidates: [{ kind: 'property', title: 'مطلوب', propertyId: wanted, wanted: true }] });
+      assert.equal((await strip(app, o, pThread)).body, JSON.stringify({ deal: null, candidates: [] }));
       assert.equal((await strip(app, t, a.thread)).body, JSON.stringify({ deal: null, candidates: [] }));
       // The pair's general thread: every ad t contacted has its own thread, so it offers none of them.
       const general = (await open(app, t, { otherUserId: o.id })).json().id as string;
@@ -607,9 +604,9 @@ describe('GET /api/v1/chats/:id/deal — what the strip draws', () => {
       const { ad, thread, id } = await proposed(app);
       const second = await contacted(app, 'الثانية');
       assert.deepEqual((await answer(app, t, id, false)).json().deal.state, 'declined');
-      assert.deepEqual((await strip(app, o, thread)).json().candidates, [{ kind: 'property', propertyId: ad, title: TITLE }],
+      assert.deepEqual((await strip(app, o, thread)).json().candidates, [{ kind: 'property', propertyId: ad, title: TITLE, wanted: false }],
         'the declined ad is not offered again in its own thread');
-      assert.deepEqual((await strip(app, o, second.thread)).json().candidates, [{ kind: 'property', propertyId: second.ad, title: 'الثانية' }]);
+      assert.deepEqual((await strip(app, o, second.thread)).json().candidates, [{ kind: 'property', propertyId: second.ad, title: 'الثانية', wanted: false }]);
       const again = await propose(app, o, ad, thread);
       assert.equal(again.statusCode, 200, again.body);
       // the question asked again is the thread's deal now, and the ad is not offered while it is open
@@ -625,8 +622,8 @@ describe('GET /api/v1/chats/:id/deal — what the strip draws', () => {
       const sThread = (await open(app, s, { propertyId: ad })).json().id as string;          // and so did s
       const p = await propose(app, o, ad, sThread); assert.equal(p.statusCode, 200, p.body);
       assert.equal((await answer(app, s, p.json().deal.id, false)).json().deal.state, 'declined');
-      assert.deepEqual((await strip(app, o, sThread)).json().candidates, [{ kind: 'property', propertyId: ad, title: TITLE }], 'what s declined is offered again for s');
-      assert.deepEqual((await strip(app, o, thread)).json().candidates, [{ kind: 'property', propertyId: ad, title: TITLE }], 'and still for t');
+      assert.deepEqual((await strip(app, o, sThread)).json().candidates, [{ kind: 'property', propertyId: ad, title: TITLE, wanted: false }], 'what s declined is offered again for s');
+      assert.deepEqual((await strip(app, o, thread)).json().candidates, [{ kind: 'property', propertyId: ad, title: TITLE, wanted: false }], 'and still for t');
       const again = await propose(app, o, ad, sThread);
       assert.equal(again.statusCode, 200, again.body);
     } finally { await app.close(); }
@@ -636,7 +633,7 @@ describe('GET /api/v1/chats/:id/deal — what the strip draws', () => {
     try {
       const { ad, thread } = await contacted(app);                                          // t contacted it
       const sThread = (await open(app, s, { propertyId: ad })).json().id as string;          // and so did s, who stays live
-      const offered = [{ kind: 'property', propertyId: ad, title: TITLE }];
+      const offered = [{ kind: 'property', propertyId: ad, title: TITLE, wanted: false }];
       assert.deepEqual((await strip(app, o, thread)).json(), { deal: null, candidates: offered }, 'the control: t is live and is offered the ad');
       for (const [why, set, unset] of [
         ['left', 'UPDATE accounts SET deleted_at = now() WHERE id = $1', 'UPDATE accounts SET deleted_at = NULL WHERE id = $1'],
@@ -1362,6 +1359,92 @@ describe('S-G2: a good\'s deal and rating, through the routes a property\'s use'
       const offered = async (th: string) => (await strip(app, o, th)).json().candidates.map((x: { kind: string; title: string }) => [x.kind, x.title]);
       assert.deepEqual(await offered(g2.thread), [['good', 'سلعة جديدة']]);
       assert.deepEqual(await offered(p2.thread), [['property', 'شقة جديدة']]);
+    } finally { await app.close(); }
+  });
+});
+
+describe('0570: a wanted property, through the routes (the owner, 9 Dec 2026: «3-a wanted propterties like wanted goods»)', () => {
+  test('offered to the person who contacted it, asked, met for good, never reopened or closed by hand, and its customer rates that person, through a block too', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const wish = await advert(o, 'مطلوب شقة قريبة', 'wanted');
+      const r = await open(app, t, { propertyId: wish });
+      assert.equal(r.statusCode, 200, r.body);
+      const thread = r.json().id as string;
+      // PW1: the chat's door records the person who answered the post (0570)
+      assert.deepEqual((await contactsOf(wish)).map((x) => [x.kind, x.owner_id, x.other_id]), [['property', o.id, t.id]]);
+      // PW3: the customer's strip offers the post, as a wish; the person who answered owns no post here
+      type Cand = { kind: string; propertyId: string; wanted: boolean };
+      assert.deepEqual((await strip(app, o, thread)).json().candidates.map((x: Cand) => [x.kind, x.propertyId, x.wanted]), [['property', wish, true]]);
+      assert.deepEqual((await strip(app, t, thread)).json().candidates, []);
+      // PW28: an OPEN wish closes only through the chat: «مغلق» by hand is refused; «محجوز», «متاح» and a pause are free
+      const flags = (payload: object, who: Who = o) => app.inject({ method: 'PATCH', url: `/api/v1/properties/${wish}/flags`, headers: who.headers, payload });
+      const row = async () => (await owner!.query('SELECT deal_status::text AS d, is_active AS a FROM properties WHERE id = $1', [wish])).rows[0];
+      assert.deepEqual(refusal(await flags({ dealStatus: 'closed' })), { status: 409, code: 'conflict', reason: 'chat_only' });
+      assert.deepEqual(await row(), { d: 'available', a: true }, 'nothing written');
+      assert.equal((await flags({ isActive: false })).statusCode, 200, 'a pause sends no deal status, and is not refused');
+      assert.equal((await flags({ isActive: true })).statusCode, 200);
+      assert.equal((await flags({ dealStatus: 'reserved' })).statusCode, 200);
+      assert.equal((await flags({ dealStatus: 'available' })).statusCode, 200);
+      // PW4: asked; the deal and the person's banner say it is a wish
+      const p = await propose(app, o, wish, thread);
+      assert.equal(p.statusCode, 200, p.body);
+      const id = p.json().deal.id as string;
+      assert.deepEqual([p.json().deal.propertyWanted, p.json().deal.mine], [true, 'owner']);
+      const tasks = async (who: Who, list: 'toAnswer' | 'toRate') =>
+        (await get(app, who, '/api/v1/me/deal-tasks')).json()[list].map((x: { dealId: string; propertyWanted: boolean }) => [x.dealId, x.propertyWanted]);
+      assert.deepEqual(await tasks(t, 'toAnswer'), [[id, true]], 'the person is asked «هل لبّيت هذا الطلب؟»');
+      assert.deepEqual(await tasks(o, 'toAnswer'), []);
+      // PW5: the yes: met for good. The CUSTOMER is asked to rate, the person who met it is not
+      const a = await answer(app, t, id, true);
+      assert.equal(a.statusCode, 200, a.body);
+      assert.deepEqual([a.json().deal.propertyWanted, a.json().deal.state, a.json().deal.mine, a.json().deal.canRate], [true, 'confirmed', 'taker', false]);
+      assert.deepEqual([await tasks(o, 'toRate'), await tasks(t, 'toRate')], [[[id, true]], []]);
+      const read = async (who: Who) => { const b = (await strip(app, who, thread)).json(); return [b.deal.id, b.deal.propertyWanted, b.deal.canRate, b.candidates]; };
+      assert.deepEqual([await read(o), await read(t)], [[id, true, true, []], [id, true, false, []]], 'nothing more to offer: the post is met');
+      // PW25, PW27: it never reopens, by «متاح» or «محجوز»; «مغلق» is a no-op; a pause stays free
+      assert.deepEqual(refusal(await flags({ dealStatus: 'available' })), { status: 409, code: 'conflict', reason: 'wish_met' });
+      assert.deepEqual(refusal(await flags({ dealStatus: 'reserved' })), { status: 409, code: 'conflict', reason: 'wish_met' });
+      assert.equal((await flags({ dealStatus: 'closed' })).statusCode, 200, 'the state it is in: a no-op, not chat_only');
+      assert.equal((await flags({ isActive: false })).statusCode, 200, 'a met post may still be paused');
+      assert.deepEqual(await row(), { d: 'closed', a: false });
+      assert.deepEqual(refusal(await flags({ dealStatus: 'available' }, s)), { status: 404, code: 'not_found' }, 'a stranger is told nothing of it');
+      // PW15: the rating, through a block by the person who met it: the customer reads the deal and rates; that person reads nothing
+      // and may not rate
+      await inEtl('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [t.id, o.id]);
+      try {
+        const mine = await strip(app, o, thread);
+        assert.equal(mine.statusCode, 200, 'the customer reads the confirmed deal although the person who met it blocked them');
+        const body = mine.json();
+        assert.deepEqual([body.deal.id, body.deal.propertyWanted, body.deal.state, body.deal.canRate, body.candidates], [id, true, 'confirmed', true, []]);
+        assert.deepEqual(refusal(await strip(app, t, thread)), { status: 404, code: 'not_found' }, 'the rated reads nothing through the block');
+        assert.deepEqual(refusal(await rateDealHttp(app, t, id, { rate: 2 })), { status: 404, code: 'not_found' }, 'the person who met it never rates');
+        assert.equal((await rateDealHttp(app, o, id, { rate: 4 })).statusCode, 200, 'the customer rates through the block');
+        assert.equal(((await strip(app, o, thread)).json().deal as { review: { rate: number } }).review.rate, 4);
+        assert.deepEqual(await tasks(o, 'toRate'), [], 'rated: asked no more');
+      } finally { await inEtl('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [t.id, o.id]); }
+      // CONTROL: the rating names the person who met it as its subject and the customer as its rater
+      assert.deepEqual((await owner!.query('SELECT subject_id, rater_id FROM property_reviews WHERE deal_id = $1', [id])).rows, [{ subject_id: t.id, rater_id: o.id }]);
+      // «عقاراتي» (0424): the met post names the person who met it, and shows NO rating: its one rating is the customer's own, which
+      // the app's «قيّمك …» line would put its own writer's name under (myProperties reads only a rating the owner is the subject of)
+      const listed = (await get(app, o, '/api/v1/me/properties')).json().items as Array<{ id: string; taker: { threadId: string } | null; rating: unknown }>;
+      const met = listed.find((x) => x.id === wish)!;
+      assert.deepEqual([met.taker?.threadId, met.rating], [thread, null]);
+    } finally { await app.close(); }
+  });
+
+  test('a sale\'s deal says it is not a wish: propertyWanted false on the deal, the candidate and the banner', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const ad = await advert(o, 'شقة للبيع');
+      const thread = (await open(app, t, { propertyId: ad })).json().id as string;
+      assert.deepEqual((await strip(app, o, thread)).json().candidates, [{ kind: 'property', propertyId: ad, title: 'شقة للبيع', wanted: false }]);
+      const p = await propose(app, o, ad, thread);
+      assert.equal(p.json().deal.propertyWanted, false);
+      const asked = (await get(app, t, '/api/v1/me/deal-tasks')).json().toAnswer;
+      assert.deepEqual(asked.map((x: { propertyWanted: boolean }) => x.propertyWanted), [false]);
+      const close = await app.inject({ method: 'PATCH', url: `/api/v1/properties/${ad}/flags`, headers: o.headers, payload: { dealStatus: 'closed' } });
+      assert.equal(close.statusCode, 200, `a sale is still closed by hand: ${close.body}`);
     } finally { await app.close(); }
   });
 });
