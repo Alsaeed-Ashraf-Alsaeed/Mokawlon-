@@ -236,6 +236,33 @@ void main() {
     expect(c.lastRequestFailure, isNull);
   });
 
+  test('A REOPEN READS THE OFFERS WAITING AGAIN (pathwalk seedT P10, 9 Dec): «مشاريعي» read while the project was closed holds the '
+      "server's 0 (D9 counts open projects only); the reopen takes D10's count onto every copy, so «عرضان بانتظار قرارك» is back "
+      'at once; a close reads nothing, and a read that fails leaves the count as it was', () async {
+    AskedService closedWithZero() => _one(apiId: _id, status: 'closed')..pendingOffersCount = 0;
+    final AskedService served = _one(apiId: _id, status: 'open')..pendingOffersCount = 2;
+    final _Follows owner = _Follows(oldId: _id, old: served);
+    final UsersCubit c = _cubit(writes: _ApiWrites(), owner: owner);
+    final AskedService page = closedWithZero(), listed = closedWithZero(), board = closedWithZero();
+    c.myAskedServices.add(listed);
+    c.askedServices.add(board);
+    expect(<Object?>[listed.isOpen, listed.offersWaiting], <Object?>[false, 0], reason: 'CONTROL: closed, and the closed read said 0');
+    expect(await c.setAskedServiceOpenFromCubit(askedService: page, isOpen: true), isTrue);
+    expect(<int>[page.offersWaiting, listed.offersWaiting, board.offersWaiting], <int>[2, 2, 2]);
+    expect(<Object?>[listed.isOpen, owner.reads], <Object?>[true, <String>[_id]]);
+    expect(c.state, isA<MyAskedServices>(), reason: '«طلباتي» drawn again with the count');
+
+    expect(await c.setAskedServiceOpenFromCubit(askedService: page, isOpen: false), isTrue);
+    expect(owner.reads, <String>[_id], reason: 'a close asks nothing: a closed card shows no offers waiting');
+
+    final UsersCubit down = _cubit(writes: _ApiWrites(), owner: _DownOwner());
+    final AskedService kept = closedWithZero();
+    down.myAskedServices.add(kept);
+    expect(await down.setAskedServiceOpenFromCubit(askedService: kept, isOpen: true), isTrue,
+        reason: 'the reopen landed; only the count could not be read');
+    expect(<Object?>[kept.isOpen, kept.offersWaiting], <Object?>[true, 0]);
+  });
+
   test('H4h-3: a refusal lands by its reason for the page, and nothing moves — a completion of a project no longer in progress', () async {
     final UsersCubit c = _cubit(
         writes: _ApiWrites(refuse: const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'not_in_progress'})),

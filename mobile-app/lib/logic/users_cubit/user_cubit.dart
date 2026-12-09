@@ -1603,6 +1603,13 @@ class UsersCubit extends Cubit<UserStates> {
           filter: askedServicesFilter));
       _emitMyAskedServices();
 
+      // A REOPENED project's offers wait again, and only the server can say how many: D9 and D10 send 0 for a closed
+      // project (nothing on it can be decided, request-routes.ts), so a «مشاريعي» read while it was closed left 0 on
+      // every copy here, and the card lost «عرضان بانتظار قرارك» until the page was entered again (pathwalk seedT P10,
+      // 9 Dec 2026). One D10 read of this project, by its owner, on a reopen only; a read that fails leaves the count
+      // as it was, and the page's next read corrects it.
+      if (isOpen) await _rereadOffersWaiting(askedService);
+
       return true;
     } catch (e, s) {
       _logError('setAskedServiceOpenFromCubit', e, s);
@@ -1611,6 +1618,21 @@ class UsersCubit extends Cubit<UserStates> {
           filter: askedServicesFilter, statusError: _describeError(e)));
       return false;
     }
+  }
+
+  /// [setAskedServiceOpenFromCubit]'s reopen: the server's count of [request]'s offers still waiting, onto [request] and
+  /// every copy of it in both lists, and «طلباتي» drawn again. Nothing moves when the read fails or finds nothing.
+  Future<void> _rereadOffersWaiting(AskedService request) async {
+    final String id = request.apiId;
+    if (id.isEmpty) return;
+    final AskedService? fresh = await mineDetailById(id);
+    final int? waiting = fresh?.pendingOffersCount;
+    if (waiting == null) return;
+    request.pendingOffersCount = waiting;
+    for (final AskedService loaded in <AskedService>[...askedServices, ...myAskedServices]) {
+      if (loaded.isSameRequest(request)) loaded.pendingOffersCount = waiting;
+    }
+    _emitMyAskedServices();
   }
 
   /// Asks one named contractor to quote on one of this customer's projects.
