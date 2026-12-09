@@ -395,80 +395,11 @@ class _PropertiesMapPageState extends State<PropertiesMapPage>
       ),
     );
 
-    // `slot: 'top'` puts these above the Standard style's own labels and
-    // buildings instead of underneath them, which is where an unslotted layer
-    // lands on Standard.
-    await map.style.addLayer(
-      CircleLayer(
-        id: _clusterLayer,
-        sourceId: _sourceId,
-        slot: 'top',
-        filter: <Object>['has', 'point_count'],
-        circleColor: AppTheme.accent.toARGB32(),
-        circleStrokeColor: Colors.white.toARGB32(),
-        circleStrokeWidth: 3,
-        // Grows with the count, so a big cluster reads as big before the
-        // number is legible.
-        circleRadiusExpression: <Object>[
-          'step',
-          <Object>['get', 'point_count'],
-          18.0,
-          10,
-          22.0,
-          25,
-          27.0,
-        ],
-      ),
-    );
-
-    // The count, drawn natively over that circle.
-    //
-    // This was a Flutter badge for one revision, because a first attempt at a
-    // symbol layer drew nothing. That attempt named 'DIN Offc Pro Medium' —
-    // the *classic* styles' font, absent from Standard's glyph set — and a
-    // symbol layer whose font does not resolve renders no text at all. The
-    // stack below is the style spec's own default, which Mapbox's glyph
-    // endpoint serves for every style.
-    //
-    // Native matters beyond tidiness. A Flutter badge is placed in screen
-    // pixels, so it is only correct at the instant it was measured: during a
-    // pan it slid away from the circle it belonged to and snapped back when
-    // the camera settled. Text in the style is drawn by the renderer from the
-    // geometry, in the same frame as that circle, and cannot drift.
-    await map.style.addLayer(
-      SymbolLayer(
-        id: _clusterCountLayer,
-        sourceId: _sourceId,
-        slot: 'top',
-        filter: <Object>['has', 'point_count'],
-        textFieldExpression: <Object>['get', 'point_count_abbreviated'],
-        textFont: <String>['Open Sans Regular', 'Arial Unicode MS Regular'],
-        textSize: 13,
-        textColor: Colors.white.toARGB32(),
-        // The circle beneath is already the reason this point is drawn; the
-        // count must never be dropped for colliding with a label under it.
-        textAllowOverlap: true,
-        textIgnorePlacement: true,
-      ),
-    );
-
-    // The unclustered dot: where the listing is, always drawn — a card that collides with a newer one is not, and its
-    // dot still says something is there.
-    await map.style.addLayer(
-      CircleLayer(
-        id: _pointLayer,
-        sourceId: _sourceId,
-        slot: 'top',
-        filter: <Object>[
-          '!',
-          <Object>['has', 'point_count'],
-        ],
-        circleColor: AppTheme.accent.toARGB32(),
-        circleStrokeColor: Colors.white.toARGB32(),
-        circleStrokeWidth: 2,
-        circleRadius: 6,
-      ),
-    );
+    // The cluster's circle, its count, and the loose dot: all three with NO SLOT, like the cards
+    // ([propertyClusterLayer] says why).
+    await map.style.addLayer(propertyClusterLayer(id: _clusterLayer, sourceId: _sourceId));
+    await map.style.addLayer(propertyClusterCountLayer(id: _clusterCountLayer, sourceId: _sourceId));
+    await map.style.addLayer(propertyPointLayer(id: _pointLayer, sourceId: _sourceId));
 
     // The card over each loose dot, drawn by the map from the point: its image is `card-<id>`, asked for by the
     // renderer when it wants to place one ([MapCardImages.missing]). Anchored at the tail's tip, lifted onto the
@@ -1423,6 +1354,89 @@ List<Object> mapCardSortKey(String? selected) => <Object>[
       -1,
       <Object>['get', 'rank'],
     ];
+
+/// The radius of a cluster's circle, growing with its count so a big cluster reads as big before the number is
+/// legible: 18, 22 from 10, 27 from 25.
+const List<Object> kClusterRadius = <Object>[
+  'step',
+  <Object>['get', 'point_count'],
+  18.0,
+  10,
+  22.0,
+  25,
+  27.0,
+];
+
+/// The room the count keeps clear around itself, in pixels on each side of its text: wider than the gap between the
+/// count's text and its circle's edge (the largest circle is 27 + a 3 stroke from the centre, the count's text is at
+/// least ~7 high each way), so the box the count reserves covers its whole circle. `text-padding` is zoom-only in
+/// the style spec, so it cannot follow [kClusterRadius] per count: one number sized for the largest circle.
+const double kClusterCountPadding = 24;
+
+/// The circle of a cluster.
+///
+/// NO SLOT, on purpose (pathwalk W8-2, the WALK-8 device walk of 9 Dec 2026: at the Kingdom zoom «الرياض» and
+/// «بريدة» sat on their cluster circles and hid the counts). These three were in the `top` slot, which on Standard is
+/// above the POI labels and BEHIND the place labels, so a city name was drawn over its city's cluster. An unslotted
+/// layer is above every slot, as the cards' layer has been since 17 Nov ([propertyCardLayer]); the comment that put
+/// these in `top` said an unslotted layer lands underneath, which the cards on Small_Phone showed is not so.
+CircleLayer propertyClusterLayer({required String id, required String sourceId}) {
+  return CircleLayer(
+    id: id,
+    sourceId: sourceId,
+    filter: <Object>['has', 'point_count'],
+    circleColor: AppTheme.accent.toARGB32(),
+    circleStrokeColor: Colors.white.toARGB32(),
+    circleStrokeWidth: 3,
+    circleRadiusExpression: kClusterRadius,
+  );
+}
+
+/// The count, drawn natively over its cluster's circle.
+///
+/// This was a Flutter badge for one revision, because a first attempt at a symbol layer drew nothing. That attempt
+/// named 'DIN Offc Pro Medium' — the *classic* styles' font, absent from Standard's glyph set — and a symbol layer
+/// whose font does not resolve renders no text at all. The stack below is the style spec's own default, which
+/// Mapbox's glyph endpoint serves for every style. Native matters beyond tidiness: a Flutter badge is placed in
+/// screen pixels, so during a pan it slid away from its circle; text in the style is drawn from the geometry, in the
+/// same frame as the circle, and cannot drift.
+///
+/// No slot, like the circle ([propertyClusterLayer]). It always draws (`textAllowOverlap`), and it TAKES PART in
+/// placement (`textIgnorePlacement` false, which it was not): symbols are placed from the top layer down, so the
+/// count is placed before the basemap's names, and a city or street name whose box meets the room it keeps
+/// ([kClusterCountPadding], its whole circle) is left out instead of being drawn across it.
+SymbolLayer propertyClusterCountLayer({required String id, required String sourceId}) {
+  return SymbolLayer(
+    id: id,
+    sourceId: sourceId,
+    filter: <Object>['has', 'point_count'],
+    textFieldExpression: <Object>['get', 'point_count_abbreviated'],
+    textFont: <String>['Open Sans Regular', 'Arial Unicode MS Regular'],
+    textSize: 13,
+    textColor: Colors.white.toARGB32(),
+    textAllowOverlap: true,
+    textIgnorePlacement: false,
+    textPadding: kClusterCountPadding,
+  );
+}
+
+/// The unclustered dot: where the listing is, always drawn — a card that collides with a newer one is not, and its
+/// dot still says something is there. No slot, like the clusters ([propertyClusterLayer]): in `top` a place name
+/// was drawn over it.
+CircleLayer propertyPointLayer({required String id, required String sourceId}) {
+  return CircleLayer(
+    id: id,
+    sourceId: sourceId,
+    filter: <Object>[
+      '!',
+      <Object>['has', 'point_count'],
+    ],
+    circleColor: AppTheme.accent.toARGB32(),
+    circleStrokeColor: Colors.white.toARGB32(),
+    circleStrokeWidth: 2,
+    circleRadius: 6,
+  );
+}
 
 /// The layer that draws the cards, from the pins' source. Its image name for a pin is the one [MapCardImages]
 /// registers (`card-<id>`, the same [MapCardImages.prefix]); anchored at the tail's tip and lifted onto the dot; upright
