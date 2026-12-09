@@ -247,10 +247,13 @@ function code(src: string): string {
 const sourcesOf = (dir: string): Record<string, string> => Object.fromEntries(
   readdirSync(dir).filter((f) => f.endsWith('.ts')).map((f) => [f, readFileSync(join(dir, f), 'utf8')]));
 
-/** The top-level function a position sits in: the last `function name(` declared at column 0 before it. */
+/** The top-level declaration a position sits in: the last one at column 0 before it — a `function name(`, and also a `const`, `let`,
+ *  `var` or `class` (pwR5-PROPNUM review N3, closed 9 Dec 2026). A finder that knew only `function` credited an ARROW function to the
+ *  function declared above it: in property-write.ts `const values = (…) =>` sits between check() and createProperty, so a door moved
+ *  out of check() into it would still have read as check's. Any declaration at column 0 ends the one before it. */
 function enclosing(src: string, at: number): string | null {
   let name: string | null = null;
-  for (const m of src.slice(0, at).matchAll(/^(?:export\s+)?(?:async\s+)?function\s+(\w+)/gm)) name = m[1];
+  for (const m of src.slice(0, at).matchAll(/^(?:export\s+)?(?:(?:async\s+)?function\s*\*?\s*|(?:const|let|var|class)\s+)(\w+)/gm)) name = m[1];
   return name;
 }
 
@@ -371,6 +374,13 @@ describe('THE CALLER PIN: only the write doors pass the flag, and only a wrapper
       + '\nasync function sneakyQueue(tx: unknown) { return filterSpecs(a, b, c, d, { wholeIntegers: true }); }\n')).length > 0, 'a second door in a reader of property-write.ts');
     assert.ok(callerBreaches(planted('core/property-detail.ts', (s) => s.replace(', wholeIntegers: opts.wholeIntegers === true', ''))).length > 0, 'the property wrapper no longer forwards');
     assert.ok(callerBreaches(planted('core/property-detail.ts', (s) => s.replace('opts.wholeIntegers === true', 'opts.wholeIntegers !== false'))).length > 0, 'the property wrapper defaulting on');
+    // A door MOVED out of check() into an arrow function declared below it, before createProperty (pwR5-PROPNUM review N3): one door,
+    // so only the finder's NAME for it can tell. A finder that knew only `function` named it check, and this passed.
+    assert.ok(callerBreaches(planted('core/property-write.ts', (s) => s
+      .replace(', { wholeIntegers: true }', '')
+      .replace('export async function createProperty(',
+        'const sneakyBetween = (x: unknown) => filterSpecs(a, b, c, x, { wholeIntegers: true });\n\nexport async function createProperty('))).length > 0,
+      'a door moved into an arrow function between check() and createProperty');
     // A property reader that always refuses. APPENDED, not a replaced line: a plant that matched a line the wiring may rewrite would stop firing
     // (and fail «the plant changed nothing») the day that line moves. (The four plants above DO match the property wiring's lines, since
     // pwR5-PROPNUM landed it: they are the ones that go red the day it is taken out.)
