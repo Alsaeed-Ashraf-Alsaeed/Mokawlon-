@@ -33,6 +33,8 @@ import '../widgets/moderation/moderation_menu.dart';
 import '../widgets/notifications/arabic_relative_time.dart';
 import '../widgets/quotes/minute_clock.dart' show MinuteClock;
 import 'chat_room_page.dart';
+import 'property_page.dart' show kPropertyGoneLine;
+import '../../data/api/api_client.dart' show ApiException;
 import 'package:real_state/ui/widgets/moderator_takedown.dart';
 import 'package:real_state/data/api/listing_queue_api.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
@@ -117,23 +119,42 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
   /// is read whole again; a listing handed in whole (the viewer's own, a notice's) is read again the way a notice reads
   /// it — the reader's own first, then the public read — so a decision, a deal answer or an edit that lands while it is
   /// open shows (the owner, 12 Nov 2026: «every push FCM notification should refresh its relevant page»; until 16 Nov
-  /// such a listing was left as it was). A read that answers nothing keeps what is drawn.
+  /// such a listing was left as it was). What the read answered is drawn by [_draw].
   @override
-  Future<void> readAgain() async {
-    final Listing? whole = await _readWhole();
-    if (whole != null && mounted) setState(() => _whole = whole);
-  }
+  Future<void> readAgain() async => _draw(await _readWhole());
 
   /// The good, whole. The viewer's own through the owner's door first (`/me/listings/:id`, any state), then the public one; a stranger's card
   /// through the public door alone. A card of «عروضي» is the viewer's own (goods B3a): a pending or refused good answers 404 at the public door,
-  /// so before B3a the page drew the card as the good (F19). As the property page's `mineFirst`.
-  Future<Listing?> _readWhole() async {
+  /// so before B3a the page drew the card as the good (F19). The viewer's own is [_own], the server's word included, as the property page's
+  /// `mineFirst`: a board's card names no owner, and the public door alone would answer the owner's own paused good with a 404.
+  Future<ListingReread> _readWhole() {
     final ListingsCubit cubit = context.read<ListingsCubit>();
     final String id = widget.listing.id;
-    final bool mineFirst = isApiId(id) && (!widget.listing.isCard || _isMine);
-    if (!mineFirst) return cubit.loadById(id);
-    return await cubit.mineDetail(id) ?? await cubit.loadById(id);
+    return cubit.readWholeAgain(id, mineFirst: isApiId(id) && (!widget.listing.isCard || _own));
   }
+
+  /// What a read of the good whole answered, drawn (goods polish P1; pathwalk's walk, 9 Dec: a met wish's page, read again after the
+  /// supplier's yes, still offered «مراسلة»). The good a door answered replaces what is drawn. «Gone», every door asked answering 404,
+  /// takes «مراسلة» away from a good the page drew as live ([_gone]): the door behind that button answers the good with a 404 too, and
+  /// the bar says instead what the property page says of its advert ([kPropertyGoneLine]: one sentence for both ad pages). So does a
+  /// tap on «مراسلة» that meets that 404 ([_message]). A good drawn as not live is not news, and keeps its bar. A read that could not be
+  /// made keeps everything drawn: a blip is not a close.
+  void _draw(ListingReread read) {
+    if (!mounted) return;
+    final Listing? whole = read.listing;
+    if (whole != null) {
+      setState(() {
+        _whole = whole;
+        _gone = false;
+      });
+    } else if (read.gone && listing.isLive) {
+      setState(() => _gone = true);
+    }
+  }
+
+  /// True once a read of this good answered «gone», or a tap on «مراسلة» met the server's 404, while the page drew it live ([_draw],
+  /// [_message]); false again when a door answers it.
+  bool _gone = false;
 
   /// The listing as drawn: the one handed in, until the listing read whole
   /// replaces a board's card ([Listing.isCard]).
@@ -171,12 +192,8 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
     // A board's card is not the listing: one read, the listing whole (H2),
     // where the page drew no contact number, which H1 withholds — the property
     // page's gap, found there (rev22, O-2). A card that no longer resolves
-    // keeps drawing the card.
-    if (widget.listing.isCard) {
-      _readWhole().then((Listing? whole) {
-        if (whole != null && mounted) setState(() => _whole = whole);
-      });
-    }
+    // keeps drawing the card, without the «مراسلة» its door would refuse ([_draw]).
+    if (widget.listing.isCard) _readWhole().then(_draw);
     // No «مراسلة», call or WhatsApp on your own advert (the owner, 2 Nov 2026). The row names
     // no seller, so the viewer's own door is asked once; only its 200 takes the bar away.
     if (!_isMine) {
@@ -307,7 +324,7 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
           ),
         ],
       ),
-      bottomNavigationBar: widget.reviewBar ?? (_own ? null : _contactBar()),
+      bottomNavigationBar: widget.reviewBar ?? (_own ? null : (_gone ? _goneBar() : _contactBar())),
     );
   }
 
@@ -829,6 +846,40 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
     );
   }
 
+  /// Where «مراسلة» stood, on a good that went while its page was open ([_gone]): the property page's sentence for an advert gone the
+  /// same way ([kPropertyGoneLine], one for both ad pages), on a bar of the same height, so the page does not jump and nobody presses a
+  /// door that answers 404.
+  Widget _goneBar() {
+    return Container(
+      key: const ValueKey<String>('listing-gone-bar'),
+      padding: EdgeInsets.fromLTRB(16.w, 10.h, 16.w, 12.h),
+      decoration: BoxDecoration(
+        color: AppTheme.card,
+        border: Border(top: BorderSide(color: AppTheme.border)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 44.h,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: <Widget>[
+              Icon(Icons.info_outline, size: 17.r, color: AppTheme.textSecondary),
+              SizedBox(width: 6.w),
+              Flexible(
+                child: Text(
+                  kPropertyGoneLine,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13.r, color: AppTheme.textSecondary, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   /// Opens the in-app conversation with whoever published this.
   ///
   /// See the note on `_contactBar` in `each_worker_page.dart`: a listing whose
@@ -872,6 +923,14 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
       );
     } catch (error) {
       if (!mounted) return;
+      // The good the room is opened by is no longer there for this viewer (met, sold, paused, taken down): the server's 404 (J2 by
+      // advert reads the live set). Said as what it is, and the bar stops offering the tap, as on the property page. A good drawn
+      // as not live opens by its party, not by the good, so its refusal keeps its own words.
+      if (error is ApiException && error.status == 404 && listing.isLive) {
+        setState(() => _gone = true);
+        showAlertToast(kPropertyGoneLine, context);
+        return;
+      }
       showAlertToast(ChatCubit.openFailure(error), context);
     } finally {
       if (mounted) setState(() => _openingChat = false);

@@ -68,13 +68,13 @@ class _Listings extends ListingsCubit {
   @override
   Future<bool> ownsOnServer(String id) async => ownsGate == null ? serverSaysMine : await ownsGate!.future;
   @override
-  Future<Listing?> mineDetail(String id) async {
+  Future<Listing?> mineDetailOrThrow(String id) async {
     _listingReads.add('mine');
     return mineAnswer;
   }
 
   @override
-  Future<Listing?> loadById(String id) async {
+  Future<Listing?> loadByIdOrThrow(String id) async {
     _listingReads.add('public');
     return publicAnswer;
   }

@@ -272,7 +272,7 @@ class _CardListings extends ListingsCubit {
   int wholeReads = 0;
 
   @override
-  Future<Listing?> loadById(String id) async {
+  Future<Listing?> loadByIdOrThrow(String id) async {
     wholeReads++;
     return _listing('السلعة كاملة $wholeReads');
   }
@@ -303,7 +303,7 @@ class _WholeListings extends _CardListings {
   bool stillMine = true;
 
   @override
-  Future<Listing?> mineDetail(String id) async {
+  Future<Listing?> mineDetailOrThrow(String id) async {
     mineReads++;
     return stillMine ? _listing('سلعتي كما قرئت $mineReads', id: id) : null;
   }

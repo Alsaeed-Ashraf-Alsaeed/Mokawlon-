@@ -791,11 +791,50 @@ class ListingsCubit extends Cubit<ListingsStates> {
   /// opens what it has.
   Future<Listing?> mineDetail(String id) async {
     try {
-      return await _owner.fetchMineDetail(id, phone: phone);
+      return await mineDetailOrThrow(id);
     } catch (e, s) {
       _logError('mineDetail', e, s);
       return null;
     }
+  }
+
+  /// [mineDetail] that says why it found nothing: null is the owner's door's 404 alone (not the reader's, or deleted), and a read
+  /// that could not be made throws. [readWholeAgain] tells the two apart.
+  Future<Listing?> mineDetailOrThrow(String id) => _owner.fetchMineDetail(id, phone: phone);
+
+  /// The good whole, as its page reads it again (goods polish P1): the reader's own door first when [mineFirst], then the public
+  /// one, and which of three things they answered. [loadById] and [mineDetail] answer null both for a 404 and for a read that could
+  /// not be made, so a page that outlived a close (a wish met, a sale sold, a good paused) kept drawing it with a «مراسلة» whose door
+  /// answers that good with a 404 too (`openThreadByAdvert` reads the live set).
+  ///
+  /// [ListingReread.gone] only when every door asked answered 404. The owner's door answers the reader's own good in every state, so
+  /// it is never gone to its owner while it exists; a reader with no session has no door of their own, and its 401 says that, not a
+  /// failure. Anything else that could not be read is [ListingReread.failed], which says nothing: an owner's door that failed may
+  /// have been about to answer, whatever the public door says.
+  Future<ListingReread> readWholeAgain(String id, {required bool mineFirst}) async {
+    bool unsure = false;
+    if (mineFirst) {
+      try {
+        final Listing? mine = await mineDetailOrThrow(id);
+        if (mine != null) return ListingReread.found(mine);
+      } on ApiException catch (e, s) {
+        if (e.status != 401) {
+          _logError('readWholeAgain', e, s);
+          unsure = true;
+        }
+      } catch (e, s) {
+        _logError('readWholeAgain', e, s);
+        unsure = true;
+      }
+    }
+    try {
+      final Listing? public = await loadByIdOrThrow(id);
+      if (public != null) return ListingReread.found(public);
+    } catch (e, s) {
+      _logError('readWholeAgain', e, s);
+      return const ListingReread.failed();
+    }
+    return unsure ? const ListingReread.failed() : const ListingReread.gone();
   }
 
   /// The seller pausing, resuming, or marking sold.
@@ -877,12 +916,16 @@ class ListingsCubit extends Cubit<ListingsStates> {
   /// notification rather than an error.
   Future<Listing?> loadById(String id) async {
     try {
-      return await _reads.fetchOne(id);
+      return await loadByIdOrThrow(id);
     } catch (e, s) {
       _logError('loadById', e, s);
       return null;
     }
   }
+
+  /// [loadById] that says why it found nothing: null is the public door's 404 alone (the good is on no board any more, or never was),
+  /// and a read that could not be made (no network, a server error) throws. [readWholeAgain] tells the two apart.
+  Future<Listing?> loadByIdOrThrow(String id) => _reads.fetchOne(id);
 
   /// Resolves a link written before the migration — `{sellerPhone}__{date}`,
   /// which every notification and every shared link from the old marketplace
@@ -949,4 +992,19 @@ class ListingsCubit extends Cubit<ListingsStates> {
     }
     return super.close();
   }
+}
+
+/// What reading a good again answered ([ListingsCubit.readWholeAgain]): [listing] when a door answered it; else [gone] when every door
+/// asked answered 404 (on no board any more, and not the reader's own), false when a read could not be made, which says nothing.
+class ListingReread {
+  const ListingReread.found(Listing this.listing) : gone = false;
+  const ListingReread.gone()
+      : listing = null,
+        gone = true;
+  const ListingReread.failed()
+      : listing = null,
+        gone = false;
+
+  final Listing? listing;
+  final bool gone;
 }

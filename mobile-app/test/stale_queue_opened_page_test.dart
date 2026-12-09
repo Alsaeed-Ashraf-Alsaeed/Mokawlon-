@@ -59,9 +59,9 @@ class _Listings extends ListingsCubit {
   @override
   Future<bool> ownsOnServer(String id) async => false;
   @override
-  Future<Listing?> mineDetail(String id) async => null;
+  Future<Listing?> mineDetailOrThrow(String id) async => null;
   @override
-  Future<Listing?> loadById(String id) async => null;
+  Future<Listing?> loadByIdOrThrow(String id) async => null;
 }
 
 class _Sponsored extends SponsoredCubit {

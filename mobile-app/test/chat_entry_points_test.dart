@@ -213,7 +213,7 @@ class _Listings extends ListingsCubit {
   final Listing? whole;
   final List<String> read = <String>[];
   @override
-  Future<Listing?> loadById(String id) async {
+  Future<Listing?> loadByIdOrThrow(String id) async {
     read.add(id);
     return whole;
   }
