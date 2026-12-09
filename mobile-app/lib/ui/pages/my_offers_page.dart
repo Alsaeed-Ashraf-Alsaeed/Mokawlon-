@@ -206,8 +206,11 @@ class _MyOffersPageState extends State<MyOffersPage> with ReadsAgainWhenShown<My
     );
     if (!mounted) return;
     if (r.outcome == OfferDoorOutcome.sent) {
-      setState(() {});
       showDoneToast('تم سحب عرضك', context);
+      // The list read again, as the project page's own door does: an offer is drawn under the chip the SERVER put it in
+      // (MyOffer.standing), so the status changed here left a withdrawn offer under «نشط», and only a page reports the chips'
+      // numbers (pathwalk seedT P13, 9 Dec 2026). Not again when the helper already read it (it resets the list itself).
+      if (!r.readDone) await _loadMore(reset: true);
       return;
     }
     // Said first; the list is read again only when the offer moved under it (a 409, a 404), once, and never after a meter.

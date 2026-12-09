@@ -4,7 +4,8 @@
 //
 // «سحب العرض» on a card of «عروضي» when it is refused or never answers (offrw B2, push 4a; plan §13.1 items 6, 7; APP-RE,
 // APP-FAIL-TIMEOUT): a 409 or a 404 says its sentence and the list is read again ONCE from its top; a 429 says it and reads
-// NOTHING; no answer reads the list BEFORE it speaks, and the offer withdrawn in it is the withdrawal.
+// NOTHING; no answer reads the list BEFORE it speaks, and the offer withdrawn in it is the withdrawal. And a withdrawal ANSWERED
+// reads the list again once under its chip, so the offer leaves «نشط» and the chips keep their numbers (pathwalk seedT P13, 9 Dec 2026).
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -67,6 +68,7 @@ class _Quotes implements ContractorQuotes {
     filters.add(filter);
     onRead?.call();
     if (reset) _cursor = 0;
+    final bool first = _cursor == 0;
     // The chip narrows the list on the server: only what it holds, and a page of it from the cursor.
     final List<int> held = <int>[
       for (int i = 0; i < _statuses.length; i++)
@@ -74,8 +76,15 @@ class _Quotes implements ContractorQuotes {
     ];
     final List<int> page = held.skip(_cursor).take(pageSize).toList();
     _cursor += page.length;
-    return OffersPage(<PageRow>[for (final int i in page) _row(i)], exhausted: _cursor >= held.length);
+    return OffersPage(<PageRow>[for (final int i in page) _row(i)], exhausted: _cursor >= held.length, counts: first ? _counts() : null);
   }
+
+  /// Every chip's count over every offer, as D19's first page sends it.
+  OfferCounts _counts() => OfferCounts(<OfferFilter, int>{
+        OfferFilter.all: _statuses.length,
+        for (final OfferFilter f in <OfferFilter>[OfferFilter.open, OfferFilter.accepted, OfferFilter.withdrawn])
+          f: _statuses.where((String s) => _chipOf(s) == f.name).length,
+      });
 
   @override
   Future<void> withdrawOffer(MyOffer offer) async {
@@ -149,6 +158,13 @@ Future<void> _withdraw(WidgetTester tester) async {
   await _frames(tester, 6);
   await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.widgetWithText(TextButton, 'سحب العرض')));
   await _frames(tester, 8);
+}
+
+/// The number a chip draws, or null when it draws none.
+String? _chipCount(WidgetTester tester, OfferFilter chip) {
+  final Finder box = find.byKey(ValueKey<String>('offerChipCount:${chip.wire}'));
+  if (box.evaluate().isEmpty) return null;
+  return tester.widget<Text>(find.descendant(of: box, matching: find.byType(Text))).data;
 }
 
 ApiException _conflict(String reason) => ApiException(409, 'conflict', extra: <String, dynamic>{'reason': reason});
@@ -269,6 +285,32 @@ void main() {
     expect(quotes.quoteReads - quoteBefore, 1);
     expect(quotes.reads - listBefore, 1, reason: 'the list resets to its first page, which does not hold the offer');
     expect(find.text(kApiMessages['network']!), findsNothing, reason: 'the withdrawal landed: nothing failed is said');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  // pathwalk seedT P13 (9 Dec 2026), on the phone: a withdrawal the server ANSWERED left the offer under «نشط» (a card is drawn under the
+  // chip the SERVER put it in, MyOffer.standing), the chips lost their numbers, and «عرض المزيد» stood under a list that was whole,
+  // until the page was opened again.
+  testWidgets('ANSWERED under the «نشط» chip: the list is read again once under the chip, the offer leaves «نشط», the chips keep their numbers, no «عرض المزيد»',
+      (WidgetTester tester) async {
+    final _Quotes quotes = await _open(tester, statuses: <String>['pending', 'approved']);
+    await tester.tap(find.byKey(const ValueKey<String>('offerChip:open')));
+    await _frames(tester);
+    expect(find.text('مشروع رقم 0'), findsOneWidget, reason: 'CONTROL: the offer is under «نشط»');
+    expect(_chipCount(tester, OfferFilter.open), '1', reason: 'CONTROL: the chips drew the first page\'s numbers');
+    expect(_chipCount(tester, OfferFilter.withdrawn), '0');
+    final int before = quotes.reads;
+    await _withdraw(tester);
+    await _frames(tester, 10);
+    expect(quotes.withdrawals, 1);
+    expect(find.text('تم سحب عرضك'), findsOneWidget);
+    expect(quotes.reads - before, 1, reason: 'the list is read again, once');
+    expect(quotes.filters.last, OfferFilter.open, reason: 'under the chip it was on');
+    expect(find.text('مشروع رقم 0'), findsNothing, reason: 'the withdrawn offer left «نشط»');
+    expect(_chipCount(tester, OfferFilter.open), '0', reason: 'the chips drew the numbers read again');
+    expect(_chipCount(tester, OfferFilter.withdrawn), '1');
+    expect(find.text('عرض المزيد'), findsNothing, reason: 'the list is whole');
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 6));
   });

@@ -15,6 +15,7 @@ import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/my_offer.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/data/api/page.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -22,16 +23,17 @@ const String _me = '+966552160052';
 const String _p1 = '01a0c1d2-0000-7000-8000-00000000ee11';
 
 class _Quotes implements ContractorQuotes {
-  _Quotes({this.rows = const <PageRow>[], this.refusal});
+  _Quotes({this.rows = const <PageRow>[], this.refusal, this.counts});
   final List<PageRow> rows;
   final ApiException? refusal;
+  final OfferCounts? counts;
   final List<OfferFilter> askedWith = <OfferFilter>[];
   final List<String> withdrawn = <String>[];
 
   @override
   Future<QueryPage> fetchMyOffers({required String contractorPhone, bool reset = false, OfferFilter filter = OfferFilter.all, OfferSort sort = OfferSort.latest}) async {
     askedWith.add(filter);
-    return QueryPage(rows, exhausted: true);
+    return OffersPage(rows, exhausted: true, counts: counts);
   }
 
   @override
@@ -103,6 +105,29 @@ void main() {
     final _Contractor api = _Contractor(quotes: quotes);
     await api.withdrawOfferFromCubit(_apiOffer());
     expect(quotes.withdrawn, <String>['api:$_p1']);
+  });
+
+  // pathwalk seedT P13 (9 Dec 2026), on the phone: after «سحب العرض» the chips drew no number and «عرض المزيد» stood under a list
+  // that was whole. The emit carried neither the numbers nor the order, and asked for the list's completion under a key the pager
+  // never writes (it writes `…|filter|sort`).
+  test('A WITHDRAWAL KEEPS what «عروضي» drew: the chips\' numbers, the order, the chip, and a list already whole', () async {
+    const OfferCounts counts = OfferCounts(<OfferFilter, int>{OfferFilter.all: 3, OfferFilter.open: 1, OfferFilter.withdrawn: 0});
+    final _Quotes quotes = _Quotes(rows: <PageRow>[
+      PageRow(id: 'q-1', data: <String, dynamic>{..._pendingQuote(), 'projectApiId': _p1, 'date': '2026-09-27T08:00:00.000Z', 'chip': 'open'}),
+    ], counts: counts);
+    final _Contractor cubit = _Contractor(quotes: quotes);
+    await cubit.paginateMyOffers(filter: OfferFilter.open, sort: OfferSort.priceHigh, reset: true);
+    final MyOffers drawn = cubit.state as MyOffers;
+    expect(drawn.completed, isTrue, reason: 'CONTROL: the page read the whole list');
+    expect(drawn.counts, same(counts), reason: 'CONTROL: the page drew the numbers');
+    await cubit.withdrawOfferFromCubit(cubit.myOffers.single);
+    final MyOffers after = cubit.state as MyOffers;
+    expect(after.counts, same(counts), reason: 'the chips keep their numbers');
+    expect(after.sort, OfferSort.priceHigh, reason: 'the order is kept');
+    expect(after.filter, OfferFilter.open, reason: 'the chip is kept');
+    expect(after.completed, isTrue, reason: 'the list was whole: no «عرض المزيد»');
+    expect(quotes.withdrawn, <String>['api:$_p1']);
+    await cubit.close();
   });
 
   test('A WITHDRAWAL REFUSED BY NAME reaches the page as its sentence — too often inside the hour (0307)', () async {

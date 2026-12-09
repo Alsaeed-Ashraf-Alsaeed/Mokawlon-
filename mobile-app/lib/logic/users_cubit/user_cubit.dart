@@ -2025,8 +2025,10 @@ class UsersCubit extends Cubit<UserStates> {
 
     // Mutated only after the server write landed.
     application.status = ServiceApplicationStatus.withdrawn;
-    _safeEmit(MyOffers(myOffers, _completedFor('$_myOffersKey|${myOffersFilter.name}'),
-        filter: myOffersFilter));
+    // The order and the chips' numbers carried, as every other emit of «عروضي» does: without them the chips drew no number
+    // until the next page (pathwalk seedT P13, 9 Dec 2026).
+    _safeEmit(MyOffers(myOffers, _completedFor('$_myOffersKey|${myOffersFilter.name}|${myOffersSort.name}'),
+        filter: myOffersFilter, sort: myOffersSort, counts: myOffersCounts));
 
   }
 
