@@ -31,6 +31,7 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show userPhone, isGuestUser;
 import 'package:real_state/ui/pages/chat_room_page.dart';
 import 'package:real_state/ui/pages/property_page.dart';
+import 'package:real_state/ui/widgets/reads_again_when_shown.dart' show ShownPageNudge;
 import 'package:real_state/ui/widgets/moderation/moderation_menu.dart' show ModerationMenu;
 import 'package:real_state/ui/widgets/profile/profile_rating_card.dart' show kRatingCardNone;
 import 'package:real_state/ui/widgets/properties/property_card.dart' show ClosedAdPill, closedAdWord;
@@ -86,10 +87,21 @@ class _Owner implements PropertiesOwnerReads {
 class _Properties extends PropertiesCubit {
   _Properties({this.isMine = false}) : super(propertiesWrites: _Writes(), propertiesOwner: _Owner());
   final bool isMine;
+
+  /// What the public read answers from now on: the advert, or nothing; and whether that nothing is the server's 404 ([heardGone]).
+  Property? whole;
+  bool gone = false;
+  int reads = 0;
   @override
   Future<List<Property>> loadSimilar(Property property) async => const <Property>[];
   @override
-  Future<Property?> loadById(String id) async => null;
+  Future<Property?> loadById(String id) async {
+    reads++;
+    return whole;
+  }
+
+  @override
+  bool heardGone(String id) => whole == null && gone;
   @override
   Future<Property?> mineDetail(String id) async => null;
   @override
@@ -129,10 +141,10 @@ class _Chat implements ChatStore {
 }
 
 Future<_Chat> _open(WidgetTester tester, Property ad,
-    {bool mine = false, double width = 400, double textScale = 1, PublicProfileStore? profiles}) async {
+    {bool mine = false, double width = 400, double textScale = 1, PublicProfileStore? profiles, _Properties? cubit}) async {
   userPhone = _me;
   isGuestUser = false;
-  final _Properties properties = _Properties(isMine: mine);
+  final _Properties properties = cubit ?? _Properties(isMine: mine);
   final UsersCubit users = UsersCubit();
   final _Chat store = _Chat();
   final ChatCubit chat = ChatCubit(store: store);
@@ -316,6 +328,85 @@ void main() {
       expect(find.byType(SavePropertyButton), findsOneWidget);
       expect(find.byType(ModerationMenu), findsOneWidget, reason: 'CONTROL: the report menu is there on a live advert');
       expect(_message, findsOneWidget);
+    });
+  });
+
+  // pathwalk, 9 Dec 2026 (goods' note): a stranger's page drawn LIVE whose advert closed with someone else, was withdrawn or was taken
+  // down while it was open kept «مراسلة», a tap the server could only refuse. Now the server's 404 puts the line in its place; a read that
+  // FAILED keeps what is drawn, as it always did.
+  group('a LIVE advert the server since answers «no such advert» for this viewer', () {
+    Property live() => Property(
+          id: _ad, title: 'شقة حية', ownerPhone: '', ownerName: 'السعيد', date: _future, propertyType: 'apartment',
+          dealStatus: PropertyDealStatus.available, status: PropertyStatus.approved, expiresAt: _future, adLicenseNumber: '7200012345',
+          adLicenseExpiry: '2999-01-01', servedLive: true,
+        );
+    final Finder goneBar = find.byKey(const ValueKey<String>('propertyGoneBar'));
+
+    Future<void> readAgain(WidgetTester tester) async {
+      ShownPageNudge.pushHeard();
+      for (int i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    testWidgets('read again (a push, a return to the page): the 404 takes «مراسلة» away and says «لم يعد هذا الإعلان متاحًا»',
+        (WidgetTester tester) async {
+      final _Properties cubit = _Properties();
+      await _open(tester, live(), cubit: cubit);
+      expect(_message, findsOneWidget, reason: 'CONTROL: offered while the advert is live');
+      cubit.gone = true;
+      final int before = cubit.reads;
+      await readAgain(tester);
+      expect(cubit.reads, before + 1, reason: 'CONTROL: the page did read again');
+      expect(_message, findsNothing);
+      expect(find.descendant(of: goneBar, matching: find.text(kPropertyGoneLine)), findsOneWidget);
+      expect(kPropertyGoneLine, 'لم يعد هذا الإعلان متاحًا');
+    });
+
+    testWidgets('a read that FAILED is not a closed advert: «مراسلة» stays', (WidgetTester tester) async {
+      final _Properties cubit = _Properties();
+      await _open(tester, live(), cubit: cubit);
+      final int before = cubit.reads;
+      await readAgain(tester);
+      expect(cubit.reads, before + 1, reason: 'CONTROL: the page did read again');
+      expect(_message, findsOneWidget);
+      expect(goneBar, findsNothing);
+    });
+
+    testWidgets('a later read that finds the advert again (reopened) brings «مراسلة» back', (WidgetTester tester) async {
+      final _Properties cubit = _Properties();
+      await _open(tester, live(), cubit: cubit);
+      cubit.gone = true;
+      await readAgain(tester);
+      expect(goneBar, findsOneWidget, reason: 'CONTROL: gone first');
+      cubit.whole = live();
+      await readAgain(tester);
+      expect(goneBar, findsNothing);
+      expect(_message, findsOneWidget);
+    });
+
+    testWidgets('the same 404 on an advert NOT drawn live changes nothing: the taker\'s closed advert keeps its «مراسلة»',
+        (WidgetTester tester) async {
+      final _Properties cubit = _Properties()..gone = true;
+      await _open(tester, _closed(takenByYou: true), cubit: cubit);
+      await readAgain(tester);
+      expect(_message, findsOneWidget);
+      expect(goneBar, findsNothing);
+    });
+
+    testWidgets('a tap the server answers 404 opens no room, says the line, and the bar stops offering the tap', (WidgetTester tester) async {
+      final _Chat store = await _open(tester, live());
+      store.refuse = true;
+      await tester.tap(_message);
+      for (int i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(store.asked.length, 1);
+      expect(find.byType(ChatRoomPage), findsNothing);
+      expect(_message, findsNothing);
+      expect(find.descendant(of: goneBar, matching: find.text(kPropertyGoneLine)), findsOneWidget);
+      expect(find.text(kPropertyGoneLine), findsNWidgets(2), reason: 'the bar and the toast');
+      await tester.pump(const Duration(seconds: 6)); // the toast leaves
     });
   });
 

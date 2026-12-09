@@ -941,12 +941,24 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   /// One document read, on tap of a notification. `null` when deleted since.
   Future<Property?> loadById(String id) async {
     try {
-      return await _reads.fetchById(id);
+      final Property? found = await _reads.fetchById(id);
+      if (found == null) {
+        _heardGone.add(id);
+      } else {
+        _heardGone.remove(id);
+      }
+      return found;
     } catch (e, s) {
       _logError('loadById', e, s);
       return null;
     }
   }
+
+  /// Whether the last [loadById] of [id] was answered «no such advert» (the server's 404), not a failed read: an advert this viewer can
+  /// no longer open (closed with someone else, withdrawn, taken down, expired). A read that failed, or one never made, is not that, and
+  /// says false. The page drawn as live uses it to stop offering «مراسلة» on it (pathwalk, 9 Dec 2026; goods' note).
+  bool heardGone(String id) => _heardGone.contains(id);
+  final Set<String> _heardGone = <String>{};
 
   /// Up to four live lookalikes for the detail page. Bounded, best-effort.
   Future<List<Property>> loadSimilar(Property property) async {

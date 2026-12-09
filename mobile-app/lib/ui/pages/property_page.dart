@@ -8,6 +8,7 @@ import 'package:real_state/ui/pages/public_profile_page.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../data/api/api_client.dart' show ApiException;
 import '../../data/models/company_model.dart';
 import '../../data/models/content_report_model.dart';
 import '../../data/advert_age.dart';
@@ -94,6 +95,10 @@ class PropertyPage extends StatefulWidget {
   State<PropertyPage> createState() => _PropertyPageState();
 }
 
+/// Where «مراسلة» was, on an advert drawn as live that the server since answers «no such advert» for this viewer: closed with someone
+/// else, withdrawn, taken down or expired while the page was open (pathwalk, 9 Dec 2026). The board's map says the same of a pin.
+const String kPropertyGoneLine = 'لم يعد هذا الإعلان متاحًا';
+
 class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<PropertyPage>, OwnHold<PropertyPage> {
   /// Shown again (a page above it popped), or a push heard while it is on screen: the advert read again. A board's card
   /// is read whole again, so a price, a photograph or a closed deal changed since shows. An advert handed in whole (the
@@ -125,10 +130,23 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
     if (!mounted) return;
     final Property? fresh = keeps ? got[1] : null;
     final Property? whole = got[0] ?? fresh;
-    if (whole == null) return;
+    if (whole == null) {
+      if (_heardGone(cubit)) setState(() => _gone = true);
+      return;
+    }
     if (keeps && !identical(whole, fresh) && !identical(row, whole)) whole.keepModeratorFields(fresh ?? row);
-    setState(() => _whole = whole);
+    setState(() {
+      _whole = whole;
+      _gone = false;
+    });
   }
+
+  /// Whether the read that just answered nothing was the server's «no such advert» for an advert this page draws as live. A failed read
+  /// keeps what is drawn, as it always did: no connection is not a closed advert.
+  bool _heardGone(PropertiesCubit cubit) => property.isLive && cubit.heardGone(widget.property.id);
+
+  /// The server said this advert is no longer there for this viewer ([kPropertyGoneLine]); a later read that finds it again clears it.
+  bool _gone = false;
 
   /// The moderator's own door for this advert; null where it answers nothing (none, an older server, a refusal, no connection).
   Future<Property?> _moderatorRead(String id) async {
@@ -215,6 +233,7 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
         setState(() {
           _readingWhole = false;
           if (whole != null) _whole = whole;
+          if (whole == null && _heardGone(cubit)) _gone = true;
         });
       });
     }
@@ -1038,6 +1057,7 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
   /// ([_publisher]). The advert's number is never shown or dialled; it only names the party where
   /// the row carries no account.
   Widget _contactBar() {
+    if (_gone) return _goneBar();
     final String phone = property.callablePhone;
     if (!BlocProvider.of<ChatCubit>(context).canOpen(_publisher(phone))) return const SizedBox.shrink();
     return Container(
@@ -1085,6 +1105,33 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
     );
   }
 
+  /// The bar's place once the advert is gone for this viewer: the line, no button (a tap could only be refused).
+  Widget _goneBar() => Container(
+        key: const ValueKey<String>('propertyGoneBar'),
+        padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 14.h),
+        decoration: BoxDecoration(
+          color: AppTheme.card,
+          border: Border(top: BorderSide(color: AppTheme.border)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: <Widget>[
+              Icon(Icons.info_outline, size: 17.r, color: AppTheme.textSecondary),
+              SizedBox(width: 6.w),
+              Flexible(
+                child: Text(
+                  kPropertyGoneLine,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13.r, color: AppTheme.textSecondary, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+
   /// Opens the in-app conversation with whoever published this property.
   ///
   /// See the note on `_contactBar` in `each_worker_page.dart`: a listing whose
@@ -1129,6 +1176,13 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
       );
     } catch (error) {
       if (!mounted) return;
+      // The advert by which the room is opened is no longer there for this viewer (closed with someone else, withdrawn, taken
+      // down): the server's 404. Said as what it is, and the bar stops offering the tap.
+      if (error is ApiException && error.status == 404 && property.isLive) {
+        setState(() => _gone = true);
+        showAlertToast(kPropertyGoneLine, context);
+        return;
+      }
       showAlertToast(ChatCubit.openFailure(error), context);
     } finally {
       if (mounted) setState(() => _openingChat = false);
