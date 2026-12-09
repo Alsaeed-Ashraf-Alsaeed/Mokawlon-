@@ -126,8 +126,6 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
   /// How many reviews this page wrote: the rating card's key, so it reads its numbers again after each.
   int _reviewsWritten = 0;
 
-  bool openCommissionBar = false;
-
   /// Nullable on purpose: a guest never has one, and the old `late` field threw
   /// a `LateInitializationError` the moment any build path read it. It is also
   /// populated asynchronously by `UsersCubit`, so it can still be null for a
@@ -1012,33 +1010,6 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
           ),
         ],
       ),
-    );
-  }
-
-  Row buildCommissionRow({
-    required text,
-    required onTap,
-  }) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        InkWell(
-          onTap: onTap,
-          child: Text(
-            'إضغط هنا',
-            style: MyStyles.textsmall.copyWith(color: Colors.orangeAccent),
-            textAlign: TextAlign.end,
-          ),
-        ),
-        SizedBox(
-          width: 20.w,
-        ),
-        Text(
-          text,
-          style: MyStyles.textsmall.copyWith(color: Colors.white),
-          textAlign: TextAlign.end,
-        ),
-      ],
     );
   }
 

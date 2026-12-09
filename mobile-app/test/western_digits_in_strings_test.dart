@@ -13,7 +13,6 @@ import 'package:flutter_test/flutter_test.dart';
 const Map<String, String> _allowed = <String, String>{
   'lib/data/privacy_policy.dart': 'the owner\'s text',
   'lib/data.dart': 'the terms are the owner\'s text',
-  'lib/ui/widgets/quotes/quote_widgets.dart': '«عمولة مقاولون ١٪»: Western digits beside «٪» reorder in a right-to-left line (F12)',
   'lib/data/arabic_text.dart': 'the digit folding itself',
   'lib/data/api/listings_writes.dart': 'the digit folding of a typed price',
   'lib/ui/widgets/sponsored/ad_price.dart': 'the patterns that read a typed price in any digits',

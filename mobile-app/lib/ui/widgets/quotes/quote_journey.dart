@@ -126,7 +126,8 @@ class QuoteJourney extends StatelessWidget {
   /// step at all: that step was only the invitation, and the door is above.
   final Widget? visitPropose;
 
-  /// An accepted offer's commission: drawn in its last step.
+  /// What an accepted offer still owes, drawn in its last step. Nothing passes it since the owner removed the commission on
+  /// 9 Dec 2026 «till we have a plan for the payment» (legal issue 13); the slot stays for that plan.
   final Widget? outcome;
 
   /// «حدد السعر»: opens the sheet that sets what the offer was sent without. Null: no button (a locked offer, or the sheet is

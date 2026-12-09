@@ -454,8 +454,9 @@ num sumOfAmounts(Iterable<num> amounts) {
 /// decision, not an enforced one) is the same rule in every place and exact at every size.
 bool amountsWithinOneRiyal(num a, num b) => ((a * 100).round() - (b * 100).round()).abs() <= 100;
 
-/// The platform's cut, as stated in the usage agreement (المادة الثانية) and on
-/// the commission panel: 1% of the value of the deal.
+/// The platform's 1% of the value of a deal. Nothing charges it, states it or draws it since 9 Dec 2026: the owner
+/// removed the commission from the terms and from the app «till we have a plan for the payment» (legal issue 13).
+/// It is kept, with [ServiceApplication.commission] and its tests, for the day a payment plan brings it back.
 ///
 /// Lives here, beside the only number in the app that *is* a deal value, so the
 /// rate is defined once instead of being retyped as a bare `0.01` wherever it
@@ -1031,9 +1032,8 @@ class ServiceApplication {
 
   /// The platform's 1% on this offer, to the halala, or `0` when it carries no price.
   ///
-  /// Shown to both sides once an offer is accepted, so the commission stops
-  /// being a number the contractor has to remember to compute for themselves in
-  /// a calculator on another screen.
+  /// Drawn nowhere since 9 Dec 2026 (see [kMokawlonCommissionRate]); until then it was shown to both sides once an
+  /// offer was accepted.
   ///
   /// It is drawn exact (the owner, 6 Dec 2026: «1-a»): 1,050 riyals is «10.50 ريال», not «11». The price is read in whole halalas first
   /// (`(price * 100).round()`, the way [sumOfAmounts] and [amountsWithinOneRiyal] read a stored amount), and 1% of THAT is rounded to the

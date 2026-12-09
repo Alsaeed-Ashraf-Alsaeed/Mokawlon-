@@ -284,7 +284,8 @@ class _Event {
 /// the period is owed; and the outcome.
 ///
 /// The widgets the caller owns sit in the step they answer: [answers] in the round that waits on the viewer, [visit] (the
-/// visit's card) in the visit's step, [outcome] (an accepted offer's commission) in the contractor's last step (his «سعر جديد» is in no
+/// visit's card) in the visit's step, [outcome] (what an accepted offer still owes; the commission note was it until the owner removed the commission on 9 Dec 2026, so
+/// nothing passes it today) in the contractor's last step (his «سعر جديد» is in no
 /// step: it is at the top of his path, beside «موعد جديد», the owner, 8 Dec 2026), and [onSetPrice] («حدد السعر») in the
 /// contractor's pseudo-step, or [lockLine] in its place where the contractor's doors are shut (the project closed, taken down,
 /// a block: `offerActionsLock`) or [holdLine] (a counter holds the price: `setPriceHoldLine`). [others] is how many offers the project holds (the contractor's sent step says «بين 5 عروض»);

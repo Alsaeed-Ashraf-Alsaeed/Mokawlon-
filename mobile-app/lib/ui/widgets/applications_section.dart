@@ -2745,9 +2745,6 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                   final SiteVisitCard card when card.proposeLabel != null => SiteVisitProposeButton(card: card),
                   _ => null,
                 },
-                // Owed the moment the offer is accepted (المادة الثانية: within ten days), so stated where they
-                // learn they won.
-                outcome: _mine!.isApproved && _mine!.hasPrice ? CommissionNote(application: _mine!) : null,
                 // «حدد السعر», where the price or the period is still owed (a site visit first), and its lock line where the
                 // project is closed, taken down or blocked.
                 onSetPrice: _setPriceDoor(_mine!),
@@ -3268,10 +3265,6 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                         )
                       : null,
                 ),
-                if (application.isApproved && application.hasPrice) ...[
-                  SizedBox(height: 8.h),
-                  CommissionNote(application: application),
-                ],
               ],
             ),
           ),
