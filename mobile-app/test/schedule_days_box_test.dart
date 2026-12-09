@@ -46,6 +46,9 @@ const List<int> _row7Points = <int>[
 /// A right-to-left mark, the invisible character a copied price carries at its ends (built from its code, never written as an escape).
 final String _rlm = String.fromCharCode(0x200F);
 
+/// A direction override: a «10» pasted after it is drawn «01» (AMOUNT-BIDI-DRAW, 9 Dec 2026).
+final String _rlo = String.fromCharCode(0x202E);
+
 // ------------------------------------------------------------------------------------------------------------------------------------------------------------
 // What the sheet draws
 // ------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -371,6 +374,8 @@ final List<(String typed, String shown)> _named = <(String, String)>[
   ('5,5,5', '5,5,5'), // marks that are no clean grouping
   ('SAR', 'SAR'),
   ('${_rlm}5.5$_rlm', '${_rlm}5.5$_rlm'), // a copied text with its invisible marks, still a fraction
+  ('${_rlo}10', '${_rlo}10'), // a direction override: drawn «01», read 10 (AMOUNT-BIDI-DRAW)
+  ('${_rlm}1 000', '${_rlm}1 000'), // a space after a right-to-left mark: drawn «000 1», read 1000
 ];
 
 void main() {

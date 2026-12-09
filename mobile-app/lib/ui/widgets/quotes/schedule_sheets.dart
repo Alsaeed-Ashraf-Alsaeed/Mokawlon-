@@ -17,7 +17,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show TextInputFormatter;
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
-import '../../../data/amount_box_text.dart' show stripBidi;
+import '../../../data/amount_box_text.dart' show amountTextDrawnOtherThanRead, holdsDirectionOverride, stripBidi;
 import '../../../data/api/quote_failure.dart';
 import '../../../data/api/schedule_moves.dart';
 import '../../../data/form_number_text.dart' show FormNumberReading, NumberBoxKind, readFormNumber;
@@ -93,6 +93,9 @@ enum ScheduleLengthText {
 ({ScheduleLengthText state, int days}) readScheduleLength(String text) {
   final String clean = stripBidi(text).trim();
   if (clean.isEmpty) return (state: ScheduleLengthText.blank, days: 0);
+  // A text the box would draw otherwise than it reads it (a pasted direction override, «10» after U+202E drawn «01»; «1 000» after a right-to-left mark
+  // drawn «000 1»; «1» then a line break then «000» drawn «1») is named like any other text that is no plain number of days (offrw AMOUNT-BIDI-DRAW, 9 Dec 2026).
+  if (holdsDirectionOverride(text) || amountTextDrawnOtherThanRead(text)) return (state: ScheduleLengthText.named, days: 0);
   final FormNumberReading reading = readFormNumber(clean, NumberBoxKind.whole);
   final num? value = reading.value;
   if (reading.problem != null || value == null) return (state: ScheduleLengthText.named, days: 0);

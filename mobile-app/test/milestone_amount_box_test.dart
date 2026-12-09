@@ -70,6 +70,11 @@ final List<_R> _rows = <_R>[
   const _R('4500 SAR', sends: 4500),
   const _R('\u200F٤٬٥٠٠٫٥٠\u00A0ر.س.\u200F', box: '\u200F4٬500.50\u00A0ر.س.\u200F', sends: 4500.5),
   const _R('100000000', sends: 100000000),
+  // AMOUNT-BIDI-DRAW (9 Dec 2026): a comma, a no-break space and a word after the number keep the number drawn as it is read.
+  const _R('ريال 4,500', sends: 4500),
+  const _R('ريال 4\u00A0500', sends: 4500),
+  const _R('4 500 ريال', sends: 4500),
+  const _R('SAR 4 500', sends: 4500),
   const _R('100,000,000', sends: 100000000),
   const _R('100000000.00', sends: 100000000),
   // NAMED: kept as typed, never sent. S1: a mark that is no clean grouping (or one a money box does not accept), a lone point.
@@ -87,6 +92,12 @@ final List<_R> _rows = <_R>[
   const _R('4.500,5', says: _s1),
   const _R('.', says: _s1),
   const _R('SAR 4,5', says: _s1),
+  // AMOUNT-BIDI-DRAW (9 Dec 2026): a space between two numbers drawn right to left (after an Arabic word or a right-to-left mark), and a mark between
+  // two groups: the box would draw «500 4» and send 4500.
+  const _R('ريال 4 500', says: _s1),
+  const _R('\u200F4 500', says: _s1),
+  const _R('\u200F4 500.50', says: _s1),
+  const _R('12 \u200F345 678', says: _s1),
   // S3: a second point.
   const _R('1.000.000', says: _s3),
   const _R('1.2.3', says: _s3),
@@ -107,6 +118,9 @@ final List<_R> _rows = <_R>[
   const _R('4500 ر س', says: _notNumber),
   const _R('4500a', says: _notNumber),
   const _R('-5', says: _notNumber),
+  // AMOUNT-BIDI-DRAW: a direction override (a «4500» pasted after one is drawn «0054»).
+  const _R('\u202E4500', says: _notNumber),
+  const _R('\u202D4500', says: _notNumber),
   // OVER 100,000,000 (row 3, the sentence the door ships): decided on the digit string, so any length is named, never thrown.
   const _R('100000001', says: _over),
   const _R('1000000000', says: _over),

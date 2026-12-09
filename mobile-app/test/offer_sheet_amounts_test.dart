@@ -229,6 +229,10 @@ const List<(String, String, String)> _rows = <(String, String, String)>[
   ('ريال', 'ريال', _s2),
   ('ريال سعودي', 'ريال سعودي', _s2),
   ('4500 ر س', '4500 ر س', _s2),
+  // AMOUNT-BIDI-DRAW (9 Dec 2026): read 4500 but drawn «500 4» (a space after an Arabic word, after a right-to-left mark), and «0054» (a direction override).
+  ('ريال 4 500', 'ريال 4 500', _s1),
+  ('\u200F4 500', '\u200F4 500', _s1),
+  ('\u202E4500', '\u202E4500', _s2),
 ];
 
 /// The four boxes of riyals (shared by the groups H1 and H2): where each is, the sentence id under it, how its sheet opens (on [price] in the box), and what sends it.
