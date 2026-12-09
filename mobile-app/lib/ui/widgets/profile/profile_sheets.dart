@@ -33,7 +33,7 @@ import 'package:real_state/ui/widgets/request/site_photos.dart';
 //  * a failure keeps the sheet open and shows [ProfileErrorBanner],
 //  * every `setState` / `context` use after an `await` is `mounted`-guarded.
 
-const String _genericFailure = 'تعذر إتمام العملية, برجاء المحاولة مرة أخرى';
+const String _genericFailure = 'تعذر إتمام العملية، برجاء المحاولة مرة أخرى';
 
 /// A profile edit's failure: the server's refusal in the app's sentence for its
 /// code (B2 names the field it refused), anything else in [_genericFailure].
@@ -320,11 +320,11 @@ class _AboutMeSheetState extends State<_AboutMeSheet> {
   Future<void> _save() async {
     final String aboutMe = aboutMeController.text.trim();
     if (aboutMe.isEmpty) {
-      setState(() => error = 'برجاء ملئ الحقل الخاص بالنبذه الشخصيه');
+      setState(() => error = 'برجاء ملء الحقل الخاص بالنبذة الشخصية');
       return;
     }
     if (_Limits.wordCount(aboutMe) > 40) {
-      setState(() => error = 'يجب أن لا يتعدي عدد الكلمات 40 كلمه');
+      setState(() => error = 'يجب ألا يتعدى عدد الكلمات 40 كلمة');
       return;
     }
 
@@ -373,7 +373,7 @@ class _AboutMeSheetState extends State<_AboutMeSheet> {
         ),
         SizedBox(height: 14.h),
         ProfileActionButton(
-          text: 'حفظ النبذه',
+          text: 'حفظ النبذة',
           icon: Icons.check,
           busy: busy,
           onTap: _save,
@@ -469,7 +469,7 @@ class _HourlyRateSheetState extends State<_HourlyRateSheet> {
 
 // ------------------------------------------------------------- add project
 
-/// What the sheet says when «تاكيد» is tapped while a picture is still uploading ([SitePhotoPicker.onUploadingChanged]).
+/// What the sheet says when «تأكيد» is tapped while a picture is still uploading ([SitePhotoPicker.onUploadingChanged]).
 const String kAddProjectWaitText = 'انتظر حتى يكتمل رفع الصور ثم أضف المشروع';
 
 class _AddProjectSheet extends StatefulWidget {
@@ -492,7 +492,7 @@ class _AddProjectSheetState extends State<_AddProjectSheet> {
   List<PickedPhoto> photos = const <PickedPhoto>[];
   String? error;
 
-  /// Pictures still uploading ([SitePhotoPicker.onUploadingChanged]): «تاكيد» waits for them, as the project form's
+  /// Pictures still uploading ([SitePhotoPicker.onUploadingChanged]): «تأكيد» waits for them, as the project form's
   /// publish does — a picture joins [photos] only once its upload is done.
   int uploading = 0;
 
@@ -522,7 +522,7 @@ class _AddProjectSheetState extends State<_AddProjectSheet> {
         commentController.text.trim().isEmpty ||
         photos.isEmpty) {
       setState(
-        () => error = 'يجب وضع أسم و وصف للمشروع مع إرفاق صوره له',
+        () => error = 'يجب وضع اسم ووصف للمشروع مع إرفاق صورة له',
       );
       return;
     }
@@ -564,7 +564,7 @@ class _AddProjectSheetState extends State<_AddProjectSheet> {
   @override
   Widget build(BuildContext context) {
     return ProfileSheet(
-      title: ' أضافة مشروع سابق',
+      title: 'إضافة مشروع سابق',
       subtitle: 'أعمالك السابقة هي أفضل دعاية لك',
       icon: Icons.construction,
       children: [
@@ -574,7 +574,7 @@ class _AddProjectSheetState extends State<_AddProjectSheet> {
           height: 46.h,
           controller: nameController,
           maxLength: _Limits.goodName,
-          hint: 'أسم المشروع......',
+          hint: 'اسم المشروع......',
           onTap: () => adjustCursor(nameController, setState),
         ),
         SizedBox(height: 10.h),
@@ -589,7 +589,7 @@ class _AddProjectSheetState extends State<_AddProjectSheet> {
         ),
         SizedBox(height: 12.h),
         // The request form's picker: several at once from the gallery, each uploaded as it is
-        // picked and drawn as a thumbnail that can be taken out again before «تاكيد».
+        // picked and drawn as a thumbnail that can be taken out again before «تأكيد».
         SitePhotoPicker(
           upload: widget.cubit.uploadPublicPhoto,
           photos: photos,
@@ -600,8 +600,8 @@ class _AddProjectSheetState extends State<_AddProjectSheet> {
         ),
         SizedBox(height: 14.h),
         ProfileActionButton(
-          // While a picture uploads «تاكيد» says «جارٍ رفع الصور…», and a tap says to wait ([_save]).
-          text: uploading > 0 ? 'جارٍ رفع الصور…' : 'تاكيد',
+          // While a picture uploads «تأكيد» says «جارٍ رفع الصور…», and a tap says to wait ([_save]).
+          text: uploading > 0 ? 'جارٍ رفع الصور…' : 'تأكيد',
           icon: Icons.check,
           busy: busy,
           onTap: _save,

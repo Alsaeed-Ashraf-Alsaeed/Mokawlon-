@@ -105,7 +105,7 @@ class _ProfileServicesPageState extends State<ProfileServicesPage> {
         if (!mounted) return;
         setState(() {
           adding = false;
-          error = 'تعذر إضافة الخدمة, برجاء المحاولة مرة أخرى';
+          error = 'تعذر إضافة الخدمة، برجاء المحاولة مرة أخرى';
         });
         return;
       }
@@ -119,7 +119,7 @@ class _ProfileServicesPageState extends State<ProfileServicesPage> {
     final bool confirmed = await showConfirmDialog(
       context,
       title: 'حذف الخدمة',
-      message: 'هل تريد حذف "$service" من خدماتك ؟',
+      message: 'هل تريد حذف "$service" من خدماتك؟',
       confirmText: 'حذف',
     );
     if (!confirmed || !mounted) return;
@@ -134,7 +134,7 @@ class _ProfileServicesPageState extends State<ProfileServicesPage> {
       if (!mounted) return;
       setState(() {
         removing = null;
-        error = 'تعذر حذف الخدمة, برجاء المحاولة مرة أخرى';
+        error = 'تعذر حذف الخدمة، برجاء المحاولة مرة أخرى';
       });
       return;
     }
@@ -204,7 +204,7 @@ class _ProfileServicesPageState extends State<ProfileServicesPage> {
                 ProfileActionButton(
                   text: _picked.length > 1
                       ? 'إضافة الخدمات المحددة (${_picked.length})'
-                      : 'إضافه خدمه ',
+                      : 'إضافة خدمة',
                   icon: Icons.add_circle_outline,
                   busy: adding,
                   onTap: _add,
@@ -321,7 +321,7 @@ class _ProfileProjectsPageState extends State<ProfileProjectsPage> {
       setState(() => projects = read);
     } catch (e) {
       if (!mounted) return;
-      setState(() => loadError = e is ApiException ? apiMessage(e) : 'تعذر تحميل المشاريع, برجاء المحاولة مرة أخرى');
+      setState(() => loadError = e is ApiException ? apiMessage(e) : 'تعذر تحميل المشاريع، برجاء المحاولة مرة أخرى');
     }
   }
 
@@ -345,7 +345,7 @@ class _ProfileProjectsPageState extends State<ProfileProjectsPage> {
     final bool confirmed = await showConfirmDialog(
       context,
       title: 'حذف المشروع',
-      message: 'هل تريد حذف "${project.title}" من أعمالك السابقة ؟',
+      message: 'هل تريد حذف "${project.title}" من أعمالك السابقة؟',
       confirmText: 'حذف',
     );
     if (!confirmed || !mounted) return;
@@ -355,7 +355,7 @@ class _ProfileProjectsPageState extends State<ProfileProjectsPage> {
     } catch (e) {
       if (!mounted) return;
       setState(() => removing = null);
-      showAlertToast(e is ApiException ? apiMessage(e) : 'تعذر حذف المشروع, برجاء المحاولة مرة أخرى', context);
+      showAlertToast(e is ApiException ? apiMessage(e) : 'تعذر حذف المشروع، برجاء المحاولة مرة أخرى', context);
       return;
     }
     if (!mounted) return;
@@ -422,7 +422,7 @@ class _ProfileProjectsPageState extends State<ProfileProjectsPage> {
               16.h,
             ),
             child: ProfileActionButton(
-              text: 'أضف مشروع جديد',
+              text: 'أضف مشروعًا جديدًا',
               icon: Icons.add,
               onTap: _add,
             ),

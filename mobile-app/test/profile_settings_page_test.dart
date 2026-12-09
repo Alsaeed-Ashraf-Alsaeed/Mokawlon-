@@ -40,7 +40,7 @@ void main() {
   ];
   const List<String> edits = <String>[
     'الاسم', 'الصورة الشخصية', 'نبذة عني', 'المدينة', 'الخدمات التي أقدمها', 'سعر ساعة العمل',
-    'صفحتي كما تظهر لطالب الخدمه',
+    'صفحتي كما تظهر لطالب الخدمة',
   ];
   const List<String> settings = <String>['إعدادات الإشعارات', 'عرضي الافتراضي', 'متاح لاستقبال أعمال'];
   // The blocked list's tile and its page's bar are named by ONE constant (pwR5-A2, item 44): the block dialog's path sentence is
@@ -102,7 +102,7 @@ void main() {
     expect(code, contains("const String kProfileTabTitle = 'حسابي';"));
     expect(code, contains("const String kSettingsTitle = 'الإعدادات';"));
     expect(code, contains(r"const String kBlockedListPath = '$kProfileTabTitle\u00A0← $kSettingsTitle\u00A0← $kBlockedAccountsTitle';"));
-    expect(code, contains("const String kMyWorkTitle = 'أعمالي و مشاريعي السابقة';"));
+    expect(code, contains("const String kMyWorkTitle = 'أعمالي ومشاريعي السابقة';"));
     expect(code, contains(r"const String kMyWorkPath = '$kProfileTabTitle\u00A0← $kMyProfileTitle\u00A0← $kMyWorkTitle';"));
     // The tab's label is the same constant (a rename of the tab reaches the sentence), and so is the blocked page's bar, and the
     // welcome notice's page of «حسابي» (N2: it drew the word on its own).

@@ -3,9 +3,9 @@
 // المؤلف: السيد بدير
 //
 // pwR5-A2 (item 44, L5): the empty state of «معرض الأفكار» used to tell EVERY signed-in account «أضف صور أعمالك السابقة من حسابي»,
-// but the row is not on «حسابي» (it is the tile «أعمالي و مشاريعي السابقة» inside «ملفي الشخصي»), and only a contractor has it. So the
+// but the row is not on «حسابي» (it is the tile «أعمالي ومشاريعي السابقة» inside «ملفي الشخصي»), and only a contractor has it. So the
 // sentence splits by role, and its path is built from the labels the contractor taps (`kMyWorkPath`):
-//   contractor: «أضف صور أعمالك السابقة من: حسابي ← ملفي الشخصي ← أعمالي و مشاريعي السابقة، لتظهر هنا لكل العملاء.»
+//   contractor: «أضف صور أعمالك السابقة من: حسابي ← ملفي الشخصي ← أعمالي ومشاريعي السابقة، لتظهر هنا لكل العملاء.»
 //   customer, guest (and an account whose profile has not arrived): «سيظهر هنا معرض أعمال المقاولين فور نشرها.»
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -22,7 +22,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _phone = '+966552160053';
 
-const String _forContractor = 'أضف صور أعمالك السابقة من: حسابي\u00A0← ملفي الشخصي\u00A0← أعمالي و مشاريعي السابقة، لتظهر هنا لكل العملاء.';
+const String _forContractor = 'أضف صور أعمالك السابقة من: حسابي\u00A0← ملفي الشخصي\u00A0← أعمالي ومشاريعي السابقة، لتظهر هنا لكل العملاء.';
 const String _forEveryoneElse = 'سيظهر هنا معرض أعمال المقاولين فور نشرها.';
 const String _title = 'لا توجد أعمال منشورة بعد';
 
@@ -78,7 +78,7 @@ void main() {
   }
 
   test('THE PATH IS THE THREE LABELS A CONTRACTOR TAPS, in order', () {
-    expect(kMyWorkPath, 'حسابي\u00A0← ملفي الشخصي\u00A0← أعمالي و مشاريعي السابقة');
+    expect(kMyWorkPath, 'حسابي\u00A0← ملفي الشخصي\u00A0← أعمالي ومشاريعي السابقة');
     expect(_forContractor, 'أضف صور أعمالك السابقة من: $kMyWorkPath، لتظهر هنا لكل العملاء.');
   });
 
@@ -93,7 +93,7 @@ void main() {
     await open(tester, guest: false, me: _me(customer: true));
     expect(find.text(_forEveryoneElse), findsOneWidget);
     expect(find.textContaining('أضف صور أعمالك'), findsNothing);
-    expect(find.textContaining('أعمالي و مشاريعي السابقة'), findsNothing);
+    expect(find.textContaining('أعمالي ومشاريعي السابقة'), findsNothing);
   });
 
   testWidgets('A GUEST gets the same line as before, even with a contractor\'s profile still held in the cubit (the guest flag wins)', (WidgetTester tester) async {

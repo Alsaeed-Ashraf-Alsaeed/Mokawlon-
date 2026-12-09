@@ -1031,7 +1031,7 @@ class UsersCubit extends Cubit<UserStates> {
   // معرض الأفكار — the inspiration gallery.
   //
   // Every contractor on this platform can publish photographs of finished work
-  // ("أعمالي و مشاريعي السابقة"), and until this feed existed those photos were
+  // ("أعمالي ومشاريعي السابقة"), and until this feed existed those photos were
   // reachable only by opening that one contractor's profile. A customer who
   // does not yet know which contractor they want — which is every customer at
   // the start — never saw a single one of them.
@@ -2447,7 +2447,7 @@ class UsersCubit extends Cubit<UserStates> {
 
   Future addNewService({required String service, required context}) async {
     await _putServices(<String>[for (final dynamic held in currentUserModel!.services) '$held', service]);
-    showToast('تم إضافه خدمه جديده',
+    showToast('تمت إضافة خدمة جديدة',
         position: StyledToastPosition.top,
         duration: const Duration(seconds: 2),
         backgroundColor: Colors.green,
@@ -2491,12 +2491,12 @@ class UsersCubit extends Cubit<UserStates> {
   Future updateHourRateFormCubit(
       {required String rate, required BuildContext context}) async {
     _adopt(await _meApi.patchMe(hourlyRateText: rate));
-    if (context.mounted) showDoneToast('تم تعديل سعر ساعه العمل', context);
+    if (context.mounted) showDoneToast('تم تعديل سعر ساعة العمل', context);
   }
 
   Future updateUserAboutMe(String aboutMe, context) async {
     _adopt(await _meApi.patchMe(aboutMe: aboutMe));
-    if (context.mounted) showDoneToast('تم إضافه نبذه', context);
+    if (context.mounted) showDoneToast('تمت إضافة النبذة', context);
   }
 
   // `addCommentToWorkerFromCubit` used to sit here — a comment written into an

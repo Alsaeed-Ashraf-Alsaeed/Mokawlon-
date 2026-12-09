@@ -57,11 +57,11 @@ const String _poster = '01a0c1d2-0000-7000-8000-0000000000a1';
 /// The owner's two paths, written out: every arrow between two U+00A0, the spaces inside a label plain.
 const String _blockedPath = 'حسابي\u00A0← الإعدادات\u00A0← الحسابات المحظورة';
 const String _workPath =
-    'حسابي\u00A0← ملفي الشخصي\u00A0← أعمالي و مشاريعي السابقة';
+    'حسابي\u00A0← ملفي الشخصي\u00A0← أعمالي ومشاريعي السابقة';
 
 /// The old shape (plain spaces), the wrong pick the sweep is written against.
 const String _oldBlockedPath = 'حسابي ← الإعدادات ← الحسابات المحظورة';
-const String _oldWorkPath = 'حسابي ← ملفي الشخصي ← أعمالي و مشاريعي السابقة';
+const String _oldWorkPath = 'حسابي ← ملفي الشخصي ← أعمالي ومشاريعي السابقة';
 
 /// The face that is in the repo (the sweep must not depend on a font a machine may lack); `null` is the test font.
 const String _repoFace = 'PathFace';
@@ -303,7 +303,7 @@ void main() {
     });
 
     test(
-        'kMyWorkPath is «حسابي ← ملفي الشخصي ← أعمالي و مشاريعي السابقة» with U+00A0 before each arrow',
+        'kMyWorkPath is «حسابي ← ملفي الشخصي ← أعمالي ومشاريعي السابقة» with U+00A0 before each arrow',
         () {
       expect(kMyWorkPath, _workPath);
       joined(kMyWorkPath, label: 'kMyWorkPath');

@@ -4,7 +4,7 @@
 //
 // A photo still uploading is never dropped, and nothing is posted without it (the owner's project of 18 Nov 2026 went
 // out with none of its photos: posted while the photo uploaded). The project form waits since 931ad3dd; these are the
-// four other forms with the same photo picker — goods, property, sponsored ad, and the portfolio's «أضافة مشروع سابق».
+// four other forms with the same photo picker — goods, property, sponsored ad, and the portfolio's «إضافة مشروع سابق».
 // Each through a real pick (the gallery's channel stood in for) and an upload held open until the test lets it land:
 // the send says «جارٍ رفع الصور…», a tap sends nothing and says to wait, and once the photo lands the send carries
 // it. And a form closed while a photo uploads says nothing after it is gone. On the test's own screen, as these forms'
@@ -448,12 +448,12 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('THE PORTFOLIO SHEET «أضافة مشروع سابق»: «تاكيد» waits for a picture still uploading — never «attach a '
+  testWidgets('THE PORTFOLIO SHEET «إضافة مشروع سابق»: «تأكيد» waits for a picture still uploading — never «attach a '
       'picture» while it is on its way — then adds the project with it', (WidgetTester tester) async {
     final _Users users = _Users();
     await openPortfolio(tester, users);
     await pick(tester, users);
-    expect(find.text('تاكيد'), findsNothing);
+    expect(find.text('تأكيد'), findsNothing);
     await tester.ensureVisible(find.text(_uploading));
     await tester.tap(find.text(_uploading));
     await _frames(tester);
@@ -465,8 +465,8 @@ void main() {
     users.land(0);
     await _frames(tester);
     expect(find.text(_waitPortfolio), findsNothing, reason: 'the wait line outlived the upload');
-    await tester.ensureVisible(find.text('تاكيد'));
-    await tester.tap(find.text('تاكيد'));
+    await tester.ensureVisible(find.text('تأكيد'));
+    await tester.tap(find.text('تأكيد'));
     await _frames(tester);
     expect(users.projects.single.map((PickedPhoto p) => p.uploadId), <String?>['u-new-0']);
     await tester.pump(const Duration(seconds: 5));

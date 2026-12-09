@@ -44,7 +44,7 @@ const int kMaxIdeaReferenceImages = 6;
 /// carrying enough of that contractor with it to stand alone in a feed.
 ///
 /// Contractors have always been able to publish past projects — `projects` on
-/// [UserModel], written by the "أعمالي و مشاريعي السابقة" sheet — and until now
+/// [UserModel], written by the "أعمالي ومشاريعي السابقة" sheet — and until now
 /// those photos were reachable only by opening that one contractor's profile.
 /// A customer who does not yet know *which* contractor they want, which is
 /// every customer at the start, never saw any of them.

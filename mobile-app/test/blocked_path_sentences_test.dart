@@ -18,7 +18,7 @@
 // WHAT IT HOLDS: a path is a chain of labels joined by «←» or «→», and the WHOLE chain must be the one the app has:
 //  * «الحسابات المحظورة»: حسابي ← الإعدادات ← الحسابات المحظورة;
 //  * «حذف الحساب» (only a signed-in account has the row): حسابي ← الإعدادات ← حذف الحساب;
-//  * «أعمالي و مشاريعي السابقة» (a contractor's, inside «ملفي الشخصي»): حسابي ← ملفي الشخصي ← أعمالي و مشاريعي السابقة;
+//  * «أعمالي ومشاريعي السابقة» (a contractor's, inside «ملفي الشخصي»): حسابي ← ملفي الشخصي ← أعمالي ومشاريعي السابقة;
 //  * «الشكاوى» and «سياسة الخصوصية», which a guest also reads (the group is drawn on «حسابي» itself for a guest): either the
 //    signed-in path (حسابي ← الإعدادات ← X) or the guest's (حسابي ← X), and the pages say both.
 // A label may be quoted («…», "…") and may carry its English name in brackets after it («الإعدادات (Settings)»): the App Review notes
@@ -36,8 +36,8 @@ const Map<String, List<List<String>>> _paths = <String, List<List<String>>>{
   'حذف الحساب': <List<String>>[
     <String>['حسابي', 'الإعدادات', 'حذف الحساب'],
   ],
-  'أعمالي و مشاريعي السابقة': <List<String>>[
-    <String>['حسابي', 'ملفي الشخصي', 'أعمالي و مشاريعي السابقة'],
+  'أعمالي ومشاريعي السابقة': <List<String>>[
+    <String>['حسابي', 'ملفي الشخصي', 'أعمالي ومشاريعي السابقة'],
   ],
   'الشكاوى': <List<String>>[
     <String>['حسابي', 'الإعدادات', 'الشكاوى'],
@@ -154,7 +154,7 @@ void main() {
         'حسابي (Account) → الإعدادات (Settings) → حذف الحساب (Delete account) → confirm',
         'حسابي ← الإعدادات ← الشكاوى، أو حسابي ← الشكاوى إن كنت تتصفح كزائر',
         'حسابي ← الإعدادات ← سياسة الخصوصية، أو حسابي ← سياسة الخصوصية إن كنت تتصفح كزائر',
-        'من: حسابي ← ملفي الشخصي ← أعمالي و مشاريعي السابقة، لتظهر هنا',
+        'من: حسابي ← ملفي الشخصي ← أعمالي ومشاريعي السابقة، لتظهر هنا',
       ]) {
         expect(badPaths(good), isEmpty, reason: good);
       }
@@ -168,8 +168,8 @@ void main() {
         'حسابي (Account) → الحسابات المحظورة (Blocked accounts)',
         'حسابي ← حذف الحساب',
         'حسابي → حذف الحساب → confirm',
-        'حسابي ← أعمالي و مشاريعي السابقة',
-        'حسابي ← الإعدادات ← أعمالي و مشاريعي السابقة',
+        'حسابي ← أعمالي ومشاريعي السابقة',
+        'حسابي ← الإعدادات ← أعمالي ومشاريعي السابقة',
         'الإعدادات ← الحسابات المحظورة',
       ]) {
         expect(badPaths(bad), isNotEmpty, reason: bad);

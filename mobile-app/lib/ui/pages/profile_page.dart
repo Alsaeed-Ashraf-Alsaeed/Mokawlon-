@@ -80,7 +80,7 @@ const String kSettingsTitle = 'الإعدادات';
 
 /// A contractor's tile, inside «ملفي الشخصي», that opens the portfolio of past work (the page it opens is titled «أعمالي السابقة»,
 /// profile_sub_pages.dart).
-const String kMyWorkTitle = 'أعمالي و مشاريعي السابقة';
+const String kMyWorkTitle = 'أعمالي ومشاريعي السابقة';
 
 /// The label of the bottom bar's tab that holds this page (home_page.dart draws it from here).
 const String kProfileTabTitle = 'حسابي';
@@ -432,7 +432,7 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
         ),
         ProfileTile(
           title: 'الصورة الشخصية',
-          value: 'إضغط لتغيير صورتك',
+          value: 'اضغط لتغيير صورتك',
           icon: Icons.photo_camera_outlined,
           busy: uploadingAvatar,
           onTap: _updateProfileImage,
@@ -441,7 +441,7 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
           ProfileTile(
             title: 'نبذة عني',
             value: user.aboutMe.trim().isEmpty
-                ? 'قم بأضافه نبذه عنك لكي تصل إلي أصحاب العمل'
+                ? 'قم بإضافة نبذة عنك لكي تصل إلى أصحاب العمل'
                 : user.aboutMe,
             icon: Icons.my_library_books,
             onTap: _openAboutMe,
@@ -462,12 +462,12 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
 
   Widget _buildWorkGroup(UserModel user) {
     return ProfileGroup(
-      title: 'خدماتي و أعمالي',
+      title: 'خدماتي وأعمالي',
       children: [
         ProfileTile(
           title: 'الخدمات التي أقدمها',
           value: user.services.isEmpty
-              ? 'لا توجد خدمات '
+              ? 'لا توجد خدمات'
               : user.services.join(' * '),
           icon: Icons.design_services,
           onTap: _openServices,
@@ -475,8 +475,8 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
         ProfileTile(
           title: 'سعر ساعة العمل',
           value: user.hourlyRate.trim().isEmpty
-              ? 'لم تحدد سعر الساعه'
-              : '${user.hourlyRate.trim()} ريال \\ الساعه',
+              ? 'لم تحدد سعر الساعة'
+              : '${user.hourlyRate.trim()} ريال / ساعة',
           icon: Icons.attach_money_rounded,
           onTap: _openHourlyRate,
         ),
@@ -493,7 +493,7 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
           onTap: _openProjects,
         ),
         ProfileTile(
-          title: 'صفحتي كما تظهر لطالب الخدمه',
+          title: 'صفحتي كما تظهر لطالب الخدمة',
           icon: Icons.person,
           onTap: _openPublicPage,
         ),
@@ -1165,7 +1165,7 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
       context,
       title: 'حذف الحساب',
       message:
-          'هل أنت متأكد من حذف حسابك نهائيا ؟ سيتم حذف بياناتك وخدماتك ومشاريعك ولا يمكن التراجع عن هذه الخطوة.',
+          'هل أنت متأكد من حذف حسابك نهائيا؟ سيتم حذف بياناتك وخدماتك ومشاريعك ولا يمكن التراجع عن هذه الخطوة.',
       confirmText: 'حذف الحساب',
     );
     if (!confirmed || !mounted) return;

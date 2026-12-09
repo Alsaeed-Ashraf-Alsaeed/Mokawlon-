@@ -157,7 +157,7 @@ class _ProjectPhotosEditorState extends State<ProjectPhotosEditor> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
-      showAlertToast(e is ApiException ? apiMessage(e) : 'تعذر حفظ الصور, برجاء المحاولة مرة أخرى', context);
+      showAlertToast(e is ApiException ? apiMessage(e) : 'تعذر حفظ الصور، برجاء المحاولة مرة أخرى', context);
       return;
     }
     if (!mounted) return;

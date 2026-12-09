@@ -256,7 +256,7 @@ void main() {
     await _drainToasts(tester);
   });
 
-  testWidgets('THE CONTRACTOR\'S OWN PAGE as a customer sees it (rev22, API-ONLY W-1): «صفحتي كما تظهر لطالب الخدمه» hands in '
+  testWidgets('THE CONTRACTOR\'S OWN PAGE as a customer sees it (rev22, API-ONLY W-1): «صفحتي كما تظهر لطالب الخدمة» hands in '
       'the /me model, which carries the phone and no portfolio, so the page reads C2 by the account and draws the projects',
       (WidgetTester tester) async {
     final UserModel me = userModelFromMe(<String, dynamic>{
