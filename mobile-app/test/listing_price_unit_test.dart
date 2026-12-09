@@ -50,7 +50,8 @@ void main() {
 
   group('the API\'s refusal of a time unit on an offer that is not a hire', () {
     test('HAS ITS SENTENCE, in both tables, and it is not the generic line', () {
-      const String said = 'السعر لكل ساعة أو يوم أو أسبوع أو شهر للإيجار فقط، اختر السعر لكل وحدة أو الإجمالي';
+      // B12a's words (the owner, 9 Dec 2026: «2-reword and you pick the best»): all six periods, and the unit price where «الإجمالي» was.
+      const String said = 'السعر بالساعة أو باليوم أو بالأسبوع أو بالشهر أو لستة أشهر أو بالسنة للإيجار فقط. للبيع أو الشراء اكتب سعر الوحدة الواحدة';
       expect(kApiMessages['price_unit_not_for_offer'], said);
       expect(kApiConflictMessages['price_unit_not_for_offer'], said);
       expect(
@@ -60,7 +61,7 @@ void main() {
 
     testWidgets('A SEND THE SERVER REFUSES that way says it on the form, in its own sentence — not the general one', (WidgetTester tester) async {
       // The form would not send it; a stale build, or a client that did, gets the server\'s word and the seller reads what to change.
-      const String said = 'السعر لكل ساعة أو يوم أو أسبوع أو شهر للإيجار فقط، اختر السعر لكل وحدة أو الإجمالي';
+      const String said = 'السعر بالساعة أو باليوم أو بالأسبوع أو بالشهر أو لستة أشهر أو بالسنة للإيجار فقط. للبيع أو الشراء اكتب سعر الوحدة الواحدة';
       const String general = 'تعذر إرسال الإعلان، برجاء المحاولة مرة أخرى';
       final ApiWrites api = await openGoodsForm(tester,
           draft: <String, dynamic>{

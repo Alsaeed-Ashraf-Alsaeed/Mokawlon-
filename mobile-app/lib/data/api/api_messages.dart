@@ -38,14 +38,23 @@ const Map<String, String> kApiMessages = <String, String>{
   'unknown_offer': 'نوع العرض غير معروف',
   'offer_not_for_category': 'هذا النوع من العرض لا يناسب هذه الفئة',
   'unknown_unit': 'وحدة القياس لا تناسب هذه الفئة، اختر وحدة من القائمة',
-  // The price is per an hour, day, week or month on an offer that is not a hire (pathwalk F42, owner 25 Nov 2026): a conflict reason, in both tables.
-  'price_unit_not_for_offer': 'السعر لكل ساعة أو يوم أو أسبوع أو شهر للإيجار فقط، اختر السعر لكل وحدة أو الإجمالي',
+  // The price is per an hour, day, week, month, six months or year on an offer that is not a hire (pathwalk F42, owner 25 Nov 2026): a conflict
+  // reason, in both tables. Reworded by goods B12a (the owner, 9 Dec 2026: «2-reword and you pick the best»): the old sentence offered «الإجمالي»,
+  // which no mode has since the contract, and named four of the six periods.
+  'price_unit_not_for_offer': 'السعر بالساعة أو باليوم أو بالأسبوع أو بالشهر أو لستة أشهر أو بالسنة للإيجار فقط. للبيع أو الشراء اكتب سعر الوحدة الواحدة',
   // The goods door's mode rules (goods plan B1b, owner GO 25 Nov 2026): conflict reasons, so in BOTH tables, word for word. A rental is priced by
   // a period and by nothing else; `rent_period_required` is not `period_required`, which is the offer sheet's own 422 and says another thing, and
   // it is also what a rent priced by anything that is not a period earns (not `price_unit_not_for_offer`, which is pathwalk's, above).
   'rent_period_required': 'اختر مدة الإيجار',
   'rent_has_no_quantity': 'الإيجار لا يحتاج كمية ولا وحدة',
   'min_order_above_quantity': 'أقل كمية للطلب أكبر من الكمية المتوفرة',
+  // The contract's four (goods B12a, 0574; the owner, 9 Dec 2026: «2-reword and you pick the best»): a sale and a wish to buy are counted in a
+  // unit of the list, have a quantity, are priced per one unit, and a wish to buy has no lowest order. Conflict reasons, so in BOTH tables, word
+  // for word. The form asks each of them first, so this build never meets one: they answer an older build, or a client that is not the app.
+  'unit_required': 'اختر وحدة القياس من القائمة، فبها تُحسب الكمية والسعر',
+  'quantity_required': 'اكتب الكمية المتوفرة أو المطلوبة رقمًا أكبر من صفر',
+  'wish_has_no_lowest_order': 'إعلان «مطلوب للشراء» لا يحمل «أقل كمية للطلب»، فاتركها فارغة واكتب الكمية المطلوبة فقط',
+  'unit_price_required': 'اكتب سعر الوحدة الواحدة بالريال، لا سعر الكمية كلها',
   // B10 PT1c-d (goods/partial plan §2.6, §2.7): a good sold in parts that deals emptied waits for a new quantity from «تعديل» before
   // «متاح» or «محجوز» (`409 conflict`, reason `restate_quantity`), and an edit saved after a deal took some is refused rather than
   // written over it (`409 conflict`, reason `taken_since`, field `quantity`). Conflict reasons, so in BOTH tables, word for word.
@@ -346,14 +355,23 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   'unknown_offer': 'نوع العرض غير معروف',
   'offer_not_for_category': 'هذا النوع من العرض لا يناسب هذه الفئة',
   'unknown_unit': 'وحدة القياس لا تناسب هذه الفئة، اختر وحدة من القائمة',
-  // The price is per an hour, day, week or month on an offer that is not a hire (pathwalk F42, owner 25 Nov 2026): a conflict reason, in both tables.
-  'price_unit_not_for_offer': 'السعر لكل ساعة أو يوم أو أسبوع أو شهر للإيجار فقط، اختر السعر لكل وحدة أو الإجمالي',
+  // The price is per an hour, day, week, month, six months or year on an offer that is not a hire (pathwalk F42, owner 25 Nov 2026): a conflict
+  // reason, in both tables. Reworded by goods B12a (the owner, 9 Dec 2026: «2-reword and you pick the best»): the old sentence offered «الإجمالي»,
+  // which no mode has since the contract, and named four of the six periods.
+  'price_unit_not_for_offer': 'السعر بالساعة أو باليوم أو بالأسبوع أو بالشهر أو لستة أشهر أو بالسنة للإيجار فقط. للبيع أو الشراء اكتب سعر الوحدة الواحدة',
   // The goods door's mode rules (goods plan B1b, owner GO 25 Nov 2026): conflict reasons, so in BOTH tables, word for word. A rental is priced by
   // a period and by nothing else; `rent_period_required` is not `period_required`, which is the offer sheet's own 422 and says another thing, and
   // it is also what a rent priced by anything that is not a period earns (not `price_unit_not_for_offer`, which is pathwalk's, above).
   'rent_period_required': 'اختر مدة الإيجار',
   'rent_has_no_quantity': 'الإيجار لا يحتاج كمية ولا وحدة',
   'min_order_above_quantity': 'أقل كمية للطلب أكبر من الكمية المتوفرة',
+  // The contract's four (goods B12a, 0574; the owner, 9 Dec 2026: «2-reword and you pick the best»): a sale and a wish to buy are counted in a
+  // unit of the list, have a quantity, are priced per one unit, and a wish to buy has no lowest order. Conflict reasons, so in BOTH tables, word
+  // for word. The form asks each of them first, so this build never meets one: they answer an older build, or a client that is not the app.
+  'unit_required': 'اختر وحدة القياس من القائمة، فبها تُحسب الكمية والسعر',
+  'quantity_required': 'اكتب الكمية المتوفرة أو المطلوبة رقمًا أكبر من صفر',
+  'wish_has_no_lowest_order': 'إعلان «مطلوب للشراء» لا يحمل «أقل كمية للطلب»، فاتركها فارغة واكتب الكمية المطلوبة فقط',
+  'unit_price_required': 'اكتب سعر الوحدة الواحدة بالريال، لا سعر الكمية كلها',
   // B10 PT1c-d (goods/partial plan §2.6, §2.7): a good sold in parts that deals emptied waits for a new quantity from «تعديل» before
   // «متاح» or «محجوز» (`409 conflict`, reason `restate_quantity`), and an edit saved after a deal took some is refused rather than
   // written over it (`409 conflict`, reason `taken_since`, field `quantity`). Conflict reasons, so in BOTH tables, word for word.
