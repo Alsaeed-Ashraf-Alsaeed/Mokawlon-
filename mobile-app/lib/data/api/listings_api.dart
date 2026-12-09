@@ -116,7 +116,10 @@ class ListingsApi implements ListingsReads {
     if (slugOrId.isEmpty) return null;
     final PlaceNames names = await _places.catalogue();
     try {
-      final Map<String, dynamic> json = await _client.getJson('/listings/${Uri.encodeComponent(slugOrId)}');
+      // As whoever asks (goods P1b; the owner, 9 Dec 2026: «4-a»): a CLOSED good (sold, rented, or a wish met) opens for its owner and
+      // for each person who took it, and for nobody else, as a closed property has since 25 Nov 2026, so a signed-in reader sends their
+      // token. A guest, or a build with no token store, reads as before.
+      final Map<String, dynamic> json = await _client.getJson('/listings/${Uri.encodeComponent(slugOrId)}', authIfSignedIn: true);
       return Listing.fromJson(listingJsonFromApi(json, names), id: '${json['id']}');
     } on ApiException catch (e) {
       if (e.status == 404) return null;
@@ -174,7 +177,8 @@ const Map<String, String> _conditionWord = <String, String>{
 ///   the server's `listings_live` already dropped the expired ·
 ///   owner*: withheld by the API, '' here (the detail page reads contactPhone), except the detail's
 ///   sellerName and sellerImageUrl (S-C3) → ownerName and ownerImageUrl: the seller as the profile the
-///   page's seller line opens shows them; a board's card carries neither.
+///   page's seller line opens shows them; a board's card carries neither · takenByYou: the detail's
+///   own word, true only on a closed good read by a person who took it (goods P1b); false elsewhere.
 Map<String, dynamic> listingJsonFromApi(Map<String, dynamic> a, PlaceNames names) {
   final String? cover = a['coverImage'] is String ? a['coverImage'] as String : null;
   final List<String> images = a['images'] is List
@@ -213,6 +217,8 @@ Map<String, dynamic> listingJsonFromApi(Map<String, dynamic> a, PlaceNames names
     'status': 'approved',
     'isActive': true,
     'dealStatus': a['dealStatus'] ?? 'available',
+    // A CLOSED good read by a person who took it (the detail's own word, goods P1b): its «مراسلة» opens their chat with the seller.
+    'takenByYou': a['takenByYou'] == true,
     'contactPhone': a['contactPhone'] ?? '',
     'ownerPhone': '',
     'ownerName': a['sellerName'] is String ? a['sellerName'] : '',

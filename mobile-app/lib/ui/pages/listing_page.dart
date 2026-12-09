@@ -135,10 +135,11 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
 
   /// What a read of the good whole answered, drawn (goods polish P1; pathwalk's walk, 9 Dec: a met wish's page, read again after the
   /// supplier's yes, still offered «مراسلة»). The good a door answered replaces what is drawn. «Gone», every door asked answering 404,
-  /// takes «مراسلة» away from a good the page drew as live ([_gone]): the door behind that button answers the good with a 404 too, and
-  /// the bar says instead what the property page says of its advert ([kPropertyGoneLine]: one sentence for both ad pages). So does a
-  /// tap on «مراسلة» that meets that 404 ([_message]). A good drawn as not live is not news, and keeps its bar. A read that could not be
-  /// made keeps everything drawn: a blip is not a close.
+  /// takes «مراسلة» away from a good whose «مراسلة» opens by the good ([_byTheGood]: drawn live, or closed and taken by this viewer)
+  /// ([_gone]): the door behind that button answers the good with a 404 too, and the bar says instead what the property page says of
+  /// its advert ([kPropertyGoneLine]: one sentence for both ad pages). So does a tap on «مراسلة» that meets that 404 ([_message]). Any
+  /// other good drawn as not live is not news, and keeps its bar. A read that could not be made keeps everything drawn: a blip is not
+  /// a close. Since goods P1b a good that closed with this viewer as its taker is FOUND, not gone: drawn closed, its «مراسلة» theirs.
   void _draw(ListingReread read) {
     if (!mounted) return;
     final Listing? whole = read.listing;
@@ -147,13 +148,13 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
         _whole = whole;
         _gone = false;
       });
-    } else if (read.gone && listing.isLive) {
+    } else if (read.gone && _byTheGood) {
       setState(() => _gone = true);
     }
   }
 
-  /// True once a read of this good answered «gone», or a tap on «مراسلة» met the server's 404, while the page drew it live ([_draw],
-  /// [_message]); false again when a door answers it.
+  /// True once a read of this good answered «gone», or a tap on «مراسلة» met the server's 404, while «مراسلة» opened by the good
+  /// ([_byTheGood]; [_draw], [_message]); false again when a door answers it.
   bool _gone = false;
 
   /// The listing as drawn: the one handed in, until the listing read whole
@@ -221,6 +222,12 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
   /// 23 Nov 2026, pathwalk item 19, from the property page to this one).
   bool get _own => _isMine || _mineOnServer;
 
+  /// A CLOSED good: sold, rented, or a wish met («تم البيع» on the row, whatever the mode calls it). Since goods P1b (the owner, 9 Dec
+  /// 2026: «4-a») it opens for its owner and for whoever took it, and for nobody else, so its page offers none of what is for a good
+  /// still offered: no heart, no «مشاركة» (its link answers everybody else a 404), no report, no «قابل للتفاوض», and no stars (read
+  /// through the live-only profile door, they would come back as zeros). The property page's `_closed`, the same rule (pwJ review N4).
+  bool get _closed => listing.dealStatus == ListingDealStatus.sold;
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -229,14 +236,16 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
         context,
         listing.typeLabel,
         actions: <Widget>[
-          // Not on your own listing: nobody saves their own item to a shortlist.
-          if (!ownHeld && !_own) SaveListingButton(listing: listing),
-          IconButton(
-            tooltip: 'مشاركة',
-            icon: Icon(Icons.share_outlined,
-                size: 20.r, color: AppTheme.textPrimary),
-            onPressed: _share,
-          ),
+          // Not on your own listing: nobody saves their own item to a shortlist. Nor on a closed one ([_closed]).
+          if (!ownHeld && !_own && !_closed) SaveListingButton(listing: listing),
+          // Not on a closed good: the link it shares answers everybody but its parties with a 404.
+          if (!_closed)
+            IconButton(
+              tooltip: 'مشاركة',
+              icon: Icon(Icons.share_outlined,
+                  size: 20.r, color: AppTheme.textPrimary),
+              onPressed: _share,
+            ),
           // G3: a listed moderator takes a live listing down from here (the review door's rejection). Never on his OWN listing:
           // the red «إخفاء المحتوى» would hide his own item from himself. Someone else's keeps it.
           if (!ownHeld && !_own)
@@ -245,8 +254,8 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
               hide: (String note) => ListingQueueApi.fromEnvironment().decide(listing.id, approve: false, seen: listing.status.name, note: note),
             ),
           // By the listing's id (REPORT-BY-CONTENT): the row names no author, and the server finds whom. None on
-          // your own, by the row or by the server's word ([_mineOnServer]).
-          if (!ownHeld && !_own)
+          // your own, by the row or by the server's word ([_mineOnServer]), and none on a closed good ([_closed]).
+          if (!ownHeld && !_own && !_closed)
             ModerationMenu(
               authorPhone: listing.ownerPhone,
               authorName: listing.ownerName,
@@ -431,7 +440,8 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
             ),
           ),
         ),
-        if (listing.priceNegotiable) ...<Widget>[
+        // Not on a closed good ([_closed]): nothing is left to negotiate.
+        if (listing.priceNegotiable && !_closed) ...<Widget>[
           SizedBox(width: 8.w),
           Container(
             padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
@@ -721,7 +731,9 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
                   ],
                 ),
                 // The seller's stars (owner, 14 Nov 2026): the detail's copy of their profile's card; a board's card carries none.
-                if (listing.ownerRatings case final RatingsSummary stars)
+                // None for a closed good ([_closed]): its card is read through the live-only profile door, and a card of zeros would
+                // say «لا توجد تقييمات بعد» ([kRatingCardNone]) over a seller who has some.
+                if (listing.ownerRatings case final RatingsSummary stars when !_closed)
                   Padding(
                     padding: EdgeInsetsDirectional.only(top: 3.h),
                     child: PublisherRatingLine(key: const ValueKey<String>('listingPublisherStars'), summary: stars),
@@ -924,9 +936,10 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
     } catch (error) {
       if (!mounted) return;
       // The good the room is opened by is no longer there for this viewer (met, sold, paused, taken down): the server's 404 (J2 by
-      // advert reads the live set). Said as what it is, and the bar stops offering the tap, as on the property page. A good drawn
-      // as not live opens by its party, not by the good, so its refusal keeps its own words.
-      if (error is ApiException && error.status == 404 && listing.isLive) {
+      // advert reads the live set). Said as what it is, and the bar stops offering the tap, as on the property page. So for a closed
+      // good its taker opened by the good ([_byTheGood]): a 404 there is that good gone for them too. A good drawn as not live and
+      // not theirs opens by its party, not by the good, so its refusal keeps its own words.
+      if (error is ApiException && error.status == 404 && _byTheGood) {
         setState(() => _gone = true);
         showAlertToast(kPropertyGoneLine, context);
         return;
@@ -946,12 +959,18 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
   ///
   /// By this listing only while it is live, as the property page names its
   /// advert: J2 by advert answers one nobody else can see with 404 (rev22,
-  /// Q-N3).
+  /// Q-N3). And on a CLOSED good read by a person who took it (the server's
+  /// word, [Listing.takenByYou]; goods P1b): there the server finds THEIR
+  /// chat with the seller and opens no new one, so nobody else is offered it.
   ChatParty _publisher(String phone) => ChatParty(
         name: listing.ownerName,
         phone: listing.ownerPhone.trim().isEmpty ? phone : listing.ownerPhone.trim(),
-        listingId: listing.isLive ? listing.id : '',
+        listingId: _byTheGood ? listing.id : '',
       );
+
+  /// «مراسلة» opens BY THE GOOD ([_publisher]): a live good, or a closed one this viewer took. A 404 from that door is the good gone
+  /// for this viewer ([_draw], [_message]).
+  bool get _byTheGood => listing.isLive || listing.takenByYou;
 
   Future<void> _share() async {
     final String message = listingShareMessage(listing);

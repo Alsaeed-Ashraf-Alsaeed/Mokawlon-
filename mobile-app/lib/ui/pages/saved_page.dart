@@ -108,6 +108,9 @@ class SavedPage extends StatelessWidget {
                   store: SavedListings.instance,
                   read: context.read<ListingsCubit>().loadById,
                   idOf: (Listing l) => l.id,
+                  // A saved good that CLOSED since (sold, rented, or a wish met: its taker is answered it since goods P1b, 9 Dec 2026)
+                  // is not drawn as one still offered: its page has no heart to take it off with, as the properties tab above.
+                  leaveOut: (Listing l) => l.dealStatus == ListingDealStatus.sold,
                   emptyTitle: kNoSavedListings,
                   emptyHint: kNoSavedListingsHint,
                   row: (BuildContext ctx, Listing l) =>

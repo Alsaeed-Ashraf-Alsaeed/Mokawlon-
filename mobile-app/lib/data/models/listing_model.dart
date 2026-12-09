@@ -353,6 +353,7 @@ class Listing {
     this.mustRestate = false,
     this.nafathVerified,
     this.publisherVerified = false,
+    this.takenByYou = false,
   });
 
   final String id;
@@ -433,6 +434,12 @@ class Listing {
   /// TAKEDOWN READ-ONLY: hidden after a report's review and served only to its owner, on their own
   /// list (0384). Read-only there: its detail answers 404 and every write on it is refused.
   final bool takenDown;
+
+  /// True only on a CLOSED good (sold, rented, or a wish met) read by a person who took it: the public detail's `takenByYou` (goods
+  /// P1b; the owner, 9 Dec 2026: «4-a», a closed good opens for its owner and its taker as a closed property has since 25 Nov). The
+  /// page then offers «مراسلة», which opens THEIR chat with the seller and never a new one. False for a live good, for the owner,
+  /// for anyone else, and on every read but the detail. Transient: [toJson] leaves it out.
+  final bool takenByYou;
 
   /// What deals have taken of this good so far (B10 PT1c-d): the owner's reads carry it (`soldQuantity` on «عروضي» and on the
   /// edit's read), and the edit sends it back, so a save made while a deal took some is refused (`taken_since`) rather than written
@@ -824,6 +831,7 @@ class Listing {
       mustRestate: e['mustRestate'] == true,
       nafathVerified: e['nafathVerified'] is bool ? e['nafathVerified'] as bool : null,
       publisherVerified: e['publisherVerified'] == true,
+      takenByYou: e['takenByYou'] == true,
     );
   }
 }
