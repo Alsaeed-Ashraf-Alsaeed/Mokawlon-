@@ -165,6 +165,46 @@ void main() {
       expect(find.descendant(of: _in('l', 'chatCardPanel'), matching: find.byIcon(Icons.storefront_outlined)), findsOneWidget);
     });
 
+    // A good the wire names: its offer word and board, as `backend/core/src/chat.ts` sends them since the goods P3 follow-up.
+    ChatAboutListing good(String offerType, String offerGroup, {required bool mine}) => ChatAboutListing(
+        status: ChatAboutStatus.live, title: 'حديد تسليح 12 مم', mine: mine, categoryKey: 'rebar', offerType: offerType,
+        offerGroup: offerGroup);
+
+    testWidgets('a good that is a WISH says the board\'s parties (goods plan §4.3; pathwalk\'s walk, 9 Dec): on the caller\'s own wish the '
+        'one who answered it, «المورّد» or «المؤجّر», never a sale\'s «مهتم»; on someone else\'s, «صاحب الطلب»', (WidgetTester tester) async {
+      await _pump(tester, <ChatThreadModel>[
+        _t('wb', kind: 'listing', about: good('wantedBuy', 'wanted', mine: true)),
+        _t('wr', kind: 'listing', about: good('wantedRent', 'wanted', mine: true)),
+        _t('ob', kind: 'listing', about: good('wantedBuy', 'wanted', mine: false)),
+        _t('or', kind: 'listing', about: good('wantedRent', 'wanted', mine: false)),
+      ]);
+      expect(tester.takeException(), isNull);
+      expect(<String?>[for (final String id in <String>['wb', 'wr', 'ob', 'or']) _text(tester, id, 'chatCardRole')],
+          <String?>['المورّد', 'المؤجّر', 'صاحب الطلب', 'صاحب الطلب']);
+    });
+
+    testWidgets('a sale and a rent keep «مهتم» / «المعلن»; so do an older server that names no offer and an offer word this build does not '
+        'know, even on the wanted board: a parser\'s fallback is not a fact (LESSONS)', (WidgetTester tester) async {
+      await _pump(tester, <ChatThreadModel>[
+        _t('sm', kind: 'listing', about: good('sale', 'sale', mine: true)),
+        _t('so', kind: 'listing', about: good('sale', 'sale', mine: false)),
+        _t('rm', kind: 'listing', about: good('rent', 'rent', mine: true)),
+        _t('ro', kind: 'listing', about: good('rent', 'rent', mine: false)),
+      ]);
+      expect(tester.takeException(), isNull);
+      expect(<String?>[for (final String id in <String>['sm', 'so', 'rm', 'ro']) _text(tester, id, 'chatCardRole')],
+          <String?>['مهتم', 'المعلن', 'مهتم', 'المعلن']);
+      await _pump(tester, <ChatThreadModel>[
+        _t('nm', kind: 'listing', about: good('', '', mine: true)),
+        _t('no', kind: 'listing', about: good('', '', mine: false)),
+        _t('um', kind: 'listing', about: good('wantedSwap', 'wanted', mine: true)),
+        _t('uo', kind: 'listing', about: good('wantedSwap', 'wanted', mine: false)),
+      ]);
+      expect(tester.takeException(), isNull);
+      expect(<String?>[for (final String id in <String>['nm', 'no', 'um', 'uo']) _text(tester, id, 'chatCardRole')],
+          <String?>['مهتم', 'المعلن', 'مهتم', 'المعلن']);
+    });
+
     testWidgets('a project: «العميل», «يستقبل العروض», the budget; the customer\'s side: «مقاول», no budget for none', (WidgetTester tester) async {
       await _pump(tester, <ChatThreadModel>[
         _t('r', kind: 'request', about: _villa),

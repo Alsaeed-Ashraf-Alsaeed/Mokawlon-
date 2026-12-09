@@ -6,6 +6,8 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/api/listings_api.dart' show listingJsonFromApi;
 import '../../../data/api/places_api.dart' show PlaceCity, PlaceDistrict, PlaceNames;
+import '../../../data/marketplace/listing_schema.dart' show ListingOfferType;
+import '../../../data/marketplace/listing_words.dart' show ListingMode, ListingModeInfo, ListingParties, listingModeOf, listingParties;
 import '../../../data/models/asked_service_model.dart';
 import '../../../data/models/chat_about_model.dart';
 import '../../../data/models/chat_tab.dart';
@@ -120,8 +122,10 @@ ChatKindMark chatKindMark(String advertKind) {
 }
 
 /// Who the other person is to the caller, in one word (PLAN §7, §19.5): on a property or a good, «المعلن» who published it, or
-/// «مهتم» who wrote about the caller's; on a project, «العميل» or «مقاول»; on a chat about no listing, the person's public kind,
-/// in the public profile's own words. '' when the card cannot tell (a server before `about` and `person`).
+/// «مهتم» who wrote about the caller's; on a good that is a wish, the board's own parties (goods plan §4.3, [listingParties]): «صاحب
+/// الطلب» who posted it, or on the caller's own wish «المورّد» (a wanted buy) or «المؤجّر» (a wanted rent) who answered it, not «مهتم»,
+/// a sale's word for a buyer (pathwalk's walk, 9 Dec); on a project, «العميل» or «مقاول»; on a chat about no listing, the person's
+/// public kind, in the public profile's own words. '' when the card cannot tell (a server before `about` and `person`).
 String chatRoleWord(ChatThreadModel thread) {
   final ChatAbout? about = thread.about;
   if (thread.tabKind == ChatTabKind.people) {
@@ -130,7 +134,21 @@ String chatRoleWord(ChatThreadModel thread) {
   }
   if (about == null) return '';
   if (about is ChatAboutRequest) return about.mine ? 'مقاول' : 'العميل';
+  final ListingMode? mode = about is ChatAboutListing ? _listingModeOf(about) : null;
+  if (mode != null && mode.isWanted) {
+    final ListingParties parties = listingParties(mode);
+    return about.mine ? parties.other : parties.publisher;
+  }
   return about.mine ? 'مهتم' : 'المعلن';
+}
+
+/// A good's mode by the offer the wire names, only when this build knows the word (a parser's fallback is not a fact: LESSONS); null
+/// from an older server that names none, which keeps today's words.
+ListingMode? _listingModeOf(ChatAboutListing a) {
+  for (final ListingOfferType t in ListingOfferType.values) {
+    if (t.name == a.offerType) return listingModeOf(t);
+  }
+  return null;
 }
 
 /// The status chip of a listing (PLAN §11.2), or null: a status this build does not know draws none. Each kind's own words, the
