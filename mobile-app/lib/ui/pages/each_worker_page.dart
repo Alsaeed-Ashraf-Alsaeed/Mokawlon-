@@ -478,14 +478,6 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
                   ),
                 ),
               ),
-              // Was drawn for any contractor whose commercial-registration
-              // field was merely non-empty at signup — typing `1` earned a
-              // checkmark, and customers were choosing on it. Now driven by
-              // `verificationStatus`, which no client SDK can write, and drawn as the platform's own seal (the owner, 27 Nov 2026).
-              if (eachWorker!.isVerified) ...[
-                SizedBox(width: 6.w),
-                OfficialBadge(OfficialMark.mokawlon, key: const ValueKey<String>('workerMokawlon'), size: 20.r, labelled: false),
-              ],
             ],
           ),
           // Under the name, «نفاذ» for a contractor verified through النفاذ الوطني (the owner, 19 Nov 2026).

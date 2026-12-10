@@ -11,12 +11,10 @@ import '../../../styles/app_theme.dart';
 /// The contractor's own view of where their verification stands.
 ///
 /// Shown only on their own profile. It renders every state, including the ones that are nobody else's business — a
-/// rejection has to be visible and say why, or it is a dead end the contractor cannot act on. What OTHER people see of a
-/// verified account is the platform's seal, `OfficialBadge(OfficialMark.mokawlon)`: drawn only for
-/// [VerificationStatus.verified], a status no client can write (`PATCH /me` answers 400 to it, me-routes.ts), which is what
-/// the seal means; and never for «pending», because a half-badge for an unreviewed claim would let a contractor buy credibility
-/// by submitting something that never passes. (This file once held `VerifiedBadge`, the plain tick; the seal replaced it at
-/// every call site, and the widget with them.)
+/// rejection has to be visible and say why, or it is a dead end the contractor cannot act on. OTHER people see nothing of it:
+/// the platform's «موثّق» seal, once drawn for [VerificationStatus.verified], is drawn nowhere (legal issue 17; the owner,
+/// 10 Dec 2026: «don't display the mokalwon verifcation badge only»), so this card never promises the contractor that
+/// customers will see it. (This file once held `VerifiedBadge`, the plain tick; the seal replaced it, and is gone too.)
 class VerificationStatusCard extends StatelessWidget {
   const VerificationStatusCard({
     Key? key,
@@ -142,14 +140,13 @@ class VerificationStatusCard extends StatelessWidget {
   String _message(VerificationStatus status) {
     switch (status) {
       case VerificationStatus.verified:
-        return 'يظهر لعملائك أنك مقاول موثق. هذا يزيد فرص اختيارك.';
+        return 'راجع فريق مقاولون وثيقة نشاطك وقبلها.';
       case VerificationStatus.pending:
         return 'استلمنا طلبك وهو قيد المراجعة. سنخطرك فور صدور القرار.';
       case VerificationStatus.rejected:
         return 'لم يتم قبول الطلب. راجع السبب أدناه وأعد الإرسال.';
       case VerificationStatus.unverified:
-        return 'أضف رقم سجلك التجاري أو وثيقة العمل الحر ليظهر لعملائك أنك '
-            'مقاول موثق.';
+        return 'أرسل رقم سجلك التجاري أو وثيقة العمل الحر ليراجعها فريق مقاولون.';
     }
   }
 }

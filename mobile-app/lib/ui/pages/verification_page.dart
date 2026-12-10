@@ -91,8 +91,7 @@ class _VerificationPageState extends State<VerificationPage> {
             padding: EdgeInsets.fromLTRB(16.w, 16.h, 16.w, 24.h),
             children: <Widget>[
               Text(
-                'التوثيق يعني أننا تحققنا من وثائق نشاطك. يظهر للعملاء كعلامة '
-                'بجوار اسمك، ويزيد فرص اختيارك.',
+                'يراجع فريق مقاولون وثيقة نشاطك، وتظهر لك نتيجة المراجعة في ملفك.',
                 textAlign: TextAlign.right,
                 style: AppTheme.caption.copyWith(height: 1.7),
               ),

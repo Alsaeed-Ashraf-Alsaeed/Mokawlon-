@@ -48,14 +48,14 @@ abstract class ContractorsReads {
 
   /// A page of the directory. [limit] is the rows to ask for, [pageSize] when not given and never more than
   /// [maxPageSize]: a read again asks for as many rows as the list it replaces (`UsersCubit.readWorkersAgain`).
-  /// [verifiedOnly] and [minRating] are «الأفضل تقييمًا»'s filters (`RatedFilter`): C1's `verified` and `minRating`.
+  /// [minRating] is «الأفضل تقييمًا»'s rating floor (`RatedFilter`): C1's `minRating`. C1's `verified` is never sent (legal
+  /// issue 17: the platform's «موثّق» is shown nowhere, a filter included).
   Future<QueryPage> paginateAllWorkers({
     bool? reset,
     String? service,
     String? location,
     bool? byRating,
     int? limit,
-    bool? verifiedOnly,
     double? minRating,
   });
 

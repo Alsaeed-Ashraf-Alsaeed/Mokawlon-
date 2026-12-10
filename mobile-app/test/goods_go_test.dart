@@ -239,49 +239,43 @@ void main() {
       }
     });
 
-    // Pathwalk item 50 (the owner, 27 Nov 2026): the platform's own seal beside the seller's name, first of the marks, from the profile when the good is live and from the
-    // queue's row (REVIEW A-50-2) on the page a moderator opens for a good still waiting, which the profile door does not answer.
-    testWidgets('THE PLATFORM\'S SEAL beside the seller: from the profile of a live good, from the queue\'s row on a good waiting for review, first of the marks, and never from «نفاذ»',
+    // NO PLATFORM SEAL beside the seller (legal issue 17; the owner, 10 Dec 2026: «don't display the mokalwon verifcation badge only»). From
+    // 27 Nov to 10 Dec the platform's own seal stood first of the seller's marks, from the profile of a live good and from the queue's row on
+    // a good waiting for review. Now neither draws it, whatever they say.
+    testWidgets('NO PLATFORM SEAL beside the seller: not from the profile of a live good, not from the queue\'s row on a good waiting for review; «نفاذ» alone',
         (WidgetTester tester) async {
       Finder seal() => find.byKey(const ValueKey<String>('listingPublisherVerified'));
+      void none(String why) {
+        expect(seal(), findsNothing, reason: why);
+        expect(find.text('موثّق'), findsNothing, reason: why);
+        expect(find.bySemanticsLabel('موثّق من منصة مقاولون'), findsNothing, reason: why);
+      }
       final _Profiles live = _Profiles(answer: _profile(nafath: true, verified: true));
       await _pumpWithCubits(tester, ListingPage(listing: _good(), profiles: live));
-      expect(seal(), findsOneWidget, reason: 'a live good, a verified seller');
-      expect(find.descendant(of: seal(), matching: find.byKey(const ValueKey<String>('officialBadge-mokawlon'))), findsOneWidget);
-      expect(find.text('موثّق'), findsOneWidget, reason: 'the word beside it, as «نفاذ» has its word beside it');
-      expect(find.bySemanticsLabel('موثّق من منصة مقاولون'), findsOneWidget);
-      expect(tester.getCenter(seal()).dx, greaterThan(tester.getCenter(find.byKey(const ValueKey<String>('listingPublisherNafath'))).dx),
-          reason: 'right to left: the platform\'s seal comes before «نفاذ»');
+      expect(find.byKey(const ValueKey<String>('listingPublisherNafath')), findsOneWidget, reason: 'CONTROL: the marks are drawn, «نفاذ» among them');
+      none('a live good, a verified seller');
 
-      // «نفاذ» alone gives no platform seal; an unverified seller draws none.
-      await _pumpWithCubits(tester, ListingPage(listing: _good(), profiles: _Profiles(answer: _profile(nafath: true))));
-      expect(find.byKey(const ValueKey<String>('listingPublisherNafath')), findsOneWidget, reason: 'CONTROL: «نفاذ» is drawn');
-      expect(seal(), findsNothing);
-
-      // A MODERATOR OPENS A GOOD WAITING FOR REVIEW: the profile is not asked, so the row's own flag draws the seal.
+      // A MODERATOR OPENS A GOOD WAITING FOR REVIEW: the profile is not asked, and the row's own flag draws nothing either.
       const Widget bar = SizedBox(key: ValueKey<String>('reviewBar'));
-      final _Profiles none = _Profiles(answer: _profile(nafath: false, verified: true));
-      await _pumpWithCubits(tester, ListingPage(listing: _good(status: 'pending', publisher: true), reviewBar: bar, profiles: none));
+      final _Profiles notAsked = _Profiles(answer: _profile(nafath: false, verified: true));
+      await _pumpWithCubits(tester, ListingPage(listing: _good(status: 'pending', publisher: true, nafath: true), reviewBar: bar, profiles: notAsked));
       expect(find.byKey(const ValueKey<String>('reviewBar')), findsOneWidget, reason: 'CONTROL: this is the review page');
-      expect(none.loads, isEmpty, reason: 'CONTROL: the profile was not asked, so the seal is the queue\'s');
-      expect(seal(), findsOneWidget);
-      for (final bool? flag in <bool?>[false, null]) {
-        await _pumpWithCubits(tester, ListingPage(listing: _good(status: 'pending', publisher: flag, nafath: true), reviewBar: bar, profiles: none));
-        expect(find.byKey(const ValueKey<String>('listingPublisherNafath')), findsOneWidget, reason: 'CONTROL: «نفاذ» from the row, as before');
-        expect(seal(), findsNothing, reason: 'flag $flag: not verified, or not told (an older server)');
-      }
+      expect(notAsked.loads, isEmpty, reason: 'CONTROL: the profile was not asked, so the marks are the queue\'s');
+      expect(find.byKey(const ValueKey<String>('listingPublisherNafath')), findsOneWidget, reason: 'CONTROL: «نفاذ» from the row, as before');
+      none('the queue\'s row says verified');
     });
 
     // The same rule as the property page's (REVIEW N1): a profile that answered is the account as it stands now, the row is a copy read earlier.
-    testWidgets('THE LIVE PROFILE WINS OVER THE ROW\'S COPY on the goods page too: «not verified» from the profile beats a stale «verified» on the row, both seals; a profile that did not answer leaves the row',
+    testWidgets('THE LIVE PROFILE WINS OVER THE ROW\'S COPY on the goods page too: «not verified» from the profile beats a stale «verified» on the row; a profile that '
+        'did not answer leaves the row; and whatever either says, no platform seal',
         (WidgetTester tester) async {
       Finder seal(String key) => find.byKey(ValueKey<String>(key));
       await _pumpWithCubits(tester, ListingPage(listing: _good(publisher: true, nafath: true), profiles: _Profiles(answer: _profile(nafath: false, verified: false))));
       expect(<int>[seal('listingPublisherVerified').evaluate().length, seal('listingPublisherNafath').evaluate().length], <int>[0, 0], reason: 'the profile says neither');
       await _pumpWithCubits(tester, ListingPage(listing: _good(publisher: false, nafath: false), profiles: _Profiles(answer: _profile(nafath: true, verified: true))));
-      expect(<int>[seal('listingPublisherVerified').evaluate().length, seal('listingPublisherNafath').evaluate().length], <int>[1, 1], reason: 'the profile says both');
+      expect(<int>[seal('listingPublisherVerified').evaluate().length, seal('listingPublisherNafath').evaluate().length], <int>[0, 1], reason: 'the profile says both');
       await _pumpWithCubits(tester, ListingPage(listing: _good(publisher: true, nafath: true), profiles: _Profiles()));
-      expect(<int>[seal('listingPublisherVerified').evaluate().length, seal('listingPublisherNafath').evaluate().length], <int>[1, 1], reason: 'no profile answered: the row');
+      expect(<int>[seal('listingPublisherVerified').evaluate().length, seal('listingPublisherNafath').evaluate().length], <int>[0, 1], reason: 'no profile answered: the row');
     });
 
     testWidgets('TAPPING «المعلن» opens the seller\'s profile on a live good, and does nothing on a good that is sold or waiting for review (the door would refuse it)',

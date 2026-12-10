@@ -177,15 +177,12 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
   /// when it cannot be: the row then keeps the advert's copy, else its plain icon, and the tap reads the profile itself.
   PublicProfile? _publisherProfile;
 
-  /// The publisher's platform badge: the profile's word when it answered (a live advert: the account as it stands now), else the moderators'
-  /// queue's flag on the row they opened (an advert still waiting for review is not asked of the profile door, which answers a live advert only):
-  /// every viewer sees every badge, the review queue too (the owner, 21 Nov 2026; pathwalk item 50). The row is a copy read earlier, so it speaks
-  /// only for a profile that did not answer: «not verified» from the profile beats a stale «verified» on the row (REVIEW N1).
-  /// [Property.publisherVerified] is false on every row that is not a queue's.
-  bool get _publisherVerified => _publisherProfile?.verified ?? (widget.property.publisherVerified || property.publisherVerified);
-
-  /// The publisher's «نفاذ», read the same two ways (S-C3b: the page named the mark only from the profile door, so a moderator reviewing a
-  /// waiting advert never saw it on the page, only «✓ نفاذ» in the queue's checklist).
+  /// The publisher's «نفاذ»: the profile's word when it answered (a live advert: the account as it stands now), else the moderators' queue's
+  /// flag on the row they opened (an advert still waiting for review is not asked of the profile door, which answers a live advert only;
+  /// S-C3b: the page named the mark only from the profile door, so a moderator reviewing a waiting advert never saw it on the page, only
+  /// «✓ نفاذ» in the queue's checklist). Every viewer sees every badge, the review queue too (the owner, 21 Nov 2026). The row is a copy read
+  /// earlier, so it speaks only for a profile that did not answer (REVIEW N1). The platform's own badge, read the same two ways until
+  /// 10 Dec 2026, is drawn nowhere (legal issue 17).
   bool get _publisherNafath => _publisherProfile?.nafathVerified ?? (widget.property.nafathVerified || property.nafathVerified);
 
   /// The advert as drawn: the one handed in, until the advert read whole
@@ -719,13 +716,11 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
                   Icons.person_outline,
                   'المعلن',
                   '$publisher — ${property.advertiserRole.label}',
-                  // Beside the name, the official marks, never a number, in the one order: the platform's seal first (the owner, 27 Nov 2026: it
-                  // replaced the chip «حساب موثق» that stood among the licence badges), «نفاذ» (19 Nov 2026), then «فال» for a broker's advert
-                  // whose account FAL is current. The first two come from the publisher's profile, or from the queue's row on the page a moderator
-                  // opened for an advert still waiting ([_publisherVerified], [_publisherNafath]).
+                  // Beside the name, the official marks, never a number, in the one order: «نفاذ» (19 Nov 2026), then «فال» for a broker's advert
+                  // whose account FAL is current. «نفاذ» comes from the publisher's profile, or from the queue's row on the page a moderator
+                  // opened for an advert still waiting ([_publisherNafath]). The platform's own «موثّق» is drawn nowhere (legal issue 17; the owner,
+                  // 10 Dec 2026: «don't display the mokalwon verifcation badge only»).
                   after: <Widget>[
-                    if (_publisherVerified)
-                      OfficialBadge(OfficialMark.mokawlon, key: const ValueKey<String>('propertyPublisherVerified'), size: 16.r),
                     if (_publisherNafath)
                       OfficialBadge(OfficialMark.nafath, key: const ValueKey<String>('propertyPublisherNafath'), size: 16.r),
                     if (property.falVerified)

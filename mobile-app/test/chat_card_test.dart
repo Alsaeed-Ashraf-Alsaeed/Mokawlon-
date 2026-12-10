@@ -362,15 +362,17 @@ void main() {
   });
 
   group('A PEOPLE CARD', () {
-    testWidgets('a contractor: «مقاول», the platform\'s seal, city · ★ rating (count) · three trades; no panel, no status',
+    testWidgets('a verified contractor: «مقاول», NO platform seal (legal issue 17), city · ★ rating (count) · three trades; no panel, no status',
         (WidgetTester tester) async {
       await _pump(tester, <ChatThreadModel>[_t('g', name: 'نورة القحطاني', person: _contractor, unread: 1)]);
       expect(<String?>[_text(tester, 'g', 'chatCardRole'), _text(tester, 'g', 'chatCardPerson')],
           <String?>['مقاول', 'الرياض · ￼ 4.6 (12) · سباكة · كهرباء · دهانات']);
-      expect(<int>[_in('g', 'chatCardVerified').evaluate().length, _in('g', 'chatCardNafath').evaluate().length], <int>[1, 0]);
-      // The seal itself (item 50), not a plain tick: the Mokawlon logo in the rosette, no word, read aloud as its meaning.
-      expect(find.descendant(of: _in('g', 'chatCardVerified'), matching: find.byKey(const ValueKey<String>('officialBadgeLogo-mokawlon'))), findsOneWidget);
-      expect(find.bySemanticsLabel('موثّق من منصة مقاولون'), findsOneWidget);
+      expect(_contractor.verified, isTrue, reason: 'CONTROL: the fixture is a verified contractor');
+      // The platform's «موثّق» is drawn nowhere (the owner, 10 Dec 2026: «don't display the mokalwon verifcation badge only»): no seal, no tick,
+      // nothing read aloud as it.
+      expect(<int>[_in('g', 'chatCardVerified').evaluate().length, _in('g', 'chatCardNafath').evaluate().length], <int>[0, 0]);
+      expect(find.bySemanticsLabel('موثّق من منصة مقاولون'), findsNothing);
+      expect(find.byIcon(Icons.verified), findsNothing);
       expect(find.byIcon(Icons.verified_rounded), findsNothing, reason: 'the plain tick is gone');
       for (final String key in <String>['chatCardPanel', 'chatCardStatus', 'chatCardPrice', 'chatCardAd', 'chatCardLabel']) {
         expect(_in('g', key), findsNothing, reason: key);
@@ -412,8 +414,8 @@ void main() {
     // THE CAP, in the TEST FACE (REVIEW S2). This font draws every glyph a full em wide, so the marks' cap engages here at text ×1.3, where it never does on
     // the phone's font (chat_card_seals_phone_face_test.dart holds that face). Measured as PAINTED (`getRect` applies the FittedBox's scale): the layout size
     // (`getSize`) is 16 whatever the scale and cannot tell a seal that shrank from one that did not, nor one that GREW to fill its cap (`BoxFit.contain`).
-    testWidgets('THE CAP where it engages (the test face): the three seals are never painted larger than 16, are 16 while the row has room, shrink inside the row when it has none, '
-        'in the order the platform\'s, «نفاذ», «فال» (right to left), and nothing overflows at text ×1, ×1.3 and ×2', (WidgetTester tester) async {
+    testWidgets('THE CAP where it engages (the test face): the two state seals are never painted larger than 16, are 16 while the row has room, shrink inside the row '
+        'when it has none, in the order «نفاذ», «فال» (right to left), no platform seal, and nothing overflows at text ×1, ×1.3 and ×2', (WidgetTester tester) async {
       final List<double> widths = <double>[];
       for (final double scale in <double>[1.0, 1.3, 2.0]) {
         tester.view.physicalSize = const Size(360 * 3, 800 * 3);
@@ -437,7 +439,8 @@ void main() {
           ),
         ));
         await tester.pump();
-        final List<Finder> seals = <Finder>[_in('all', 'chatCardVerified'), _in('all', 'chatCardNafath'), _in('all', 'chatCardFal')];
+        expect(_in('all', 'chatCardVerified'), findsNothing, reason: 'text ×$scale: the platform\'s seal is drawn nowhere (legal issue 17)');
+        final List<Finder> seals = <Finder>[_in('all', 'chatCardNafath'), _in('all', 'chatCardFal')];
         for (final Finder seal in seals) {
           expect(seal, findsOneWidget, reason: 'text ×$scale');
           final Rect painted = tester.getRect(seal);
@@ -448,11 +451,11 @@ void main() {
         }
         final List<Rect> rects = <Rect>[for (final Finder s in seals) tester.getRect(s)];
         widths.add(rects.first.width);
-        expect(rects[0].center.dx > rects[1].center.dx && rects[1].center.dx > rects[2].center.dx, isTrue,
-            reason: 'platform, «نفاذ», «فال»: right to left (x: ${rects.map((Rect r) => r.center.dx).toList()})');
+        expect(rects[0].center.dx > rects[1].center.dx, isTrue,
+            reason: '«نفاذ», «فال»: right to left (x: ${rects.map((Rect r) => r.center.dx).toList()})');
         expect(_in('all', 'chatCardRole'), findsOneWidget, reason: 'CONTROL: the role chip shares the line');
         expect(_in('all', 'chatCardName'), findsOneWidget, reason: 'CONTROL: and the name');
-        // On one line, the three after the chip: none wraps under the name.
+        // On one line, the two after the chip: neither wraps under the name.
         final double line = tester.getCenter(_in('all', 'chatCardName')).dy;
         for (final Rect r in rects) {
           expect((r.center.dy - line).abs(), lessThan(8), reason: 'a seal on the name\'s line');
@@ -460,8 +463,9 @@ void main() {
         expect(tester.takeException(), isNull, reason: 'text ×$scale: no overflow');
       }
       expect(widths.first, closeTo(16.r, 0.01), reason: 'while the row has room (×1) the seal is its own 16: not grown to fill the cap');
-      expect(widths[1], lessThan(widths.first), reason: 'at ×1.3 this face leaves no room: the seals shrink inside the row, they do not run past it');
-      expect(widths[2], lessThan(widths[1]), reason: 'and at ×2 further still');
+      // With two seals (three until legal issue 17) this face still has room at ×1.3 (measured: 16 there too) and none at ×2.
+      expect(widths[1], lessThanOrEqualTo(widths.first + 0.01), reason: 'at ×1.3 never grown past its 16');
+      expect(widths[2], lessThan(widths[1]), reason: 'at ×2 this face leaves no room: the seals shrink inside the row, they do not run past it');
     });
 
     testWidgets('a sponsored ad\'s chat: «بخصوص الإعلان: ‹title›» and its status; the caller\'s own: «بخصوص إعلانك: ‹title›»; nothing else',

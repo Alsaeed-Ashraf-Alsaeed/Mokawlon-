@@ -87,24 +87,27 @@ void main() {
       expect(s.requests.where((http.Request r) => r.url.path.endsWith('/trades')).length, 1);
     });
 
-    test('«الأفضل تقييمًا»\'s filters (owner, 14 Nov 2026): verified=true and minRating= with the rating order, beside trade= and '
-        'region=; each filter its own place in the list; none of the two sent when not set', () async {
+    test('«الأفضل تقييمًا»\'s filters (owner, 14 Nov 2026): minRating= with the rating order, beside trade= and region=; each '
+        'filter its own place in the list; nothing sent when not set; C1\'s verified= never (legal issue 17)', () async {
       int calls = 0;
       final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{'items': <dynamic>[_card('c${calls++}')], 'nextCursor': 'cur-$calls'}));
       final ContractorsApi api = s.api();
-      await api.paginateAllWorkers(reset: true, byRating: true, service: 'سباكة', location: 'الرياض', verifiedOnly: true, minRating: 4.5);
+      await api.paginateAllWorkers(reset: true, byRating: true, service: 'سباكة', location: 'الرياض', minRating: 4.5);
       expect(_directory(s).last.url.queryParameters,
-          <String, String>{'trade': '3', 'region': '10', 'verified': 'true', 'minRating': '4.5', 'sort': 'rating', 'limit': '15'});
+          <String, String>{'trade': '3', 'region': '10', 'minRating': '4.5', 'sort': 'rating', 'limit': '15'});
       // The next page of that filter carries its cursor; the same list without the floor is another place, from the top.
-      await api.paginateAllWorkers(byRating: true, service: 'سباكة', location: 'الرياض', verifiedOnly: true, minRating: 4.5);
+      await api.paginateAllWorkers(byRating: true, service: 'سباكة', location: 'الرياض', minRating: 4.5);
       expect(_directory(s).last.url.queryParameters['cursor'], 'cur-1');
-      await api.paginateAllWorkers(byRating: true, service: 'سباكة', location: 'الرياض', verifiedOnly: true);
+      await api.paginateAllWorkers(byRating: true, service: 'سباكة', location: 'الرياض');
       expect(_directory(s).last.url.queryParameters.containsKey('cursor'), isFalse, reason: 'another filter, another place');
       expect(_directory(s).last.url.queryParameters.containsKey('minRating'), isFalse);
       await api.paginateAllWorkers(reset: true, byRating: true, minRating: 3);
       expect(_directory(s).last.url.queryParameters, <String, String>{'minRating': '3.0', 'sort': 'rating', 'limit': '15'});
-      await api.paginateAllWorkers(reset: true, byRating: true, verifiedOnly: false);
-      expect(_directory(s).last.url.queryParameters, <String, String>{'sort': 'rating', 'limit': '15'}, reason: 'false sends nothing');
+      await api.paginateAllWorkers(reset: true, byRating: true);
+      expect(_directory(s).last.url.queryParameters, <String, String>{'sort': 'rating', 'limit': '15'});
+      // The platform's «موثّق» is shown nowhere (the owner, 10 Dec 2026: «don't display the mokalwon verifcation badge only»), and a
+      // list narrowed to it is a way of showing it: no request of the directory ever carries C1's `verified`.
+      expect(_directory(s).where((http.Request r) => r.url.queryParameters.containsKey('verified')), isEmpty);
     });
 
     test('an unknown trade label or place matches nothing without a request; the sentinel is no place', () async {

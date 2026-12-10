@@ -42,7 +42,7 @@ const String _myPhone = 'p-me';
 
 /// The verification card's sentence for each status (`VerificationStatusCard`).
 const String _pendingSaid = 'استلمنا طلبك وهو قيد المراجعة. سنخطرك فور صدور القرار.';
-const String _verifiedSaid = 'يظهر لعملائك أنك مقاول موثق. هذا يزيد فرص اختيارك.';
+const String _verifiedSaid = 'راجع فريق مقاولون وثيقة نشاطك وقبلها.';
 
 /// The account as B1 answers it, in the server's words.
 Map<String, dynamic> _me({String verification = 'pending', bool available = true, int rated = 0, int? jobs, bool nafath = false, bool fal = false}) =>

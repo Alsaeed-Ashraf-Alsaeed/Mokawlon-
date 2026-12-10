@@ -276,8 +276,8 @@ void main() {
   group('the verification queue and the block', () {
     test('the removal line «… من حساب … لدى الجميع» says the account once; a name with no letters is not wrapped', () {
       expect(queueRemoveMessage(' $_latin '),
-          'سيختفي شعار «موثّق» من حساب \u2068Al Waha Contracting & Maintenance Est.\u2069 لدى الجميع، وسيصله إشعار بالإزالة وسببها.');
-      expect(queueRemoveMessage(''), 'سيختفي شعار «موثّق» من حساب  لدى الجميع، وسيصله إشعار بالإزالة وسببها.',
+          'سيُزال توثيق حساب \u2068Al Waha Contracting & Maintenance Est.\u2069، وسيصله إشعار بالإزالة وسببها.');
+      expect(queueRemoveMessage(''), 'سيُزال توثيق حساب ، وسيصله إشعار بالإزالة وسببها.',
           reason: "'' stays '': no pair around nothing");
     });
 

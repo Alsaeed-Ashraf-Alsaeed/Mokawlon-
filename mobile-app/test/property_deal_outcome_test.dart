@@ -697,34 +697,36 @@ void main() {
       expect(find.byKey(const ValueKey<String>('propertyExtraLicensed')), findsNothing, reason: 'CONTROL: no extra mark');
     });
 
-    testWidgets('the publisher\'s own badges come from their profile, the same chips their profile page draws',
+    // Legal issue 17 (the owner, 10 Dec 2026: «don't display the mokalwon verifcation badge only»): from 27 Nov to 10 Dec the platform's own
+    // «موثّق» stood first beside the publisher's name; now no profile and no row draws it. «نفاذ» and «فال» are the state's, and stay.
+    void noPlatformSeal(String why) {
+      expect(find.byKey(const ValueKey<String>('propertyPublisherVerified')), findsNothing, reason: why);
+      expect(find.text('موثّق'), findsNothing, reason: why);
+      expect(find.bySemanticsLabel('موثّق من منصة مقاولون'), findsNothing, reason: why);
+    }
+
+    testWidgets('the publisher\'s own badges come from their profile, the same marks their profile page draws: «نفاذ», never the platform\'s',
         (WidgetTester tester) async {
       await _pump(tester, PropertyPage(property: ad(), profiles: _Profiles(PublicProfile.tryParse(_who(verified: true, nafath: true)))),
           const <Property>[]);
       await tester.pump();
-      // The platform's seal beside the publisher's name, first (the owner, 27 Nov 2026), in place of the chip «حساب موثق» among the licence badges.
-      expect(find.byKey(const ValueKey<String>('propertyPublisherVerified')), findsOneWidget);
-      expect(find.descendant(of: find.byKey(const ValueKey<String>('propertyPublisherVerified')), matching: find.text('موثّق')), findsOneWidget);
-      expect(find.text('حساب موثق'), findsNothing, reason: 'one mark, one place: the chip is gone');
       // «نفاذ» beside the publisher's name (the owner, 19 Nov 2026).
       expect(find.byKey(const ValueKey<String>('propertyPublisherNafath')), findsOneWidget);
-      expect(tester.getCenter(find.byKey(const ValueKey<String>('propertyPublisherVerified'))).dx,
-          greaterThan(tester.getCenter(find.byKey(const ValueKey<String>('propertyPublisherNafath'))).dx),
-          reason: 'right to left: the platform\'s seal comes before «نفاذ»');
+      noPlatformSeal('a verified publisher');
+      expect(find.text('حساب موثق'), findsNothing, reason: 'nor the chip it replaced');
       await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(), profiles: _Profiles(PublicProfile.tryParse(_who()))),
           const <Property>[]);
       await tester.pump();
       expect(find.text(kVerifiedAd), findsOneWidget, reason: 'CONTROL: the badges are built');
-      expect(find.byKey(const ValueKey<String>('propertyPublisherVerified')), findsNothing);
-      expect(find.byKey(const ValueKey<String>('officialBadge-mokawlon')), findsNothing);
+      noPlatformSeal('an unverified publisher');
       expect(find.byKey(const ValueKey<String>('propertyPublisherNafath')), findsNothing);
     });
 
     // Pathwalk item 50, REVIEW A-50-2 and S-C3b: the moderators' queue opens this page for an advert that is not live yet, and the profile
     // door that gives every other viewer the publisher's badges answers a live advert only (null here, as the real door's 404 is). Without the
-    // row's own flags the moderator saw neither the platform badge nor «نفاذ» on the page, the one place he decides.
-    testWidgets('A MODERATOR OPENS AN ADVERT WAITING FOR REVIEW: the publisher\'s platform badge and «نفاذ» come from the queue\'s row when the profile door has none',
-        (WidgetTester tester) async {
+    // row's own flags the moderator saw no «نفاذ» on the page, the one place he decides. The row's platform flag draws nothing (legal issue 17).
+    testWidgets('A MODERATOR OPENS AN ADVERT WAITING FOR REVIEW: the publisher\'s «نفاذ» comes from the queue\'s row when the profile door has none; '
+        'its platform flag draws nothing', (WidgetTester tester) async {
       const Widget bar = SizedBox(key: ValueKey<String>('reviewBar'));
       final _Profiles none = _Profiles(null);
       await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(status: PropertyStatus.pending, publisher: true, nafath: true), reviewBar: bar, profiles: none),
@@ -732,15 +734,13 @@ void main() {
       await tester.pump();
       expect(find.byKey(const ValueKey<String>('reviewBar')), findsOneWidget, reason: 'CONTROL: this is the review page');
       expect(none.loads, isNotEmpty, reason: 'CONTROL: the profile door was asked, and had nobody to give');
-      expect(find.byKey(const ValueKey<String>('propertyPublisherVerified')), findsOneWidget, reason: 'the platform badge, from the row');
-      expect(find.byKey(const ValueKey<String>('officialBadge-mokawlon')), findsOneWidget, reason: 'the seal, not a chip');
       expect(find.byKey(const ValueKey<String>('propertyPublisherNafath')), findsOneWidget, reason: '«نفاذ», from the row (S-C3b)');
-      // Each flag is its own: the platform's alone, «نفاذ» alone, and neither, from the same page.
+      noPlatformSeal('the row says verified');
       for (final (bool publisher, bool nafath) in <(bool, bool)>[(true, false), (false, true), (false, false)]) {
         await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(status: PropertyStatus.pending, publisher: publisher, nafath: nafath), reviewBar: bar,
             profiles: _Profiles(null)), const <Property>[]);
         await tester.pump();
-        expect(find.byKey(const ValueKey<String>('propertyPublisherVerified')).evaluate().length, publisher ? 1 : 0, reason: 'platform: $publisher');
+        noPlatformSeal('platform: $publisher');
         expect(find.byKey(const ValueKey<String>('propertyPublisherNafath')).evaluate().length, nafath ? 1 : 0, reason: 'نفاذ: $nafath');
       }
       // CONTROL: the badge is the server's mark, never the moderator's standing or the page's status: a waiting advert with no flags draws none.
@@ -748,14 +748,14 @@ void main() {
       addTearDown(ModeratorSession.instance.forget);
       await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(status: PropertyStatus.pending), reviewBar: bar, profiles: _Profiles(null)), const <Property>[]);
       await tester.pump();
-      expect(find.byKey(const ValueKey<String>('propertyPublisherVerified')), findsNothing);
+      noPlatformSeal('no flags');
       expect(find.byKey(const ValueKey<String>('propertyPublisherNafath')), findsNothing);
     });
 
     // REVIEW N1: the profile door answers a LIVE advert with the account as it stands now; the queue's row is a copy read earlier. When the profile has answered, it wins
-    // in both directions (a rename after the queue was read took the badge away, a verdict after it gave one); the row speaks only for a profile that did not answer.
-    testWidgets('THE LIVE PROFILE WINS OVER THE ROW\'S COPY: a profile that says «not verified» beats a row that says verified (both seals), one that says verified beats a row that says not; '
-        'no profile, the row speaks', (WidgetTester tester) async {
+    // in both directions; the row speaks only for a profile that did not answer. Held on «نفاذ»; the platform's seal follows neither (legal issue 17).
+    testWidgets('THE LIVE PROFILE WINS OVER THE ROW\'S COPY: a profile that says «not verified» beats a row that says verified, one that says verified beats a row that says not; '
+        'no profile, the row speaks; and no platform seal whatever either says', (WidgetTester tester) async {
       Finder seal(String key) => find.byKey(ValueKey<String>(key));
       for (final (bool rowPlatform, bool rowNafath, bool profPlatform, bool profNafath) in <(bool, bool, bool, bool)>[
         (true, true, false, false), (false, false, true, true), (true, false, false, true), (false, true, true, false),
@@ -764,27 +764,27 @@ void main() {
             profiles: _Profiles(PublicProfile.tryParse(_who(verified: profPlatform, nafath: profNafath)))), const <Property>[]);
         await tester.pump();
         final String why = 'row $rowPlatform/$rowNafath, profile $profPlatform/$profNafath';
-        expect(seal('propertyPublisherVerified').evaluate().length, profPlatform ? 1 : 0, reason: 'the platform seal follows the profile: $why');
+        noPlatformSeal(why);
         expect(seal('propertyPublisherNafath').evaluate().length, profNafath ? 1 : 0, reason: '«نفاذ» follows the profile: $why');
       }
       // No profile answered (a waiting advert, or the read failed): the row's copy is what there is.
       await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(publisher: true, nafath: true), profiles: _Profiles(null)), const <Property>[]);
       await tester.pump();
-      expect(<int>[seal('propertyPublisherVerified').evaluate().length, seal('propertyPublisherNafath').evaluate().length], <int>[1, 1]);
+      expect(<int>[seal('propertyPublisherVerified').evaluate().length, seal('propertyPublisherNafath').evaluate().length], <int>[0, 1]);
     });
 
-    testWidgets('THE PUBLISHER\'S SEALS stand in one order beside the name: the platform\'s, «نفاذ», «فال» (right to left), and a seal is not a licence chip',
+    testWidgets('THE PUBLISHER\'S SEALS stand in one order beside the name: «نفاذ», «فال» (right to left), no platform seal, and a seal is not a licence chip',
         (WidgetTester tester) async {
       await _pump(tester, PropertyPage(property: ad(falVerified: true), profiles: _Profiles(PublicProfile.tryParse(_who(verified: true, nafath: true)))),
           const <Property>[]);
       await tester.pump();
       final List<double> x = <double>[
-        for (final String k in <String>['propertyPublisherVerified', 'propertyPublisherNafath', 'propertyFalLicensed'])
+        for (final String k in <String>['propertyPublisherNafath', 'propertyFalLicensed'])
           tester.getCenter(find.byKey(ValueKey<String>(k))).dx
       ];
-      expect(x[0] > x[1] && x[1] > x[2], isTrue, reason: 'platform, «نفاذ», «فال»: right to left (x: $x)');
+      expect(x[0] > x[1], isTrue, reason: '«نفاذ», «فال»: right to left (x: $x)');
       expect(find.byKey(const ValueKey<String>('propertyVerifiedAd')), findsOneWidget, reason: 'CONTROL: the licence chip «إعلان موثّق» is REGA\'s, and stays');
-      expect(find.byKey(const ValueKey<String>('officialBadge-mokawlon')), findsOneWidget, reason: 'one platform seal, in the publisher\'s row only');
+      noPlatformSeal('a verified publisher with «نفاذ» and «فال»');
     });
 
     testWidgets('a lapsed licence: no «إعلان موثّق» for a viewer, as on the board\'s card; a moderator still reads the '

@@ -92,7 +92,9 @@ void main() {
   // platform's own check stay, because that is the way to ask for it.
   group('VerificationStatusCard: the heading beside a seal', () {
     const String bare = 'توثيق الحساب';
-    const String unverifiedText = 'أضف رقم سجلك التجاري أو وثيقة العمل الحر ليظهر لعملائك أنك مقاول موثق.';
+    // Since legal issue 17 the card never promises the contractor that customers will see their verification (the platform's «موثّق»
+    // is drawn nowhere): it says who reviews the document.
+    const String unverifiedText = 'أرسل رقم سجلك التجاري أو وثيقة العمل الحر ليراجعها فريق مقاولون.';
     const String pendingText = 'استلمنا طلبك وهو قيد المراجعة. سنخطرك فور صدور القرار.';
 
     UserModel user(String status, {required bool nafath, required bool fal, String note = ''}) => UserModel.fromJson(<String, dynamic>{

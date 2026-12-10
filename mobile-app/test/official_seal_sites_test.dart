@@ -2,19 +2,16 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// THE MOKAWLON SEAL AT SIX OF ITS NINE PLACES (pathwalk item 50; the owner, 27 Nov 2026: the app's own badge is the Mokawlon icon inside
-// a verification seal like Nafath's). The seal is `OfficialBadge(OfficialMark.mokawlon)`, drawn for an account whose status is `verified`
-// and for NO other: not «pending» (a half-badge for an unreviewed claim would let a contractor buy credibility by submitting something
-// that never passes), not «rejected», not an unknown word. Held here where it stands beside a name on a list or a page: the directory
-// card, the contractor's page, the home strip's rated card, the gallery tile, the photograph's page and a book's row. The other three
-// places (the public profile, the property page, the goods page) and the chat card and the header have their own suites beside the
-// screens they belong to. Each place: the seal for `verified` only, its size, no word beside it where the line is short, read aloud as
-// «موثّق من منصة مقاولون», and NO second tick beside it (the plain `Icons.verified` the card once drew for anyone who typed a number
-// into a signup field).
+// NO MOKAWLON SEAL AT ANY OF ITS SIX LIST AND PAGE PLACES (legal issue 17; the owner, 10 Dec 2026: «don't display the mokalwon verifcation
+// badge only»). From 27 Nov to 10 Dec the platform's own seal, `OfficialBadge(OfficialMark.mokawlon)`, stood beside a verified contractor's
+// name on the directory card, the contractor's page, the home strip's rated card, the gallery tile, the photograph's page and a book's row
+// (pathwalk item 50). Now NO status draws it, «verified» included: no seal, no plain tick (the `Icons.verified` the card once drew for anyone
+// who typed a number into a signup field), and nothing read aloud as «موثّق من منصة مقاولون». The places keep their layout: a long name is
+// still drawn whole inside its card or screen, at the text sizes a phone uses. The other places (the public profile, the property page, the
+// goods page, the chat card and the header) have their own suites beside the screens they belong to.
 import 'dart:io' show File;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show RenderParagraph, TextBox;
 import 'package:flutter/services.dart' show ByteData, FontLoader;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -31,24 +28,19 @@ import 'package:real_state/main.dart' show isGuestUser;
 import 'package:real_state/ui/pages/each_worker_page.dart';
 import 'package:real_state/ui/pages/idea_photo_page.dart';
 import 'package:real_state/ui/pages/ideabook_page.dart';
+import 'package:real_state/ui/widgets/badges/official_badge.dart';
 import 'package:real_state/ui/widgets/contractor_card.dart';
 import 'package:real_state/ui/widgets/home/animations.dart' show PressableCard;
 import 'package:real_state/ui/widgets/home/rated_workers_carousel.dart';
 import 'package:real_state/ui/widgets/ideas/idea_tile.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// What the seal reads aloud (COPY-FINAL «50», word for word).
-const String _meaning = 'موثّق من منصة مقاولون';
+/// What the platform's seal read aloud (COPY-FINAL «50»), as a pattern: the words may stand alone or be merged into the label of
+/// the line they are in.
+final RegExp _spoken = RegExp(RegExp.escape('موثّق من منصة مقاولون'));
 
-/// The same, as a pattern: the words may stand alone or be merged into the label of the line they are in.
-final RegExp _spoken = RegExp(RegExp.escape(_meaning));
-
-/// Every status the server could say, and the only one that draws the seal.
-const List<(String?, bool)> _statuses = <(String?, bool)>[
-  ('verified', true), ('unverified', false), ('pending', false), ('rejected', false), (null, false), ('platinum', false),
-];
-
-final Finder _seal = find.byKey(const ValueKey<String>('officialBadge-mokawlon'));
+/// Every status the server could say. None of them draws a seal now; «verified» first, the one that did.
+const List<String?> _statuses = <String?>['verified', 'unverified', 'pending', 'rejected', null, 'platinum'];
 
 /// A name that fills two lines of a card at 360 wide in the app's own font.
 const String _longName = 'مؤسسة قمم الحديثة للمقاولات العامة والتجارة والصيانة والتشغيل';
@@ -75,24 +67,19 @@ Widget _app(Widget home, {double textScale = 1.0}) => ScreenUtilInit(
       ),
     );
 
-/// The seal as PAINTED: a rect with real numbers, inside [within] (the card, or the screen). A `WidgetSpan` cut off by `maxLines` and an ellipsis keeps its
-/// widget (`find` sees it, `getSize` says its side) and is never placed: its painted rect is NaN. Layout size proves nothing about what a person sees.
-void _expectPainted(WidgetTester tester, Finder seal, {required Rect within, required String why}) {
-  final Rect r = tester.getRect(seal);
-  expect(r.isFinite, isTrue, reason: '$why: the seal was never placed (painted rect $r)');
-  expect(r.width, greaterThan(0), reason: '$why: painted rect $r');
-  expect(within.inflate(0.5).contains(r.topLeft) && within.inflate(0.5).contains(r.bottomRight), isTrue, reason: '$why: painted rect $r is outside $within');
+/// No seal of any kind where only the platform's could have stood: no badge, no rosette, no tick, and nothing read aloud as the
+/// platform's words. (The fixtures carry no «نفاذ» and no «فال» unless a test says so.)
+void _expectNoSeal(WidgetTester tester, {required String why}) {
+  expect(find.byType(OfficialBadge), findsNothing, reason: why);
+  expect(find.byIcon(Icons.verified), findsNothing, reason: '$why: no rosette and no plain tick');
+  expect(find.bySemanticsLabel(_spoken), findsNothing, reason: '$why: nothing read aloud as the platform\'s seal');
 }
 
-/// The seal drawn exactly when [shows], once, at [side] (logical pixels at the 400-wide design), with no word beside it and no second tick.
-void _expectSeal(WidgetTester tester, {required bool shows, required double side, required String why, int count = 1}) {
-  expect(_seal.evaluate().length, shows ? count : 0, reason: why);
-  expect(find.byIcon(Icons.verified).evaluate().length, shows ? count : 0, reason: '$why: the seal is the only rosette, no plain tick beside it');
-  if (!shows) return;
-  _expectPainted(tester, _seal.first, within: const Rect.fromLTWH(0, 0, 360, 800), why: why);
-  expect(tester.getSize(_seal.first).width, closeTo(side, 0.01), reason: '$why: its side');
-  expect(find.bySemanticsLabel(_spoken), findsWidgets, reason: '$why: read aloud');
-  expect(find.descendant(of: _seal.first, matching: find.byType(Text)), findsNothing, reason: '$why: no word beside it on a short line');
+/// [box] painted with real numbers, inside [within]: a name the place still draws whole.
+void _expectInside(WidgetTester tester, Finder box, {required Rect within, required String why}) {
+  final Rect r = tester.getRect(box);
+  expect(r.isFinite && r.width > 0, isTrue, reason: '$why: painted rect $r');
+  expect(within.inflate(0.5).contains(r.topLeft) && within.inflate(0.5).contains(r.bottomRight), isTrue, reason: '$why: painted rect $r is outside $within');
 }
 
 void main() {
@@ -113,27 +100,28 @@ void main() {
   tearDown(() => isGuestUser = wasGuest);
 
   group('the directory card (contractor_card.dart)', () {
-    for (final (String? status, bool shows) in _statuses) {
-      testWidgets('status ${status ?? 'absent'}: ${shows ? 'the seal, 16, beside the name' : 'no seal'}', (WidgetTester tester) async {
+    for (final String? status in _statuses) {
+      testWidgets('status ${status ?? 'absent'}: no seal', (WidgetTester tester) async {
         await _phone(tester);
         await tester.pumpWidget(_app(Scaffold(body: ListView(children: <Widget>[ContractorCard(worker: _worker(status), onTap: () {})]))));
         await tester.pump(const Duration(milliseconds: 50));
         expect(find.text('مقاول 1'), findsOneWidget, reason: 'CONTROL: the card is built');
-        _expectSeal(tester, shows: shows, side: 16.r, why: 'card, $status');
-        if (shows) expect(find.byKey(const ValueKey<String>('contractorCardMokawlon')), findsOneWidget);
+        _expectNoSeal(tester, why: 'card, $status');
         expect(tester.takeException(), isNull);
       });
     }
   });
 
-  group('the directory card with a long name (REVIEW S1\'s sweep: the seal is never a span of an ellipsized text)', () {
-    testWidgets('a name of two lines: the seal is painted beside it, whole, inside the card', (WidgetTester tester) async {
+  group('the directory card with a long name', () {
+    testWidgets('a verified contractor\'s name of two lines: drawn inside the card, no seal, nothing overflows', (WidgetTester tester) async {
       await _phone(tester);
       await tester.pumpWidget(_app(Scaffold(body: ListView(children: <Widget>[ContractorCard(worker: _worker('verified', name: _longName), onTap: () {})]))));
       await tester.pump(const Duration(milliseconds: 50));
       final Finder card = find.byType(ContractorCard);
-      expect(find.textContaining(_longName.substring(0, 12)), findsOneWidget, reason: 'CONTROL: the name is drawn');
-      _expectPainted(tester, _seal, within: tester.getRect(card), why: 'card, long name');
+      final Finder name = find.textContaining(_longName.substring(0, 12));
+      expect(name, findsOneWidget, reason: 'CONTROL: the name is drawn');
+      _expectInside(tester, name, within: tester.getRect(card), why: 'card, long name');
+      _expectNoSeal(tester, why: 'card, long name');
       expect(tester.takeException(), isNull);
     });
   });
@@ -157,42 +145,41 @@ void main() {
       await tester.pump(const Duration(seconds: 6));
     }
 
-    for (final (String? status, bool shows) in _statuses) {
-      testWidgets('status ${status ?? 'absent'}: ${shows ? 'the seal, 20, beside the name' : 'no seal'}', (WidgetTester tester) async {
+    for (final String? status in _statuses) {
+      testWidgets('status ${status ?? 'absent'}: no seal', (WidgetTester tester) async {
         await pump(tester, _worker(status));
         expect(find.text('مقاول 1'), findsOneWidget, reason: 'CONTROL: the page is built');
-        _expectSeal(tester, shows: shows, side: 20.r, why: 'page, $status');
-        if (shows) expect(find.byKey(const ValueKey<String>('workerMokawlon')), findsOneWidget);
+        _expectNoSeal(tester, why: 'page, $status');
         await leave(tester);
       });
     }
 
-    testWidgets('a name of two lines: the seal is painted beside it, inside the screen', (WidgetTester tester) async {
+    testWidgets('a verified contractor\'s name of two lines: drawn inside the screen, no seal', (WidgetTester tester) async {
       await pump(tester, _worker('verified', name: _longName));
-      expect(find.textContaining(_longName.substring(0, 12)), findsOneWidget, reason: 'CONTROL: the page is built');
-      _expectPainted(tester, _seal, within: const Rect.fromLTWH(0, 0, 360, 800), why: 'page, long name');
+      final Finder name = find.textContaining(_longName.substring(0, 12));
+      expect(name, findsOneWidget, reason: 'CONTROL: the page is built');
+      _expectInside(tester, name.first, within: const Rect.fromLTWH(0, 0, 360, 800), why: 'page, long name');
+      _expectNoSeal(tester, why: 'page, long name');
       await leave(tester);
     });
 
-    testWidgets('«نفاذ» alone is no platform seal, and with it the seal stands beside the name above «نفاذ», which is under it', (WidgetTester tester) async {
-      await pump(tester, _worker('unverified', nafath: true));
-      expect(find.byKey(const ValueKey<String>('workerNafath')), findsOneWidget, reason: 'CONTROL: «نفاذ» is drawn');
-      expect(_seal, findsNothing, reason: '«نفاذ» is the state\'s word, not the platform\'s');
-      await leave(tester);
+    testWidgets('«نفاذ» is the only mark of a verified contractor with «نفاذ»: the state\'s, never the platform\'s beside it', (WidgetTester tester) async {
       await pump(tester, _worker('verified', nafath: true));
-      expect(tester.getRect(_seal).bottom, lessThanOrEqualTo(tester.getRect(find.byKey(const ValueKey<String>('workerNafath'))).top + 0.5),
-          reason: 'platform, then «نفاذ»');
+      expect(find.byKey(const ValueKey<String>('workerNafath')), findsOneWidget, reason: 'CONTROL: «نفاذ» is drawn');
+      expect(find.byType(OfficialBadge), findsOneWidget, reason: 'and it is the only badge');
+      expect(tester.widget<OfficialBadge>(find.byType(OfficialBadge)).mark, OfficialMark.nafath);
+      expect(find.bySemanticsLabel(_spoken), findsNothing);
       await leave(tester);
     });
   });
 
   group('the home strip\'s rated card (rated_workers_carousel.dart)', () {
     for (final double scale in <double>[1.0, 1.3]) {
-      testWidgets('the seal, 14, on the verified cards only, in a name that runs to two lines, at 360 wide and text ×$scale: nothing overflows',
+      testWidgets('no seal on any card, the verified one included, in a name that runs to two lines, at 360 wide and text ×$scale: nothing overflows',
           (WidgetTester tester) async {
         await _phone(tester);
         final List<UserModel> workers = <UserModel>[
-          for (final (String? s, bool _) in _statuses)
+          for (final String? s in _statuses)
             UserModel.fromJson(<String, dynamic>{
               'phone': 'p-$s', 'name': 'مؤسسة قمم الحديثة للمقاولات العامة والتجارة', 'wasCustomer': false, 'location': 'الرياض',
               'overall': <String, dynamic>{'count': 3, 'avg': 4.0}, 'image': '', 'personalImage': '',
@@ -210,20 +197,16 @@ void main() {
         await tester.pump(const Duration(seconds: 1));
         // The row scrolls: six cards, the first ones on screen. The first is the verified one.
         expect(find.byType(RatedWorkersCarousel), findsOneWidget, reason: 'CONTROL: the strip is built');
-        expect(_seal.evaluate().length, 1, reason: 'one verified worker of six: one seal');
-        expect(find.byIcon(Icons.verified).evaluate().length, 1, reason: 'and no plain tick');
-        expect(tester.getSize(_seal).width, closeTo(14.r, 0.01), reason: 'not the tick\'s 12: a 12 seal would draw a 7 px logo');
-        _expectPainted(tester, _seal, within: tester.getRect(find.byType(RatedWorkersCarousel)), why: 'rated card, ×$scale');
-        // Beside the name (not a span of it), the seal is a node of its own: a screen reader reads its words after the name.
-        expect(find.bySemanticsLabel(_spoken), findsOneWidget);
-        expect(tester.takeException(), isNull, reason: 'the name\'s fixed two-line block holds the seal');
+        expect(find.textContaining('مؤسسة قمم', findRichText: true), findsWidgets, reason: 'CONTROL: the names are drawn');
+        _expectNoSeal(tester, why: 'rated cards, ×$scale');
+        expect(tester.takeException(), isNull, reason: 'the name\'s fixed two-line block holds');
       });
     }
   });
 
-  // PATHWALK R5 A4, REVIEW S1: the seal was the LAST span of a two-line, ellipsized rich text, so a name that fills two lines never painted it, while the
-  // widget stood in the tree and read 14 wide. Held in the app's own font, for names of three lengths, at the text sizes a phone uses.
-  group('the home strip\'s rated card draws the seal whatever the name\'s length (REVIEW S1)', () {
+  // The rated card's name keeps its fixed two-line block whatever its length, now with no seal beside it (pathwalk R5 A4, REVIEW S1 held
+  // the seal there; legal issue 17 took it away). Held in the app's own font, for names of three lengths, at the text sizes a phone uses.
+  group('the home strip\'s rated card: a verified contractor\'s name of any length, no seal', () {
     const Map<String, String> names = <String, String>{
       'short': 'سلطان',
       'two lines': 'مؤسسة قمم الحديثة للمقاولات العامة والتجارة',
@@ -231,7 +214,7 @@ void main() {
     };
     for (final double scale in <double>[1.0, 1.3]) {
       for (final MapEntry<String, String> n in names.entries) {
-        testWidgets('${n.key}, text ×$scale: the seal is PAINTED, whole, inside the card, and the name still has its two lines', (WidgetTester tester) async {
+        testWidgets('${n.key}, text ×$scale: the name is drawn inside the card, no seal, nothing overflows', (WidgetTester tester) async {
           await _phone(tester);
           final UserModel worker = UserModel.fromJson(<String, dynamic>{
             'phone': 'p-v', 'name': n.value, 'wasCustomer': false, 'location': 'الرياض',
@@ -249,33 +232,18 @@ void main() {
           final Finder name = find.textContaining(n.value, findRichText: true);
           expect(name, findsOneWidget, reason: 'CONTROL: the name is drawn');
           final Rect card = tester.getRect(find.ancestor(of: name, matching: find.byType(PressableCard)).first);
-          _expectPainted(tester, _seal, within: card, why: '«${n.key}», ×$scale');
-          expect(tester.getRect(_seal).width, closeTo(14.r, 0.01), reason: 'painted at its own side, never scaled down to fit');
-          final Rect text = tester.getRect(name);
-          expect(text.right, lessThanOrEqualTo(card.right + 0.5), reason: 'the name stays inside the card');
-          expect(tester.getRect(_seal).overlaps(text.deflate(0.5)), isFalse, reason: 'the seal stands beside the name, not over it');
-          // BESIDE it: on its left (a right-to-left line), 3 away from the name's LAST GLYPH (the painted text, not its box: a box that is stretched to the card's
-          // width leaves a short name at the right edge and the seal parked a hand's width from it).
-          final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(name);
-          final List<TextBox> glyphs = paragraph.getBoxesForSelection(TextSelection(baseOffset: 0, extentOffset: n.value.length));
-          final double glyphLeft = glyphs.map((TextBox b) => paragraph.localToGlobal(Offset(b.left, 0)).dx).reduce((double a, double b) => a < b ? a : b);
-          // A name of one line ends where its glyphs end; a name that wraps leaves slack at the end of its lines, so there the box's own edge is the measure.
-          if (n.key == 'short') {
-            expect(glyphLeft - tester.getRect(_seal).right, closeTo(3.w, 1.0), reason: 'the seal follows the name\'s last glyph (name ends at $glyphLeft, seal at ${tester.getRect(_seal)})');
-          } else {
-            expect(text.left - tester.getRect(_seal).right, closeTo(3.w, 0.6), reason: 'the seal follows the name\'s box, which fills the room the seal leaves');
-          }
-          // Level with the name's FIRST line (12.5 at a line height of 1.25, at the text size in use), whatever the name's length.
-          final double firstLine = 12.5.r * 1.25 * scale;
-          expect(tester.getRect(_seal).center.dy, closeTo(text.top + firstLine / 2, 1.5), reason: 'level with the first line (painted ${tester.getRect(_seal)}, name $text)');
+          _expectInside(tester, name, within: card, why: '«${n.key}», ×$scale');
+          _expectNoSeal(tester, why: '«${n.key}», ×$scale');
           expect(tester.takeException(), isNull);
         });
       }
     }
   });
 
-  test('THE GALLERY\'S PROJECTION: a photograph carries contractorVerified for a verified contractor and for no other status (it feeds the tile, the photo page and a book\'s row)', () {
-    for (final (String? status, bool shows) in _statuses) {
+  // The data is still carried (a saved book keeps it, and a moderator's tools may read it); no place draws it.
+  test('THE GALLERY\'S PROJECTION: a photograph carries contractorVerified for a verified contractor and for no other status', () {
+    for (final String? status in _statuses) {
+      final bool shows = status == 'verified';
       final UserModel contractor = UserModel.fromJson(<String, dynamic>{
         'phone': 'p-1', 'name': 'مقاول 1', 'wasCustomer': false, 'location': 'الرياض',
         'projects': <dynamic>[<String, dynamic>{'imageUrl': 'https://files.example.invalid/a.webp', 'name': 'مجلس', 'date': '2026-08-23 10:00:00.000'}],
@@ -292,27 +260,29 @@ void main() {
           imageUrl: '', title: 'مجلس', note: '', contractorPhone: 'p-1', contractorName: name, contractorImageUrl: '',
           contractorLocation: 'الخرج', contractorVerified: verified);
 
-    testWidgets('a name of two lines: the seal is painted beside it, inside the tile', (WidgetTester tester) async {
+    testWidgets('a verified maker\'s name of two lines: drawn inside the tile, no seal', (WidgetTester tester) async {
       await _phone(tester);
       await tester.pumpWidget(_app(Scaffold(body: Center(child: SizedBox(width: 170, height: 230, child: IdeaTile(photo: photo(true, name: _longName), onTap: () {}))))));
       await tester.pump(const Duration(milliseconds: 50));
-      _expectPainted(tester, _seal, within: tester.getRect(find.byType(IdeaTile)), why: 'tile, long name');
+      final Finder name = find.textContaining(_longName.substring(0, 12));
+      expect(name, findsOneWidget, reason: 'CONTROL: the attribution is drawn');
+      _expectInside(tester, name, within: tester.getRect(find.byType(IdeaTile)), why: 'tile, long name');
+      _expectNoSeal(tester, why: 'tile, long name');
     });
 
     for (final bool verified in <bool>[true, false]) {
-      testWidgets('contractorVerified $verified: ${verified ? 'the seal, 14, beside the maker\'s name, on the dark photo\'s scrim' : 'no seal'}',
-          (WidgetTester tester) async {
+      testWidgets('contractorVerified $verified: no seal', (WidgetTester tester) async {
         await _phone(tester);
         await tester.pumpWidget(_app(Scaffold(body: Center(child: SizedBox(width: 170, height: 230, child: IdeaTile(photo: photo(verified), onTap: () {}))))));
         await tester.pump(const Duration(milliseconds: 50));
         expect(find.text('مقاول الاختبار'), findsOneWidget, reason: 'CONTROL: the attribution is drawn');
-        _expectSeal(tester, shows: verified, side: 14.r, why: 'tile, $verified');
+        _expectNoSeal(tester, why: 'tile, $verified');
       });
     }
   });
 
   group('the photograph\'s page (idea_photo_page.dart)', () {
-    testWidgets('a name that fills the line: the seal is painted beside it, inside the screen', (WidgetTester tester) async {
+    testWidgets('a verified contractor\'s name that fills the line: drawn inside the screen, no seal', (WidgetTester tester) async {
       await _phone(tester);
       final UsersCubit users = UsersCubit();
       addTearDown(users.close);
@@ -326,12 +296,15 @@ void main() {
       for (int i = 0; i < 6; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
-      _expectPainted(tester, _seal, within: const Rect.fromLTWH(0, 0, 360, 800), why: 'photo page, long name');
+      final Finder name = find.textContaining(_longName.substring(0, 12));
+      expect(name, findsWidgets, reason: 'CONTROL: the name is drawn');
+      _expectInside(tester, name.first, within: const Rect.fromLTWH(0, 0, 360, 800), why: 'photo page, long name');
+      _expectNoSeal(tester, why: 'photo page, long name');
       await tester.pump(const Duration(seconds: 6));
     });
 
     for (final bool verified in <bool>[true, false]) {
-      testWidgets('contractorVerified $verified: ${verified ? 'the seal, 15, beside the contractor\'s name' : 'no seal'}', (WidgetTester tester) async {
+      testWidgets('contractorVerified $verified: no seal', (WidgetTester tester) async {
         await _phone(tester);
         final UsersCubit users = UsersCubit();
         addTearDown(users.close);
@@ -346,7 +319,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 100));
         }
         expect(find.text('مقاول الاختبار'), findsWidgets, reason: 'CONTROL: the name is drawn');
-        _expectSeal(tester, shows: verified, side: 15.r, why: 'photo page, $verified');
+        _expectNoSeal(tester, why: 'photo page, $verified');
         await tester.pump(const Duration(seconds: 6));
       });
     }
@@ -354,7 +327,7 @@ void main() {
 
   group('a book\'s row (ideabook_page.dart)', () {
     for (final bool verified in <bool>[true, false]) {
-      testWidgets('contractorVerified $verified: ${verified ? 'the seal, 14, beside the maker\'s name' : 'no seal'}', (WidgetTester tester) async {
+      testWidgets('contractorVerified $verified: no seal', (WidgetTester tester) async {
         await _phone(tester);
         const String owner = 'p-owner';
         final Ideabook book = Ideabook(
@@ -386,7 +359,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 100));
         }
         expect(find.text('مقاول الاختبار'), findsOneWidget, reason: 'CONTROL: the row is drawn');
-        _expectSeal(tester, shows: verified, side: 14.r, why: 'book row, $verified');
+        _expectNoSeal(tester, why: 'book row, $verified');
       });
     }
   });

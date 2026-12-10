@@ -719,11 +719,8 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
                     ),
                     // The profile's word when it answered (a live good: the account as it stands now), or the queue's flag on the row a moderator opened (a good
                     // waiting for review is not asked of the profile door; the row is a copy read earlier, so it speaks only for a profile that did not answer):
-                    // every viewer sees every badge, the moderators too (the owner, 21 Nov 2026). The platform's own seal first (27 Nov 2026).
-                    if (_sellerProfile?.verified ?? widget.listing.publisherVerified) ...<Widget>[
-                      SizedBox(width: 6.w),
-                      OfficialBadge(OfficialMark.mokawlon, key: const ValueKey<String>('listingPublisherVerified'), size: 16.r),
-                    ],
+                    // every viewer sees every badge, the moderators too (the owner, 21 Nov 2026); the platform's own «موثّق» is drawn nowhere
+                    // (the owner, 10 Dec 2026: «don't display the mokalwon verifcation badge only»).
                     if (_sellerProfile?.nafathVerified ?? (widget.listing.nafathVerified ?? false)) ...<Widget>[
                       SizedBox(width: 6.w),
                       OfficialBadge(OfficialMark.nafath, key: const ValueKey<String>('listingPublisherNafath'), size: 16.r),

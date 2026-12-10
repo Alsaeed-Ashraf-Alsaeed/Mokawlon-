@@ -5,12 +5,13 @@ import 'package:flutter/foundation.dart';
 
 /// «الأفضل تقييمًا»'s filters (the owner, 14 Nov 2026, first-hand: «in the all contractors best rated ones the page does not
 /// have any filtering add all the filters available»): the directory's filters (C1) that go with the rating order, in the
-/// site's own words (webapp/src/components/ContractorFilters.tsx): the trade, the place (a city or a whole region), a rating
-/// floor and the verified accounts only. The joined-since window is not one of them: the site leaves it out with the rating
-/// order too («غير متاح مع تصفية التقييم — الترتيب بالتقييم»).
+/// site's own words (webapp/src/components/ContractorFilters.tsx): the trade, the place (a city or a whole region) and a rating
+/// floor. The joined-since window is not one of them: the site leaves it out with the rating order too («غير متاح مع تصفية
+/// التقييم — الترتيب بالتقييم»). Nor is «الحسابات الموثّقة فقط», which narrowed the list to the accounts carrying the platform's
+/// «موثّق» seal: the seal is drawn nowhere (legal issue 17; the owner, 10 Dec 2026: «don't display the mokalwon verifcation badge only»), and a filter is a way of showing it.
 @immutable
 class RatedFilter {
-  const RatedFilter({this.trade, this.place, this.minRating, this.verifiedOnly = false});
+  const RatedFilter({this.trade, this.place, this.minRating});
 
   /// A trade's label from `jobs`; null for «كل التخصصات».
   final String? trade;
@@ -20,9 +21,6 @@ class RatedFilter {
 
   /// One of [ratingSteps]' floors; null for «أي تقييم».
   final double? minRating;
-
-  /// «الحسابات الموثّقة فقط».
-  final bool verifiedOnly;
 
   static const RatedFilter none = RatedFilter();
 
@@ -36,7 +34,6 @@ class RatedFilter {
   static const String anyTrade = 'كل التخصصات';
   static const String anyPlace = 'كل المناطق';
   static const String anyRating = 'أي تقييم';
-  static const String verifiedLabel = 'الحسابات الموثّقة فقط';
   static const String clearLabel = 'مسح الفلاتر';
 
   /// The words of [minRating]'s floor, or [anyRating].
@@ -47,22 +44,20 @@ class RatedFilter {
     return anyRating;
   }
 
-  bool get isNone => trade == null && place == null && minRating == null && !verifiedOnly;
+  bool get isNone => trade == null && place == null && minRating == null;
 
   /// The list this filter reads, as one key: a page of one filter is never continued under another.
-  String get key => '$trade|$place|$minRating|$verifiedOnly';
+  String get key => '$trade|$place|$minRating';
 
   RatedFilter copyWith({
     String? Function()? trade,
     String? Function()? place,
     double? Function()? minRating,
-    bool? verifiedOnly,
   }) =>
       RatedFilter(
         trade: trade == null ? this.trade : trade(),
         place: place == null ? this.place : place(),
         minRating: minRating == null ? this.minRating : minRating(),
-        verifiedOnly: verifiedOnly ?? this.verifiedOnly,
       );
 
   @override
@@ -70,11 +65,10 @@ class RatedFilter {
       other is RatedFilter &&
       other.trade == trade &&
       other.place == place &&
-      other.minRating == minRating &&
-      other.verifiedOnly == verifiedOnly;
+      other.minRating == minRating;
 
   @override
-  int get hashCode => Object.hash(trade, place, minRating, verifiedOnly);
+  int get hashCode => Object.hash(trade, place, minRating);
 
   @override
   String toString() => 'RatedFilter($key)';

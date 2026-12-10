@@ -305,12 +305,14 @@ void main() {
     expect(find.text(kPublicContractor), findsNothing);
     expect(find.text('الرياض'), findsOneWidget);
     expect(find.text('عضو منذ 2026-10-01'), findsOneWidget);
-    // The platform's own seal, first of the marks under the name (the owner, 27 Nov 2026), in place of the chip «حساب موثق» that stood below.
-    expect(find.descendant(of: find.byKey(const ValueKey<String>('publicProfileMarks')), matching: find.byKey(const ValueKey<String>('officialBadge-mokawlon'))),
-        findsOneWidget);
-    expect(find.descendant(of: find.byKey(const ValueKey<String>('publicProfileMarks')), matching: find.text('موثّق')), findsOneWidget);
-    expect(find.text('حساب موثق'), findsNothing, reason: 'one mark, one place: the chip is gone');
-    expect(find.byIcon(Icons.verified).evaluate().length, 1, reason: 'the seal\'s rosette, no plain tick beside it');
+    // The account is verified (the fixture says so), and the platform's own seal is drawn nowhere (legal issue 17; the owner, 10 Dec 2026:
+    // «don't display the mokalwon verifcation badge only»): no marks row for it, no word, no rosette, no chip.
+    expect(PublicProfile.tryParse(_body())!.verified, isTrue, reason: 'CONTROL: a verified account');
+    expect(find.byKey(const ValueKey<String>('publicProfileMarks')), findsNothing);
+    expect(find.text('موثّق'), findsNothing);
+    expect(find.bySemanticsLabel('موثّق من منصة مقاولون'), findsNothing);
+    expect(find.text('حساب موثق'), findsNothing, reason: 'nor the chip it once replaced');
+    expect(find.byIcon(Icons.verified), findsNothing, reason: 'no rosette and no plain tick');
     expect(find.byKey(const ValueKey<String>('officialBadge-nafath')), findsNothing, reason: 'not verified, no «نفاذ»');
     expect(find.byKey(const ValueKey<String>('officialBadge-fal')), findsNothing, reason: 'no FAL, no «فال»');
     expect(find.byType(RatingsOverallCard), findsOneWidget);
@@ -778,27 +780,29 @@ void main() {
     expect(PublicProfile.tryParse(_body())!.falVerified, isFalse, reason: 'CONTROL: the parse');
   });
 
-  // ITEM 50: the platform's seal, then «نفاذ», then «فال», whichever of them the person has; none for an account the platform has not verified.
-  testWidgets('THE MARKS ARE IN ONE ORDER: the platform\'s seal, «نفاذ», «فال» (right to left), and the platform\'s only for a verified account',
+  // ITEM 50, as legal issue 17 left it (the owner, 10 Dec 2026: «don't display the mokalwon verifcation badge only»): «نفاذ», then «فال»,
+  // whichever of them the person has; the platform's seal for nobody, a verified account included.
+  testWidgets('THE MARKS ARE IN ONE ORDER: «نفاذ», «فال» (right to left), and the platform\'s for nobody, verified or not',
       (WidgetTester tester) async {
     final Finder marks = find.byKey(const ValueKey<String>('publicProfileMarks'));
     Finder inMarks(String key) => find.descendant(of: marks, matching: find.byKey(ValueKey<String>('officialBadge-$key')));
     await _pump(tester, PublicProfilePage(door: ProfileDoor.review, thing: 'r1', store: _Store(PublicProfile.tryParse(_body(nafath: true, fal: true)))));
-    final List<double> x = <double>[for (final String k in <String>['mokawlon', 'nafath', 'fal']) tester.getCenter(inMarks(k)).dx];
-    expect(x[0] > x[1] && x[1] > x[2], isTrue, reason: 'in a right-to-left line the first is the rightmost: platform, «نفاذ», «فال» (x: $x)');
-    expect(find.bySemanticsLabel('موثّق من منصة مقاولون'), findsOneWidget);
-    // Verified by the platform alone: the seal is the only mark, and the marks row is there for it.
+    final List<double> x = <double>[for (final String k in <String>['nafath', 'fal']) tester.getCenter(inMarks(k)).dx];
+    expect(x[0] > x[1], isTrue, reason: 'in a right-to-left line the first is the rightmost: «نفاذ», «فال» (x: $x)');
+    expect(find.descendant(of: marks, matching: find.byIcon(Icons.verified)).evaluate().length, 2, reason: 'the two state seals and nothing else');
+    expect(find.bySemanticsLabel('موثّق من منصة مقاولون'), findsNothing);
+    // Verified by the platform alone: nothing to show, so no marks row.
     await _pump(tester, PublicProfilePage(key: UniqueKey(), door: ProfileDoor.review, thing: 'r1', store: _Store(PublicProfile.tryParse(_body()))));
-    expect(<int>[inMarks('mokawlon').evaluate().length, inMarks('nafath').evaluate().length, inMarks('fal').evaluate().length], <int>[1, 0, 0]);
-    // «نفاذ» and «فال» without the platform's check: no seal of ours, and no «غير موثق» anywhere on a public page.
+    expect(find.text('سلطان'), findsOneWidget, reason: 'CONTROL: the page is drawn');
+    expect(marks, findsNothing);
+    // «نفاذ» and «فال» without the platform's check: the same two, and no «غير موثق» anywhere on a public page.
     await _pump(tester, PublicProfilePage(key: UniqueKey(), door: ProfileDoor.review, thing: 'r1',
         store: _Store(PublicProfile.tryParse(_body(nafath: true, fal: true, verified: false)))));
-    expect(<int>[inMarks('mokawlon').evaluate().length, inMarks('nafath').evaluate().length, inMarks('fal').evaluate().length], <int>[0, 1, 1]);
+    expect(<int>[inMarks('nafath').evaluate().length, inMarks('fal').evaluate().length], <int>[1, 1]);
     expect(find.textContaining('غير موثق'), findsNothing);
     // Nothing at all: no marks row.
     await _pump(tester, PublicProfilePage(key: UniqueKey(), door: ProfileDoor.review, thing: 'r1', store: _Store(PublicProfile.tryParse(_body(verified: false)))));
     expect(marks, findsNothing);
-    expect(find.byKey(const ValueKey<String>('officialBadge-mokawlon')), findsNothing);
   });
 
   testWidgets('verified through Nafath: the badge with «نفاذ» under the name, above the other chips (the owner, 19 Nov 2026)',

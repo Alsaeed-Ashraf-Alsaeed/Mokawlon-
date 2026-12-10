@@ -8,7 +8,6 @@ import '../../../data/models/idea_model.dart';
 import '../../../logic/ideas/ideabooks_store.dart';
 import '../../../styles/app_theme.dart';
 import '../../../styles/motion.dart';
-import '../badges/official_badge.dart';
 import '../home/animations.dart';
 import '../home/remote_image.dart';
 
@@ -118,11 +117,6 @@ class IdeaTile extends StatelessWidget {
         if (name.isNotEmpty)
           Row(
             children: <Widget>[
-              if (photo.contractorVerified) ...<Widget>[
-                // The platform's seal on the tile's dark photo: its accent rosette with the white disc stays legible there.
-                OfficialBadge(OfficialMark.mokawlon, key: const ValueKey<String>('ideaTileMokawlon'), size: 14.r, labelled: false),
-                SizedBox(width: 3.w),
-              ],
               Expanded(
                 child: Text(
                   name,

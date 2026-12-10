@@ -432,14 +432,11 @@ class ChatCard extends StatelessWidget {
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: <Widget>[
-                                  if (person?.verified ?? false)
-                                    OfficialBadge(OfficialMark.mokawlon, key: ValueKey<String>('chatCardVerified-$_id'), size: 16.r, labelled: false),
                                   if (person?.nafathVerified ?? false) ...<Widget>[
-                                    if (person?.verified ?? false) SizedBox(width: 3.w),
                                     OfficialBadge(OfficialMark.nafath, key: ValueKey<String>('chatCardNafath-$_id'), size: 16.r, labelled: false),
                                   ],
                                   if (person?.falVerified ?? false) ...<Widget>[
-                                    if ((person?.verified ?? false) || (person?.nafathVerified ?? false)) SizedBox(width: 3.w),
+                                    if (person?.nafathVerified ?? false) SizedBox(width: 3.w),
                                     OfficialBadge(OfficialMark.fal, key: ValueKey<String>('chatCardFal-$_id'), size: 16.r, labelled: false),
                                   ],
                                 ],

@@ -87,7 +87,7 @@ String queueEarlierRemoval(DateTime at, {DateTime? now}) => 'أُزيل توثي
 String queueEarlierRemovalReason(String reason) => 'سبب الإزالة: «$reason»';
 const String kQueueEarlierRemovalHint = 'تأكد أن سبب الإزالة لم يعد قائمًا قبل توثيق الحساب من جديد';
 /// The dialog's line, naming the account.
-String queueRemoveMessage(String name) => 'سيختفي شعار «موثّق» من حساب ${isolatedPersonName(name)} لدى الجميع، وسيصله إشعار بالإزالة وسببها.';
+String queueRemoveMessage(String name) => 'سيُزال توثيق حساب ${isolatedPersonName(name)}، وسيصله إشعار بالإزالة وسببها.';
 
 class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> with ReadsAgainWhenShown<VerificationQueueApiPage> {
   late final VerificationQueueApi _queue = widget.queue ?? VerificationQueueApi.fromEnvironment();
@@ -288,8 +288,8 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
       final bool confirmed = await showConfirmDialog(
         context,
         title: 'توثيق الحساب',
-        message: 'سيظهر شعار «موثق» على حساب ${isolatedPersonName(row.name)} '
-            'لكل العملاء. هل راجعت الوثيقة؟',
+        message: 'سيُوثَّق حساب ${isolatedPersonName(row.name)}، وسيصله إشعار بذلك. '
+            'هل راجعت الوثيقة؟',
         confirmText: 'نعم، وثّق الحساب',
       );
       if (!confirmed || !mounted) return;

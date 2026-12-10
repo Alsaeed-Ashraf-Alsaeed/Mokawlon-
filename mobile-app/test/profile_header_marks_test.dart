@@ -79,30 +79,31 @@ void main() {
     expect(find.byType(OfficialBadge), findsNothing);
   });
 
-  // THE PLATFORM'S OWN SEAL (the owner, 27 Nov 2026: every viewer sees every badge, the own profile too): first of the header's marks once a moderator
-  // confirmed the documents, and for that status alone.
-  testWidgets('verified: the platform\'s seal first, then «نفاذ», then «فال» (right to left), with its word «موثّق»; pending, rejected and unverified draw none',
+  // NO PLATFORM SEAL (legal issue 17; the owner, 10 Dec 2026: «don't display the mokalwon verifcation badge only»). From 27 Nov to
+  // 10 Dec the header drew the platform's own «موثّق» first once a moderator confirmed the documents; now no status draws it,
+  // «verified» included, and the header's marks are the state's alone.
+  testWidgets('verified: no platform seal, only «نفاذ» then «فال» (right to left); verified alone draws no marks row; no status draws one',
       (WidgetTester tester) async {
     await _pump(tester, userModelFromMe(_me(nafath: true, fal: true, status: 'verified')));
     final Finder marks = _key('profileHeaderMarks');
-    expect(find.descendant(of: marks, matching: _key('officialBadge-mokawlon')), findsOneWidget);
-    expect(find.descendant(of: marks, matching: find.text(OfficialMark.mokawlon.label)), findsOneWidget);
-    expect(find.bySemanticsLabel(OfficialMark.mokawlon.meaning), findsOneWidget);
-    final List<double> x = <double>[for (final String k in <String>['profileHeaderMokawlon', 'profileHeaderNafath', 'profileHeaderFal']) tester.getCenter(_key(k)).dx];
-    expect(x[0] > x[1] && x[1] > x[2], isTrue, reason: 'platform, «نفاذ», «فال»: right to left (x: $x)');
+    expect(<int>[_key('profileHeaderNafath').evaluate().length, _key('profileHeaderFal').evaluate().length], <int>[1, 1],
+        reason: 'CONTROL: the marks row is drawn, with the state\'s two marks');
+    expect(find.descendant(of: marks, matching: find.byType(OfficialBadge)).evaluate().length, 2, reason: 'and nothing else in it');
+    expect(_key('profileHeaderMokawlon'), findsNothing);
+    expect(find.text('موثّق'), findsNothing);
+    expect(find.bySemanticsLabel('موثّق من منصة مقاولون'), findsNothing);
+    final List<double> x = <double>[for (final String k in <String>['profileHeaderNafath', 'profileHeaderFal']) tester.getCenter(_key(k)).dx];
+    expect(x[0] > x[1], isTrue, reason: '«نفاذ», «فال»: right to left (x: $x)');
 
-    // The seal alone: the marks row is there for it.
+    // Verified alone: nothing to show, so no marks row at all.
     await _pump(tester, userModelFromMe(_me(nafath: false, fal: false, status: 'verified')));
-    expect(<int>[_key('profileHeaderMokawlon').evaluate().length, _key('profileHeaderNafath').evaluate().length, _key('profileHeaderFal').evaluate().length], <int>[1, 0, 0]);
-    expect(_key('profileHeaderMarks'), findsOneWidget);
+    expect(<int>[marks.evaluate().length, find.byType(OfficialBadge).evaluate().length], <int>[0, 0]);
 
     for (final String status in <String>['unverified', 'pending', 'rejected', 'platinum']) {
       await _pump(tester, userModelFromMe(_me(nafath: false, fal: false, status: status)));
-      expect(_key('profileHeaderMokawlon'), findsNothing, reason: status);
       expect(_key('profileHeaderMarks'), findsNothing, reason: '$status: nothing to show');
-      // «نفاذ» beside a status that is not verified: its own seal, and no platform seal.
       await _pump(tester, userModelFromMe(_me(nafath: true, fal: false, status: status)));
-      expect(<int>[_key('profileHeaderMokawlon').evaluate().length, _key('profileHeaderNafath').evaluate().length], <int>[0, 1], reason: status);
+      expect(<int>[_key('profileHeaderNafath').evaluate().length, find.byType(OfficialBadge).evaluate().length], <int>[1, 1], reason: status);
     }
   });
 

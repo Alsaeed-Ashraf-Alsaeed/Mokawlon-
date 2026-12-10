@@ -42,14 +42,12 @@ class ContractorsApi implements ContractorsReads {
     String? location,
     bool? byRating,
     int? limit,
-    bool? verifiedOnly,
     double? minRating,
   }) async {
     final bool sortByRating = byRating == true;
-    final bool verified = verifiedOnly == true;
     // Each filter its own place in the list: a page read under one is never continued under another.
     final String key = 'workers|${sortByRating ? 'rating' : 'date'}|$service|$location'
-        '${verified || minRating != null ? '|$verified|$minRating' : ''}';
+        '${minRating != null ? '|$minRating' : ''}';
     final _Position position = _positions.putIfAbsent(key, () => _Position());
     // From the top asks as if the place were new, and the place moves only once the server answers: a read that
     // fails leaves it where it was, under the rows the cubit keeps, so the next page follows those rows instead of
@@ -72,9 +70,8 @@ class ContractorsApi implements ContractorsReads {
     final Map<String, dynamic> json = await _client.getJson('/contractors', authIfSignedIn: true, query: <String, Object?>{
       if (tradeId != null) 'trade': '$tradeId',
       if (cityId != null) region ? 'region' : 'city': '$cityId',
-      // «الحسابات الموثّقة فقط» and a rating floor (C1's `verified`, `minRating`): the server narrows, nothing is
-      // filtered here.
-      if (verified) 'verified': 'true',
+      // A rating floor (C1's `minRating`): the server narrows, nothing is filtered here. C1's `verified` is never sent
+      // (legal issue 17: the platform's «موثّق» is shown nowhere, a filter included).
       if (minRating != null) 'minRating': '$minRating',
       'sort': sortByRating ? 'rating' : 'newest',
       if (cursor != null) 'cursor': cursor,

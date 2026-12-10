@@ -289,10 +289,9 @@ class ProfileHeaderCard extends StatelessWidget {
           ),
           // The marks the state gave the account, under the name, as everyone else sees them on its public profile (the
           // owner, 19 Nov 2026: «verification badges should appear in the user profile page so if the current user pressed
-          // profile they can see it»): «نفاذ» once verified through النفاذ الوطني, «فال» while a broker's FAL is current, and, first, the
-          // platform's own «موثّق» once a moderator confirmed the documents (the owner, 27 Nov 2026: every viewer sees every badge, the
-          // own profile too).
-          if (!isGuest && u != null && (u.isVerified || u.showsOfficialMark)) ...<Widget>[
+          // profile they can see it»): «نفاذ» once verified through النفاذ الوطني, and «فال» while a broker's FAL is current. The platform's
+          // own «موثّق» is drawn nowhere (the owner, 10 Dec 2026: «don't display the mokalwon verifcation badge only»); the contractor reads their own review's state on the card under it.
+          if (!isGuest && u != null && u.showsOfficialMark) ...<Widget>[
             SizedBox(height: 6.h),
             Wrap(
               key: const ValueKey<String>('profileHeaderMarks'),
@@ -300,7 +299,6 @@ class ProfileHeaderCard extends StatelessWidget {
               spacing: 12.w,
               runSpacing: 6.h,
               children: <Widget>[
-                if (u.isVerified) const OfficialBadge(OfficialMark.mokawlon, key: ValueKey<String>('profileHeaderMokawlon')),
                 if (u.nafathVerified) const OfficialBadge(OfficialMark.nafath, key: ValueKey<String>('profileHeaderNafath')),
                 if (u.falVerified) const OfficialBadge(OfficialMark.fal, key: ValueKey<String>('profileHeaderFal')),
               ],

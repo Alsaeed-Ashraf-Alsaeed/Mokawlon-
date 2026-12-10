@@ -172,8 +172,6 @@ flutter:
   # To add assets to your application, add an assets section, like this:
   assets:
     - assets/images/
-    # The organisations' own marks for the official badges (OfficialBadge; the owner supplied them, 19 Nov 2026).
-    - assets/images/official/
     # The districts' centres, boxes and outlines, from open data (OpenStreetMap contributors, ODbL, and the other sources
     # the file names): read once, the first time a map needs it, never at start-up (`DistrictGeo`).
     - assets/places/district_geo.json

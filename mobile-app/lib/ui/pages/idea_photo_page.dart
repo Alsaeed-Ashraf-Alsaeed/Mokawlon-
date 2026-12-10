@@ -15,7 +15,6 @@ import '../../logic/users_cubit/user_cubit.dart';
 import '../../main.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
-import '../widgets/badges/official_badge.dart';
 import '../widgets/home/remote_image.dart';
 import '../widgets/ideas/idea_tile.dart';
 import '../widgets/ideas/save_to_ideabook_sheet.dart';
@@ -385,10 +384,6 @@ class _IdeaPhotoPageState extends State<IdeaPhotoPage> {
                           ),
                         ),
                       ),
-                      if (_photo.contractorVerified) ...<Widget>[
-                        SizedBox(width: 4.w),
-                        OfficialBadge(OfficialMark.mokawlon, key: const ValueKey<String>('ideaPhotoMokawlon'), size: 15.r, labelled: false),
-                      ],
                     ],
                   ),
                   if (_photo.contractorLocation.trim().isNotEmpty)

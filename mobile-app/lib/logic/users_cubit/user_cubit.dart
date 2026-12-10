@@ -848,7 +848,6 @@ class UsersCubit extends Cubit<UserStates> {
           reset: first,
           service: filter.trade,
           location: filter.place,
-          verifiedOnly: filter.verifiedOnly ? true : null,
           minRating: filter.minRating,
         );
         // The page closed while this page was out ([resetRatedFiltered]): nothing is drawn into a list not held.
@@ -892,7 +891,6 @@ class UsersCubit extends Cubit<UserStates> {
           byRating: true,
           service: filter.trade,
           location: filter.place,
-          verifiedOnly: filter.verifiedOnly,
           minRating: filter.minRating);
       if (!again.landed || ratedFilter != filter) return;
       ratedFiltered = again.rows;
@@ -961,7 +959,7 @@ class UsersCubit extends Cubit<UserStates> {
 
   /// [rows] of the directory read again from the top ([_readFromTop]).
   Future<_ReadAgain<UserModel>> _readWorkersFromTop(int rows,
-          {String? service, String? location, bool byRating = false, bool verifiedOnly = false, double? minRating}) =>
+          {String? service, String? location, bool byRating = false, double? minRating}) =>
       _readFromTop<UserModel>(
         rows,
         pageSize: ContractorsReads.pageSize,
@@ -974,7 +972,6 @@ class UsersCubit extends Cubit<UserStates> {
             location: location,
             byRating: byRating ? true : null,
             limit: limit,
-            verifiedOnly: verifiedOnly ? true : null,
             minRating: minRating,
           );
           return (
