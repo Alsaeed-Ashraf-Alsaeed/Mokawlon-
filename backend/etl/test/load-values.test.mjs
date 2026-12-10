@@ -40,7 +40,7 @@ import {
   propertiesMatchSource, listingsMatchSource, adsMatchSource, socialLinksMatchSource, applicationsMatchSource, contractorsMatchSource,
   ratingsRecount, countersRecompute, DB_VERIFIERS, complaintsMatchSource, requestsMatchSource, reportsMatchSource,
   chatsMatchSource, messagesMatchSource, notificationsMatchSource, socialMatchSource, accountsMatchSource,
-  verificationMatchSource, jobsMatchSource,
+  verificationMatchSource, jobsMatchSource, cataloguePairsExist,
 } from '../src/verifiers.mjs';
 import { FLAGS } from '../src/quarantine.mjs';
 
@@ -2047,8 +2047,9 @@ test('listings: every wire condition loads as its label, "new" included; unknown
     const docs = Object.keys(cases).map((c, i) => ({
       path: `listings/cond${i}`, id: `cond${i}`,
       data: { ...LOADERS.listings.data(who, `cond${i}`), condition: c,
-              // The other three enums, each with a real wire value and one unknown.
-              priceUnit: i === 0 ? 'perDay' : i === 1 ? 'hourly' : '',
+              // The other three enums, each with a real wire value and one unknown. A unit price: a sale priced
+              // by a period loads as its total since goods B12c (the test below).
+              priceUnit: i === 0 ? 'perUnit' : i === 1 ? 'hourly' : '',
               deliveryScope: i === 0 ? 'kingdom' : i === 1 ? 'everywhere' : '',
               deliveryAvailable: i === 0,
               dealStatus: i === 0 ? 'reserved' : i === 1 ? 'gone' : 'available' },
@@ -2063,7 +2064,7 @@ test('listings: every wire condition loads as its label, "new" included; unknown
          FROM migration_id_map m JOIN listings l ON l.id = m.entity_id WHERE m.entity = 'listings'`);
     const by = Object.fromEntries(rows.map((r) => [r.source_path.split('/').pop(), r]));
     Object.values(cases).forEach((want, i) => assert.equal(by[`cond${i}`].condition, want, `condition case ${i}`));
-    assert.deepEqual([by.cond0.price_unit, by.cond0.delivery_scope, by.cond0.deal_status], ['perDay', 'kingdom', 'reserved']);
+    assert.deepEqual([by.cond0.price_unit, by.cond0.delivery_scope, by.cond0.deal_status], ['perUnit', 'kingdom', 'reserved']);
     // An unknown deal status loads as the column default, not as the unknown string.
     assert.deepEqual([by.cond1.price_unit, by.cond1.delivery_scope, by.cond1.deal_status], [null, null, 'available']);
     // Every listing with an unknown value is COUNTED: the flag is how a silently dropped value
@@ -2071,6 +2072,159 @@ test('listings: every wire condition loads as its label, "new" included; unknown
     // conditions (excellent, toString), and cond1, whose unit, scope and status are all unknown.
     assert.equal(out.flags.get('enum_value_unknown'), 3, `flags: ${JSON.stringify([...out.flags])}`);
   });
+});
+
+// ## A good written in an old mode loads in one of the app's four (goods B12c)
+//
+// 0574 folded every good in the database into the four modes once, and Firestore still holds the old ones, so a
+// load that wrote them as stated would bring them back. The loader folds each on its way in, by the database's
+// own `listing_mode_folded`; what each case loads is written out here, never derived from the fold.
+const HEAVY = { category: 'excavator', offerGroup: 'rent' };
+const FOLDS = [
+  // [id, what the document states, what loads: [offer, period, unit, quantity, lowest order, the seller's fields], folded]
+  ['clearance', { offerType: 'clearance', offerGroup: 'sale', unit: 'كيس', quantity: 10, minOrder: 2, priceUnit: 'perUnit' },
+   ['sale', 'perUnit', 'كيس', 10, 2, {}], true],
+  ['exchange', { offerType: 'exchange', offerGroup: 'sale' }, ['sale', null, null, 0, 0, {}], true],
+  ['sale-by-day', { priceUnit: 'perDay' }, ['sale', 'total', null, 0, 0, {}], true],
+  ['wish-by-month', { offerType: 'wantedBuy', offerGroup: 'wanted', priceUnit: 'perMonth' }, ['wantedBuy', 'total', null, 0, 0, {}], true],
+  // A unit the catalogue never paired with the type: stated, it would stop the whole load at its foreign key.
+  ['daily', { ...HEAVY, offerType: 'dailyRent', unit: 'كيس', quantity: 3, minOrder: 1 }, ['rent', 'perDay', null, 0, 0, {}], true],
+  ['weekly', { ...HEAVY, offerType: 'weeklyRent' }, ['rent', 'perWeek', null, 0, 0, {}], true],
+  ['monthly-by-hour', { ...HEAVY, offerType: 'monthlyRent', priceUnit: 'perHour' }, ['rent', 'perHour', null, 0, 0, {}], true],
+  ['operator', { ...HEAVY, offerType: 'withOperator' }, ['rent', 'perDay', null, 0, 0, { withOperator: 'مع مشغل' }], true],
+  ['operator-blank', { ...HEAVY, offerType: 'withOperator', specs: { withOperator: '  ' } },
+   ['rent', 'perDay', null, 0, 0, { withOperator: 'مع مشغل' }], true],
+  ['operator-answered', { ...HEAVY, offerType: 'withOperator', priceUnit: 'perWeek', specs: { withOperator: 'بدون مشغل' } },
+   ['rent', 'perWeek', null, 0, 0, { withOperator: 'بدون مشغل' }], true],
+  ['rent-with-unit', { ...HEAVY, offerType: 'rent', priceUnit: 'perDay', unit: 'وحدة', quantity: 5 }, ['rent', 'perDay', null, 0, 0, {}], true],
+  ['rent', { ...HEAVY, offerType: 'rent', priceUnit: 'perDay' }, ['rent', 'perDay', null, 0, 0, {}], false],
+  ['sale', { unit: 'كيس', quantity: 10, minOrder: 2, priceUnit: 'perUnit', specs: { color: 'رمادي' } },
+   ['sale', 'perUnit', 'كيس', 10, 2, { color: 'رمادي' }], false],
+  // The column keeps three decimals (numeric(14,3)): stored 2.001, which L5 takes as the column's rounding, not a fault.
+  ['sale-fine', { unit: 'طن', quantity: 2.0005, priceUnit: 'perUnit' }, ['sale', 'perUnit', 'طن', 2.001, 0, {}], false],
+  // A migrated good waits for its seller's first edit (0574, D3): loaded as stated.
+  ['migrated', { ...HEAVY, offerType: 'dailyRent', unit: 'وحدة', quantity: 3, specs: { migrated: true } },
+   ['dailyRent', null, 'وحدة', 3, 0, {}], false],
+];
+
+test('listings: a good written in an old mode loads in one of the app\'s four, folded by the database\'s own rule as 0574 folded the goods already loaded — clearance and exchange a sale, an old rent a rental by its own period with no unit or quantities, a period price on a sale or a wish its total, an unanswered operator «مع مشغل» — flagged once per good the fold changed; a good already in its mode, a migrated one and a good from `goods` load as stated; L5 and C1 agree, and L5 names each column a row holds against its fold (goods B12c)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const who = await owner(++tag);
+    const docs = FOLDS.map(([id, over]) => ({ path: `listings/b12c-${id}`, id: `b12c-${id}`,
+      data: { ...LOADERS.listings.data(who, `b12c-${id}`), ...over } }));
+    // ONE LOAD PER GOOD, so the flag is pinned per good rather than as a total.
+    for (const [i, doc] of docs.entries()) {
+      write('listings', [doc]);
+      write('*/goods', []);
+      const out = await listings.run({ sql: db, dir, runId: await newRun('listings'), log: () => {} });
+      assert.equal(out.loaded, 1, `CONTROL, ${doc.id}: ` + JSON.stringify(out));
+      assert.equal(out.flags.get('mode_folded') ?? 0, FOLDS[i][3] ? 1 : 0, `mode_folded, ${doc.id}`);
+    }
+    // A good no listing claims: migrated by `normaliseGood`, so a sale as stated.
+    const good = { path: `users/${who}/goods/b12c-good`, id: 'b12c-good',
+                   data: { name: 'بلك للبيع', price: 900, location: 'الرياض', date: '2026-02-01 10:00:00.000' } };
+    write('listings', []);
+    write('*/goods', [good]);
+    const fromGoods = await listings.run({ sql: db, dir, runId: await newRun('listings'), log: () => {} });
+    assert.deepEqual([fromGoods.loaded, fromGoods.flags.get('mode_folded') ?? 0], [1, 0], JSON.stringify(fromGoods));
+
+    const { rows } = await db.query(
+      `SELECT m.source_path, l.offer_type, l.price_unit::text AS price_unit, l.unit_key, l.quantity::float8 AS quantity,
+              l.min_order::float8 AS min_order, l.specs, l.migrated
+         FROM migration_id_map m JOIN listings l ON l.id = m.entity_id
+        WHERE m.entity = 'listings' AND m.source_path LIKE '%b12c-%'`);
+    const by = Object.fromEntries(rows.map((r) => [r.source_path.split('/').pop(), r]));
+    for (const [id, , want] of FOLDS) {
+      const r = by[`b12c-${id}`];
+      assert.deepEqual([r.offer_type, r.price_unit, r.unit_key, r.quantity, r.min_order, r.specs], want, id);
+    }
+    assert.deepEqual([by['b12c-migrated'].migrated, by['b12c-sale'].migrated], [true, false], 'the migrated flag');
+    const g = by['b12c-good'];
+    assert.deepEqual([g.offer_type, g.price_unit, g.unit_key, g.quantity, g.min_order, g.specs, g.migrated],
+                     ['sale', null, null, 0, 0, {}, true], 'the good from goods');
+
+    // The checks read the whole export, as a real load leaves it.
+    write('listings', docs);
+    write('*/goods', [good]);
+    write('properties', []);
+    const l5 = await listingsMatchSource.run({ sql: db, dir, ran: new Set(['listings']) });
+    assert.deepEqual([l5.ok, l5.counts?.checked, l5.detail ?? []], [true, FOLDS.length + 1, []], 'L5 against the folded load');
+    // C1 asks the pairs the insert sends: «إيجار يومي» in «كيس» is stored with no unit, so its unpaired unit is no pair.
+    const c1 = await cataloguePairsExist.run({ dir, sql: db });
+    assert.deepEqual([c1.ok, c1.skipped ?? false], [true, false], JSON.stringify(c1.detail));
+
+    // Each column the fold decides, held against it: one row per column, put back as it was stated.
+    const tamper = [
+      ['daily', `offer_type = 'dailyRent'`, 'offer_type'],
+      ['weekly', 'price_unit = NULL', 'price_unit'],
+      ['clearance', 'unit_key = NULL', 'unit_key'],
+      ['rent-with-unit', 'quantity = 5', 'quantity'],
+      ['sale', 'min_order = 1', 'min_order'],
+      ['operator', `specs = '{}'`, 'specs'],
+    ];
+    for (const [id, set] of tamper) {
+      await db.query(`UPDATE listings l SET ${set} FROM migration_id_map m
+                       WHERE m.entity_id = l.id AND m.entity = 'listings' AND m.source_path = $1`, [`listings/b12c-${id}`]);
+    }
+    const held = await listingsMatchSource.run({ sql: db, dir, ran: new Set(['listings']) });
+    const labels = (held.detail ?? []).map((line) => (/: (\w+) is /.exec(line) ?? [])[1]).sort();
+    assert.deepEqual([held.ok, labels], [false, tamper.map(([, , label]) => label).sort()], JSON.stringify(held.detail));
+  });
+});
+
+test('listings: a price unit no client writes loads as none and is flagged on its own, now that the mode reads it apart from the other wire names (goods B12c)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const who = await owner(++tag);
+    write('listings', [{ path: 'listings/b12c-unit-unknown', id: 'b12c-unit-unknown',
+                         data: { ...LOADERS.listings.data(who, 'b12c-unit-unknown'), priceUnit: 'hourly' } }]);
+    write('*/goods', []);
+    const out = await listings.run({ sql: db, dir, runId: await newRun('listings'), log: () => {} });
+    assert.deepEqual([out.loaded, out.flags.get('enum_value_unknown') ?? 0, out.flags.get('mode_folded') ?? 0], [1, 1, 0],
+                     JSON.stringify(out));
+    const { rows: [r] } = await db.query(
+      `SELECT l.price_unit::text AS price_unit FROM listings l JOIN migration_id_map m ON m.entity_id = l.id
+        WHERE m.entity = 'listings' AND m.source_path = 'listings/b12c-unit-unknown'`);
+    assert.equal(r.price_unit, null);
+  });
+});
+
+test('L5 folds only the documents a row came from: an orphan advert whose quantity is words, parked by the loader before any fold, does not stop it (goods B12c)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const who = await owner(++tag);
+    write('listings', [
+      { path: 'listings/b12c-kept', id: 'b12c-kept', data: LOADERS.listings.data(who, 'b12c-kept') },
+      // Nobody's: no account holds this built number, so the loader parks the advert before it folds anything.
+      { path: 'listings/b12c-orphan', id: 'b12c-orphan',
+        data: { ...LOADERS.listings.data(phone(7000), 'b12c-orphan'), quantity: 'عشرة أكياس' } },
+    ]);
+    write('*/goods', []);
+    const out = await listings.run({ sql: db, dir, runId: await newRun('listings'), log: () => {} });
+    assert.deepEqual([out.loaded, out.quarantined], [1, 1], JSON.stringify(out));
+    const l5 = await listingsMatchSource.run({ sql: db, dir, ran: new Set(['listings']) });
+    assert.deepEqual([l5.ok, l5.counts?.checked, l5.detail ?? []], [true, 1, []], 'L5 folded a document no row came from');
+  });
+});
+
+test('L5: a row whose document the fold preload does not hold is a failure, never a pass (goods B12c)', () => {
+  const doc = { path: 'listings/z', id: 'z', data: { offerType: 'sale' } };
+  const missing = listingsMatchSource.compare({ offer_type: 'sale' }, doc.data, doc, new Map())
+    .filter(([label, got, want]) => label === 'mode' && got != want);   // eslint-disable-line eqeqeq
+  assert.equal(missing.length, 1, 'a row with no fold to compare against passed');
+});
+
+test('C1: a quantity the fold cannot read stops C1 by its SQLSTATE alone, never quoting what the seller typed (goods B12c)', async (t) => {
+  if (needDb(t)) return;
+  write('listings', [{ path: 'listings/b12c-words', id: 'b12c-words',
+                       data: { ...LOADERS.listings.data(phone(99), 'b12c-words'), quantity: 'عشرة أكياس' } }]);
+  write('*/goods', []);
+  write('properties', []);
+  const c1 = await cataloguePairsExist.run({ dir, sql: db });
+  assert.equal(c1.skipped, true, JSON.stringify(c1));
+  assert.match(c1.detail.join(' '), /SQLSTATE 22P02/);
+  assert.doesNotMatch(c1.detail.join(' '), /عشرة|أكياس/);
 });
 
 // ## Delivery follows Firestore's boolean; words that parse set the price

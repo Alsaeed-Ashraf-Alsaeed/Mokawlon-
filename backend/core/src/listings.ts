@@ -45,9 +45,10 @@
 //
 // That CHECK is the schema stating that `quantity = 0` means unspecified — more
 // than `properties.price` ever said about itself. And it is manufactured at the
-// boundary the same way: `load/listings.mjs` writes `quantity: data.quantity ??
-// null`, `insert.mjs` drops a null when the column has a default, and `DEFAULT
-// 0` turns the absence into a number.
+// boundary the same way: `load/listings.mjs` states an absent quantity as the
+// column's `DEFAULT 0` (`modeAsSent`, `data.quantity ?? 0`, since goods B12c;
+// before it, `insert.mjs` dropped the null and the default filled it), so the
+// absence becomes a number.
 //
 // So the three readers get one answer, as they did for properties: the FILTER
 // asks about the stated value, the RESPONSE sends `null`, and there is no sort.

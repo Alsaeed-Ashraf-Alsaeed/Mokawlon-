@@ -59,6 +59,7 @@ export const FLAGS_HERE = [
   'delivery_disagrees',
   'district_unmapped',
   'enum_value_unknown',
+  'mode_folded',
   'post_time_assumed',
   'price_disagrees_with_words',
   'review_time_assumed',
@@ -93,6 +94,18 @@ const HOLDING_EQUIPMENT = 'excavator';
 const HOLDING_MATERIAL = 'cement';
 
 /**
+ * The label a wire value loads as: NULL when it is unstated (absent, null or `''`, which is how both
+ * clients write "unstated"), and NULL and `unknown` when it is stated and is no wire name of the column's.
+ * A WIRE NAME IS A STRING (rev, LB-1b): `Object.hasOwn` turns the list `['new']` into the key 'new', so a
+ * list matched all four columns, `deal_status`'s sold or available among them.
+ */
+export function wireLabel(column, value) {
+  if (value === undefined || value === null || value === '') return { label: null, unknown: false };
+  const label = typeof value === 'string' && Object.hasOwn(ENUM_WIRE[column], value) ? ENUM_WIRE[column][value] : null;
+  return { label, unknown: label === null };
+}
+
+/**
  * A `goods` document in the shape a `listings` document has.
  *
  * Exported because `L5` needs it. This was an object literal inside the loop,
@@ -121,6 +134,9 @@ const HOLDING_MATERIAL = 'cement';
  * ask, and this is the function both of them use. Re-reading `data.category` in the verifier
  * would be a second definition, and a second definition of "what the loader sends" is how a
  * check and the thing it checks come to disagree.
+ *
+ * Since goods B12c the insert sends the FOLDED offer and unit (`loadedKeys`, below): «إيجار يومي»
+ * is stored as «للإيجار», with no unit. Both of them read these keys through it.
  */
 export function catalogueKeys(data) {
   return {
@@ -129,6 +145,84 @@ export function catalogueKeys(data) {
     offerType: data.offerType || null,
     offerGroup: data.offerGroup || null,
   };
+}
+
+/**
+ * A GOOD'S MODE AS ITS DOCUMENT STATES IT, in the shape the database's fold takes (0574, goods B12c).
+ *
+ * The app writes a good in one of four modes (للبيع, للإيجار, مطلوب للشراء, مطلوب للإيجار), and 0574 folded every
+ * good already in the database into them, once. Firestore still holds the old ones («تصفية», «مبادلة», the four
+ * old rents, a sale priced by a day), so a load that wrote them as they are would bring them back. Every
+ * document is therefore folded on its way in, by the database's own `listing_mode_folded`, the one function
+ * 0574's fold used: never a second fold written here.
+ *
+ * What is stated is what the insert would have stored: a quantity or a lowest order left out is the
+ * column's default, 0, and a good with none of the seller's own fields has `{}`, the default of `specs`
+ * (`insertRow` leaves a NULL to the default). So the fold sees the row the loader used to write, and a good
+ * it does not change is not counted as folded. No unit words: the loader never read any. A migrated good
+ * (one of the 623 the old migration moved, `specs.migrated`) is not folded: it waits for its seller's first
+ * edit (0574, D3), as the database's own fold leaves it.
+ */
+export function modeAsSent(data) {
+  const specs = { ...(data.specs ?? {}) };
+  // The flag becomes a column; what is left of `specs` is the seller's own fields.
+  const migrated = specs.migrated === true;
+  delete specs.migrated;
+  const priceUnit = wireLabel('price_unit', data.priceUnit);
+  return {
+    migrated,
+    offerType: catalogueKeys(data).offerType,
+    priceUnit: priceUnit.label,
+    priceUnitUnknown: priceUnit.unknown,
+    unitKey: catalogueKeys(data).unitKey,
+    unitRaw: null,
+    quantity: data.quantity ?? 0,
+    minOrder: data.minOrder ?? 0,
+    specs,
+  };
+}
+
+// One statement for every caller: the loader (one good at a time), C1 and L5 (the whole export at once).
+const FOLD = `
+  SELECT x.offer_type, x.price_unit::text AS price_unit, x.unit_key, x.unit_raw,
+         x.quantity::text AS quantity, x.min_order::text AS min_order, x.specs::text AS specs,
+         (i.offer_type, i.price_unit, i.unit_key, i.unit_raw, i.quantity, i.min_order, i.specs)
+           IS DISTINCT FROM (x.offer_type, x.price_unit, x.unit_key, x.unit_raw, x.quantity, x.min_order, x.specs) AS folded
+    FROM jsonb_to_recordset($1::jsonb) AS i(n int, migrated boolean, offer_type text, price_unit price_unit,
+                                            unit_key text, unit_raw text, quantity numeric, min_order numeric, specs jsonb)
+   CROSS JOIN LATERAL (
+     SELECT f.offer_type, f.price_unit, f.unit_key, f.unit_raw, f.quantity, f.min_order, f.specs
+       FROM listing_mode_folded(i.offer_type, i.price_unit, i.unit_key, i.unit_raw, i.quantity, i.min_order, i.specs) f
+      WHERE NOT i.migrated
+     UNION ALL
+     SELECT i.offer_type, i.price_unit, i.unit_key, i.unit_raw, i.quantity, i.min_order, i.specs
+      WHERE i.migrated) x
+   ORDER BY i.n`;
+
+/**
+ * Each good's mode as the loader writes it: `modeAsSent` folded by `listing_mode_folded` (the table owner's
+ * alone, as the loader is), one statement for any number of goods, in the order given. `folded` says the
+ * fold changed something. The numbers and `specs` come back as the database's own text, so a caller compares
+ * them as the database stored them.
+ */
+export async function foldModes(sql, sents) {
+  if (!sents.length) return [];
+  const { rows } = await sql.query(FOLD, [JSON.stringify(sents.map((s, n) => ({
+    n, migrated: s.migrated, offer_type: s.offerType, price_unit: s.priceUnit, unit_key: s.unitKey,
+    unit_raw: s.unitRaw, quantity: s.quantity, min_order: s.minOrder, specs: s.specs,
+  })))]);
+  if (rows.length !== sents.length) {
+    throw new Error(`the fold answered ${rows.length} good(s) of ${sents.length}`);
+  }
+  return rows.map((r) => ({
+    offerType: r.offer_type, priceUnit: r.price_unit, unitKey: r.unit_key, unitRaw: r.unit_raw,
+    quantity: r.quantity, minOrder: r.min_order, specs: r.specs, folded: r.folded,
+  }));
+}
+
+/** The catalogue keys the insert sends, the fold's offer and unit included: what C1 asks the catalogue. */
+export function loadedKeys(data, mode) {
+  return { ...catalogueKeys(data), offerType: mode.offerType, unitKey: mode.unitKey };
 }
 
 export function normaliseGood(g) {
@@ -224,12 +318,9 @@ export async function run({ sql, dir, runId, log }) {
     // unknown condition, unit, scope, deal status and status was five, where every other loader
     // counts the document (LB-4).
     let enumsUnknown = false;
-    // A WIRE NAME IS A STRING (rev, LB-1b). `Object.hasOwn` turns the list `['new']` into the key 'new',
-    // so a list matched all four columns, `deal_status`'s sold or available among them.
     const wire = (column, value) => {
-      if (value === undefined || value === null || value === '') return null;
-      const label = typeof value === 'string' && Object.hasOwn(ENUM_WIRE[column], value) ? ENUM_WIRE[column][value] : null;
-      if (label === null) enumsUnknown = true;
+      const { label, unknown } = wireLabel(column, value);
+      if (unknown) enumsUnknown = true;
       return label;
     };
 
@@ -266,11 +357,15 @@ export async function run({ sql, dir, runId, log }) {
       }
     }
 
-    const specs = { ...(data.specs ?? {}) };
-    // The flag becomes a column; what is left of `specs` is the seller's own
-    // fields, and an empty object is not a value worth storing.
-    const migrated = specs.migrated === true;
-    delete specs.migrated;
+    // THE MODE, folded into one of the app's four as 0574 folded the goods already loaded (`modeAsSent`):
+    // the offer, the price's period, the unit, the quantities and an old rent's operator. Counted once per
+    // good the fold changed. An unknown price unit loads as none, flagged as every unknown wire name is.
+    const sent = modeAsSent(data);
+    const migrated = sent.migrated;
+    if (sent.priceUnitUnknown) enumsUnknown = true;
+    const [mode] = await foldModes(sql, [sent]);
+    if (mode.folded) q.flag('mode_folded');
+    const keys = loadedKeys(data, mode);
 
     // THE STATUS, as Firebase read it (`enum-read.mjs`): an approval only when it is exact, since
     // both boards matched it with `==`, and anything else the type does not list as the app showed it
@@ -313,19 +408,19 @@ export async function run({ sql, dir, runId, log }) {
       legacy_contact_phone: data.contactPhone || null,
       title: String(data.title ?? '').slice(0, 200),
       description: String(data.description ?? '').slice(0, 2000),
-      category_key: catalogueKeys(data).categoryKey,
-      offer_type: catalogueKeys(data).offerType,
-      offer_group: catalogueKeys(data).offerGroup,
+      category_key: keys.categoryKey,
+      offer_type: keys.offerType,
+      offer_group: keys.offerGroup,
       was_large_equipment: heavy,
       condition: wire('condition', data.condition),
       brand: data.brand || null, model: data.model || null,
-      quantity: data.quantity ?? null,
-      unit_key: catalogueKeys(data).unitKey,
-      min_order: data.minOrder ?? null,
+      quantity: mode.quantity,
+      unit_key: keys.unitKey,
+      min_order: mode.minOrder,
       // Zero is Firestore's «السعر عند الطلب», not a price (`price.mjs`); words that parse
       // set it too — see PRICE above.
       price,
-      price_unit: wire('price_unit', data.priceUnit),
+      price_unit: mode.priceUnit,
       price_negotiable: data.priceNegotiable === true,
       price_text: data.priceText || null,
       vat_included: data.vatIncluded === true,
@@ -334,7 +429,7 @@ export async function run({ sql, dir, runId, log }) {
       district_raw: district ? null : (data.district || null),
       location_url: data.locationUrl || null,
       delivery_scope: deliveryScope,
-      specs: Object.keys(specs).length ? JSON.stringify(specs) : null,
+      specs: mode.specs,
       status: status.value,
       deal_status: wire('deal_status', data.dealStatus),
       review_note: data.reviewNote || null,

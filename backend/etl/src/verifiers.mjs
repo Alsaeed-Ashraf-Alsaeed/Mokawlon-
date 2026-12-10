@@ -18,7 +18,7 @@ import { complaintDigest, digest, shape } from './canonical.mjs';
 // The loader's own field definitions, so L9 compares against the thing that
 // wrote the row rather than against a second reading of it.
 import { FIELDS, build } from './load/social.mjs';
-import { normaliseGood, catalogueKeys as listingKeys } from './load/listings.mjs';
+import { normaliseGood, modeAsSent, foldModes, loadedKeys } from './load/listings.mjs';
 import { catalogueKeys as propertyKeys } from './load/properties.mjs';
 import { FIELDS as NOTIF_FIELDS } from './load/notifications.mjs';
 import { FIELDS as MOD_FIELDS } from './load/moderation.mjs';
@@ -1073,7 +1073,7 @@ function normaliseDoc(doc) {
 }
 
 function fidelity({ id, name, covers, entity, sourceCollection, sourceExtra = [],
-                   sql: query, compare, placeFrom = null }) {
+                   sql: query, compare, placeFrom = null, prepare = null }) {
   return {
     // `entity` is exposed, not just closed over: `loaders.test.mjs` requires
     // every entity a loader maps to be claimed by some verifier, and a claim
@@ -1142,6 +1142,12 @@ function fidelity({ id, name, covers, entity, sourceCollection, sourceExtra = []
           places.set(key, { ...hit, districtOf: district });
         }
       }
+      // WHAT ELSE `compare` NEEDS FROM THE DATABASE, read up front for the same reason as the places: L5's
+      // folded modes (goods B12c). Asked only of the documents a row was loaded from, which the loader's
+      // own statements have already read, so nothing the load skipped can stop the check.
+      const ctx = prepare
+        ? await prepare(sql, rows.map((r) => source.get(r.source_path)).filter(Boolean))
+        : undefined;
 
       const bad = [];
       let checked = 0;
@@ -1195,7 +1201,7 @@ function fidelity({ id, name, covers, entity, sourceCollection, sourceExtra = []
                      + 'produces from its own district string');
           }
         }
-        for (const [label, got, want] of compare(row, doc.data ?? {}, doc)) {
+        for (const [label, got, want] of compare(row, doc.data ?? {}, doc, ctx)) {
           // `!=` deliberately: a numeric column comes back as a string from
           // `pg`, and `0 !== '0'` would fail every row for the wrong reason.
           /* eslint-disable-next-line eqeqeq */
@@ -1285,6 +1291,28 @@ export const propertiesMatchSource = fidelity({
 /** A listing's condition as the wire writes it, as its `listing_condition` label. */
 const CONDITION_LABEL = { new: 'isNew', likeNew: 'likeNew', used: 'used', refurbished: 'refurbished', scrap: 'scrap' };
 
+/**
+ * L5's mode tuples (goods B12c): each column the fold decides, against the fold of what the document states.
+ * A document the preload does not hold is a failure, never a pass: the places' rule (a cache miss means
+ * the two sides disagree about what a document is). Quantities are stored to the thousandth
+ * (numeric(14,3), 0090), so a difference the column's own rounding makes is no fault.
+ */
+function modeTuples(r, m) {
+  if (m === undefined) return [['mode', 'not in the fold preload', 'in it']];
+  const thousandth = (got, want) => {
+    if (got === null || got === undefined || want === null || want === undefined) return [got ?? null, want ?? null];
+    return Math.abs(Number(got) - Number(want)) <= 0.0005 + 1e-9 ? [Number(got), Number(got)] : [Number(got), Number(want)];
+  };
+  return [
+    ['offer_type', r.offer_type, m.offerType],
+    ['price_unit', r.price_unit, m.priceUnit],
+    ['unit_key', r.unit_key, m.unitKey],
+    ['quantity', ...thousandth(r.quantity, m.quantity)],
+    ['min_order', ...thousandth(r.min_order, m.minOrder)],
+    ['specs', r.specs, m.specs],
+  ];
+}
+
 /** L5 — listings. The largest loader and the one with the most transformation. */
 export const listingsMatchSource = fidelity({
   id: 'L5', name: 'every listing matches the document it came from',
@@ -1297,13 +1325,21 @@ export const listingsMatchSource = fidelity({
   sql: `SELECT m.source_path, l.legacy_slug, l.title, l.status::text AS status,
                l.city_id, l.district_id,
                l.category_key, l.offer_type, l.migrated, l.price_text, l.price,
+               l.price_unit::text AS price_unit, l.unit_key, l.quantity, l.min_order, l.specs::text AS specs,
                l.condition::text AS condition, l.delivery_available,
                round(parse_loose_price(l.price_text), 2)::text AS words_price,
                l.was_large_equipment, l.legacy_contact_phone, l.slug,
                (SELECT count(*)::int FROM listing_images i WHERE i.listing_id = l.id) AS images
           FROM listings l
           JOIN migration_id_map m ON m.entity_id = l.id AND m.entity = 'listings'`,
-  compare: (r, d, doc) => {
+  // THE MODE (goods B12c): the loader stores the fold of what the document states, by the database's own
+  // `listing_mode_folded`, so the check asks the same function of the same `modeAsSent`, once for every row.
+  prepare: async (sql, docs) => {
+    const modes = await foldModes(sql, docs.map((doc) => modeAsSent(normaliseDoc(doc))));
+    return new Map(docs.map((doc, i) => [doc.path, modes[i]]));
+  },
+  compare: (r, d, doc, modes) => {
+    const mode = modeTuples(r, modes?.get(doc.path));
     // A listing built from a good compares against the GOOD's fields, which
     // are different fields. Branching on the path rather than sniffing the
     // shape, because the path is what says where the row came from.
@@ -1315,6 +1351,7 @@ export const listingsMatchSource = fidelity({
         ['was_large_equipment', r.was_large_equipment, heavy],
         ['migrated', r.migrated, true],
         ['offer_type', r.offer_type, 'sale'],
+        ...mode,
         ['legacy_slug', r.legacy_slug, `${doc.path.split('/')[1]}__${doc.id}`],
         ['images', r.images, d.imagesUrl ? 1 : 0],
         // A good's price is a number or words. Words go to `price_text`, and when they
@@ -1335,7 +1372,8 @@ export const listingsMatchSource = fidelity({
       ['status', r.status, d.status === 'approved' ? 'approved'
         : ['pending', 'rejected'].includes(enumText(d.status)) ? enumText(d.status) : 'pending'],
       ['category_key', r.category_key, d.category || null],
-      ['offer_type', r.offer_type, d.offerType || null],
+      // The offer, its price's period, the unit, the quantities and the seller's fields, as folded.
+      ...mode,
       // `specs.migrated` became a column; the flag must have survived the move.
       ['migrated', r.migrated, d.specs?.migrated === true],
       ['price_text', r.price_text ?? '', d.priceText ?? ''],
@@ -2712,15 +2750,16 @@ export const cataloguePairsExist = {
 
     const checks = [
       { what: 'listing category × unit', table: 'listing_type_units', cols: ['type_key', 'unit_key'],
-        from: 'listings', keys: (d) => { const k = listingKeys(d); return k.unitKey === null ? null : [k.categoryKey, k.unitKey]; } },
+        from: 'listings', keys: (d, m) => { const k = loadedKeys(d, m); return k.unitKey === null ? null : [k.categoryKey, k.unitKey]; } },
       { what: 'listing offer × group', table: 'listing_offer_types', cols: ['key', 'group_key'],
-        from: 'listings', keys: (d) => { const k = listingKeys(d); return k.offerType === null ? null : [k.offerType, k.offerGroup]; } },
+        from: 'listings', keys: (d, m) => { const k = loadedKeys(d, m); return k.offerType === null ? null : [k.offerType, k.offerGroup]; } },
       { what: 'property offer × group', table: 'property_offer_types', cols: ['key', 'group_key'],
         from: 'properties', keys: (d) => { const k = propertyKeys(d); return k.offerType === null ? null : [k.offerType, k.offerGroup]; } },
     ];
 
     const bad = [];
     const counts = {};
+    let listingModes = null;
     for (const c of checks) {
       // The goods become listings too, through the loader's own normalisation.
       // A MISSING FILE IS A SKIP, NOT A STACK TRACE. `load()` throws when a collection is
@@ -2736,9 +2775,22 @@ export const cataloguePairsExist = {
       } catch (e) {
         return { skipped: true, detail: [`the export is not complete: ${e.message}`] };
       }
+      // THE FOLDED PAIRS (goods B12c): the insert sends the offer and the unit as `listing_mode_folded` folds
+      // them (`loadedKeys`), so a pair is asked as the fold leaves it, once for both listing checks. Only the
+      // SQLSTATE is printed: the database's words would quote the value it refused, which a seller typed.
+      let modes = [];
+      if (c.from === 'listings') {
+        try {
+          listingModes ??= await foldModes(sql, docs.map(modeAsSent));
+        } catch (e) {
+          return { skipped: true, detail: [`the old modes could not be folded (listing_mode_folded, SQLSTATE ${e.code ?? 'none'}): `
+                   + 'a quantity or a lowest order that is no number, which the insert refuses too, or a connection that is not the table owner'] };
+        }
+        modes = listingModes;
+      }
       const wanted = new Map();
-      for (const d of docs) {
-        const pair = c.keys(d);
+      for (const [i, d] of docs.entries()) {
+        const pair = c.keys(d, modes[i]);
         // A NULL on either side is not a pair the foreign key checks at all.
         if (pair === null || pair[0] === null || pair[1] === null) continue;
         const k = `${pair[0]}\u0000${pair[1]}`;

@@ -574,9 +574,20 @@ test('shape() matches the PROPERTY, so a script nobody listed is still redacted'
 });
 
 describe('C1 — every catalogue pair in the export is one the catalogue lists', () => {
-  /** The catalogue, as three small tables the check will read. */
-  const catalogue = (rows) => ({
-    async query(text) {
+  /**
+   * The catalogue, as three small tables the check will read, and the fold it asks of every listing
+   * (goods B12c). The fold is the database's (`listing_mode_folded`, 0574), read for real by load-values'
+   * DB test; here it answers as stated unless a test hands it a stand-in. Every listing below is a sale, a
+   * wish or a migrated good, which the fold leaves as it is, or carries a pair this catalogue lacks either way.
+   */
+  const catalogue = (rows, fold = (s) => s) => ({
+    async query(text, params) {
+      if (/listing_mode_folded/.test(text)) {
+        return { rows: JSON.parse(params[0]).map((s) => {
+          const f = fold(s);
+          return { ...f, specs: JSON.stringify(f.specs), folded: JSON.stringify(f) !== JSON.stringify(s) };
+        }) };
+      }
       if (/listing_type_units/.test(text)) return { rows: rows.units };
       if (/listing_offer_types/.test(text)) return { rows: rows.offers };
       if (/property_offer_types/.test(text)) return { rows: rows.propertyOffers };
@@ -628,6 +639,21 @@ describe('C1 — every catalogue pair in the export is one the catalogue lists',
     const property = await cataloguePairsExist.run({ dir, sql: catalogue(CATALOGUE) });
     assert.equal(property.ok, false);
     assert.match(property.detail[0], /property offer × group/);
+  });
+
+  test('a pair is asked as the fold leaves it, since the insert sends the folded offer and unit (goods B12c)', async () => {
+    // A stand-in for the database's fold of an old daily rent (`listing_mode_folded`): a rental, by the day, with
+    // no unit. The catalogue lists the folded offer and neither stated pair.
+    writeExport({ listings: [{ category: 'excavator', unit: 'كيس', offerType: 'dailyRent', offerGroup: 'rent' }] });
+    const rents = { ...CATALOGUE, offers: [...CATALOGUE.offers, { a: 'rent', b: 'rent' }] };
+    const daily = (s) => (s.offer_type === 'dailyRent'
+      ? { ...s, offer_type: 'rent', price_unit: 'perDay', unit_key: null, quantity: 0, min_order: 0 } : s);
+    const folded = await cataloguePairsExist.run({ dir, sql: catalogue(rents, daily) });
+    assert.equal(folded.ok, true, (folded.detail ?? []).join('; '));
+    // CONTROL: the same export asked as stated is refused on both pairs, so the fold is what made it pass.
+    const stated = await cataloguePairsExist.run({ dir, sql: catalogue(rents) });
+    assert.equal(stated.ok, false);
+    assert.equal(stated.detail.filter((d) => /does not list it/.test(d)).length, 2, stated.detail.join('; '));
   });
 
   test('a GOOD carries its pair too, through the loader\'s own normalisation', async () => {
