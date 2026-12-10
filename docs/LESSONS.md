@@ -5072,3 +5072,14 @@ of the head before the rebase, which is how it was told apart from the change. A
 pages, as a database built from scratch has) it passed 34/34. The hook builds from scratch and passes it. **How to apply:** when a
 plan pin fails on a copied gate database, run it on a copy of the previous head first, and compare `relpages` with a fresh build
 (or `VACUUM FULL` the table in a copy) before reading it as your change. Never move the pin to the plan a bloated base produced.
+
+## 2026-12-10 — A value the loader sends, compared with what the table stores, must be stated as the column stores it: `insertRow` leaves a NULL to the DEFAULT (goods B12c)
+
+The listings loader now folds each good by `listing_mode_folded` before its insert, and two things compare the fold's input with
+its output: the loader's `mode_folded` flag (did the fold change anything?) and L5 (is the stored row the fold's answer?). The
+first version stated an absent `specs` as NULL and an absent quantity or lowest order as NULL, which is what the loader had always
+sent. But `insertRow` (`backend/etl/src/insert.mjs`) drops a NULL so the column's DEFAULT fills it, and `specs` is
+`NOT NULL DEFAULT '{}'`, `quantity` and `min_order` `NOT NULL DEFAULT 0`. So the first run read `{}` where the test expected
+NULL, and a rental with no quantity would have counted as folded (NULL in, 0 out) when nothing about it changed. **How to apply:**
+before comparing what a loader sends with what the database holds, state every absent value as the column's own default (read
+`information_schema.columns.column_default`), so the comparison sees the row the insert really writes, not the sender's NULL.

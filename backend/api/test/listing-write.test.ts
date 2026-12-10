@@ -265,6 +265,10 @@ describe('what the door holds a rent, a long period and a lowest order to', () =
     for (const [d, outcome] of [
       [draft({ unitKey: null }), 'unit_required'],
       [draft({ unitKey: undefined, unitRaw: 'شيكارة' }), 'unit_required'],
+      // A unit of the list AND words beside it (goods E18): a row holds one or the other (listings_check1), the empty words included.
+      [draft({ unitRaw: 'شيكارة' }), 'unit_words_beside_unit'],
+      [draft({ unitRaw: '' }), 'unit_words_beside_unit'],
+      [wish({ unitRaw: 'رول', price: 20, priceUnit: 'total' }), 'unit_words_beside_unit'],
       [wish({ unitKey: undefined }), 'unit_required'],
       [draft({ quantity: 0 }), 'quantity_required'],
       [draft({ quantity: undefined }), 'quantity_required'],

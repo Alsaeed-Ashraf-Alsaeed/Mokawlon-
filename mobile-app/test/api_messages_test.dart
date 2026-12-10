@@ -204,6 +204,8 @@ void main() {
       'quantity_required': 'اكتب الكمية المتوفرة أو المطلوبة رقمًا أكبر من صفر',
       'wish_has_no_lowest_order': 'إعلان «مطلوب للشراء» لا يحمل «أقل كمية للطلب»، فاتركها فارغة واكتب الكمية المطلوبة فقط',
       'unit_price_required': 'اكتب سعر الوحدة الواحدة بالريال، لا سعر الكمية كلها',
+      // Goods E18: a unit of the list AND words beside it, where the table's CHECK answered 500.
+      'unit_words_beside_unit': 'اختر وحدة القياس من القائمة فقط، ولا تكتب وحدة أخرى بجانبها',
     };
     for (final MapEntry<String, String> e in said.entries) {
       expect(apiMessage(ApiException(409, 'conflict', extra: <String, dynamic>{'reason': e.key, 'field': 'priceUnit'})), e.value, reason: e.key);

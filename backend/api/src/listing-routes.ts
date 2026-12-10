@@ -355,6 +355,9 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'quantity_required': return fail(reply, 409, 'conflict', { reason: 'quantity_required', field: 'quantity' });
       case 'wish_has_no_lowest_order': return fail(reply, 409, 'conflict', { reason: 'wish_has_no_lowest_order', field: 'minOrder' });
       case 'unit_price_required': return fail(reply, 409, 'conflict', { reason: 'unit_price_required', field: 'priceUnit' });
+      // A unit of the list AND the seller's own words beside it: the row holds one or the other (listings_check1), so the door names it
+      // where that CHECK answered 500 (goods E18). The box it names is the unit's, the one the form asks.
+      case 'unit_words_beside_unit': return fail(reply, 409, 'conflict', { reason: 'unit_words_beside_unit', field: 'unitKey' });
       // The seller's old words describe another price than the one sent (`listings_check5`). The box they can edit is the price's.
       case 'price_text_disagrees': return fail(reply, 409, 'conflict', { reason: 'price_text_disagrees', field: 'price' });
       case 'unknown_city': return fail(reply, 409, 'conflict', { reason: 'unknown_city', field: 'cityId' });

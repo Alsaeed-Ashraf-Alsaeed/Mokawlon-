@@ -55,6 +55,9 @@ const Map<String, String> kApiMessages = <String, String>{
   'quantity_required': 'اكتب الكمية المتوفرة أو المطلوبة رقمًا أكبر من صفر',
   'wish_has_no_lowest_order': 'إعلان «مطلوب للشراء» لا يحمل «أقل كمية للطلب»، فاتركها فارغة واكتب الكمية المطلوبة فقط',
   'unit_price_required': 'اكتب سعر الوحدة الواحدة بالريال، لا سعر الكمية كلها',
+  // A unit of the list AND the seller's own words beside it (goods E18): a good holds one or the other, so the door names it where the
+  // table's CHECK answered 500. The form sends no words of its own, so this build never meets it either.
+  'unit_words_beside_unit': 'اختر وحدة القياس من القائمة فقط، ولا تكتب وحدة أخرى بجانبها',
   // B10 PT1c-d (goods/partial plan §2.6, §2.7): a good sold in parts that deals emptied waits for a new quantity from «تعديل» before
   // «متاح» or «محجوز» (`409 conflict`, reason `restate_quantity`), and an edit saved after a deal took some is refused rather than
   // written over it (`409 conflict`, reason `taken_since`, field `quantity`). Conflict reasons, so in BOTH tables, word for word.
@@ -372,6 +375,9 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   'quantity_required': 'اكتب الكمية المتوفرة أو المطلوبة رقمًا أكبر من صفر',
   'wish_has_no_lowest_order': 'إعلان «مطلوب للشراء» لا يحمل «أقل كمية للطلب»، فاتركها فارغة واكتب الكمية المطلوبة فقط',
   'unit_price_required': 'اكتب سعر الوحدة الواحدة بالريال، لا سعر الكمية كلها',
+  // A unit of the list AND the seller's own words beside it (goods E18): a good holds one or the other, so the door names it where the
+  // table's CHECK answered 500. The form sends no words of its own, so this build never meets it either.
+  'unit_words_beside_unit': 'اختر وحدة القياس من القائمة فقط، ولا تكتب وحدة أخرى بجانبها',
   // B10 PT1c-d (goods/partial plan §2.6, §2.7): a good sold in parts that deals emptied waits for a new quantity from «تعديل» before
   // «متاح» or «محجوز» (`409 conflict`, reason `restate_quantity`), and an edit saved after a deal took some is refused rather than
   // written over it (`409 conflict`, reason `taken_since`, field `quantity`). Conflict reasons, so in BOTH tables, word for word.

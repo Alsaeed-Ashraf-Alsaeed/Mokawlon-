@@ -114,7 +114,7 @@ export const LISTING_MODES: readonly string[] = ['sale', 'rent', 'wantedBuy', 'w
  */
 export type PriceRefusal =
   | { outcome: 'rent_period_required' | 'min_order_above_quantity' | 'unit_required' | 'quantity_required'
-      | 'wish_has_no_lowest_order' | 'unit_price_required' }
+      | 'wish_has_no_lowest_order' | 'unit_price_required' | 'unit_words_beside_unit' }
   | { outcome: 'rent_has_no_quantity'; field: 'quantity' | 'unitKey' };
 
 /**
@@ -131,6 +131,9 @@ export type PriceRefusal =
  * للبيع · مطلوب للشراء (counted, and priced per one of what is counted):
  *   * a unit of the catalogue (`unitKey`; the seller's own words alone are no unit): `unit_required`. WHICH units the type takes is the
  *     door's next question (`unknown_unit`, a retired one included), asked of the database.
+ *   * no words of the seller's beside that unit (`unitRaw`, any string, the empty one included): `unit_words_beside_unit`, where the
+ *     table's CHECK (listings_check1, 0090: a row holds a unit of the list or the seller's words, never both) answered 500 (goods E18).
+ *     `listing_mode_problem` names no such rule: the CHECK refuses the pair for every writer, so it is no mode's.
  *   * a quantity above 0: `quantity_required`.
  *   * a wish to buy has no lowest order: `wish_has_no_lowest_order`.
  *   * a price is per unit (`perUnit`), and no price says no «per» (none, null or `unstated`, the two spellings of 0216):
@@ -152,6 +155,7 @@ export function priceRefusal(draft: ListingDraft): PriceRefusal | null {
   }
   if (draft.offerType !== 'sale' && draft.offerType !== 'wantedBuy') return null;
   if (draft.unitKey === undefined || draft.unitKey === null) return { outcome: 'unit_required' };
+  if (draft.unitRaw !== undefined && draft.unitRaw !== null) return { outcome: 'unit_words_beside_unit' };
   if (quantity <= 0) return { outcome: 'quantity_required' };
   if (draft.offerType === 'wantedBuy' && minOrder > 0) return { outcome: 'wish_has_no_lowest_order' };
   const priced = draft.price !== undefined && draft.price !== null;

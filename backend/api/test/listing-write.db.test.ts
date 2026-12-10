@@ -1307,6 +1307,37 @@ describe('a price per hour, day, week, month, six months or year is a hire\'s, a
       await app.close();
     }
   });
+
+  // GOODS E18: a unit of the list AND the seller's own words beside it. A row holds one or the other (listings_check1, 0090), and the door let
+  // the pair through to that CHECK, which answered 500. It is named now, before anything is written, on a create and on an edit.
+  test('A UNIT OF THE LIST AND WORDS BESIDE IT are refused by name (409 unit_words_beside_unit, on the unit\'s box) on a create and an edit, a sale\'s and a wish\'s, the empty words included, and nothing is written (goods E18)', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const BESIDE = [409, 'unit_words_beside_unit', 'unitKey'];
+    try {
+      await owner!.query('DELETE FROM listings WHERE owner_id = $1', [me.id]);
+      for (const offer of ['sale', 'wantedBuy']) {
+        for (const unitRaw of ['شيكارة', '']) {
+          const r = await post(app, await draftOf(app, offer, { priceUnit: 'perUnit', unitRaw }, true));
+          assert.deepEqual(refusal(r), BESIDE, `${offer} + «${unitRaw}»: ${r.statusCode} ${r.body}`);
+        }
+      }
+      assert.equal((await owner!.query('SELECT count(*)::int AS n FROM listings WHERE owner_id = $1', [me.id])).rows[0].n, 0,
+        'a refused create left a row behind');
+      // An edit of a sale in its mode that sends words beside its unit: refused, and the row is as it was.
+      const sale = (await post(app, await draftOf(app, 'sale', { priceUnit: 'perUnit' }))).json().id as string;
+      const before = (await owner!.query('SELECT unit_key, unit_raw, updated_at FROM listings WHERE id = $1', [sale])).rows[0];
+      const r = await edit(app, sale, await draftOf(app, 'sale', { priceUnit: 'perUnit', unitRaw: 'شيكارة' }, true));
+      assert.deepEqual(refusal(r), BESIDE, `edit: ${r.statusCode} ${r.body}`);
+      assert.deepEqual((await owner!.query('SELECT unit_key, unit_raw, updated_at FROM listings WHERE id = $1', [sale])).rows[0], before,
+        'a refused edit changed the row');
+      // CONTROL: the same edit with no words saves, so the words are what was refused.
+      assert.equal((await edit(app, sale, await draftOf(app, 'sale', { priceUnit: 'perUnit' }))).statusCode, 200);
+    } finally {
+      await owner!.query('DELETE FROM listings WHERE owner_id = $1', [me.id]);
+      await app.close();
+    }
+  });
 });
 
 // THE MODE RULES OF THE DOOR (goods plan B1b, owner GO 25 Nov 2026). The rows `rent` needs are 0517's, and 0517 acts only on a LOADED catalogue: on the
