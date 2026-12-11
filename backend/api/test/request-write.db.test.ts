@@ -182,6 +182,18 @@ describe('posting a project (D3)', () => {
       { status: 409, code: 'conflict', reason: 'unknown_scope', field: 'contractScope' });
     assert.deepEqual(refusal(await post(app, { ...uniq('تركيب أبواب خشبية داخلية لست غرف'), tradeIds: [32767] })),
       { status: 409, code: 'conflict', reason: 'unknown_trade', field: 'tradeIds' });
+    // 0575 (legal issue 19, the owner, 11 Dec 2026: «delete it yes»): «توفير عمالة» and its «عامل» are known, and no longer asked for.
+    // Named apart from «unknown»; the old «نظافة ومكافحة حشرات» (split on 20 Nov) with them. Nothing is written for either.
+    const { rows: [labourer] } = await owner!.query("SELECT id FROM trades WHERE label = 'عامل' AND retired");
+    assert.ok(labourer, 'the seed has not retired «عامل»: this measures nothing'); // CONTROL
+    for (const projectTypeKey of ['labourHire', 'cleaningPest']) {
+      assert.deepEqual(refusal(await post(app, { ...uniq(`عمال لتحميل مواد البناء في الموقع ${projectTypeKey}`), projectTypeKey })),
+        { status: 409, code: 'conflict', reason: 'project_type_retired', field: 'projectTypeKey' }, projectTypeKey);
+    }
+    assert.deepEqual(refusal(await post(app, { ...uniq('تحميل وتنزيل مواد بناء من الشاحنة'), tradeIds: [Number(labourer.id)] })),
+      { status: 409, code: 'conflict', reason: 'trade_retired', field: 'tradeIds' });
+    assert.equal(Number((await owner!.query(
+      "SELECT count(*) FROM requests WHERE project_type_key IN ('labourHire', 'cleaningPest') AND details LIKE 'عمال لتحميل%'")).rows[0].count), 0);
     // A maximum below a minimum. ZERO MEANS "not said", so 0/50000 is fine and 50000/20000 is not.
     assert.deepEqual(refusal(await post(app, { ...uniq('عزل سطح المنزل ومعالجة تسريبات'), budgetMin: 50000, budgetMax: 20000 })),
       { status: 422, code: 'budget_backwards', field: 'budgetMax' });

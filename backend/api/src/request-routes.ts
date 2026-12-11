@@ -140,6 +140,9 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'unknown_city': return fail(reply, 409, 'conflict', { reason: 'unknown_city', field: 'cityId' });
       case 'unknown_trade': return fail(reply, 409, 'conflict', { reason: 'unknown_trade', field: 'tradeIds' });
       case 'unknown_project_type': return fail(reply, 409, 'conflict', { reason: 'unknown_project_type', field: 'projectTypeKey' });
+      // 0575 (legal issue 19): a type, or a trade, the app no longer offers. Named apart from «unknown»: it is known, and gone.
+      case 'project_type_retired': return fail(reply, 409, 'conflict', { reason: 'project_type_retired', field: 'projectTypeKey' });
+      case 'trade_retired': return fail(reply, 409, 'conflict', { reason: 'trade_retired', field: 'tradeIds' });
       case 'unknown_scope': return fail(reply, 409, 'conflict', { reason: 'unknown_scope', field: 'contractScope' });
       // THE ONE REFUSAL NO OTHER BOARD HAS. 409 rather than 422: nothing about the project is
       // malformed — it conflicts with one the customer already posted. The field is the

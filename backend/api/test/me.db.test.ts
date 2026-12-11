@@ -79,6 +79,10 @@ describe('me.ts without a route to roll it back', () => {
     const ids = (await owner!.query('SELECT id FROM trades ORDER BY id LIMIT 2')).rows.map((r) => Number(r.id));
     assert.deepEqual(await as((tx) => setServices(tx, ids)), { outcome: 'updated' });
     assert.deepEqual(await as((tx) => setServices(tx, [ids[0], 9999])), { outcome: 'unknown_trade' });
+    // 0575 (legal issue 19): «عامل», known and retired, is refused by its own name, after an unknown one.
+    const { rows: [labourer] } = await owner!.query("SELECT id FROM trades WHERE label = 'عامل' AND retired");
+    assert.deepEqual(await as((tx) => setServices(tx, [ids[0], Number(labourer.id)])), { outcome: 'trade_retired' });
+    assert.deepEqual(await as((tx) => setServices(tx, [Number(labourer.id), 9999])), { outcome: 'unknown_trade' });
     const me = await as((tx) => readMe(tx));
     assert.deepEqual(me?.contractor?.trades.map((x) => [x.id, x.primary]), [[ids[0], true], [ids[1], false]]);
     assert.equal(me?.contractor?.teamSize, 3);

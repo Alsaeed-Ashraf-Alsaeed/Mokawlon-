@@ -6,7 +6,7 @@
 // steps should be accurately related only to the service picked … below each section or selection … a hint». Each
 // group below holds one of the three, by name, so a later edit that loses one fails here.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:real_state/data.dart' show jobs;
+import 'package:real_state/data.dart' show isOfferedTrade, jobs;
 import 'package:real_state/data/catalogue/spec_field.dart' show isOtherAnswer;
 import 'package:real_state/data/projects/project_schema.dart';
 import 'package:real_state/data/projects/project_type_search.dart';
@@ -23,6 +23,9 @@ const List<String> _added = <String>[
   'siteSupervision', 'interiorDesign', 'surveying', 'soilTesting', 'scaffoldingRental', 'wasteRemoval', 'labourHire',
   'otherProfessional',
 ];
+
+/// The ones of [_added] retired since, each by the owner, named here: «توفير عمالة» (legal issue 19, 11 Dec 2026: «delete it yes»).
+const List<String> _retired = <String>['labourHire'];
 
 /// The questions a construction project asks and a technician's visit never should.
 const List<String> _constructionOnly = <String>[
@@ -63,7 +66,7 @@ void main() {
     });
 
     test('the services added on 20 Nov 2026 are offered, each in its family, before the catch-all', () {
-      for (final String key in _added) {
+      for (final String key in _added.where((String k) => !_retired.contains(k))) {
         final ProjectTypeSpec? t = kProjectTypes[key];
         expect(t, isNotNull, reason: '$key is missing');
         expect(t!.offered, isTrue, reason: '$key is not offered');
@@ -119,7 +122,6 @@ void main() {
         'كرسي افرنجي': 'plumbing',
         'تهريب مياه': 'leakDetection',
         'برجولة': 'steelStructure',
-        'عمال': 'labourHire', // was «حفر وأساسات وأعمال موقع», which holds it only inside «أعمال»
         'ري': 'gardenCare', // was «ملاعب ومنشآت رياضية», which holds it only at the start of «رياضية»
         'مخطط': 'designSupervision',
         'تمديد سباكة': 'plumbing',
@@ -129,6 +131,25 @@ void main() {
         expect(searchProjectTypes(q), isNotEmpty, reason: '«$q» finds nothing');
         expect(searchProjectTypes(q).first.key, key, reason: '«$q»');
       });
+    });
+
+    test('«توفير عمالة» is found by none of its words, and drawn under no family (legal issue 19, 11 Dec 2026)', () {
+      for (final String q in <String>['عمال', 'عامل', 'عمالة', 'توفير عمالة', 'يومية', 'عمال يومية']) {
+        expect(searchProjectTypes(q).map((ProjectTypeSpec t) => t.key), isNot(contains('labourHire')), reason: '«$q»');
+      }
+      final ProjectTypeSpec gone = kProjectTypes['labourHire']!;
+      expect(gone.offered, isFalse);
+      expect(offeredTypesInFamily(gone.family), isNot(contains(gone)));
+      // Its trade «عامل» left the pickers with it, and «مصنعي» is asked for by the construction types instead.
+      expect(jobs.map((String j) => j.trim()), isNot(contains('عامل')));
+      expect(isOfferedTrade('عامل'), isFalse);
+      expect(isOfferedTrade(' مصنعي '), isTrue);
+      for (final String key in <String>['structure', 'extension', 'externalWorks']) {
+        expect(kProjectTypes[key]!.trades, contains('مصنعي'), reason: key);
+      }
+      // Seeded, not only found: the frame and the extension put it in the first five the form picks.
+      expect(kProjectTypes['structure']!.trades.take(5), contains('مصنعي'));
+      expect(kProjectTypes['extension']!.trades.take(5), contains('مصنعي'));
     });
 
     test('words that name no service are dropped while another is left, and searched alone', () {

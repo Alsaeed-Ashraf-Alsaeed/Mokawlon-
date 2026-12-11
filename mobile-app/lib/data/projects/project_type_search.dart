@@ -15,9 +15,8 @@
 /// name no service («فني»، «معلم»، «أبغى»، «في») are dropped while another word is left.
 ///
 /// Each word then scores by HOW it appears (as a whole word, at the start of one, or inside one) before WHERE (label,
-/// keywords, rest), and a service's score is the sum over the words; catalogue order breaks a tie. So «عمال» finds
-/// «توفير عمالة» before «حفر وأساسات وأعمال موقع», which holds it only inside «أعمال», and «ري» finds «صيانة الحدائق
-/// والري» before «ملاعب ومنشآت رياضية». A written word is also read without a leading «و»، «ال»، «وال»، «بال»، «لل»…,
+/// keywords, rest), and a service's score is the sum over the words; catalogue order breaks a tie. So «ري» finds «صيانة
+/// الحدائق والري» before «ملاعب ومنشآت رياضية», which holds it only at the start of «رياضية». A written word is also read without a leading «و»، «ال»، «وال»، «بال»، «لل»…,
 /// and a typed word without a leading «ال», so «والري» holds «ري» and «الفراش» finds «فراش».
 library;
 

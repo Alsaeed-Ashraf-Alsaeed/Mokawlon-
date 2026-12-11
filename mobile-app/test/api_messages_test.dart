@@ -40,6 +40,8 @@ const List<String> _wireCodes = <String>[
   // PL4: a licence number and no expiry date.
   'licence_expiry_required',
   'unknown_project_type', 'unknown_scope', 'budget_backwards', 'duplicate_request', 'duplicate_photo',
+  // 0575 (legal issue 19): a project type, or a trade, the app no longer offers.
+  'project_type_retired', 'trade_retired',
   'not_toggleable', 'not_in_progress', 'toggle_limit',
   // 0491 (A-a, owner 19 Nov): D6's refusal while the contractor can still answer a close request.
   'close_by_both',

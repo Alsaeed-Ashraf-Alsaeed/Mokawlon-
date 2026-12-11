@@ -325,12 +325,14 @@ function webAddress(raw: string): string | null {
   }
 }
 
-export type ServicesOutcome = { outcome: 'updated' } | { outcome: 'not_a_contractor' } | { outcome: 'unknown_trade' };
+export type ServicesOutcome =
+  | { outcome: 'updated' } | { outcome: 'not_a_contractor' } | { outcome: 'unknown_trade' } | { outcome: 'trade_retired' };
 
 /**
  * B3. Replaces the caller's trades with `tradeIds`, in that order; the first is the one
  * they lead with. At most twenty, each once — the route's schema holds both. A trade that
- * is not in the catalogue is refused, and the old list stays.
+ * is not in the catalogue is refused, and the old list stays; so is one the app no longer
+ * offers (0575, legal issue 19: «عامل»), even one the account holds: the app leaves it out.
  */
 export async function setServices(tx: Tx, tradeIds: number[]): Promise<ServicesOutcome> {
   // Locked, so two saves of one account's list queue rather than both deleting and then
@@ -338,8 +340,10 @@ export async function setServices(tx: Tx, tradeIds: number[]): Promise<ServicesO
   const { rows: [p] } = await tx.query('SELECT 1 AS ok FROM contractor_profiles WHERE account_id = app_account_id() FOR UPDATE');
   if (!p) return { outcome: 'not_a_contractor' };
   if (tradeIds.length) {
-    const { rows: [k] } = await tx.query('SELECT count(*)::int AS n FROM trades WHERE id = ANY($1::smallint[])', [tradeIds]);
+    const { rows: [k] } = await tx.query(
+      'SELECT count(*)::int AS n, count(*) FILTER (WHERE retired)::int AS retired FROM trades WHERE id = ANY($1::smallint[])', [tradeIds]);
     if (Number(k?.n) !== tradeIds.length) return { outcome: 'unknown_trade' };
+    if (Number(k?.retired) > 0) return { outcome: 'trade_retired' };
   }
   await tx.query('DELETE FROM contractor_trades WHERE account_id = app_account_id()');
   if (tradeIds.length) {

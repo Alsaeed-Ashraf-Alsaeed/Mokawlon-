@@ -19,6 +19,9 @@
 // * The trades are read from `mobile-app/lib/ui/widgets/service_icons.dart`, the canonical list: every `'label':
 //   Icons.name` entry, in order, label trimmed — exactly what the site's drift test
 //   (webapp/src/lib/__tests__/generatedDrift.test.ts) holds `services.ts` to.
+// * The trades the app still OFFERS are `jobs` in `mobile-app/lib/data.dart`, what every picker lists (`loadJobs`). A trade
+//   of the canonical list that `jobs` no longer names is retired (0575, legal issue 19: «عامل»): its row and icon stay for
+//   whoever holds it, and nobody can ask for it again.
 //
 // So a change to either in the app needs `npm run seed:gen` in the same push; the seed test's «regenerating changes
 // nothing» says so when it is missing.
@@ -30,6 +33,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const GENERATOR = fileURLToPath(new URL('../../tools/generate_project_schema.mjs', import.meta.url));
 const ICONS = fileURLToPath(new URL('../../../mobile-app/lib/ui/widgets/service_icons.dart', import.meta.url));
+const DATA = fileURLToPath(new URL('../../../mobile-app/lib/data.dart', import.meta.url));
 
 /** The generated module — `PROJECT_TYPES`, `PROJECT_FAMILIES`, the shared blocks and the rest — built from the Dart now. */
 export async function loadProjectCatalogue() {
@@ -55,4 +59,18 @@ export function loadTrades() {
     seen.add(t.label);
   }
   return trades;
+}
+
+/**
+ * `jobs` in `data.dart`, trimmed: the trades the app's pickers offer (0575). Line comments go first, because the list carries
+ * its own rules in comments and one of them QUOTES an entry; the same extraction the seed test holds the table to.
+ */
+export function loadJobs() {
+  const block = readFileSync(DATA, 'utf8').match(/List<String> jobs = \[([\s\S]*?)\n\];/);
+  if (!block) throw new Error('data.dart: the `jobs` list was not found');
+  const body = block[1].split('\n').map((line) => line.replace(/\/\/.*$/, '')).join('\n');
+  const jobs = [...body.matchAll(/'((?:[^'\\]|\\.)*)'/g)].map((m) => m[1].trim());
+  // A floor on the extractor: a regex that stops matching would retire every trade.
+  if (jobs.length < 70) throw new Error(`data.dart: only ${jobs.length} entries read from \`jobs\``);
+  return jobs;
 }

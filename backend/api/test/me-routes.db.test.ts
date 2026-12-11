@@ -193,6 +193,12 @@ describe('the account\'s own row over HTTP (14)', () => {
     assert.deepEqual((await put([trades[2]])).json().contractor.trades.map((x: { id: number }) => x.id), [trades[2]]);
     assert.deepEqual((await put([trades[0], 9999])).json(), { error: { code: 'invalid', field: 'tradeIds' } });
     assert.deepEqual((await get()).json().contractor.trades.map((x: { id: number }) => x.id), [trades[2]], 'a refused list replaced the old one');
+    // 0575 (legal issue 19, the owner, 11 Dec 2026): a trade the app no longer offers («عامل») is refused by name, and the list stays.
+    const { rows: [labourer] } = await owner!.query("SELECT id FROM trades WHERE label = 'عامل' AND retired");
+    assert.ok(labourer, 'the seed has not retired «عامل»: this measures nothing'); // CONTROL
+    assert.deepEqual((await put([trades[0], Number(labourer.id)])).json(),
+      { error: { code: 'conflict', reason: 'trade_retired', field: 'tradeIds' } });
+    assert.deepEqual((await get()).json().contractor.trades.map((x: { id: number }) => x.id), [trades[2]], 'a retired trade replaced the old list');
     for (const bad of [[trades[0], trades[0]], Array.from({ length: 21 }, (_, i) => i + 1), ['x'], [0], [1.5]]) {
       assert.equal((await put(bad)).statusCode, 400, JSON.stringify(bad));
     }

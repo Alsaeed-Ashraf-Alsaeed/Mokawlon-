@@ -3286,6 +3286,9 @@ class ProjectTypeSpec {
   /// (`' نقل عفش'`) and every match in this codebase is by trimmed equality.
   /// `project_schema_test.dart` pins both halves; a typo here is a request that
   /// fans out to nobody and says nothing about it.
+  ///
+  /// The form seeds the first five (`kRequestMaxTrades`); a sixth only finds the
+  /// type in search («مصنعي» on «بناء عظم» and «أسوار وأعمال خارجية»).
   final List<String> trades;
 
   /// Narrowed where the real world narrows it: nobody hires a designer to move
@@ -3346,13 +3349,16 @@ const List<ProjectScope> _rentalScopes = <ProjectScope>[
 /// `sitework` with a seven-way kind rather than seven digging types.
 const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
   // --- بناء وإنشاء
+  // «مصنعي» since legal issue 19 (11 Dec 2026), when «توفير عمالة» left: a labour-only contractor builds the frame with the
+  // materials of the owner (the «مصنعية فقط» scope), beside «عظم بالمواد», who brings them. The pump went sixth: it seeds no more
+  // (the first five do), and it still finds the type in search.
   'structure': ProjectTypeSpec(
     key: 'structure',
     label: 'بناء عظم',
     family: ProjectFamily.build,
     hint: 'الهيكل الخرساني من الأساسات حتى السقف، بدون تشطيب',
     fields: _structureFields,
-    trades: <String>['مقاول عام', 'عظم بالمواد', 'نجار مسلح', 'حداد مسلح', 'صب خرسانة و مضخات'],
+    trades: <String>['مقاول عام', 'عظم بالمواد', 'مصنعي', 'نجار مسلح', 'حداد مسلح', 'صب خرسانة و مضخات'],
     scopes: _executionOnly,
     shared: _structureShared,
     keywords: <String>['عظم', 'هيكل', 'خرسانة', 'مسلح', 'فلة', 'عمارة', 'بيت'],
@@ -3368,13 +3374,14 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     shared: _turnkeyShared,
     keywords: <String>['فيلا', 'فلة', 'بناء بيت', 'عمارة', 'مقاول'],
   ),
+  // «مصنعي» since legal issue 19 (11 Dec 2026), as on «بناء عظم».
   'extension': ProjectTypeSpec(
     key: 'extension',
     label: 'توسعة أو ملحق أو دور إضافي',
     family: ProjectFamily.build,
     hint: 'ملحق أو غرفة أو دور إضافي فوق مبنى قائم أو بجانبه',
     fields: _extensionFields,
-    trades: <String>['مقاول عام', 'بناء'],
+    trades: <String>['مقاول عام', 'بناء', 'مصنعي'],
     scopes: _executionOnly,
     keywords: <String>['ملحق', 'غرفة', 'دور ثاني', 'توسعة'],
   ),
@@ -3400,13 +3407,15 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     shared: _steelStructureShared,
     keywords: <String>['مظلة', 'مظلات', 'سواتر', 'هنجر', 'مستودع', 'خيمة', 'بيت شعر', 'برجولة', 'برقولة'],
   ),
+  // «مصنعي» since legal issue 19 (11 Dec 2026), as on «بناء عظم»: a fence of blocks is a labour-only job as often as not.
+  // Sixth: it finds the type in search, and seeds nothing.
   'externalWorks': ProjectTypeSpec(
     key: 'externalWorks',
     label: 'أسوار وأعمال خارجية',
     family: ProjectFamily.build,
     hint: 'أسوار وبوابات وأرصفة وممرات حول المبنى',
     fields: _externalWorksFields,
-    trades: <String>['بناء', 'حدادة', 'حديد مشغول و ستانلس', 'أسفلت و رصف', 'مقاول عام'],
+    trades: <String>['بناء', 'حدادة', 'حديد مشغول و ستانلس', 'أسفلت و رصف', 'مقاول عام', 'مصنعي'],
     scopes: _executionOnly,
     shared: _groundWorksShared,
     keywords: <String>['سور', 'أسوار', 'بوابة', 'رصيف', 'انترلوك', 'بردورات', 'بردورة'],
@@ -4093,16 +4102,20 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     shared: _transportShared,
     keywords: <String>['مخلفات', 'أنقاض', 'ردم', 'قلاب', 'حاوية', 'حاويات', 'سكراب', 'تنظيف موقع'],
   ),
+  // No longer offered (legal issue 19, the owner, 11 Dec 2026: «delete it yes»): supplying workers is an activity the labour ministry
+  // licenses (Labour Law art. 39; fines from SAR 200,000 for a platform that offers it «بصورة مباشرة أو غير مباشرة»). Kept because
+  // projects store the key; the server refuses a new one (0575). Its «عامل» left with it: that trade is not in `jobs` any more.
   'labourHire': ProjectTypeSpec(
     key: 'labourHire',
     label: 'توفير عمالة',
     family: ProjectFamily.professional,
     hint: 'عمال لأعمال يومية: تحميل وتنزيل ونظافة موقع ومساعدة الفنيين',
     fields: _labourHireFields,
-    trades: <String>['عامل', 'مصنعي', 'مقاول عام'],
+    trades: <String>['مصنعي', 'مقاول عام'],
     scopes: _labourOnlyScope,
     shared: _labourHireShared,
     keywords: <String>['عمال', 'عامل', 'عمالة', 'يومية', 'تحميل'],
+    offered: false,
   ),
   'otherProfessional': ProjectTypeSpec(
     key: 'otherProfessional',

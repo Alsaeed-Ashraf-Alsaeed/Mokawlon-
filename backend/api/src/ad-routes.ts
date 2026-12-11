@@ -90,6 +90,8 @@ export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
       case 'unknown': return fail(reply, 404, 'not_found');
       case 'unknown_city': return fail(reply, 409, 'conflict', { reason: 'unknown_city', field: 'cityId' });
       case 'unknown_trade': return fail(reply, 409, 'conflict', { reason: 'unknown_trade', field: 'tradeIds' });
+      // 0575 (legal issue 19): a trade the app no longer offers («عامل»).
+      case 'trade_retired': return fail(reply, 409, 'conflict', { reason: 'trade_retired', field: 'tradeIds' });
       // THESE THREE ARE UNREACHABLE THROUGH THIS DOOR, and that is recorded rather than
       // pretended. `maxItems`/`uniqueItems` refuse first, with a 400 `validation_failed`
       // whose `issues` already name the field (`/tradeIds must NOT have more than 3 items`),

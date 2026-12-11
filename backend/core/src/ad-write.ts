@@ -62,7 +62,7 @@ export interface AdDraft {
 }
 
 export type Refusal =
-  | 'unknown_city' | 'unknown_trade' | 'too_many_trades' | 'duplicate_trade'
+  | 'unknown_city' | 'unknown_trade' | 'too_many_trades' | 'duplicate_trade' | 'trade_retired'
   | 'unknown_photo' | 'too_many_photos' | KeepRefusal;
 
 export type CreateOutcome = { outcome: 'created'; id: string; slug: string } | { outcome: Refusal };
@@ -110,9 +110,11 @@ async function check(tx: Queryer, draft: AdDraft): Promise<Checked | { refusal: 
   if (tradeIds.length > MAX_TRADES) return { refusal: 'too_many_trades' };
   if (tradeIds.length > 0) {
     const { rows } = await tx.query(
-      'SELECT id FROM trades WHERE id = ANY($1::smallint[])', [tradeIds]);
+      'SELECT id, retired FROM trades WHERE id = ANY($1::smallint[])', [tradeIds]);
     // The foreign key would refuse an unknown id with a 23503; asking first gives it a name.
     if (rows.length !== tradeIds.length) return { refusal: 'unknown_trade' };
+    // A trade the app no longer offers (0575, legal issue 19: «عامل»); the trigger under it says the same.
+    if (rows.some((r) => r.retired === true)) return { refusal: 'trade_retired' };
   }
   // KEPT AND NEW TOGETHER (H4i). Unreachable over HTTP — `maxItems` refuses a fifth first — and both
   // doors refuse a fifth by themselves, so a version counting uploads alone gives the same answer

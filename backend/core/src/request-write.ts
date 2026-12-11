@@ -64,8 +64,8 @@ const galleries = (draft: RequestDraft): { site: DraftPhoto[]; inspiration: Draf
 });
 
 export type Refusal =
-  | 'unknown_city' | 'unknown_trade' | 'too_many_trades' | 'duplicate_trade'
-  | 'unknown_project_type' | 'unknown_scope' | 'budget_backwards'
+  | 'unknown_city' | 'unknown_trade' | 'too_many_trades' | 'duplicate_trade' | 'trade_retired'
+  | 'unknown_project_type' | 'project_type_retired' | 'unknown_scope' | 'budget_backwards'
   | 'unknown_photo' | 'too_many_photos' | 'duplicate_photo' | 'duplicate_request' | KeepRefusal;
 
 export type CreateOutcome = { outcome: 'created'; id: string; slug: string } | { outcome: Refusal | 'not_a_customer' };
@@ -105,8 +105,11 @@ async function check(tx: Queryer, draft: RequestDraft): Promise<Checked | { refu
 
   if (draft.projectTypeKey) {
     const { rows: [t] } = await tx.query(
-      'SELECT 1 AS ok FROM project_types WHERE key = $1', [draft.projectTypeKey]);
+      'SELECT retired FROM project_types WHERE key = $1', [draft.projectTypeKey]);
     if (!t) return { refusal: 'unknown_project_type' };
+    // A type the app no longer offers (0575, legal issue 19: «توفير عمالة»): kept for the projects that hold it, never asked
+    // for again, by a create or an edit (an edit is a new project, 0511). The trigger under it says the same.
+    if (t.retired === true) return { refusal: 'project_type_retired' };
   }
   if (draft.contractScope) {
     const { rows: [s] } = await tx.query(
@@ -122,8 +125,10 @@ async function check(tx: Queryer, draft: RequestDraft): Promise<Checked | { refu
   if (tradeIds.length > MAX_TRADES) return { refusal: 'too_many_trades' };
   if (tradeIds.length > 0) {
     const { rows } = await tx.query(
-      'SELECT id FROM trades WHERE id = ANY($1::smallint[])', [tradeIds]);
+      'SELECT id, retired FROM trades WHERE id = ANY($1::smallint[])', [tradeIds]);
     if (rows.length !== tradeIds.length) return { refusal: 'unknown_trade' };
+    // A trade the app no longer offers (0575, legal issue 19: «عامل»), asked after `unknown_trade`, as the trigger is.
+    if (rows.some((r) => r.retired === true)) return { refusal: 'trade_retired' };
   }
 
   // `requests_check1`: a maximum below a minimum, unless one of them is zero (which means

@@ -136,12 +136,22 @@ describe('every row in the source reached the database', () => {
     // The app trims before every lookup; that trim is pinned in its own tests.
     const trimmed = jobs.map((j) => j.trim());
     assert.equal(new Set(trimmed).size, trimmed.length, 'two `jobs` entries are the same trade once trimmed');
-    const labels = (await db.query('SELECT label FROM trades')).rows.map((r) => String(r.label));
+    // The table's OFFERED trades (0575): a retired one stays a row, for whoever holds it, and the app no longer lists it.
+    const labels = (await db.query('SELECT label FROM trades WHERE NOT retired')).rows.map((r) => String(r.label));
     const onlyInApp = trimmed.filter((j) => !labels.includes(j)).sort();
     const onlyInTable = labels.filter((l) => !trimmed.includes(l)).sort();
     assert.deepEqual({ onlyInApp, onlyInTable }, { onlyInApp: [], onlyInTable: [] },
       'the app\'s trade list and the trades table disagree: a label only in the app is refused '
       + 'unknown_trade on every API write; one only in the table cannot be picked in the app');
+  });
+
+  test('what is retired is named here, not derived (0575, legal issue 19, the owner 11 Dec 2026: «delete it yes»)', async () => {
+    // A trade or a type retired by accident, or one the seed stopped retiring, fails here: each is a decision of the owner's.
+    const trades = (await db.query('SELECT label FROM trades WHERE retired ORDER BY label')).rows.map((r) => String(r.label));
+    assert.deepEqual(trades, ['عامل']);
+    const types = (await db.query('SELECT key FROM project_types WHERE retired ORDER BY key')).rows.map((r) => String(r.key));
+    // «نظافة ومكافحة حشرات» was split in two on 20 Nov 2026; «توفير عمالة» left on 11 Dec.
+    assert.deepEqual(types, ['cleaningPest', 'labourHire']);
   });
 
   test('property catalogue', async () => {
@@ -401,16 +411,19 @@ describe('spec fields are scoped per owner, and have to be', () => {
     }
   });
 
-  test('the seed deletes nothing but the property questions it no longer declares: no advert\'s answer is touched', () => {
+  test('the seed deletes nothing but the property questions it no longer declares and the type-trade pairs it no longer lists: no advert\'s answer is touched', () => {
     const sql = readFileSync(SEED, 'utf8');
     // Every statement that takes or changes rows, but the upserts' own «ON CONFLICT … DO UPDATE».
     const writes = [...sql.matchAll(/\b(?:DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?|(?<!DO\s+)UPDATE)\s+\w+[^;]*/gi)];
     assert.deepEqual(writes.map((m) => m[0].split('\n')[0]),
-      ["DELETE FROM spec_fields WHERE catalogue = 'property'", 'UPDATE spec_fields s SET ordinal = 10000 + x.n']);
+      ['DELETE FROM project_type_trades p USING trades t',
+       "DELETE FROM spec_fields WHERE catalogue = 'property'", 'UPDATE spec_fields s SET ordinal = 10000 + x.n']);
+    // The pairs (0575): only those of project_type_trades the catalogue no longer lists, a table nothing references.
+    assert.match(writes[0][0], /^DELETE FROM project_type_trades p USING trades t\n WHERE t\.id = p\.trade_id AND \(p\.type_key, t\.label\) NOT IN \(VALUES\n/);
     // The one update moves the listing and project questions the seed no longer declares, and sets nothing but
     // where they sort: its SET list ends where its FROM begins.
-    assert.match(writes[1][0], /^UPDATE spec_fields s SET ordinal = 10000 \+ x\.n\n {2}FROM \(SELECT /);
-    assert.match(writes[1][0], /\n {9}WHERE catalogue IN \('listing', 'project'\)\n/);
+    assert.match(writes[2][0], /^UPDATE spec_fields s SET ordinal = 10000 \+ x\.n\n {2}FROM \(SELECT /);
+    assert.match(writes[2][0], /\n {9}WHERE catalogue IN \('listing', 'project'\)\n/);
     assert.doesNotMatch(sql, /\bproperties\b\s*(SET|WHERE)/i);
   });
 

@@ -162,7 +162,8 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
     // carries none, and an edit re-sends the stored one.
     _contact = TextEditingController(text: existing?.contactPhone ?? '');
     _kind = existing?.kind ?? SponsoredAdKind.offering;
-    _trades = <String>[...?existing?.services];
+    // A trade the app no longer offers («عامل», legal issue 19) is left out: the server refuses it (`trade_retired`).
+    _trades = <String>[...?existing?.services.where(isOfferedTrade)];
     _images = PickedPhoto.paired(existing?.images, existing?.uploadIds);
     // Falls back to the account's own city, which is right far more often than
     // it is wrong and saves the commonest ad a trip through the picker.

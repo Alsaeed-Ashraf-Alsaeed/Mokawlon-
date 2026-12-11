@@ -82,6 +82,9 @@ const Map<String, String> kApiMessages = <String, String>{
   'unknown_photo': 'إحدى الصور لم تكتمل، أعد رفعها',
   'needs_a_photo': 'أضف صورة واحدة على الأقل',
   'unknown_trade': 'إحدى الخدمات غير معروفة في القائمة — اخترها من جديد',
+  // 0575 (legal issue 19, the owner, 11 Dec 2026: «delete it yes»): a trade the app no longer offers («عامل»), sent by an older
+  // build; this build leaves it out of what it sends. And a project type it no longer offers («توفير عمالة»), below.
+  'trade_retired': 'إحدى الخدمات لم تعد متاحة في التطبيق — احذفها واختر غيرها من القائمة',
   'too_many_trades': 'يمكن اختيار ثلاث خدمات كحد أقصى',
   'duplicate_trade': 'اختيرت الخدمة نفسها مرتين',
   'too_many_photos': 'عدد الصور يتجاوز الحد المسموح',
@@ -90,6 +93,7 @@ const Map<String, String> kApiMessages = <String, String>{
   // A project's own refusals (D3/D4, H4g-2). `duplicate_request` is the one no other board
   // has: the same customer, the same trades, the same words, within a day.
   'unknown_project_type': 'نوع المشروع غير معروف — اختره من القائمة من جديد',
+  'project_type_retired': 'هذا النوع من المشاريع لم يعد متاحًا في التطبيق — اختر نوعًا آخر من القائمة',
   'unknown_scope': 'نطاق التعاقد غير معروف — اختره من القائمة من جديد',
   'budget_backwards': 'الحد الأعلى للميزانية أقل من الحد الأدنى',
   'duplicate_request': 'لديك مشروع بنفس التفاصيل والخدمات نُشر خلال الأربع والعشرين ساعة الماضية',

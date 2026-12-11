@@ -173,6 +173,11 @@ describe('posting a sponsored announcement (I3)', () => {
     // A trade nobody defined. The foreign key would say 23503; the route says which field.
     assert.deepEqual(refusal(await post(app, draft({ tradeIds: [32767] }))),
       { status: 409, code: 'conflict', reason: 'unknown_trade', field: 'tradeIds' });
+    // 0575 (legal issue 19): «عامل», known and no longer offered, by its own name.
+    const { rows: [labourer] } = await owner!.query("SELECT id FROM trades WHERE label = 'عامل' AND retired");
+    assert.ok(labourer, 'the seed has not retired «عامل»: this measures nothing'); // CONTROL
+    assert.deepEqual(refusal(await post(app, draft({ tradeIds: [Number(labourer.id)] }))),
+      { status: 409, code: 'conflict', reason: 'trade_retired', field: 'tradeIds' });
     // Four is one too many, and the schema refuses it before core counts.
     assert.equal((await post(app, draft({ tradeIds: trades }))).statusCode, 400);
     // The same trade twice is a 400 rather than a 23505 from the composite primary key.

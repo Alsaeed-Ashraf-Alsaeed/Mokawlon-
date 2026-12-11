@@ -51,12 +51,13 @@ import { PAIRS_BEFORE_B4 } from './listing-pairs-before-b4.mjs';
 // The count words and decimals of every goods unit, from the app's listing_words.dart (goods partial plan §4; 0553).
 import { loadListingCountWords } from './listing-count-words.mjs';
 // The project catalogue and the trades from the app's Dart itself, not from the site's mirrors: see project-catalogue.mjs.
-import { loadProjectCatalogue, loadTrades } from './project-catalogue.mjs';
+import { loadJobs, loadProjectCatalogue, loadTrades } from './project-catalogue.mjs';
 
 const prop = await loadPropertyCatalogue();
 const list = await loadListingCatalogue();
 const proj = await loadProjectCatalogue();
 const TRADES = loadTrades();
+const JOBS = new Set(loadJobs());
 
 const OUT = join(dirname(fileURLToPath(import.meta.url)), '0010_reference.sql');
 
@@ -174,9 +175,12 @@ chunks.push(
   `ON CONFLICT (alias_folded) DO UPDATE SET city_id = EXCLUDED.city_id, listed = EXCLUDED.listed;\n`);
 
 // --- Trades ----------------------------------------------------------------
+// RETIRED (0575, legal issue 19) is exactly «in service_icons.dart and not in `jobs`»: a trade the app's pickers no longer offer.
+// A label of `jobs` the icon list lacks is not a trade at all, and the seed test refuses it. Written on every run, as the pairs are.
 const topTrades = new Set(TOP_TRADES);
-table('trades', ['label', 'icon', 'is_top', 'ordinal'],
-  TRADES.map((t, i) => [lit(t.label), lit(t.icon ?? ''), bool(topTrades.has(t.label)), num(i + 1)]),
+for (const j of JOBS) if (!TRADES.some((t) => t.label === j)) throw new Error(`data.dart: «${j}» is in jobs and not in service_icons.dart`);
+table('trades', ['label', 'icon', 'is_top', 'ordinal', 'retired'],
+  TRADES.map((t, i) => [lit(t.label), lit(t.icon ?? ''), bool(topTrades.has(t.label)), num(i + 1), bool(!JOBS.has(t.label))]),
   ['label']);
 
 // --- Offer groups ----------------------------------------------------------
@@ -270,8 +274,9 @@ table('project_scopes', ['key', 'label', 'hint', 'group_key', 'ordinal'],
                                      lit(proj.PROJECT_SCOPE_GROUP[s]), num(i + 1)]), ['key']);
 
 const projectTypes = Object.values(proj.PROJECT_TYPES);
-table('project_types', ['key', 'family_key', 'label', 'ordinal'],
-  projectTypes.map((t, i) => [lit(t.key), lit(t.family), lit(t.label), num(i + 1)]), ['key']);
+// RETIRED (0575, legal issue 19): a type the app's catalogue no longer offers (`offered: false`), kept for the projects that hold it.
+table('project_types', ['key', 'family_key', 'label', 'ordinal', 'retired'],
+  projectTypes.map((t, i) => [lit(t.key), lit(t.family), lit(t.label), num(i + 1), bool(t.offered === false)]), ['key']);
 
 // The join that replaces `onAskedServiceCreated`'s five array-contains queries.
 const tradeLabels = new Set(TRADES.map((t) => t.label));
@@ -280,6 +285,13 @@ table('project_type_trades', ['type_key', 'trade_id', 'ordinal'],
     if (!tradeLabels.has(label)) throw new Error(`${t.key} names a trade that is not in TRADES: ${label}`);
     return [lit(t.key), tradeId(label), num(i + 1)];
   })), ['type_key', 'trade_id']);
+// A pair the catalogue no longer lists goes (0575, legal issue 19: «عامل» left «توفير عمالة»), so a database seeded before holds what a
+// fresh one does. Nothing references this table, and nothing reads it but the seed test, so nothing else moves.
+chunks.push(
+  `-- project_type_trades: the pairs the catalogue no longer lists\n` +
+  `DELETE FROM project_type_trades p USING trades t\n` +
+  ` WHERE t.id = p.trade_id AND (p.type_key, t.label) NOT IN (VALUES\n` +
+  projectTypes.flatMap((t) => (t.trades ?? []).map((label) => `  (${lit(t.key)}, ${lit(label)})`)).join(',\n') + `);\n`);
 
 table('project_type_scopes', ['type_key', 'scope_key', 'ordinal'],
   projectTypes.flatMap((t) => (t.scopes ?? []).map((s, i) => [lit(t.key), lit(s), num(i + 1)])),

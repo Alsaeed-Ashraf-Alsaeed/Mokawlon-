@@ -2456,10 +2456,13 @@ class UsersCubit extends Cubit<UserStates> {
   /// first: a label the catalogue does not know, or a catalogue that cannot be
   /// read, stops the write — sending the rest would remove a trade under a toast
   /// that says one was added (the site's W-2b review, F1 and F2).
+  ///
+  /// A held trade the app no longer offers («عامل», legal issue 19, 11 Dec 2026) is the one exception, left out of the list
+  /// on purpose: the server refuses it (`trade_retired`, 0575), so keeping it would stop every change to the list.
   Future<void> _putServices(List<String> labels) async {
     final List<String> chosen = <String>{
       for (final String label in labels)
-        if (label.trim().isNotEmpty) label.trim(),
+        if (label.trim().isNotEmpty && isOfferedTrade(label)) label.trim(),
     }.toList();
     final List<int> ids = await MeApi.tradeIdsFor(_trades, chosen);
     if (ids.length != chosen.length) throw StateError('a trade the catalogue does not know');

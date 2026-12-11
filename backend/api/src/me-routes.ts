@@ -207,6 +207,8 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
     }).catch((err: unknown) => (err instanceof Refused ? err.outcome : Promise.reject(err)));
     if (out !== null && 'outcome' in out) {
       if (out.outcome === 'unknown_trade') return fail(reply, 400, 'invalid', { field: 'tradeIds' });
+      // 0575 (legal issue 19): a trade the app no longer offers («عامل»), as the project and ad doors name it.
+      if (out.outcome === 'trade_retired') return fail(reply, 409, 'conflict', { reason: 'trade_retired', field: 'tradeIds' });
       return fail(reply, 409, 'conflict', { reason: 'not_a_contractor' });
     }
     return answer(out, reply);

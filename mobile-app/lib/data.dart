@@ -660,6 +660,17 @@ String conditions = '''اتفاقية الاستخدام
 /// above fails until this moves and a migration publishes it — the moment
 /// everybody has to accept again.
 const String termsVersion = 'terms-64a11a0b8bd7';
+/// Whether the app still offers the trade [label]: [jobs] names it, both trimmed.
+///
+/// A trade [jobs] no longer names is RETIRED (legal issue 19, the owner, 11 Dec 2026: «delete it yes»: «عامل» left with
+/// «توفير عمالة»). `service_icons.dart` keeps it, so the profiles, projects and ads that hold it still show it with its icon;
+/// the server refuses it when it is written again (0575, `trade_retired`); so every form leaves it out of what it holds and
+/// sends.
+bool isOfferedTrade(String label) {
+  final String t = label.trim();
+  return jobs.any((String j) => j.trim() == t);
+}
+
 List<String> jobs = [
   'مقاول عام',
   'مقاول بنية تحتية',
@@ -677,7 +688,7 @@ List<String> jobs = [
   'معلم جبس',
   'دهان',
   'معلم حجر و رخام',
-  'عامل',
+  // «عامل» left on 11 Dec 2026 (legal issue 19): see [isOfferedTrade].
   'مورد مواد بناء',
   'تمديد غاز',
   'تصنيع و توريد',

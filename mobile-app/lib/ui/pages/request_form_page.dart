@@ -241,22 +241,27 @@ class _RequestFormPageState extends State<RequestFormPage> {
         text: requestBudgetBoxText(existing?.budgetMax ?? widget.initialBudgetMax));
 
     if (existing != null) {
-      if (kProjectTypes.containsKey(existing.projectType)) {
+      final ProjectTypeSpec? stored = kProjectTypes[existing.projectType];
+      // A type the form no longer offers («توفير عمالة», legal issue 19; «نظافة ومكافحة حشرات», split on 20 Nov) is not kept: the
+      // server refuses it (0575, `project_type_retired`), so the customer picks again, in its family, as for a type this build
+      // does not know.
+      if (stored != null) _family = stored.family;
+      if (stored != null && stored.offered) {
         _typeKey = existing.projectType;
-        _family = kProjectTypes[existing.projectType]!.family;
-        // Only trust the stored scope when the type is one this build knows;
+        // Only trust the stored scope when the type is one this build offers;
         // otherwise the pair is meaningless and the customer picks again.
         if (existing.contractScope.isNotEmpty) {
           _scope = projectScopeFrom(existing.contractScope);
         }
       }
       _specs.addAll(existing.specs);
-      // Checked against the type, as a draft is: the old form could publish another type's trades.
+      // Checked against the type, as a draft is: the old form could publish another type's trades. A trade the app no longer
+      // offers («عامل») is left out: the server refuses it (`trade_retired`).
       _services = tradesFromSaved(
-          saved: <String>[...existing.services], type: kProjectTypes[_typeKey], max: _Limits.trades);
+          saved: existing.services.where(isOfferedTrade).toList(), type: kProjectTypes[_typeKey], max: _Limits.trades);
       _isUrgent = existing.isUrgent;
     } else {
-      _services = <String>[...widget.initialServices.take(_Limits.trades)];
+      _services = widget.initialServices.where(isOfferedTrade).take(_Limits.trades).toList();
     }
 
     // Each photograph beside the upload behind it (H4g-2): what an API edit
@@ -384,12 +389,14 @@ class _RequestFormPageState extends State<RequestFormPage> {
     setState(() {
       final Map<String, dynamic> d = draft!;
       final String typeKey = (d['typeKey'] ?? '').toString();
-      if (kProjectTypes.containsKey(typeKey)) {
-        _typeKey = typeKey;
-        _family = kProjectTypes[typeKey]!.family;
-      }
+      final ProjectTypeSpec? stored = kProjectTypes[typeKey];
+      // A draft of a type the form no longer offers picks the type and its contract again, in its family, as an edit does
+      // (legal issue 19).
+      final bool retired = stored != null && !stored.offered;
+      if (stored != null) _family = stored.family;
+      if (stored != null && !retired) _typeKey = typeKey;
       final String scope = (d['scope'] ?? '').toString();
-      if (scope.isNotEmpty) _scope = projectScopeFrom(scope);
+      if (scope.isNotEmpty && !retired) _scope = projectScopeFrom(scope);
       if (d['specs'] is Map) {
         _specs.addAll(Map<String, dynamic>.from(d['specs'] as Map));
       }
@@ -405,7 +412,8 @@ class _RequestFormPageState extends State<RequestFormPage> {
       _budgetMin.text = requestBudgetDraftText((d['budgetMin'] ?? '').toString());
       _budgetMax.text = requestBudgetDraftText((d['budgetMax'] ?? '').toString());
       // Checked against the restored type: the old form could save another type's trades.
-      _services = tradesFromSaved(saved: _strings(d['services']), type: kProjectTypes[_typeKey], max: _Limits.trades);
+      _services = tradesFromSaved(
+          saved: _strings(d['services']).where(isOfferedTrade).toList(), type: kProjectTypes[_typeKey], max: _Limits.trades);
       _isUrgent = d['isUrgent'] == true;
       _details.text = (d['details'] ?? '').toString();
       _images = PickedPhoto.listFromDraft(d['images'], max: kMaxRequestImages);
@@ -436,7 +444,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
         ..locationUrl = '';
       _budgetMin.text = requestBudgetBoxText(widget.initialBudgetMin);
       _budgetMax.text = requestBudgetBoxText(widget.initialBudgetMax);
-      _services = <String>[...widget.initialServices.take(_Limits.trades)];
+      _services = widget.initialServices.where(isOfferedTrade).take(_Limits.trades).toList();
       _isUrgent = false;
       _details.text = widget.initialDetails ?? '';
       _images = PickedPhoto.paired(null, null);
@@ -1302,12 +1310,9 @@ class _RequestFormPageState extends State<RequestFormPage> {
     );
   }
 
-  /// The services drawn under the family tiles: the family's offered ones, and the project's own when the form no
-  /// longer offers it (an edit of a project filed under a retired type keeps its type).
-  List<ProjectTypeSpec> get _typesShown => <ProjectTypeSpec>[
-        for (final ProjectTypeSpec t in typesInFamily(_family))
-          if (t.offered || t.key == _typeKey) t,
-      ];
+  /// The services drawn under the family tiles: the family's offered ones only. A project filed under a type the form no
+  /// longer offers opens with no type picked (legal issue 19, 11 Dec 2026: the server refuses one, 0575), so it is never drawn.
+  List<ProjectTypeSpec> get _typesShown => offeredTypesInFamily(_family);
 
   /// One service: its name and, under it, what it covers. [withFamily] names the family too, for a search result.
   Widget _typeCard(ProjectTypeSpec t, {bool withFamily = false}) {

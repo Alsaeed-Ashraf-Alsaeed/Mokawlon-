@@ -1792,6 +1792,10 @@ export interface ProjectTypes {
   key: string;
   label: string;
   ordinal: number;
+  /**
+   * True for a type the app's catalogue no longer offers (offered: false): kept for the projects that hold it, refused for a new one (0575). Written by the reference seed.
+   */
+  retired: Generated<boolean>;
 }
 
 export interface ProjectTypeScopes {
@@ -2510,6 +2514,10 @@ export interface Trades {
   label: string;
   labelFolded: Generated<string | null>;
   ordinal: number;
+  /**
+   * True for a trade service_icons.dart names and jobs (data.dart) no longer offers: kept for the rows that hold it, refused when written again (0575). Written by the reference seed.
+   */
+  retired: Generated<boolean>;
 }
 
 export interface Uploads {
