@@ -137,11 +137,12 @@ describe('0575 R a trade the app no longer offers is not written again, to a pro
     for (const [table, [sql, row, who]] of Object.entries(writes)) {
       got[`${table} retired`] = await attempt('person', sql, [row, retiredTrade], who);
       got[`${table} offered`] = await attempt('person', sql, [row, offeredTrade], who);
-      for (const as of ['owner', 'etl']) got[`${table} retired, ${as}`] = await attempt(as, sql, [row, retiredTrade], who);
+      for (const as of ['owner', 'etl', 'etl+person']) got[`${table} retired, ${as}`] = await attempt(as, sql, [row, retiredTrade], who);
       want[`${table} retired`] = `23514:${table}_offered:trade_retired`;
       want[`${table} offered`] = 'ok';
       want[`${table} retired, owner`] = 'ok';
       want[`${table} retired, etl`] = 'ok';
+      want[`${table} retired, etl+person`] = 'ok';
     }
     assert.deepEqual(got, want);
   });
@@ -156,8 +157,9 @@ describe('0575 R a trade the app no longer offers is not written again, to a pro
     const request = await plantRequest('structure');
     await inEtl('INSERT INTO request_trades (request_id, trade_id, ordinal) VALUES ($1, $2, 1), ($1, $3, 2)', [request, retiredTrade, offeredTrade]);
     const got = {
+      // `trade_id` named in the SET, as a rewrite of the whole row would: the trigger fires, and the trade is the one held.
       'held, its ordinal': await attempt('person',
-        'UPDATE request_trades SET ordinal = 3 WHERE request_id = $1 AND trade_id = $2', [request, retiredTrade]),
+        'UPDATE request_trades SET trade_id = trade_id, ordinal = 3 WHERE request_id = $1 AND trade_id = $2', [request, retiredTrade]),
       'to retired': await attempt('person',
         'UPDATE request_trades SET trade_id = $2 WHERE request_id = $1 AND trade_id = $3', [request, retiredTrade, offeredTrade]),
     };
