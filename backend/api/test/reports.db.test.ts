@@ -156,6 +156,27 @@ describe('a report is filed (O1)', () => {
       assert.deepEqual([r.content_key, r.content_summary], ['a'.repeat(199), 'ص'.repeat(999) + '😀']);
     } finally { await app.close(); }
   });
+
+  // Legal issue 20 (11 Dec 2026): a business that is not what it says it is has a reason of its own (0576; its row and words are
+  // the reference seed's, from the app's Dart). Filed as production files it, it is stored by its wire name, the moderators are
+  // told in their inbox, and their queue names it in the app's words. A reason nobody declared is still the schema's 400.
+  test('«a fake business» (legal issue 20) is filed by its own name, the moderators are told, and the queue names it in the app\'s words', async (t) => {
+    if (needDb(t)) return; await freshMeter(); const app = serve();
+    try {
+      await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.role','etl',true)"); await owner!.query("DELETE FROM notifications WHERE account_id = $1 AND title = 'بلاغ جديد'", [moderator.id]); await owner!.query('COMMIT');
+      const filed = await file(app, reporter.headers, { reportedUserId: reported.id, kind: 'profile', reason: 'fakeBusiness', details: 'السجل التجاري المذكور لا يخص هذا النشاط' });
+      assert.equal(filed.statusCode, 200, filed.body);
+      const id = filed.json().id as string;
+      assert.equal((await owner!.query('SELECT reason::text AS v FROM reports WHERE id = $1', [id])).rows[0].v, 'fakeBusiness');
+      assert.equal(Number((await owner!.query("SELECT count(*) FROM notifications WHERE account_id = $1 AND title = 'بلاغ جديد' AND NOT read", [moderator.id])).rows[0].count), 1,
+        'the moderator was not told in the inbox');
+      const card = (await one(app, moderator, id)).json();
+      assert.deepEqual([card.reason, card.reasonLabel], ['fakeBusiness', 'نشاط تجاري وهمي أو بيانات منشأة غير صحيحة']);
+      const listed = (await queue(app, moderator, '?status=pending&limit=1')).json().items[0];
+      assert.deepEqual([listed.id, listed.reasonLabel], [id, 'نشاط تجاري وهمي أو بيانات منشأة غير صحيحة']);
+      assert.equal((await file(app, reporter.headers, { reportedUserId: reported.id, kind: 'profile', reason: 'fakeShop' })).statusCode, 400);
+    } finally { await app.close(); }
+  });
 });
 
 describe('the queue, the verdict and its undo (O2, O3)', () => {

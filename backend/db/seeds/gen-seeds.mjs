@@ -14,7 +14,9 @@
 //   * the property, goods and project catalogues: `property-catalogue.mjs` (19 Nov 2026), `project-catalogue.mjs`
 //     (20 Nov) and `listing-catalogue.mjs` (25 Nov) each run `backend/tools/generate_*_schema.mjs` with `--out` into
 //     a temporary file and import it;
-//   * the trades: `loadTrades`, from `service_icons.dart` (`project-catalogue.mjs`).
+//   * the trades: `loadTrades`, from `service_icons.dart` (`project-catalogue.mjs`);
+//   * the reasons a report may give: `loadReportReasons`, from `content_report_model.dart` (`report-reasons.mjs`, legal issue
+//     20, 11 Dec 2026).
 //
 // So for those the chain is Dart -> generator -> this -> SQL, with no file of the site in it: the site's mirrors
 // (`webapp/src/lib/generated/*Schema.ts`) are the site lane's to regenerate, and the server's catalogue must not wait
@@ -52,6 +54,8 @@ import { PAIRS_BEFORE_B4 } from './listing-pairs-before-b4.mjs';
 import { loadListingCountWords } from './listing-count-words.mjs';
 // The project catalogue and the trades from the app's Dart itself, not from the site's mirrors: see project-catalogue.mjs.
 import { loadJobs, loadProjectCatalogue, loadTrades } from './project-catalogue.mjs';
+// The reasons a report may give, from the app's Dart (legal issue 20): see report-reasons.mjs.
+import { loadReportReasons } from './report-reasons.mjs';
 
 const prop = await loadPropertyCatalogue();
 const list = await loadListingCatalogue();
@@ -386,14 +390,21 @@ table('reject_reasons', ['catalogue', 'ordinal', 'text_ar'], [
   ...list.LISTING_REJECT_REASONS.map((r, i) => [lit('listing'), num(i + 1), lit(r)]),
 ], ['catalogue', 'ordinal']);
 
+// The reasons a report may give, in the sheet's order (legal issue 20, 11 Dec 2026). 0120 wrote the first six by hand; the
+// seventh, `fakeBusiness`, is a value 0576 adds to the enum, which no migration of the same deploy may use, and the seed runs
+// after the migrations commit. `ordinal` is DEFERRABLE, so «سبب آخر» moving from 6 to 7 does not collide on the way.
+table('report_reasons', ['reason', 'ordinal', 'label_ar'],
+  loadReportReasons().map((r, i) => [lit(r.reason), num(i + 1), lit(r.label)]), ['reason']);
+
 // --- Emit ------------------------------------------------------------------
 const header = `-- منصة مقاولون
 -- © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 --
 --   GENERATED FILE — do not edit. Run \`npm run seed:gen\` in backend/db.
 --
--- Source: the app's Dart (mobile-app/lib/**) for the property, project and goods catalogues
--- and the trades, read through backend/tools/generate_*_schema.mjs; and the site's
+-- Source: the app's Dart (mobile-app/lib/**) for the property, project and goods catalogues,
+-- the trades and the reasons a report may give, read through backend/tools/generate_*_schema.mjs
+-- and seeds/*.mjs; and the site's
 -- webapp/src/lib/generated/{geo,places,cityAliases,services}.ts and webapp/src/lib/cities.ts
 -- for the places and the top-trade flags. Change the Dart, then regenerate this. The drift
 -- test in test/0010_reference.test.mjs fails if the source moved and this file did not.

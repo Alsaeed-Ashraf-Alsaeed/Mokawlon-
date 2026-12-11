@@ -3,8 +3,9 @@
 --
 --   GENERATED FILE — do not edit. Run `npm run seed:gen` in backend/db.
 --
--- Source: the app's Dart (mobile-app/lib/**) for the property, project and goods catalogues
--- and the trades, read through backend/tools/generate_*_schema.mjs; and the site's
+-- Source: the app's Dart (mobile-app/lib/**) for the property, project and goods catalogues,
+-- the trades and the reasons a report may give, read through backend/tools/generate_*_schema.mjs
+-- and seeds/*.mjs; and the site's
 -- webapp/src/lib/generated/{geo,places,cityAliases,services}.ts and webapp/src/lib/cities.ts
 -- for the places and the top-trade flags. Change the Dart, then regenerate this. The drift
 -- test in test/0010_reference.test.mjs fails if the source moved and this file did not.
@@ -7704,5 +7705,16 @@ INSERT INTO reject_reasons (catalogue, ordinal, text_ar) VALUES
   ('listing', 7, 'الكمية أو الوحدة غير واضحة'),
   ('listing', 8, 'مخالفة للأنظمة أو يتطلب ترخيصًا غير مرفق')
 ON CONFLICT (catalogue, ordinal) DO UPDATE SET text_ar = EXCLUDED.text_ar;
+
+-- report_reasons: 7 rows
+INSERT INTO report_reasons (reason, ordinal, label_ar) VALUES
+  ('spam', 1, 'محتوى مكرر أو إعلان مزعج'),
+  ('offensive', 2, 'محتوى مسيء أو غير لائق'),
+  ('scam', 3, 'محاولة نصب أو احتيال'),
+  ('prohibitedGoods', 4, 'سلعة أو خدمة ممنوعة'),
+  ('impersonation', 5, 'انتحال شخصية أو حساب مزيف'),
+  ('fakeBusiness', 6, 'نشاط تجاري وهمي أو بيانات منشأة غير صحيحة'),
+  ('other', 7, 'سبب آخر')
+ON CONFLICT (reason) DO UPDATE SET ordinal = EXCLUDED.ordinal, label_ar = EXCLUDED.label_ar;
 
 COMMIT;

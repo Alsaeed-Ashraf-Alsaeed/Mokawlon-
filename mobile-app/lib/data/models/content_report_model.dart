@@ -23,6 +23,10 @@ enum ReportReason {
   scam,
   prohibitedGoods,
   impersonation,
+  // Legal issue 20 (11 Dec 2026): the platform does not check the commercial registry, so a business that is not what it says
+  // it is has a reason of its own. Before `other`, which stays last. The server's vocabulary: migration 0576, and the reason's
+  // row and label come from this file through the reference seed (backend/db/seeds/gen-seeds.mjs).
+  fakeBusiness,
   other,
 }
 
@@ -40,6 +44,8 @@ extension ReportReasonLabel on ReportReason {
         return 'سلعة أو خدمة ممنوعة';
       case ReportReason.impersonation:
         return 'انتحال شخصية أو حساب مزيف';
+      case ReportReason.fakeBusiness:
+        return 'نشاط تجاري وهمي أو بيانات منشأة غير صحيحة';
       case ReportReason.other:
         return 'سبب آخر';
     }

@@ -105,13 +105,37 @@ describe('every surface that can be reported has a kind, and every kind a home',
     for (const k of rows) assert.ok(dart.includes(k), `${k} is unknown to the app`);
   });
 
-  test('and the six reasons are, in the order the sheet shows them', async () => {
-    const listed = [...read(TS).matchAll(/\{ value: "(\w+)", label: "([^"]+)" \}/g)]
-      .map((m) => [m[1], m[2]]);
-    assert.equal(listed.length, 6);
+  // The reasons are the APP's (legal issue 20, 11 Dec 2026): the reference seed writes them from `ReportReason` and its labels, so
+  // the server does not wait on the site, which is paused (owner, 24 Nov 2026) and is the site lane's to edit. Read here by
+  // plain text, not through the seed's own reader (seeds/report-reasons.mjs), so a fault in that reader cannot agree with itself.
+  test('and the seven reasons are the app\'s, in the order its sheet shows them, in its words', async () => {
+    const src = read(DART);
+    const declared = /enum ReportReason \{([^}]*)\}/.exec(src)[1].split('\n')
+      .map((l) => l.trim()).filter((l) => /^\w+,?$/.test(l)).map((l) => l.replace(',', ''));
     const rows = (await db.query(
       'SELECT reason::text, label_ar FROM report_reasons ORDER BY ordinal')).rows;
-    assert.deepEqual(rows.map((r) => [r.reason, r.label_ar]), listed);
+    assert.equal(rows.length, 7);
+    assert.deepEqual(rows.map((r) => r.reason), declared, 'the server\'s reasons are not the app\'s, in its order');
+    for (const r of rows) {
+      assert.ok(new RegExp(`case ReportReason\\.${r.reason}:\\s*return '${r.label_ar}';`).test(src),
+        `the app does not call ${r.reason} «${r.label_ar}»`);
+    }
+  });
+
+  // The site's list, while it is paused: the server's, less the reasons it owes (each has its entry in
+  // .git/mokawlon-2a/site-phase2/CATCH-UP.md). An owed reason is checked ABSENT from the site, so the site lane, adding it, is
+  // told to take it off this list; the rest are held to the server's order and words as before.
+  const SITE_OWES = ['fakeBusiness'];   // legal issue 20, 11 Dec 2026
+  test('the website lists the same reasons in the same order and words, less the ones it owes', async () => {
+    const listed = [...read(TS).matchAll(/\{ value: "(\w+)", label: "([^"]+)" \}/g)]
+      .map((m) => [m[1], m[2]]);
+    const rows = (await db.query(
+      'SELECT reason::text, label_ar FROM report_reasons ORDER BY ordinal')).rows;
+    for (const owed of SITE_OWES) {
+      assert.ok(rows.some((r) => r.reason === owed), `${owed} is owed by the site but is no reason of the server's`);
+      assert.ok(!listed.some(([v]) => v === owed), `the website lists ${owed} now: take it off SITE_OWES`);
+    }
+    assert.deepEqual(listed, rows.filter((r) => !SITE_OWES.includes(r.reason)).map((r) => [r.reason, r.label_ar]));
   });
 
   test('«سبب آخر» is last, because it must not be the easy answer', async () => {

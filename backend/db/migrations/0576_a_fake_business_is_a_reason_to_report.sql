@@ -1,0 +1,31 @@
+-- Up Migration
+-- منصة مقاولون — 0576 (legal issue 20): «a fake business» is a reason to report, of its own.
+-- © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+-- المؤلف: السيد بدير
+--
+-- ## Why
+--
+-- The Saudi legal audit of 7 Dec 2026, issue 20: the platform does not check the commercial registry, so a person who meets a
+-- business that is not what it says it is needs a way to say so, by name, to the moderators. The five reasons a report could
+-- give were spam, offence, a scam, a prohibited good and impersonation of a person; none of them says «this business is fake,
+-- or its registration details are wrong». Issue 20's other half (renaming the «موثّق» seal) left with the seal itself on 10 Dec
+-- (issue 17, 30605caaa): it is drawn nowhere.
+--
+-- ## What
+--
+-- `fakeBusiness`, after `impersonation` and before `other`, which stays last (0120: «سبب آخر» must not be the easy answer). Its
+-- words, «نشاط تجاري وهمي أو بيانات منشأة غير صحيحة», are the app's (`ReportReasonLabel`, content_report_model.dart), and the
+-- report sheet offers it on every kind, as it offers the other five.
+--
+-- THIS FILE IS ONLY THE VOCABULARY. A value added to an enum cannot be USED in the transaction that adds it, and `npm run
+-- migrate`, `dev-up.sh`, the hook's database and `deploy-staging.sh` apply every pending file in ONE transaction (0516, 0459;
+-- docs/LESSONS.md, 15 Nov 2026). `reports.reason` REFERENCES `report_reasons`, so the reason's row is not written here: the
+-- reference seed writes every reason from the app's Dart (seeds/gen-seeds.mjs, `report_reasons`), and the deploy and dev-up.sh
+-- apply the seed after the migrations commit. Until the seed has run, a report giving it is refused by that foreign key, and
+-- nothing sends it: the app that offers it ships after this deploy.
+--
+-- WHAT STAYS TRUE FOR A PHONE BUILT BEFORE THIS: its sheet offers the six it knows, and a report it reads back with a reason it
+-- does not know reads as `other` (`reasonFrom`). The moderators' queue names a reason from `report_reasons`, so an older
+-- moderator build names this one too. The notice to the moderators names no reason (0509), and is unchanged.
+
+ALTER TYPE report_reason ADD VALUE 'fakeBusiness' AFTER 'impersonation';

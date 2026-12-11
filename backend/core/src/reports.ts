@@ -10,7 +10,8 @@ import { cutText } from './text.ts';
 import { BY_CONTENT, contentOwner, type ContentRef } from './content-owner.ts';
 
 export const REPORT_KINDS = ['profile', 'good', 'askedService', 'chatMessage', 'comment', 'offer', 'ideaPhoto', 'review', 'sponsoredAd', 'property'] as const;
-export const REPORT_REASONS = ['spam', 'offensive', 'scam', 'prohibitedGoods', 'impersonation', 'other'] as const;
+// `fakeBusiness`: legal issue 20 (11 Dec 2026), migration 0576. The same order as the app's `ReportReason` and the enum.
+export const REPORT_REASONS = ['spam', 'offensive', 'scam', 'prohibitedGoods', 'impersonation', 'fakeBusiness', 'other'] as const;
 export type ReportKind = typeof REPORT_KINDS[number];
 export type ReportReason = typeof REPORT_REASONS[number];
 

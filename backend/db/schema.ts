@@ -239,6 +239,7 @@ export enum ReportKind {
 }
 
 export enum ReportReason {
+  FAKE_BUSINESS = "fakeBusiness",
   IMPERSONATION = "impersonation",
   OFFENSIVE = "offensive",
   OTHER = "other",

@@ -65,7 +65,7 @@ void main() {
   /// The reason the list holds as chosen: what its group says, which is what a tile draws as selected.
   ReportReason? chosenIn(WidgetTester tester) => tester.widget<RadioGroup<ReportReason>>(find.byType(RadioGroup<ReportReason>)).groupValue;
 
-  testWidgets('THE SHEET STARTS WITH NO REASON: the list holds none, and the six are all there to choose', (WidgetTester tester) async {
+  testWidgets('THE SHEET STARTS WITH NO REASON: the list holds none, and every reason is there to choose', (WidgetTester tester) async {
     await _open(tester);
     expect(find.byType(RadioListTile<ReportReason>), findsNWidgets(ReportReason.values.length));
     expect(chosenIn(tester), isNull, reason: 'the old sheet started on «offensive»');
@@ -100,6 +100,24 @@ void main() {
       expect(filer.filed, <ReportReason>[reason]);
     });
   }
+
+  // Legal issue 20 (11 Dec 2026): the platform does not check the commercial registry, so a business that is not what it says it is
+  // has a reason of its own (server: migration 0576 and the reference seed, which reads these words from the app).
+  testWidgets('LEGAL ISSUE 20: «نشاط تجاري وهمي أو بيانات منشأة غير صحيحة» is offered just above «سبب آخر», which stays last, and is sent as fakeBusiness',
+      (WidgetTester tester) async {
+    expect(ReportReason.fakeBusiness.label, 'نشاط تجاري وهمي أو بيانات منشأة غير صحيحة');
+    expect(ReportReason.values.map((ReportReason r) => r.name).toList(),
+        <String>['spam', 'offensive', 'scam', 'prohibitedGoods', 'impersonation', 'fakeBusiness', 'other']);
+    final _Filer filer = await _open(tester);
+    final Finder fake = find.text('نشاط تجاري وهمي أو بيانات منشأة غير صحيحة');
+    expect(fake, findsOneWidget);
+    expect(tester.getTopLeft(fake).dy, greaterThan(tester.getTopLeft(find.text(ReportReason.impersonation.label)).dy));
+    expect(tester.getTopLeft(fake).dy, lessThan(tester.getTopLeft(find.text('سبب آخر')).dy), reason: '«سبب آخر» stays the last one');
+    await tester.tap(fake);
+    await tester.pumpAndSettle();
+    await _send(tester);
+    expect(filer.filed, <ReportReason>[ReportReason.fakeBusiness]);
+  });
 
   testWidgets('A SECOND CHOICE replaces the first: exactly one is selected and it is the one sent', (WidgetTester tester) async {
     final _Filer filer = await _open(tester);
