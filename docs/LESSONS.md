@@ -5107,3 +5107,15 @@ belong to the session, so they died with it. **How to apply:** start a push thro
 wrapper's log (template: `.git/mokawlon-2a/legal-audit-2026-12-07/notes/issue17b/push-detached.sh`). After any resume, a
 `PUSH.lock` whose owner has no running `git push` or pre-push process is a dead push: write a NOTE, then restart the push or free
 the lock.
+
+## 2026-12-11 — A trigger `BEFORE UPDATE OF col` is not asked by an UPDATE that leaves `col` out of its SET, and ETL mode with nobody set is already «the owner's» (legal, issue 19)
+
+0575's two triggers skip an UPDATE that leaves the type (or the trade) as it was, and exempt the loader. The mutation round found
+both skips untested: the test moved a held «عامل» with `SET ordinal = 3`, which never fires `BEFORE UPDATE OF trade_id` at all, so
+deleting the skip changed nothing; and it tried the loader as plain ETL mode, where `app_account_id()` is NULL and the first half
+of `app_account_id() IS NULL OR app_is_etl()` already lets it through, so deleting `app_is_etl()` changed nothing. **How to
+apply:** to test an «unchanged» skip on `UPDATE OF col`, name `col` in the SET (`SET col = col, …`, as a rewrite of the whole row
+does); to test the loader's exemption, write in ETL mode WITH a person set (`etl+person`, as the demo seed writes). A third trap
+of the same batch: `backend/tools/generate_project_schema.mjs` reads `project_schema.dart` with a pattern, and an apostrophe in a
+comment INSIDE a `ProjectTypeSpec(` («the owner's») made it report «structure declares no trades». Put a catalogue comment above
+the entry, without an apostrophe.
