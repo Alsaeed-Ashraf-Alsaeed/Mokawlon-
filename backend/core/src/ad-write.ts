@@ -452,12 +452,22 @@ export async function myAd_(tx: Queryer, id: string): Promise<MyAd | null> {
   return row ? myAd(row) : null;
 }
 
-/** publisherImageUrl (S-C3b, 0432): the publisher's picture, null when none; the queue's avatar opens their profile by publisherId (by-account). */
-export interface QueuedAd extends MyAd { publisherId: string; publisherName: string; publisherImageUrl: string | null; updatedAt: string }
+/**
+ * publisherImageUrl (S-C3b, 0432): the publisher's picture, null when none; the queue's avatar opens their profile by publisherId (by-account).
+ *
+ * districtId, districtRaw, locationUrl (goods E2b, the G7 lesson): the advert's page publishes all three the moment it is approved
+ * (ads.ts adById: the card's district, the typed district, the maps link the advertiser chose), so the moderator reads them here first.
+ * The row carried none, and nothing a moderator opened drew them, so a link went public unread.
+ */
+export interface QueuedAd extends MyAd {
+  publisherId: string; publisherName: string; publisherImageUrl: string | null; updatedAt: string;
+  districtId: number | null; districtRaw: string; locationUrl: string;
+}
 
 /** The row every view of the queue reads (adQueue, adHistory): its columns and joins, before the WHERE. */
 const AD_QUEUE_SELECT = `SELECT ${AD_COLUMNS}, a.updated_at, p.id AS publisher_id, p.name AS publisher_name,
-       nullif(app_trim(p.image_url), '') AS publisher_image
+       nullif(app_trim(p.image_url), '') AS publisher_image,
+       a.district_id, a.district_raw, a.location_url
        FROM sponsored_ads a JOIN accounts p ON p.id = a.publisher_id`;
 /** One queue row as the routes answer it. */
 const queuedAd = (r: Record<string, unknown>): QueuedAd => ({
@@ -466,6 +476,9 @@ const queuedAd = (r: Record<string, unknown>): QueuedAd => ({
     publisherName: String(r.publisher_name ?? ''),
     publisherImageUrl: r.publisher_image === null || r.publisher_image === undefined ? null : String(r.publisher_image),
     updatedAt: new Date(r.updated_at as string).toISOString(),
+    districtId: r.district_id === null || r.district_id === undefined ? null : Number(r.district_id),
+    districtRaw: String(r.district_raw ?? ''),
+    locationUrl: String(r.location_url ?? ''),
   });
 
 /**

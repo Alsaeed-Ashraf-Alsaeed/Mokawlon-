@@ -328,8 +328,11 @@ export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
       ...AD_VIEW.properties,
       publisherId: { type: 'string' }, publisherName: { type: 'string' }, publisherImageUrl: { type: ['string', 'null'] },
       updatedAt: { type: 'string' },
+      // Goods E2b: what the advert's page publishes once approved (the district, the typed district, the maps link), so the
+      // moderator reads them before approving. Listed here, or fast-json-stringify drops them from the reply.
+      districtId: { type: ['integer', 'null'] }, districtRaw: { type: 'string' }, locationUrl: { type: 'string' },
     },
-    required: [...AD_VIEW.required, 'publisherId', 'updatedAt'],
+    required: [...AD_VIEW.required, 'publisherId', 'updatedAt', 'districtId', 'districtRaw', 'locationUrl'],
   } as const;
 
   app.get('/api/v1/admin/ads', {
