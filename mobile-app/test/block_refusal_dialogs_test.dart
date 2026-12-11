@@ -335,6 +335,10 @@ void main() {
         await block(tester);
         await tester.tap(button('blockRefusalReport'));
         await tester.pumpAndSettle();
+        // The sheet scrolls: on this file's 800x600 test screen its seventh reason (legal issue 20, «نشاط تجاري وهمي…») puts «إلغاء»
+        // below the fold, and a person scrolls to it. On a phone's face it fits unscrolled (report_sheet_reason_pick_test.dart).
+        await tester.ensureVisible(find.text('إلغاء'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('إلغاء'));
         await tester.pumpAndSettle();
         expect(filer.filed, isEmpty);

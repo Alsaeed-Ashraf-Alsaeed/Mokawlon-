@@ -113,10 +113,21 @@ void main() {
     expect(fake, findsOneWidget);
     expect(tester.getTopLeft(fake).dy, greaterThan(tester.getTopLeft(find.text(ReportReason.impersonation.label)).dy));
     expect(tester.getTopLeft(fake).dy, lessThan(tester.getTopLeft(find.text('سبب آخر')).dy), reason: '«سبب آخر» stays the last one');
+    // On a phone's face (400x800) the seventh reason still leaves both buttons on screen, unscrolled.
+    final double screen = tester.view.physicalSize.height / tester.view.devicePixelRatio;
+    expect(tester.getBottomLeft(find.text('إلغاء')).dy, lessThan(screen), reason: '«إلغاء» is below the screen');
     await tester.tap(fake);
     await tester.pumpAndSettle();
     await _send(tester);
     expect(filer.filed, <ReportReason>[ReportReason.fakeBusiness]);
+  });
+
+  testWidgets('ON A PHONE\'S FACE (400x800) «إلغاء» is reached without a scroll and closes the sheet with nothing filed', (WidgetTester tester) async {
+    final _Filer filer = await _open(tester);
+    await tester.tap(find.text('إلغاء'));
+    await tester.pumpAndSettle();
+    expect(find.text('إرسال البلاغ'), findsNothing, reason: 'the sheet is closed');
+    expect(filer.filed, isEmpty);
   });
 
   testWidgets('A SECOND CHOICE replaces the first: exactly one is selected and it is the one sent', (WidgetTester tester) async {
