@@ -22,7 +22,8 @@ import 'package:real_state/ui/pages/each_worker_page.dart';
 
 /// «الأفضل تقييمًا»: every rated contractor, best first, and since 14 Nov 2026 the directory's filters that go with that
 /// order (the owner, first-hand: «in the all contractors best rated ones the page does not have any filtering add all the
-/// filters available»): the place, a rating floor, the verified accounts only and the trade, in the site's own words
+/// filters available»): the place, a rating floor and the trade, in the site's own words (the «verified only» filter left
+/// with the «موثّق» seal on 10 Dec 2026, legal issue 17)
 /// ([RatedFilter]). With no filter the page draws the list the home carousel shares ([UsersCubit.workersByRating]); with
 /// one, a list of its own ([UsersCubit.ratedFiltered]), so the carousel is never narrowed by what this page chose.
 class WorkersByRatingPage extends StatefulWidget {
@@ -282,7 +283,7 @@ class WorkersByRatingPageState extends State<WorkersByRatingPage> with ReadsAgai
     );
   }
 
-  /// The filters, above the list: the place, the rating floor and the verified accounts in one row (with «مسح الفلاتر»
+  /// The filters, above the list: the place and the rating floor in one row (with «مسح الفلاتر»
   /// once any is set), then the trades.
   Widget _filters() {
     return Padding(

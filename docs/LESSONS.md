@@ -5095,3 +5095,15 @@ The fixture could not tell the read filter from no filter, because the create do
 exists to drop; the test now writes the stray key into the STORED answers, as the loader would. **How to apply:** before reading
 a survivor as a weak test, show the mutant changed the code path the test runs (the right line, a real change in value), and
 that the fixture holds a value the mutated code would treat differently.
+
+## 2026-12-11 — A push started from a session dies with it, and leaves the push lock held (legal, issue 17)
+
+legal took `PUSH.lock` at 12:12 Riyadh and started `git push` (the full hook, about 25 minutes) as a background tool call. The
+owner closed the session by mistake. The hook died at «flutter tests», nothing reached origin, and the lock stayed held until
+19:21 with no push running, so no lane could push for seven hours. The steps after a push (the LANDED line, removing the lock)
+belong to the session, so they died with it. **How to apply:** start a push through a wrapper in its own process session
+(`perl -e 'use POSIX qw(setsid); fork and exit; setsid; … exec "/bin/bash", $script'`). The wrapper pushes, compares
+`git ls-remote` with the sha, writes LANDED or FAILED to STATE.txt and removes the lock itself. The session only waits on the
+wrapper's log (template: `.git/mokawlon-2a/legal-audit-2026-12-07/notes/issue17b/push-detached.sh`). After any resume, a
+`PUSH.lock` whose owner has no running `git push` or pre-push process is a dead push: write a NOTE, then restart the push or free
+the lock.
