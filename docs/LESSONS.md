@@ -5119,3 +5119,13 @@ does); to test the loader's exemption, write in ETL mode WITH a person set (`etl
 of the same batch: `backend/tools/generate_project_schema.mjs` reads `project_schema.dart` with a pattern, and an apostrophe in a
 comment INSIDE a `ProjectTypeSpec(` («the owner's») made it report «structure declares no trades». Put a catalogue comment above
 the entry, without an apostrophe.
+
+## 2026-12-11 — A field only one reader fills is lost when the page reads itself again through another door (goods E2b)
+
+E2b's first draft drew the advert's district and maps link on `SponsoredAdPage` whenever the model held them, since only the
+moderators' queue reader fills them (`SponsoredAd.districtName`, `locationUrl`). That looked like a gate by data. It was not one:
+the same page opened from a history tab (no decision bar) reads the advert again (`readAgain`, the owner's 12 Nov rule) through the
+PUBLIC door, whose mapper fills neither, and replaces the advert it was handed. The lines would have been drawn and then lost on the
+first return to the page. **How to apply:** before drawing a field that only one reader fills, check every path that REPLACES the
+model on that page (`readAgain`, a push, a refresh) and what that path's mapper fills. Gate on what the page was opened as (here,
+`reviewBar != null`, where `readAgain` reads nothing), not on whether the field is set.
