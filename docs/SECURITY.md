@@ -11,6 +11,10 @@ every installed user.
 Read [AGENTS.md](../AGENTS.md) first. `firestore.rules` is the only thing between
 the database and the open internet; everything here assumes that.
 
+When personal data leaks, follow [DATA_LEAK_PLAN.md](DATA_LEAK_PLAN.md): SDAIA and the
+Ministry of Commerce must hear within 72 hours. Deal records are never erased:
+[DEAL_RECORDS.md](DEAL_RECORDS.md).
+
 ---
 
 ---
