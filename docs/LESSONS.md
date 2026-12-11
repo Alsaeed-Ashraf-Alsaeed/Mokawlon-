@@ -5129,3 +5129,13 @@ PUBLIC door, whose mapper fills neither, and replaces the advert it was handed. 
 first return to the page. **How to apply:** before drawing a field that only one reader fills, check every path that REPLACES the
 model on that page (`readAgain`, a push, a refresh) and what that path's mapper fills. Gate on what the page was opened as (here,
 `reviewBar != null`, where `readAgain` reads nothing), not on whether the field is set.
+
+## 2026-12-11 — A database mutant is undone by any suite that re-applies the seed, and `node --test` may run that suite first (legal, issue 20)
+
+The first round of issue 20's database mutants changed a row of `report_reasons` (its words, its place, the row itself) and ran
+the 0120, 0576, 0015 and 0010 tests together. All three "survived". None had been read: `0010_reference.test.mjs` re-applies the
+reference seed to prove it idempotent, the runner took it before the others, and the seed put every row back before 0120 and 0576
+looked. The API suite, run next, saw the restored row too. Run alone, each mutant was killed at once. **How to apply:** a mutant
+that lives in the database is applied again just before EACH suite aimed at it, the row is printed as that suite will see it, and
+the aimed set leaves out anything that rewrites what was mutated (the seed's own test, a fixture that upserts). A survivor whose
+state you did not print is not a survivor yet. Runner: `.git/mokawlon-2a/legal-audit-2026-12-07/notes/issue20/db_mutants_rerun.py`.
