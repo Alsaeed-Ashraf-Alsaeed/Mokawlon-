@@ -11,6 +11,7 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show userPhone;
 import 'package:real_state/ui/pages/sponsored_ad_form_page.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart';
+import 'package:real_state/ui/widgets/request/trade_picker.dart';
 import 'package:real_state/ui/widgets/sponsored/sponsored_card.dart';
 
 // What a reader actually sees of الإعلانات الممولة.
@@ -59,6 +60,7 @@ SponsoredAd _ad({
   List<String> images = const <String>[],
   bool isActive = true,
   String publisherName = 'السعيد',
+  List<String> services = const <String>[],
 }) {
   return SponsoredAd(
     id: 'ad1',
@@ -70,6 +72,7 @@ SponsoredAd _ad({
     publisherName: publisherName,
     location: location,
     price: price,
+    services: services,
     status: status,
     isActive: isActive,
     expiresAt: '2999-01-01 00:00:00.000000',
@@ -326,6 +329,14 @@ void main() {
             reason: 'said before the first field, not learnt from the refusal');
         expect(tester.takeException(), isNull);
       }
+    });
+
+    // LEGAL ISSUE 19 (the owner, 11 Dec 2026: «delete it yes»): «عامل» is retired, and the server refuses it (0575, trade_retired).
+    testWidgets('legal issue 19: an advert holding «عامل» opens without it, and keeps its other trade', (WidgetTester tester) async {
+      await pumpForm(tester, existing: _ad(title: 'إعلان قديم', services: <String>['عامل', 'سباك']));
+      final Finder picker = await scrollTo(tester, find.byType(TradePicker));
+      expect(tester.widget<TradePicker>(picker).selected, <String>['سباك']);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets("the form asks for no contact number — none, no hint, no account number (owner, 10 Nov 2026: contact is through the app only)",

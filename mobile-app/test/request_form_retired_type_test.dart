@@ -40,6 +40,17 @@ AskedService _project(String type, ProjectScope scope, List<String> trades) => A
       apiId: 'p-1',
     );
 
+/// Every edit saved, as the cubit receives it.
+class _Editor extends UsersCubit {
+  final List<AskedService> saved = <AskedService>[];
+
+  @override
+  Future<bool> updateAskedServiceFromCubit(AskedService edited, BuildContext context) async {
+    saved.add(edited);
+    return true;
+  }
+}
+
 void main() {
   late String? wasPhone;
   setUp(() {
@@ -52,11 +63,11 @@ void main() {
     WidgetController.hitTestWarningShouldBeFatal = false;
   });
 
-  Future<void> pumpForm(WidgetTester tester, {AskedService? existing}) async {
+  Future<void> pumpForm(WidgetTester tester, {AskedService? existing, UsersCubit? cubit}) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 2.625;
     addTearDown(tester.view.reset);
-    final UsersCubit users = UsersCubit();
+    final UsersCubit users = cubit ?? UsersCubit();
     addTearDown(users.close);
     final UserModel user = UserModel.fromJson(<String, dynamic>{'phone': _phone, 'name': 'سلطان', 'location': 'الرياض'});
     await tester.pumpWidget(ScreenUtilInit(
@@ -109,5 +120,34 @@ void main() {
     expect(find.text(kProjectTypes['extension']!.label), findsOneWidget);
     await next(tester);
     expect(find.text(kRequestPickType), findsNothing, reason: 'an offered type was dropped');
+  });
+
+  testWidgets('a project holding «عامل» (hand-picked beside its own trade) is saved without it: the server refuses it (trade_retired)',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final _Editor users = _Editor();
+    final String own = kProjectTypes['bathroom']!.trades.first;
+    await pumpForm(tester, cubit: users, existing: AskedService(
+      customerName: 'سلطان', customerImageUrl: '', customerPhone: _phone,
+      serviceDetails: 'تجديد حمامين في شقة مسكونة بحي الملقا', date: DateTime.now().toString(), location: 'الرياض',
+      status: AskedServiceStatus.open, services: <String>['عامل', own], projectType: 'bathroom',
+      contractScope: ProjectScope.supplyAndInstall.name, budgetMin: 20000, budgetMax: 40000,
+      specs: const <String, dynamic>{
+        'bathroomCount': 2, 'propertyKind': 'شقة', 'propertyStatus': 'مسكون حالياً', 'accessRoad': 'شارع فرعي',
+        'startWindow': 'خلال أسبوع',
+      },
+      apiId: 'p-2',
+    ));
+    for (int step = 1; step < 6; step++) {
+      await next(tester);
+      expect(find.textContaining('الخطوة ${step + 1} من 6'), findsOneWidget, reason: 'step ${step + 1} not reached');
+    }
+    await tester.tap(find.text('حفظ التعديلات'));
+    await tester.pumpAndSettle();
+    expect(users.saved, hasLength(1), reason: 'the button did not save');
+    // Its own trade stays (with what the type seeds beside a lone one: tradesFromSaved's rule), and «عامل» is not sent.
+    expect(users.saved.single.services, contains(own));
+    expect(users.saved.single.services, isNot(contains('عامل')));
+    expect(tester.takeException(), isNull);
   });
 }
