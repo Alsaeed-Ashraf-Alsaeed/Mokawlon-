@@ -3312,6 +3312,7 @@ describe('nothing is declared and then forgotten', () => {
       'trg_properties_met_wish_stays_closed',             // 0570: a met wanted property never leaves «مغلق» (wish_met)
       'listing_mode_problem', 'listing_mode_folded',      // 0574: the rules of a good's four modes, once; and what a good written the old way becomes
       'listing_fold_old_modes', 'trg_listings_fit_their_mode',  // 0574: the fold, once and quietly; a person's write outside its mode refused
+      'trg_requests_type_offered', 'trg_trade_offered',   // 0575 (legal issue 19): a type or a trade the app no longer offers, refused to a person
       'trg_property_reviews_wake', 'trg_listing_reviews_wake',                    // 0520: a rating moves the strip too, so its chat is told
       'notice_cut',                                       // what a notice quotes, cut at a word with «…» (0454)
       'notice_money', 'notice_quote',                     // 0512: a notice's money (two decimals only when not zero) and its quoted message (isolated)
