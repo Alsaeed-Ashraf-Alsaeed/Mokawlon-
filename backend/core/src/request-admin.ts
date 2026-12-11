@@ -9,6 +9,8 @@
 import { historyPage, inOrder, type HistoryTab } from './queue-history.ts';
 import type { Queryer } from './properties.ts';
 import { moderationState } from './moderation-state.ts';
+import { filterRequestSpecs, loadProjectCatalogue, loadScopeGroups } from './request-detail.ts';
+import type { Catalogue } from './spec-filter.ts';
 
 export interface QueuedRequest {
   id: string;
@@ -36,12 +38,17 @@ export interface QueuedRequest {
    *  it carried no reason) and when (`reviewedAt`, null for a takedown no moderator's review wrote); null for every other
    *  project. Read through the link, one key read per card: the old project is deleted and in no tab. */
   previous: { reviewNote: string; reviewedAt: string | null } | null;
+  /** Goods E2 (the G7 lesson): the customer's answers, as the open board publishes them the moment the moderator approves
+   *  (`filterRequestSpecs`, «أخرى: …» and the free-text answers included). Before this the card carried none, and the project
+   *  page the moderator opens reads the public door, which answers nothing for a project that is not published: the answers
+   *  went public unread. */
+  specs: Record<string, unknown>;
 }
 
 /** The row every view of the queue reads (requestQueue, requestHistory): its columns and joins, before the WHERE. */
 const REQUEST_QUEUE_SELECT = `SELECT r.id, r.slug, r.details, r.status::text AS status, r.review_note, r.city_id,
             r.district_id, r.project_type_key, r.contract_scope, r.budget_min, r.budget_max,
-            r.is_urgent, r.posted_at, r.updated_at, r.replaces IS NOT NULL AS is_replacement,
+            r.is_urgent, r.posted_at, r.updated_at, r.replaces IS NOT NULL AS is_replacement, r.specs,
             prev.review_note AS previous_note, prev.reviewed_at AS previous_reviewed_at, a.id AS customer_id, a.name AS customer_name, nullif(app_trim(a.image_url), '') AS customer_image,
             coalesce((SELECT array_agg(t.trade_id ORDER BY t.ordinal)
                         FROM request_trades t WHERE t.request_id = r.id), '{}') AS trade_ids,
@@ -52,7 +59,7 @@ const REQUEST_QUEUE_SELECT = `SELECT r.id, r.slug, r.details, r.status::text AS 
        FROM requests r JOIN accounts a ON a.id = r.customer_id
        LEFT JOIN requests prev ON prev.id = r.replaces`;
 /** One queue row as the routes answer it. */
-const queuedRequest = (r: Record<string, unknown>): QueuedRequest => ({
+const queuedRequest = (cat: Catalogue, groups: Map<string, string>) => (r: Record<string, unknown>): QueuedRequest => ({
     id: String(r.id),
     slug: String(r.slug),
     details: String(r.details ?? ''),
@@ -78,6 +85,9 @@ const queuedRequest = (r: Record<string, unknown>): QueuedRequest => ({
           reviewedAt: r.previous_reviewed_at === null || r.previous_reviewed_at === undefined
             ? null : new Date(r.previous_reviewed_at as string).toISOString() }
       : null,
+    specs: filterRequestSpecs(cat, groups,
+      r.project_type_key === null || r.project_type_key === undefined ? null : String(r.project_type_key),
+      r.contract_scope === null || r.contract_scope === undefined ? null : String(r.contract_scope), r.specs),
   });
 
 /**
@@ -102,7 +112,7 @@ export async function requestQueue(
       ORDER BY r.posted_at, r.id
       LIMIT $1`,
     [Math.min(Math.max(opts.limit ?? 25, 1), 50)]);
-  return rows.map(queuedRequest);
+  return rows.map(queuedRequest(await loadProjectCatalogue(tx), await loadScopeGroups(tx)));
 }
 
 /**
@@ -116,7 +126,8 @@ export async function requestHistory(
   if (page.ids.length === 0) return { items: [], nextCursor: page.nextCursor };
   const { rows } = await tx.query(`${REQUEST_QUEUE_SELECT}
       WHERE r.id = ANY($1::uuid[])`, [page.ids]);
-  return { items: inOrder(page.ids, rows).map(queuedRequest), nextCursor: page.nextCursor };
+  return { items: inOrder(page.ids, rows).map(queuedRequest(await loadProjectCatalogue(tx), await loadScopeGroups(tx))),
+           nextCursor: page.nextCursor };
 }
 
 export type RequestDecision = 'open' | 'rejected';

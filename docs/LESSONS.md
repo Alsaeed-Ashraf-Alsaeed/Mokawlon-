@@ -5083,3 +5083,15 @@ sent. But `insertRow` (`backend/etl/src/insert.mjs`) drops a NULL so the column'
 NULL, and a rental with no quantity would have counted as folded (NULL in, 0 out) when nothing about it changed. **How to apply:**
 before comparing what a loader sends with what the database holds, state every absent value as the column's own default (read
 `information_schema.columns.column_default`), so the comparison sees the row the insert really writes, not the sender's NULL.
+
+## 2026-12-11 — Three mutants that could not fail, in one round (goods E2a)
+
+Three of the four first mutants of E2a "survived", and none of them had changed what it was aimed at. (1) `specs: {} && f(x)`
+is `f(x)`: an object is truthy, so the mutant was the original. Empty a value with `{} || f(x)`, or replace the call. (2) A
+substitution with no `/g` replaces the FIRST match: `specs: { type: 'object', additionalProperties: true }` was written the same way
+800 lines earlier in the same file, so the "schema drops specs" mutant edited another route and the queue's schema never changed.
+Aim a mutant by text unique to its place (a comment line beside it) and print the line NUMBER it changed, not only the text. (3)
+The fixture could not tell the read filter from no filter, because the create door had already dropped the stray key the filter
+exists to drop; the test now writes the stray key into the STORED answers, as the loader would. **How to apply:** before reading
+a survivor as a weak test, show the mutant changed the code path the test runs (the right line, a real change in value), and
+that the fixture holds a value the mutated code would treat differently.

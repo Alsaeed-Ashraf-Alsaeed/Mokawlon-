@@ -969,8 +969,10 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       // 0511 (M9): when this project REPLACES a refused or taken-down one, what that one's refusal said and when; null otherwise.
       previous: { type: ['object', 'null'],
         properties: { reviewNote: { type: 'string' }, reviewedAt: { type: ['string', 'null'] } } },
+      // Goods E2 (the G7 lesson): the customer's answers as the open board publishes them on approval, so the moderator reads them.
+      specs: { type: 'object', additionalProperties: true },
     },
-    required: ['id', 'slug', 'details', 'status', 'tradeIds', 'sitePhotos', 'customerId', 'postedAt', 'updatedAt'],
+    required: ['id', 'slug', 'details', 'status', 'tradeIds', 'sitePhotos', 'customerId', 'postedAt', 'updatedAt', 'specs'],
   } as const;
 
   // D20 — the review queue, oldest first. The guard is elevation (H10's reasoning applies
