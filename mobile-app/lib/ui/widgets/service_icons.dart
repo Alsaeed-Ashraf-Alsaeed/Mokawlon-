@@ -15,6 +15,10 @@ import 'package:flutter/material.dart';
 IconData serviceIcon(String job) =>
     _icons[job.trim()] ?? Icons.handyman_outlined;
 
+/// Every label the table holds: [jobs], and the trades retired from it (`kRetiredTrades`), whose holders still show their icon.
+/// The reference seed reads this table for the server's trades (backend/db/seeds/project-catalogue.mjs).
+Iterable<String> get serviceIconLabels => _icons.keys;
+
 const Map<String, IconData> _icons = <String, IconData>{
   'مقاول عام': Icons.engineering_outlined,
   'مقاول بنية تحتية': Icons.foundation_outlined,

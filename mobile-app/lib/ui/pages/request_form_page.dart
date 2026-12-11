@@ -258,10 +258,10 @@ class _RequestFormPageState extends State<RequestFormPage> {
       // Checked against the type, as a draft is: the old form could publish another type's trades. A trade the app no longer
       // offers («عامل») is left out: the server refuses it (`trade_retired`).
       _services = tradesFromSaved(
-          saved: existing.services.where(isOfferedTrade).toList(), type: kProjectTypes[_typeKey], max: _Limits.trades);
+          saved: existing.services.where((String t) => !isRetiredTrade(t)).toList(), type: kProjectTypes[_typeKey], max: _Limits.trades);
       _isUrgent = existing.isUrgent;
     } else {
-      _services = widget.initialServices.where(isOfferedTrade).take(_Limits.trades).toList();
+      _services = widget.initialServices.where((String t) => !isRetiredTrade(t)).take(_Limits.trades).toList();
     }
 
     // Each photograph beside the upload behind it (H4g-2): what an API edit
@@ -413,7 +413,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
       _budgetMax.text = requestBudgetDraftText((d['budgetMax'] ?? '').toString());
       // Checked against the restored type: the old form could save another type's trades.
       _services = tradesFromSaved(
-          saved: _strings(d['services']).where(isOfferedTrade).toList(), type: kProjectTypes[_typeKey], max: _Limits.trades);
+          saved: _strings(d['services']).where((String t) => !isRetiredTrade(t)).toList(), type: kProjectTypes[_typeKey], max: _Limits.trades);
       _isUrgent = d['isUrgent'] == true;
       _details.text = (d['details'] ?? '').toString();
       _images = PickedPhoto.listFromDraft(d['images'], max: kMaxRequestImages);
@@ -444,7 +444,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
         ..locationUrl = '';
       _budgetMin.text = requestBudgetBoxText(widget.initialBudgetMin);
       _budgetMax.text = requestBudgetBoxText(widget.initialBudgetMax);
-      _services = widget.initialServices.where(isOfferedTrade).take(_Limits.trades).toList();
+      _services = widget.initialServices.where((String t) => !isRetiredTrade(t)).take(_Limits.trades).toList();
       _isUrgent = false;
       _details.text = widget.initialDetails ?? '';
       _images = PickedPhoto.paired(null, null);

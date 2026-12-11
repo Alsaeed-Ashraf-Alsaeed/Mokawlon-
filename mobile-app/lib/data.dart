@@ -660,16 +660,16 @@ String conditions = '''اتفاقية الاستخدام
 /// above fails until this moves and a migration publishes it — the moment
 /// everybody has to accept again.
 const String termsVersion = 'terms-64a11a0b8bd7';
-/// Whether the app still offers the trade [label]: [jobs] names it, both trimmed.
-///
-/// A trade [jobs] no longer names is RETIRED (legal issue 19, the owner, 11 Dec 2026: «delete it yes»: «عامل» left with
-/// «توفير عمالة»). `service_icons.dart` keeps it, so the profiles, projects and ads that hold it still show it with its icon;
-/// the server refuses it when it is written again (0575, `trade_retired`); so every form leaves it out of what it holds and
-/// sends.
-bool isOfferedTrade(String label) {
-  final String t = label.trim();
-  return jobs.any((String j) => j.trim() == t);
-}
+/// The trades the app offered once and no longer does: [jobs] no longer lists them (legal issue 19, the owner, 11 Dec 2026:
+/// «delete it yes»: «عامل» left with «توفير عمالة»). `service_icons.dart` keeps each, so the profiles, projects and ads that
+/// hold one still show it with its icon; the server refuses one when it is written again (0575, `trade_retired`), so every form
+/// leaves it out of what it holds and sends. The reference seed retires exactly the icon table's labels [jobs] lacks, and
+/// `project_services_test.dart` holds this set to that difference.
+const Set<String> kRetiredTrades = <String>{'عامل'};
+
+/// Whether [label], trimmed, is a trade the app no longer offers ([kRetiredTrades]). A label the app never knew is not
+/// retired: it is left to the catalogue's own check, which refuses it by name (`unknown_trade`).
+bool isRetiredTrade(String label) => kRetiredTrades.contains(label.trim());
 
 List<String> jobs = [
   'مقاول عام',
@@ -688,7 +688,7 @@ List<String> jobs = [
   'معلم جبس',
   'دهان',
   'معلم حجر و رخام',
-  // «عامل» left on 11 Dec 2026 (legal issue 19): see [isOfferedTrade].
+  // «عامل» left on 11 Dec 2026 (legal issue 19): see [kRetiredTrades].
   'مورد مواد بناء',
   'تمديد غاز',
   'تصنيع و توريد',

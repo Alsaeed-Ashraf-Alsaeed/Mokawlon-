@@ -6,11 +6,12 @@
 // steps should be accurately related only to the service picked … below each section or selection … a hint». Each
 // group below holds one of the three, by name, so a later edit that loses one fails here.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:real_state/data.dart' show isOfferedTrade, jobs;
+import 'package:real_state/data.dart' show isRetiredTrade, jobs, kRetiredTrades;
 import 'package:real_state/data/catalogue/spec_field.dart' show isOtherAnswer;
 import 'package:real_state/data/projects/project_schema.dart';
 import 'package:real_state/data/projects/project_type_search.dart';
 import 'package:real_state/data/projects/request_draft_rules.dart';
+import 'package:real_state/ui/widgets/service_icons.dart' show serviceIconLabels;
 
 /// The services added on 20 Nov 2026, named here rather than derived, so one that is dropped fails.
 const List<String> _added = <String>[
@@ -142,8 +143,14 @@ void main() {
       expect(offeredTypesInFamily(gone.family), isNot(contains(gone)));
       // Its trade «عامل» left the pickers with it, and «مصنعي» is asked for by the construction types instead.
       expect(jobs.map((String j) => j.trim()), isNot(contains('عامل')));
-      expect(isOfferedTrade('عامل'), isFalse);
-      expect(isOfferedTrade(' مصنعي '), isTrue);
+      expect(kRetiredTrades, <String>{'عامل'});
+      expect(isRetiredTrade(' عامل '), isTrue);
+      expect(isRetiredTrade('مصنعي'), isFalse);
+      // A label the app never knew is not retired: the catalogue's own check names it (`unknown_trade`).
+      expect(isRetiredTrade('ليست خدمة'), isFalse);
+      // The seed retires the icon table's labels `jobs` lacks (project-catalogue.mjs): this set is that difference.
+      final Set<String> offered = jobs.map((String j) => j.trim()).toSet();
+      expect(serviceIconLabels.where((String l) => !offered.contains(l)).toSet(), kRetiredTrades);
       for (final String key in <String>['structure', 'extension', 'externalWorks']) {
         expect(kProjectTypes[key]!.trades, contains('مصنعي'), reason: key);
       }

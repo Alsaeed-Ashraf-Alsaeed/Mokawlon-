@@ -2462,7 +2462,7 @@ class UsersCubit extends Cubit<UserStates> {
   Future<void> _putServices(List<String> labels) async {
     final List<String> chosen = <String>{
       for (final String label in labels)
-        if (label.trim().isNotEmpty && isOfferedTrade(label)) label.trim(),
+        if (label.trim().isNotEmpty && !isRetiredTrade(label)) label.trim(),
     }.toList();
     final List<int> ids = await MeApi.tradeIdsFor(_trades, chosen);
     if (ids.length != chosen.length) throw StateError('a trade the catalogue does not know');

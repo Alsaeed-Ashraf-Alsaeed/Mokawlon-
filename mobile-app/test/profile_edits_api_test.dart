@@ -43,8 +43,11 @@ const Map<String, dynamic> _trades = <String, dynamic>{
   'items': <Map<String, dynamic>>[
     <String, dynamic>{'id': 3, 'label': 'سباكة'},
     <String, dynamic>{'id': 7, 'label': 'كهرباء'},
+    // Retired (legal issue 19, 0575): the server still names it, for whoever holds it.
+    <String, dynamic>{'id': 17, 'label': 'عامل'},
   ],
 };
+const Map<int, String> _tradeLabel = <int, String>{3: 'سباكة', 7: 'كهرباء', 17: 'عامل'};
 
 /// The account as `/me` answers it, in the server's words.
 Map<String, dynamic> _me({
@@ -65,7 +68,7 @@ Map<String, dynamic> _me({
       'verifiedAt': verifiedAt, 'nafathVerified': false, 'createdAt': '2026-01-01T00:00:00.000Z',
       'contractor': <String, dynamic>{
         'trades': <Map<String, dynamic>>[
-          for (final int t in trades) <String, dynamic>{'id': t, 'label': t == 3 ? 'سباكة' : 'كهرباء'},
+          for (final int t in trades) <String, dynamic>{'id': t, 'label': _tradeLabel[t]},
         ],
         'isAvailable': isAvailable,
         'hourlyRateText': rate,
@@ -172,6 +175,20 @@ void main() {
     expect(<Object>[me().name, me().location, me().imageUrl, me().services, me().hourlyRate, me().aboutMe, me().isAvailable], <Object>[
       'مؤسسة البناء', 'الخرج', 'https://files.test/public/images/u-9.webp', <String>['كهرباء'], '150 ريال', 'نبني منذ ٢٠٠٥', false,
     ]);
+  });
+
+  testWidgets('A HELD «عامل» (retired, legal issue 19, 11 Dec 2026) is left out of the list a change sends: the server refuses it '
+      '(0575, trade_retired), so keeping it would stop every change to the list', (WidgetTester tester) async {
+    final BuildContext context = await _context(tester);
+    Map<String, dynamic> now = _me(trades: <int>[17, 3]);
+    final _Server s = _Server((_) => now);
+    final UsersCubit cubit = _cubit(s, now);
+    expect(cubit.currentUserModel!.services, <String>['عامل', 'سباكة'], reason: 'it is not held: this measures nothing');
+    now = _me(trades: <int>[3, 7]);
+    await cubit.addNewService(service: 'كهرباء', context: context);
+    await _toastsOut(tester);
+    expect(s.bodies, <Object?>[<String, dynamic>{'tradeIds': <int>[3, 7]}]);
+    expect(cubit.currentUserModel!.services, <String>['سباكة', 'كهرباء']);
   });
 
   testWidgets('A RENAME OF A VERIFIED CONTRACTOR: the server un-verifies (0110, Decision Y), and the page holds what it answered — '
