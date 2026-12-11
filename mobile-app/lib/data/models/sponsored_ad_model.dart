@@ -203,6 +203,8 @@ class SponsoredAd {
     this.views = 0,
     this.takenDown = false,
     this.expiresAt = '',
+    this.districtName = '',
+    this.locationUrl = '',
     List<String>? services,
     List<String>? images,
     List<String?>? uploadIds,
@@ -257,6 +259,14 @@ class SponsoredAd {
   /// City, drawn from `AllCities`. Empty means the ad is not tied to one, which
   /// is honest for a supplier who delivers Kingdom-wide.
   String location;
+
+  /// The district, and the maps link the advertiser typed: what the advert's page publishes the moment a moderator approves it
+  /// (goods E2b, the G7 lesson). FILLED BY THE MODERATORS' QUEUE ALONE (`AdQueueApi`, from I10's row): the district's name from the
+  /// catalogue, or the words typed for a migrated advert; the link as typed. Every other read leaves both '' (the public page,
+  /// «إعلاناتي»), and only the page opened with the queue's decision bar draws them ([SponsoredAdPage.reviewBar]), for the moderator
+  /// to read before approving.
+  final String districtName;
+  final String locationUrl;
 
   /// The trades this ad is about, drawn from `jobs` in `data.dart`.
   ///
@@ -505,6 +515,8 @@ class SponsoredAd {
       uploadIds: uploadIds,
       views: asNum(e['views']).toInt(),
       takenDown: e['takenDown'] == true,
+      districtName: asString(e['districtName']).trim(),
+      locationUrl: asString(e['locationUrl']).trim(),
     );
   }
 }

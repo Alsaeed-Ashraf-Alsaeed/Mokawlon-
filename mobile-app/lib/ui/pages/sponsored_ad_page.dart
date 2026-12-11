@@ -322,6 +322,14 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> with ReadsAgainWhenSh
                 ),
                 SizedBox(height: 10.h),
                 _facts(),
+                // Goods E2b: the district and the maps link the page publishes once approved, for the moderator deciding it: with the
+                // decision bar only. Only the queue fills them (SponsoredAd.districtName), and a page opened without the bar reads the
+                // advert again through a door that carries neither ([readAgain]), so they would be drawn and then lost there. The
+                // public page and «إعلاناتي» are unchanged.
+                if (widget.reviewBar != null && (ad.districtName.isNotEmpty || ad.locationUrl.isNotEmpty)) ...<Widget>[
+                  SizedBox(height: 12.h),
+                  _placeForReview(),
+                ],
                 if (ad.details.trim().isNotEmpty) ...<Widget>[
                   SizedBox(height: 14.h),
                   _detailsCard(),
@@ -474,6 +482,37 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> with ReadsAgainWhenSh
           AppChip(label: ad.location, icon: Icons.location_on_outlined),
         SponsoredKindChip(kind: ad.kind),
       ],
+    );
+  }
+
+  /// The district and the maps link as the advertiser gave them, for the moderator who opened the advert from the queue to read
+  /// before approving (goods E2b). Each line only when it holds something; the link as typed, not opened.
+  Widget _placeForReview() {
+    Widget line(IconData icon, String text) => Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Icon(icon, size: 15.r, color: AppTheme.accent),
+            SizedBox(width: 6.w),
+            Expanded(
+              child: Text(
+                text,
+                textAlign: TextAlign.start,
+                style: TextStyle(fontSize: 12.r, height: 1.5, color: AppTheme.textPrimary),
+              ),
+            ),
+          ],
+        );
+    return Container(
+      padding: EdgeInsets.all(12.r),
+      decoration: AppTheme.outlinedCard,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          if (ad.districtName.isNotEmpty) line(Icons.place_outlined, 'الحي: ${ad.districtName}'),
+          if (ad.districtName.isNotEmpty && ad.locationUrl.isNotEmpty) SizedBox(height: 6.h),
+          if (ad.locationUrl.isNotEmpty) line(Icons.link, 'رابط الموقع: ${ad.locationUrl}'),
+        ],
+      ),
     );
   }
 

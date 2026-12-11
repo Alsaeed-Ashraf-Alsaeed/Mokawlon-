@@ -59,8 +59,13 @@ class AdQueueApi {
     final List<AdPhoto> photos = adPhotosFromView(a['photos']);
     // The publisher is not the bearer here: no phone is stamped, so no page
     // takes a moderator for the ad's author. I10 names them instead.
+    // Goods E2b: the district and the maps link, which the advert's page publishes once approved, for the moderator to read first.
+    // The district by its catalogue name, or the words typed for a migrated advert (the row holds one or the other, never both).
+    final String district = names.districtName(a['districtId']);
     final Map<String, dynamic> m = adJsonFromMine(a, names, trades, photos, phone: '')
-      ..['publisherName'] = a['publisherName'] is String ? a['publisherName'] as String : '';
+      ..['publisherName'] = a['publisherName'] is String ? a['publisherName'] as String : ''
+      ..['districtName'] = district.isNotEmpty ? district : (a['districtRaw'] is String ? a['districtRaw'] as String : '')
+      ..['locationUrl'] = a['locationUrl'] is String ? a['locationUrl'] as String : '';
     return withQueuePerson(SponsoredAd.fromJson(m, id: '${a['id']}'), a, 'publisher');
   }
 
