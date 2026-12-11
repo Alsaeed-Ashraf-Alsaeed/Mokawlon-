@@ -7,6 +7,8 @@
 // characters, Latin digits, no duty, no «المعروض», no «الآن»), every hint carried is a pinned one. THIS file holds what is these two families' alone: (1) every word, as (type, mode, question) -> exact hint (`kToolsPins`, written out in
 // `goods_hints_tools_pins.dart`), each of them a question the type is asked in that mode, and every question pinned; (2) THE SHARED DECLARATIONS they use (the spare-part block, the safety certificate, the power source, the length, the size) and the six
 // own declarations a tools type has where the shared one reads wrong; (3) the places where one key means another thing («النوع» of ten types); (4) that a tool or a part is asked nothing of the machine block.
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/marketplace/listing_form_plan.dart';
 import 'package:real_state/data/marketplace/listing_schema.dart';
@@ -143,13 +145,27 @@ void main() {
   group('THE SIX OWN DECLARATIONS: where the shared one reads wrong under a tools type, the type has its own, with every field of the shared one but the hint', () {
     String shared(String type, String key) => _hintOf(type, key);
 
-    /// EVERY field of a [SpecField] but its hint, in the order the class declares them (13 of its 14): a field the class gains is a line to add here, and until it is, a type's own declaration could differ from the shared one in it unseen. Lists are
-    /// compared by their items (`equals` goes into them), not by identity.
+    /// EVERY field of a [SpecField] but its hint, in the order the class declares them: a field the class gains is a line to add here, and until it is, a type's own declaration could differ from the shared one in it unseen. Lists are
+    /// compared by their items (`equals` goes into them), not by identity. Held to the class by [nonHintNames] and the test after it (goods E3).
     List<Object?> nonHint(SpecField f) => <Object?>[f.key, f.label, f.kind, f.options, f.unit, f.min, f.max, f.required, f.offers, f.whenTrue, f.forWanted, f.retired, f.missingSentence];
+
+    /// The names [nonHint] reads, in its order. Before goods E3 the count was a literal 13, which measured this list against itself.
+    const List<String> nonHintNames = <String>['key', 'label', 'kind', 'options', 'unit', 'min', 'max', 'required', 'offers', 'whenTrue', 'forWanted', 'retired', 'missingSentence'];
+
+    test('nonHint reads every field SpecField DECLARES but its hint, read from the class\'s own source, so a field it gains fails here until it is compared (goods E3)', () {
+      final String src = File('lib/data/catalogue/spec_field.dart').readAsStringSync();
+      final int start = src.indexOf('class SpecField {');
+      expect(start, isNot(-1), reason: 'class SpecField is not where this test reads it');
+      final String body = src.substring(start, src.indexOf('\n}', start));
+      final List<String> declared = RegExp(r'^\s*final\s+[\w<>?,\s]+?\s+(\w+);', multiLine: true).allMatches(body).map((Match m) => m.group(1)!).toList();
+      expect(declared, contains('hint'), reason: 'the reader found no hint: it reads the wrong lines');
+      expect(declared.where((String n) => n != 'hint').toList(), nonHintNames, reason: 'a field SpecField declares that nonHint does not compare');
+      expect(nonHint(_declared('weldingConsumables', 'diameterMm')).length, nonHintNames.length, reason: 'nonHint and its names disagree');
+    });
 
     void sameButHint(String type, String key, String ofType) {
       final SpecField a = _declared(type, key), b = _declared(ofType, key);
-      expect(nonHint(a).length, 13);
+      expect(nonHint(a).length, nonHintNames.length);
       expect(nonHint(a), nonHint(b), reason: '$type / $key is the shared question of $ofType, only its hint differs');
       expect(a.hint, isNot(b.hint), reason: '$type / $key has its own words');
     }
