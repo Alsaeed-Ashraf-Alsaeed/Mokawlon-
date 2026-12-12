@@ -5,7 +5,7 @@
 # only thing that listens publicly.
 #
 # Memory is capped per service because the Riyadh box is 1 vCPU / 2 GB and also serves mokawlon.com:
-# the sum below (~1 GB) is what this stack may take from it, and a container that goes over is killed
+# the sum below (~1.1 GB) is what this stack may take from it, and a container that goes over is killed
 # alone instead of the OOM killer choosing among everything on the machine. `memswap_limit` is left at
 # its default, so a spike may use swap rather than die.
 name: mkstage
@@ -72,10 +72,13 @@ services:
       HOST: 0.0.0.0
       PORT: "3001"
       DATABASE_URL: postgres://mokawlon_app:${PG_APP_PASSWORD:?}@db:5432/mokawlon
-      # `log` unless the server's .env says otherwise (codes land in this container's log); `appsenders` sends the real
-      # WhatsApp message with the keys the owner provided (owner, 8 Nov: "the appsender keys you will find them in grabl
-      # project use them"). The keys live in /opt/mkstage/.env on the box and nowhere in git.
-      OTP_SENDER: ${OTP_SENDER:-log}
+      # REQUIRED, with no default (legal issue 31c, 12 Dec 2026): `appsenders` sends the real WhatsApp message with the
+      # keys the owner provided (owner, 8 Nov: "the appsender keys you will find them in grabl project use them"); the
+      # keys live in /opt/mkstage/.env on the box and nowhere in git. `log` writes every code, with its phone number,
+      # into this container's log, so it is for a developer's own machine (`deploy-staging.sh local` writes it); a
+      # deploy to a server refuses it (MKSTAGE_ALLOW_CODE_LOG=1 overrides). Until 12 Dec this line defaulted to `log`,
+      # so an .env that lost the line turned a server into a log of everyone's codes without a word.
+      OTP_SENDER: ${OTP_SENDER:?set OTP_SENDER in .env - appsenders on a server, log only on your own machine}
       APPSENDER_APP_KEY: ${APPSENDER_APP_KEY:-}
       APPSENDER_AUTH_KEY: ${APPSENDER_AUTH_KEY:-}
       APPSENDER_URL: ${APPSENDER_URL:-}
@@ -168,6 +171,40 @@ services:
     mem_limit: 150m
     oom_score_adj: 500   # if the machine runs out of memory, these die before the live site's container
     cpus: "0.5"          # half of the one vCPU at most: the live site shares it
+    logging: *logging
+    networks: [net]
+
+  backup:
+    # The nightly database copy (legal issue 31a; the owner, 12 Dec 2026: «31-fix them all»). backup.sh beside this
+    # file says what it keeps and what it does not: the newest 7 nightly copies in /opt/mkstage/backups (0700 root),
+    # on the SAME disk, so it survives a bad migration or a mistaken delete and not the loss of the box. The database's
+    # own image, so pg_dump is the server's major version; the superuser, because row security hides rows from every
+    # other role and a copy that skips rows is not a copy.
+    image: postgres:18-alpine
+    container_name: mkstage-backup
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/backup.sh"]
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      PGHOST: db
+      PGUSER: postgres
+      PGPASSWORD: ${PG_SUPER_PASSWORD:?}
+      PGDATABASE: mokawlon
+      BACKUP_KEEP: "7"
+    volumes:
+      - type: bind
+        source: ./backup.sh
+        target: /backup.sh
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: ./backups
+        target: /backups
+        bind: { create_host_path: false }
+    mem_limit: 96m
+    oom_score_adj: 500   # if the machine runs out of memory, these die before the live site's container
+    cpus: "0.25"         # a quarter of the one vCPU: a nightly copy of a small database, never in a hurry
     logging: *logging
     networks: [net]
 

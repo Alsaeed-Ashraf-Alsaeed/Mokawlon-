@@ -18,7 +18,9 @@ case "${1:?subcommand}" in
     if [ -f .env ]; then echo "env: kept (secrets are created once)"; exit 0; fi
     umask 077
     sh gen-env.sh "$2" "$3" "$4" > .env.tmp
-    for v in DB_PORT STORE_PORT API_PORT; do
+    # OTP_SENDER only when the deploy names it: `deploy-staging.sh local` says `log` (a developer's own machine); a server's
+    # .env is given its sender by hand, with the gateway's keys (compose.yml requires the line; legal issue 31c).
+    for v in DB_PORT STORE_PORT API_PORT OTP_SENDER; do
       if [ -n "${!v:-}" ]; then echo "$v=${!v}" >> .env.tmp; fi
     done
     mv .env.tmp .env
@@ -100,8 +102,47 @@ case "${1:?subcommand}" in
     [[ "${2:-}" =~ ^[0-9a-f]{40}$ ]] || { echo "seed-sum-set: a 40-character git blob id" >&2; exit 2; }
     printf '%s\n' "$2" > "$DIR/seed.sum" ;;
 
-  up-app)  # (re)creates the API and the worker only if their image changed
-    DC up -d api worker ;;
+  up-app)  # (re)creates the API, the worker and the nightly copy only if their image or settings changed
+    # The copies' directory: root only, made before the service that writes into it (its mount never creates it).
+    mkdir -p backups && chmod 700 backups
+    DC up -d api worker backup ;;
+
+  backups)  # the copies kept, newest last, and the copy service's last lines (legal issue 31a)
+    if ls backups/mokawlon-*.dump >/dev/null 2>&1; then ls -l backups/mokawlon-*.dump | awk '{print $5, $9}'; else echo "backups: none kept yet"; fi
+    docker logs --tail 3 mkstage-backup 2>&1 || true ;;
+
+  backup-check)  # restores the newest copy into a scratch database, compares every table's rows with the live one, drops it
+    # A COPY OF THIS SCHEMA DOES NOT RESTORE AS MADE (found by this check, 12 Dec 2026). pg_restore empties search_path,
+    # and some SQL functions call others by bare name (verification_digits calls ar_digits; a generated column inlines it),
+    # so the restore stops at the first table that uses one. The copy is complete; the RESTORE must run with search_path
+    # 'public', which is the one line rewritten below (pg_restore writes that set_config once, at the top). Restoring for
+    # real is this same pipe into a fresh database (backend/staging/README.md, «Database copy»). docs/LESSONS.md, 12 Dec.
+    f=$(ls -1 backups 2>/dev/null | grep -E '^mokawlon-[0-9]{8}T[0-9]{6}Z\.dump$' | sort | tail -1 || true)
+    [ -n "$f" ] || { echo "backup-check: no copy kept yet" >&2; exit 1; }
+    chk=mokawlon_restore_check
+    drop() { docker exec mkstage-db psql -U postgres -d postgres -q -c "DROP DATABASE IF EXISTS $chk" >/dev/null 2>&1 || true; }
+    drop
+    docker exec mkstage-db psql -U postgres -d postgres -q -v ON_ERROR_STOP=1 -c "CREATE DATABASE $chk"
+    if ! docker exec -i mkstage-db pg_restore -f - < "backups/$f" \
+         | sed "s/^SELECT pg_catalog.set_config('search_path', '', false);\$/SELECT pg_catalog.set_config('search_path', 'public', false);/" \
+         | docker exec -i mkstage-db psql -U postgres -d "$chk" -q -X -v ON_ERROR_STOP=1 >/dev/null; then
+      drop; echo "backup-check: $f did NOT restore" >&2; exit 1
+    fi
+    # Every table's exact row count, as the superuser (row security would hide rows from any other role).
+    rows="select c.relname || '=' || (xpath('/row/n/text()', query_to_xml(format('select count(*) as n from public.%I', c.relname), false, true, '')))[1]::text
+            from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind in ('r', 'p') order by 1"
+    docker exec mkstage-db psql -U postgres -d "$chk" -tAX -c "$rows" > backup-check.copy
+    docker exec mkstage-db psql -U postgres -d mokawlon -tAX -c "$rows" > backup-check.live
+    drop
+    echo "backup-check: $f restored: $(wc -l < backup-check.copy | tr -d ' ') tables; the live database has $(wc -l < backup-check.live | tr -d ' ')"
+    if cmp -s backup-check.copy backup-check.live; then
+      echo "backup-check: every table has the same number of rows as the live database"
+    else
+      echo "backup-check: tables whose rows changed since the copy was made (copy, then live):"
+      diff backup-check.copy backup-check.live | grep '^[<>]' | head -40 || true
+    fi
+    rm -f backup-check.copy backup-check.live
+    echo "backup-check: scratch database dropped" ;;
 
   rollback)  # back to the image the previous deploy ran
     [ -f image.env.prev ] || { echo "no previous image recorded" >&2; exit 1; }

@@ -14,7 +14,8 @@
 #      and `docker load` called it "unexpected EOF" (docs/INFRASTRUCTURE.md);
 #   3. first time only: creates the secrets ON the box, the store's certificate, the roles, the buckets;
 #   4. applies the migrations (forward-only) through an ssh tunnel to the box's loopback-only Postgres;
-#   5. swaps the API and the worker to the new image, remembering the old one for `rollback`;
+#   5. swaps the API and the worker to the new image, remembering the old one for `rollback`, and starts the nightly
+#      database copy (backup.sh) if it is not running;
 #   6. first time or on change: adds the API and files hosts to the box's Caddyfile — validated first,
 #      reloaded gracefully, between markers, with the original kept as Caddyfile.pre-mkstage;
 #   7. checks the stack's own health, then the public name, then that the production site container is
@@ -47,6 +48,8 @@ if [ "$TARGET" = local ]; then
   DIR=${MKSTAGE_DIR:?local mode needs MKSTAGE_DIR: a directory of yours}
   API_HOST=${API_HOST:-api.mkstage.test}
   FILES_HOST=${FILES_HOST:-files.mkstage.test}
+  # Your own machine: sign-in codes go to the API's log unless you say otherwise. Read only when the .env is first made.
+  export OTP_SENDER=${OTP_SENDER:-log}
   PLATFORM=()
   r()   { bash -c "$*"; }
   put() { cp "$1" "$2"; }
@@ -218,11 +221,24 @@ fi
 put "$HERE/compose.yml" "$DIR/compose.yml"
 put "$HERE/gen-env.sh" "$DIR/gen-env.sh"
 put "$HERE/box.sh" "$DIR/box.sh"
+put "$HERE/backup.sh" "$DIR/backup.sh"
 put "$BACKEND/infra/scripts/store-buckets.sh" "$DIR/store-buckets.sh"
 
 # ---------------------------------------------------------------- 3. first-time state
 step "secrets, certificate, data services"
 box env "$API_HOST" "$FILES_HOST" "$SITE_ORIGIN"
+# THE CODE SENDER, before anything starts (legal issue 31c, 12 Dec 2026). compose.yml requires OTP_SENDER (it used to default
+# to `log`), and `log` writes every sign-in code with its phone number into the API's log: right on your own machine, wrong on
+# a server, where anyone who can read the log can sign in as anyone. Only the variable's value is read, and it is no secret.
+OTPS_ENV=$(box secret OTP_SENDER 2>/dev/null | tr -d '[:space:]"'"'" || true)
+if [ -z "$OTPS_ENV" ]; then
+  echo "refusing: OTP_SENDER is not set in $DIR/.env. A server sends codes with appsenders (APPSENDER_APP_KEY and APPSENDER_AUTH_KEY beside it); log is for your own machine." >&2
+  exit 7
+fi
+if [ "$OTPS_ENV" = log ] && [ "$LOCAL" = 0 ] && [ "${MKSTAGE_ALLOW_CODE_LOG:-0}" != 1 ]; then
+  echo "refusing: OTP_SENDER=log on a server writes every sign-in code and its phone number into the API's log. Set appsenders in $DIR/.env, or run with MKSTAGE_ALLOW_CODE_LOG=1 if you mean it." >&2
+  exit 7
+fi
 box certs
 if r "test -f $DIR/image.env"; then r "cp $DIR/image.env $DIR/image.env.prev"; fi
 r "echo MKSTAGE_API_IMAGE=mkstage-api:$TAG > $DIR/image.env"
@@ -285,7 +301,7 @@ if [ -f "$HERE/after-migrate.sql" ]; then
 fi
 
 # ---------------------------------------------------------------- 5. swap
-step "starting the API and the worker on mkstage-api:$TAG"
+step "starting the API and the worker on mkstage-api:$TAG, and the nightly database copy"
 box up-app
 box wait-api
 
@@ -345,3 +361,5 @@ else
   printf 'Sign-in codes: real WhatsApp messages (OTP_SENDER=%s); they are NOT in the log\n' "$OTPS"
 fi
 printf 'Back one version: ssh %s "cd %s && bash box.sh rollback"\n' "$TARGET" "$DIR"
+NEWEST=$(r "cd $DIR && ls -1 backups 2>/dev/null | grep -E '^mokawlon-[0-9]{8}T[0-9]{6}Z[.]dump\$' | sort | tail -1" 2>/dev/null || true)
+printf 'Nightly database copy: %s (list: bash box.sh backups; prove one restores: bash box.sh backup-check)\n' "${NEWEST:-none kept yet}"

@@ -5139,3 +5139,15 @@ looked. The API suite, run next, saw the restored row too. Run alone, each mutan
 that lives in the database is applied again just before EACH suite aimed at it, the row is printed as that suite will see it, and
 the aimed set leaves out anything that rewrites what was mutated (the seed's own test, a fixture that upserts). A survivor whose
 state you did not print is not a survivor yet. Runner: `.git/mokawlon-2a/legal-audit-2026-12-07/notes/issue20/db_mutants_rerun.py`.
+
+## 2026-12-12 — A pg_dump of this schema does not restore as made: the restore needs `search_path` set to `public` (legal, issue 31a)
+
+The test server's first nightly copy was read back in full, and then refused by `pg_restore` into an empty database at
+`verification_requests`: «function ar_digits(text) does not exist», raised while inlining `verification_digits`, which a generated
+column calls. pg_restore runs with an EMPTY `search_path` (the one `set_config('search_path', '', false)` it writes at the top),
+and an SQL function without its own `SET search_path` that calls another function by bare name finds nothing. The copy was
+complete; only the restore was wrong, and only a restore showed it: `pg_dump` exited 0, `pg_restore --list` and a full read to
+`/dev/null` passed. Rewriting that one line to `'public'` restores all 137 tables with the live row counts. **How to apply:** a
+logical copy of this database is restored through `pg_restore -f -`, that line rewritten, into `psql` (what `box.sh backup-check`
+does). A backup is proven only by restoring it and comparing rows, never by the dump's exit code. Making every SQL function
+search-path-safe would let a plain `pg_restore -d` work; it is not done, and pgBackRest (physical) copies do not meet it.

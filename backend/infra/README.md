@@ -14,7 +14,9 @@ showed.
 
 Until the db and store boxes exist, the same pieces run as a shared **test** stack beside the site on the web box
 (`130.94.59.228`): containers `mkstage-*` in `/opt/mkstage`, ports on 127.0.0.1, Caddy on sslip.io names. That is
-`backend/staging/` (see its README), not this layout: it has no WireGuard, no pgBackRest and no pgbouncer.
+`backend/staging/` (see its README), not this layout: it has no WireGuard, no pgBackRest and no pgbouncer. Its database is
+copied every night to the same disk (`backend/staging/backup.sh`, the newest 7 kept; legal issue 31a, 12 Dec 2026): that
+covers a bad migration or a mistaken delete, not losing the box, which only the db and store boxes below cover.
 
 ## What you need to do
 
