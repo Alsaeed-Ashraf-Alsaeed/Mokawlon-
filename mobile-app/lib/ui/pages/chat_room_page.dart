@@ -353,6 +353,12 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
     ));
   }
 
+  /// The price the customer accepted for this conversation's hire, null with none known (E8's lines).
+  num? get _agreedPrice {
+    final ChatAbout? project = _about?.about;
+    return project is ChatAboutRequest ? project.agreedPrice : null;
+  }
+
   /// The milestones' store (0482): the cards' answers, the «+»'s requests, and the page's.
   late final MilestoneStore _plans = widget.milestones ?? MilestonesApi.fromEnvironment();
 
@@ -410,7 +416,24 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
     if (_planBusy != null) return;
     if (ask.kind == ProjectAskKind.close) {
       final ProjectMilestones? page = await _readPlanPage();
-      if (page == null || !mounted || !await confirmCloseAnswer(context, page: page)) return;
+      if (page == null || !mounted || !await confirmCloseAnswer(context, page: page, agreedPrice: _agreedPrice)) return;
+    }
+    // E8 (warn only): a milestone, or a change, that would take the agreed milestones past the price asks once more. The card in the
+    // room does not hold the sum, so the hire's page is read first, only when there is a price to weigh it against.
+    final MilestoneValues? asked = ask.values;
+    final num? price = _agreedPrice;
+    if ((ask.kind == ProjectAskKind.add || ask.kind == ProjectAskKind.change) && asked != null && price != null) {
+      final ProjectMilestones? page = await _readPlanPage();
+      if (page == null || !mounted) return;
+      final String? over = milestoneOverPriceLine(
+          agreedMilestoneHalalas(page.milestones, except: ask.kind == ProjectAskKind.change ? ask.milestoneId : null), asked.amount, price,
+          lead: ask.kind == ProjectAskKind.change ? 'إذا قبلت التعديل' : 'إذا قبلتها');
+      if (over != null &&
+          !await confirmMilestoneStep(context,
+              title: 'المراحل تتجاوز السعر المتفق عليه', body: '$over. يمكنك القبول، أو الرفض مع ذكر السبب.', yes: 'قبول رغم ذلك')) {
+        return;
+      }
+      if (!mounted) return;
     }
     if (!mounted) return;
     await _planStep(ask.id, () => _plans.answer(ask.id, accept: true, revision: ask.revision),
@@ -460,6 +483,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(closeWaitsLine(closing, otherName: _otherName))));
       return;
     }
+    final ProjectMilestones planPage = page;
     final ChatAbout? project = _about?.about;
     final String title = project is ChatAboutRequest && project.title.isNotEmpty ? project.title : (_about?.projectSummary.trim() ?? '');
     final ChatPlanChoice? choice = await showChatPlanSheet(context, projectTitle: title, otherName: _otherName);
@@ -470,6 +494,8 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
           context,
           mode: MilestoneSheetMode.add,
           otherName: _otherName,
+          agreedPrice: _agreedPrice,
+          othersHalalas: agreedMilestoneHalalas(planPage.milestones),
           send: (MilestoneValues values) => _plans.propose(widget.chatId, values),
         );
         if (page != null && mounted) unawaited(_loadThread());
@@ -496,7 +522,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
   /// C1: the warning names a milestone not done on [page] (read by the «+» just now), then the request.
   Future<void> _askClose(ProjectMilestones page) async {
     if (_planBusy != null) return;
-    if (!await confirmCloseAsk(context, page: page, otherName: _otherName) || !mounted) return;
+    if (!await confirmCloseAsk(context, page: page, otherName: _otherName, agreedPrice: _agreedPrice) || !mounted) return;
     await _planStep('+', () => _plans.askClose(widget.chatId));
   }
 
@@ -1105,6 +1131,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
           state: cards.stateOf(ask),
           otherName: _otherName,
           thisYear: riyadhDate().year,
+          today: riyadhDate(),
           time: _time(message.sentAt),
           actions: cards.carriesButtons(message.id, ask),
           busy: _planBusy != null,

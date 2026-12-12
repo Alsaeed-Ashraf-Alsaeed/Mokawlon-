@@ -75,6 +75,7 @@ class MilestoneAskCard extends StatelessWidget {
     required this.state,
     required this.otherName,
     required this.thisYear,
+    this.today,
     this.time = '',
     this.actions = false,
     this.busy = false,
@@ -90,6 +91,9 @@ class MilestoneAskCard extends StatelessWidget {
   final AskState state;
   final String otherName;
   final int thisYear;
+
+  /// Riyadh's day, for «لم يبدأ موعد هذه المرحلة بعد» on a «done» asked before the milestone's first day (E9); null says nothing.
+  final DateTime? today;
   final String time;
 
   /// The buttons are drawn: the newest card of a request still open, in a chat whose hire is under way.
@@ -118,6 +122,11 @@ class MilestoneAskCard extends StatelessWidget {
         AskState.withdrawn => 'سُحب الطلب',
         AskState.ended => kAskEndedLine,
       };
+
+  String? _notStarted(MilestoneValues? v) {
+    final DateTime? day = today;
+    return v == null || day == null ? null : milestoneNotStartedLine(v, today: day);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -199,6 +208,9 @@ class MilestoneAskCard extends StatelessWidget {
                 if (ask.kind == ProjectAskKind.done && _waitsOnMe) ...<Widget>[
                   SizedBox(height: 4.h),
                   Text('هل اكتملت هذه المرحلة؟', style: body.copyWith(fontWeight: FontWeight.w600)),
+                  // E9: asked before its first day; the answer is still the reader's.
+                  if (_notStarted(shown) case final String early)
+                    Text(early, key: ValueKey<String>('milestoneCardEarly-$messageId'), style: TextStyle(fontSize: 12.r, color: kMilestoneAmberInk)),
                 ],
                 if (stateLine.isNotEmpty) ...<Widget>[
                   SizedBox(height: 4.h),
@@ -533,20 +545,23 @@ class _PlanRow extends StatelessWidget {
 }
 
 /// C1's warning before the close is asked: final once the other side agrees; and, while one is not done, that one by name (the
-/// owner, 18 Nov 2026: closing with milestones not done is allowed, with a warning naming ONE, never a count).
-String closeAskWarning(ProjectMilestones page, {required String otherName}) {
+/// owner, 18 Nov 2026: closing with milestones not done is allowed, with a warning naming ONE, never a count); and, with the
+/// [agreedPrice] known, how the agreed milestones stand against it (E8).
+String closeAskWarning(ProjectMilestones page, {required String otherName, num? agreedPrice}) {
   final String sure = 'انتبه: بعد موافقة ${isolatedPersonName(otherName)} يُغلق المشروع نهائيًا، ولا يمكن التراجع.';
   final String? open = unfinishedMilestoneLine(page);
-  if (open != null) return '$sure $open';
-  return page.milestones.isEmpty ? '$sure لم تُسجّل مراحل لهذا المشروع.' : sure;
+  final String? money = closeMoneyLine(page, agreedPrice);
+  if (open != null) return <String>[sure, open, if (money != null) money].join(' ');
+  if (page.milestones.isEmpty) return '$sure لم تُسجّل مراحل لهذا المشروع.';
+  return money == null ? sure : '$sure $money';
 }
 
 /// C1, for whoever asks the close: true to send the request.
-Future<bool> confirmCloseAsk(BuildContext context, {required ProjectMilestones page, required String otherName}) =>
+Future<bool> confirmCloseAsk(BuildContext context, {required ProjectMilestones page, required String otherName, num? agreedPrice}) =>
     confirmMilestoneStep(
       context,
       title: 'إرسال طلب إغلاق المشروع؟',
-      body: closeAskWarning(page, otherName: otherName),
+      body: closeAskWarning(page, otherName: otherName, agreedPrice: agreedPrice),
       yes: 'نعم، أرسل الطلب',
       danger: true,
     );

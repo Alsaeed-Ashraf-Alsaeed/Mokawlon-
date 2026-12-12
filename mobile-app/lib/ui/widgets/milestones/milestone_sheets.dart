@@ -66,27 +66,86 @@ String? unfinishedMilestoneLine(ProjectMilestones page) {
   return page.severalUnfinished ? 'ما زالت مراحل لم تكتمل، منها «${open.title}».' : 'ما زالت مرحلة «${open.title}» لم تكتمل.';
 }
 
-/// The confirmer's warning (C-a): final, then the milestone not done, as it stands on [page].
-String closeAnswerWarning(ProjectMilestones page) {
+/// The confirmer's warning (C-a): final, then the milestone not done, as it stands on [page]; and, with the [agreedPrice] known,
+/// how the agreed milestones stand against it (E8).
+String closeAnswerWarning(ProjectMilestones page, {num? agreedPrice}) {
   const String sure = 'إغلاق المشروع نهائي ولا يمكن التراجع عنه.';
   final String? open = unfinishedMilestoneLine(page);
-  return open == null ? sure : '$sure $open';
+  final String? money = closeMoneyLine(page, agreedPrice);
+  return <String>[sure, if (open != null) open, if (money != null) money].join(' ');
 }
 
 /// The second question before a close is accepted, on the page and in the chat: true to close. [page] is the hire's page as read
 /// just now, so the milestone it names is the one not done now.
-Future<bool> confirmCloseAnswer(BuildContext context, {required ProjectMilestones page}) => confirmMilestoneStep(
+Future<bool> confirmCloseAnswer(BuildContext context, {required ProjectMilestones page, num? agreedPrice}) => confirmMilestoneStep(
       context,
       title: 'تأكيد الإغلاق',
-      body: closeAnswerWarning(page),
+      body: closeAnswerWarning(page, agreedPrice: agreedPrice),
       yes: 'إغلاق المشروع',
       danger: true,
     );
+
+// E2E E8 (12 Dec 2026; the owner's option a, warn only): the milestones could add up to more, or less, than the price the customer
+// accepted, and nothing said so: a stage of 9,000 ريال was asked on a deal of 6,100, and a project closed with 2,500 of its 6,100 in
+// any stage. Nothing is refused for it; each place a sum is made or ended says how it stands against the price.
+
+/// The agreed milestones' amounts (agreed and done, never one still proposed), added in whole halalas: [except] left out (the
+/// milestone a change would replace).
+int agreedMilestoneHalalas(Iterable<ProjectMilestone> milestones, {String? except}) {
+  int halalas = 0;
+  for (final ProjectMilestone m in milestones) {
+    if (m.state == MilestoneState.proposed || m.id == except) continue;
+    halalas += (m.values.amount * 100).round();
+  }
+  return halalas;
+}
+
+/// How [sumHalalas] of agreed milestones stands against [price]: «3,600 ريال من السعر المتفق عليه خارج المراحل», «المراحل تتجاوز
+/// السعر المتفق عليه بـ 2,900 ريال», or null when they match or no price is known.
+String? milestonesAgainstPriceLine(int sumHalalas, num? price) {
+  if (price == null) return null;
+  final int gap = (price * 100).round() - sumHalalas;
+  if (gap == 0) return null;
+  return gap > 0
+      ? '${priceLabelOf(gap / 100)} من السعر المتفق عليه خارج المراحل'
+      : 'المراحل تتجاوز السعر المتفق عليه بـ ${priceLabelOf(-gap / 100)}';
+}
+
+/// The agreed sum if one more milestone of [amount] were agreed beside [othersHalalas], when that passes [price]; null otherwise.
+/// [lead] opens the sentence: «مع هذه المرحلة» in the sheet, «إذا قبلتها» on the request.
+String? milestoneOverPriceLine(int othersHalalas, num amount, num? price, {required String lead}) {
+  if (price == null) return null;
+  final int sum = othersHalalas + (amount * 100).round();
+  if (sum <= (price * 100).round()) return null;
+  return '$lead يصبح مجموع المراحل ${priceLabelOf(sum / 100)}، أكثر من السعر المتفق عليه ${priceLabelOf(price)}';
+}
+
+/// What the two close questions add about the money, with stages agreed and a price known: the part of the price outside them, or
+/// how far they pass it. Null with no agreed stage (the asker's question already says none was recorded) or no price.
+String? closeMoneyLine(ProjectMilestones page, num? agreedPrice) {
+  if (!page.milestones.any((ProjectMilestone m) => m.state != MilestoneState.proposed)) return null;
+  final String? line = milestonesAgainstPriceLine(agreedMilestoneHalalas(page.milestones), agreedPrice);
+  return line == null ? null : '$line.';
+}
+
+/// E2E E9 (12 Dec 2026): «تم الإنجاز» asked, or answered, before the milestone's first day: a soft line, never a refusal (the other
+/// side still confirms). «لم يبدأ موعد هذه المرحلة بعد: تبدأ 20 ديسمبر»; null from its first day on.
+String? milestoneNotStartedLine(MilestoneValues v, {required DateTime today}) {
+  if (!v.startsOn.isAfter(today)) return null;
+  final DateTime d = v.startsOn;
+  return 'لم يبدأ موعد هذه المرحلة بعد: تبدأ ${d.day} ${arabicMonth(d.month)}${d.year == today.year ? '' : ' ${d.year}'}';
+}
+
+/// E2E E9 (12 Dec 2026): a new milestone's start before today (the picker greys those days out; this is said only for a sheet left
+/// open past midnight).
+const String kMilestonePastStart = 'اختر تاريخ بداية من اليوم أو بعده';
 
 /// What the add and edit sheet is for: a new milestone, my own proposal revised in place, or a change asked of an agreed one.
 enum MilestoneSheetMode { add, revise, change }
 
 /// Opens the add or edit sheet over [context]. [initial] fills it (an edit); [send] is the step; answers its page, or null.
+/// [agreedPrice] and [othersHalalas] (the agreed milestones' sum beside this one) let the sheet say when this milestone would take
+/// the sum past the price (E8); with no price it says nothing.
 Future<ProjectMilestones?> showMilestoneSheet(
   BuildContext context, {
   required MilestoneSheetMode mode,
@@ -94,6 +153,8 @@ Future<ProjectMilestones?> showMilestoneSheet(
   MilestoneValues? initial,
   required Future<ProjectMilestones> Function(MilestoneValues values) send,
   DateTime Function()? clock,
+  num? agreedPrice,
+  int othersHalalas = 0,
 }) =>
     showModalBottomSheet<ProjectMilestones>(
       context: context,
@@ -101,7 +162,8 @@ Future<ProjectMilestones?> showMilestoneSheet(
       useSafeArea: true,
       backgroundColor: Colors.white,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20.r))),
-      builder: (_) => MilestoneSheet(mode: mode, otherName: otherName, initial: initial, send: send, clock: clock),
+      builder: (_) => MilestoneSheet(
+          mode: mode, otherName: otherName, initial: initial, send: send, clock: clock, agreedPrice: agreedPrice, othersHalalas: othersHalalas),
     );
 
 class MilestoneSheet extends StatefulWidget {
@@ -112,6 +174,8 @@ class MilestoneSheet extends StatefulWidget {
     this.initial,
     required this.send,
     this.clock,
+    this.agreedPrice,
+    this.othersHalalas = 0,
   });
 
   final MilestoneSheetMode mode;
@@ -119,6 +183,12 @@ class MilestoneSheet extends StatefulWidget {
   final MilestoneValues? initial;
   final Future<ProjectMilestones> Function(MilestoneValues values) send;
   final DateTime Function()? clock;
+
+  /// The price the customer accepted, null with none known (E8).
+  final num? agreedPrice;
+
+  /// The agreed milestones' sum in halalas, this one left out (a change replaces it).
+  final int othersHalalas;
 
   @override
   State<MilestoneSheet> createState() => _MilestoneSheetState();
@@ -240,6 +310,9 @@ class _MilestoneSheetState extends State<MilestoneSheet> {
       errors['dates'] = 'اختر تاريخ البداية وتاريخ النهاية';
     } else if (ends.isBefore(starts)) {
       errors['dates'] = kMilestoneFieldMessages['dates_reversed']!;
+    } else if (widget.mode == MilestoneSheetMode.add && starts.isBefore(_today)) {
+      // E9: the picker offers no day before today for a new milestone; a sheet left open past midnight is told so here.
+      errors['dates'] = kMilestonePastStart;
     } else if (starts.isBefore(_today.subtract(const Duration(days: kMilestoneDaysAway - 10))) ||
         ends.isAfter(_today.add(const Duration(days: kMilestoneDaysAway - 10)))) {
       errors['dates'] = kMilestoneFieldMessages['bad_dates']!;
@@ -317,12 +390,23 @@ class _MilestoneSheetState extends State<MilestoneSheet> {
     }
   }
 
+  /// E8: the line when the amount typed would take the agreed milestones past the price; null for none, a text it cannot read, or no
+  /// price. A proposal becomes one of the agreed ones once the other side accepts it, so it is counted as if it were.
+  String? _overPrice() {
+    final num? amount = milestoneAmountOf(_amount.text);
+    if (amount == null) return null;
+    return milestoneOverPriceLine(widget.othersHalalas, amount, widget.agreedPrice, lead: 'مع هذه المرحلة');
+  }
+
   /// The server's field ('title', 'details', 'dates', 'endsOn', 'amount') as the sheet's input.
   static String _inputOf(String field) => switch (field) { 'endsOn' || 'dates' => 'dates', _ => field };
 
   Future<void> _pick({required bool start}) async {
     final DateTime today = _today;
-    final DateTime first = today.subtract(const Duration(days: kMilestoneDaysAway - 10));
+    // E9: a new milestone starts today or later, so the days before today are greyed out. An edit keeps the day it already has
+    // within reach (an agreed milestone may have started already), and no earlier one than that or today.
+    final DateTime? own = widget.mode == MilestoneSheetMode.add ? null : (start ? widget.initial?.startsOn : widget.initial?.endsOn);
+    final DateTime first = own != null && own.isBefore(today) ? own : today;
     final DateTime last = today.add(const Duration(days: kMilestoneDaysAway - 10));
     DateTime initial = (start ? _starts : _ends) ?? (start ? null : _starts) ?? today;
     if (initial.isBefore(first)) initial = first;
@@ -420,6 +504,13 @@ class _MilestoneSheetState extends State<MilestoneSheet> {
               textDirection: TextDirection.ltr,
               decoration: _decoration('0', _errors['amount']),
             ),
+            // E8: a soft line, never a refusal: the milestone is still sent if the person goes on.
+            if (_overPrice() case final String over) ...<Widget>[
+              SizedBox(height: 6.h),
+              Text(over,
+                  key: const ValueKey<String>('milestoneOverPrice'),
+                  style: TextStyle(fontSize: 12.r, height: 1.5, color: kMilestoneAmberInk, fontWeight: FontWeight.w600)),
+            ],
             if (_failure != null) ...<Widget>[
               SizedBox(height: 10.h),
               Text(_failure!,

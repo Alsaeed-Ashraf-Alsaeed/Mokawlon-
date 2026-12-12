@@ -368,10 +368,11 @@ void main() {
     await _tap(tester, _key('milestonesAdd'));
     await _tap(tester, _key('milestoneStarts'));
     final DatePickerDialog picker = tester.widget<DatePickerDialog>(find.byType(DatePickerDialog));
+    // E9: a new milestone starts today or later, so the earliest day is Riyadh's today itself.
     expect(<DateTime?>[picker.initialDate, picker.firstDate], <DateTime>[
       DateTime(2026, 12, 16),
-      DateTime(2026, 12, 16).subtract(const Duration(days: kMilestoneDaysAway - 10)),
-    ], reason: 'the picker opens on Riyadh\'s today, and its earliest day counts from it');
+      DateTime(2026, 12, 16),
+    ], reason: 'the picker opens on Riyadh\'s today, and no day before it can be picked');
     await _tap(tester, find.text('تم'));
     await _tap(tester, _key('milestoneEnds'));
     await _tap(tester, find.text('تم'));
@@ -541,7 +542,9 @@ void main() {
     expect(find.text('تأكيد الإغلاق'), findsWidgets);
     // C-a (the owner, 19 Nov 2026): the one who confirms is told the milestone not done too, in the asker's words — the
     // earliest agreed one, «التبليط», among several.
-    expect(find.text('إغلاق المشروع نهائي ولا يمكن التراجع عنه. ما زالت مراحل لم تكتمل، منها «التبليط».'), findsOneWidget);
+    // E8: and, the price known, the part of it outside the agreed milestones: six agreed of 12,000 are 72,000 of 95,000.
+    expect(find.text('إغلاق المشروع نهائي ولا يمكن التراجع عنه. ما زالت مراحل لم تكتمل، منها «التبليط». '
+        '23,000 ريال من السعر المتفق عليه خارج المراحل.'), findsOneWidget);
     await _tap(tester, _key('milestoneConfirmNo'));
     expect(store.calls, <String>['page']);
     await _tap(tester, _key('closingAccept'));

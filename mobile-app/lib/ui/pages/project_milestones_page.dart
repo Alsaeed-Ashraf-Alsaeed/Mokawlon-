@@ -151,6 +151,8 @@ class _ProjectMilestonesPageState extends State<ProjectMilestonesPage> with Read
       mode: MilestoneSheetMode.add,
       otherName: _name,
       clock: widget.clock,
+      agreedPrice: widget.agreedPrice,
+      othersHalalas: agreedMilestoneHalalas(_page?.milestones ?? const <ProjectMilestone>[]),
       send: (MilestoneValues v) => _store.propose(widget.chatId, v),
     ));
   }
@@ -163,6 +165,9 @@ class _ProjectMilestonesPageState extends State<ProjectMilestonesPage> with Read
       otherName: _name,
       initial: m.values,
       clock: widget.clock,
+      agreedPrice: widget.agreedPrice,
+      // A change replaces this milestone's amount; a proposal revised is not among the agreed ones yet.
+      othersHalalas: agreedMilestoneHalalas(_page?.milestones ?? const <ProjectMilestone>[], except: m.id),
       send: (MilestoneValues v) => _store.change(m.id, v),
     ));
   }
@@ -187,10 +192,11 @@ class _ProjectMilestonesPageState extends State<ProjectMilestonesPage> with Read
   }
 
   Future<void> _askDone(ProjectMilestone m) async {
+    final String? early = milestoneNotStartedLine(m.values, today: _today);
     final bool yes = await confirmMilestoneStep(
       context,
       title: 'هل اكتملت مرحلة «${m.title}»؟',
-      body: 'نرسل إلى $_who طلب التأكيد، وتُسجّل المرحلة مكتملة بعد موافقة $_who.',
+      body: <String>[if (early != null) '$early.', 'نرسل إلى $_who طلب التأكيد، وتُسجّل المرحلة مكتملة بعد موافقة $_who.'].join(' '),
       yes: 'إرسال الطلب',
     );
     if (yes && mounted) await _step(m.id, () => _store.askDone(m.id));
@@ -210,7 +216,7 @@ class _ProjectMilestonesPageState extends State<ProjectMilestonesPage> with Read
   Future<void> _acceptClose(OpenAsk ask) async {
     final ProjectMilestones? page = _page;
     if (page == null) return;
-    final bool yes = await confirmCloseAnswer(context, page: page);
+    final bool yes = await confirmCloseAnswer(context, page: page, agreedPrice: widget.agreedPrice);
     if (yes && mounted) await _step(ask.id, () => _store.answer(ask.id, accept: true, revision: ask.revision));
   }
 
@@ -547,7 +553,7 @@ class _ProjectMilestonesPageState extends State<ProjectMilestonesPage> with Read
             SizedBox(height: 6.h),
             Text(m.values.details, style: TextStyle(fontSize: 12.5.r, height: 1.5, color: AppTheme.textPrimary)),
           ],
-          if (ask != null && !ended) ..._askLines(m, ask),
+          if (ask != null && !ended) ..._askLines(page, m, ask),
           // A request still open when the hire ended: nobody answered it, and nobody can now.
           if (ask != null && ended) ...<Widget>[
             SizedBox(height: 6.h),
@@ -562,7 +568,7 @@ class _ProjectMilestonesPageState extends State<ProjectMilestonesPage> with Read
   }
 
   /// What an open ask says beyond its chip: a change's old and new values; «تم الإنجاز» and a removal, who asked.
-  List<Widget> _askLines(ProjectMilestone m, OpenAsk ask) {
+  List<Widget> _askLines(ProjectMilestones page, ProjectMilestone m, OpenAsk ask) {
     final TextStyle style = TextStyle(fontSize: 12.5.r, height: 1.5, color: AppTheme.textPrimary);
     final List<String> lines = <String>[];
     switch (ask.kind) {
@@ -571,11 +577,27 @@ class _ProjectMilestonesPageState extends State<ProjectMilestonesPage> with Read
         if (to == null) break;
         lines.addAll(milestoneChangeLines(to, m.values, thisYear: _today.year));
         lines.add(ask.mine ? 'يبقى الحالي ساريًا حتى موافقة $_who' : 'يبقى الحالي ساريًا حتى توافق');
+        // E8: before the answer, what the sum would become against the price, when it passes it.
+        if (!ask.mine) {
+          final String? over = milestoneOverPriceLine(agreedMilestoneHalalas(page.milestones, except: m.id), to.amount, widget.agreedPrice,
+              lead: 'إذا قبلت التعديل');
+          if (over != null) lines.add(over);
+        }
       case ProjectAskKind.done:
-        if (!ask.mine) lines.add('من $_who: هذه المرحلة اكتملت. هل تؤكد؟');
+        if (!ask.mine) {
+          lines.add('من $_who: هذه المرحلة اكتملت. هل تؤكد؟');
+          // E9: a «done» asked before the milestone's first day is still the confirmer's to answer; the line says it.
+          final String? early = milestoneNotStartedLine(m.values, today: _today);
+          if (early != null) lines.add(early);
+        }
       case ProjectAskKind.remove:
         if (!ask.mine) lines.add('طلب حذف هذه المرحلة من $_who');
       case ProjectAskKind.add:
+        if (!ask.mine) {
+          final String? over =
+              milestoneOverPriceLine(agreedMilestoneHalalas(page.milestones), m.values.amount, widget.agreedPrice, lead: 'إذا قبلتها');
+          if (over != null) lines.add(over);
+        }
       case ProjectAskKind.close:
         break;
     }
@@ -641,15 +663,29 @@ class _ProjectMilestonesPageState extends State<ProjectMilestonesPage> with Read
     }
     final num sum = halalas / 100;
     final num? price = widget.agreedPrice;
+    // E8: how the sum stands against the price, under it, whenever the two differ.
+    final String? against = milestonesAgainstPriceLine(halalas, price);
     return Padding(
       padding: EdgeInsets.only(top: 6.h),
-      child: Text(
-        price == null
-            ? 'مجموع المراحل المتفق عليها ${priceLabelOf(sum)}'
-            : 'مجموع المراحل المتفق عليها ${priceLabelOf(sum)} من السعر المتفق عليه ${priceLabelOf(price)}',
-        key: const ValueKey<String>('milestonesMoney'),
-        textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Text(
+            price == null
+                ? 'مجموع المراحل المتفق عليها ${priceLabelOf(sum)}'
+                : 'مجموع المراحل المتفق عليها ${priceLabelOf(sum)} من السعر المتفق عليه ${priceLabelOf(price)}',
+            key: const ValueKey<String>('milestonesMoney'),
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary),
+          ),
+          if (against != null) ...<Widget>[
+            SizedBox(height: 3.h),
+            Text(against,
+                key: const ValueKey<String>('milestonesAgainstPrice'),
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.w600, color: _amberInk)),
+          ],
+        ],
       ),
     );
   }

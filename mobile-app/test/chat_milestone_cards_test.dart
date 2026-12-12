@@ -628,16 +628,19 @@ void main() {
     final int reads = room.store.threadReads;
     room.plans.gate = Completer<void>();
     await _tap(tester, _key('milestoneCardAccept-m2'));
-    expect(room.plans.said, <String>['answer k2 yes']);
+    // E8: with the agreed price known, a change's «قبول» reads the hire's page first, to weigh the new sum against the price; the
+    // buttons wait from the read on.
+    expect(room.plans.said, <String>['page $_chat']);
     expect(tester.widget<TextButton>(_key('milestoneCardWithdraw-m1')).onPressed, isNull, reason: 'waits while one is out');
     expect(tester.widget<FilledButton>(_key('milestoneCardAccept-m2')).onPressed, isNull);
     expect(tester.widget<OutlinedButton>(_key('milestoneCardReject-m2')).onPressed, isNull);
     await tester.tap(_key('milestoneCardAccept-m2'), warnIfMissed: false);
     await _frames(tester);
-    expect(room.plans.said, <String>['answer k2 yes'], reason: 'one answer');
+    expect(room.plans.said, <String>['page $_chat'], reason: 'one press');
     room.plans.gate!.complete();
     room.plans.gate = null;
     await _frames(tester);
+    expect(room.plans.said, <String>['page $_chat', 'answer k2 yes'], reason: 'within the price: answered with no question');
     expect(_key('milestoneCardAccept-m2'), findsNothing, reason: 'answered here: its answer card has not come yet');
     expect(_in('milestoneCardState-m2', 'تمت الموافقة'), findsOneWidget);
     expect(_in('milestoneCardChange-m2', 'يبقى الحالي ساريًا حتى توافق'), findsNothing, reason: 'no longer waiting');
@@ -645,9 +648,64 @@ void main() {
     expect(room.store.threadReads, greaterThan(reads), reason: 'the top card reads again');
     expect(tester.widget<TextButton>(_key('milestoneCardWithdraw-m1')).onPressed, isNotNull, reason: 'free again');
     await _tap(tester, _key('milestoneCardWithdraw-m1'));
-    expect(room.plans.said, <String>['answer k2 yes', 'withdraw k1']);
+    expect(room.plans.said, <String>['page $_chat', 'answer k2 yes', 'withdraw k1']);
     expect(_key('milestoneCardWithdraw-m1'), findsNothing);
     expect(_in('milestoneCardState-m1', 'سُحب الطلب'), findsOneWidget);
+  });
+
+  testWidgets('E8: A REQUEST THAT WOULD TAKE THE AGREED MILESTONES PAST THE PRICE asks once more (warn only): «تراجع» answers nothing, '
+      '«قبول رغم ذلك» accepts', (WidgetTester tester) async {
+    final _Room room = await _open(tester);
+    // One agreed milestone of 1,000 (the fixture's), the price 95,000; the request asks 94,500 more.
+    room.plans.milestones = <Map<String, dynamic>>[_milestone('a', 'active'), _milestone('p', 'proposed', title: 'الإنارة')];
+    await room.show(tester, <ChatMessageModel>[_msg('m2', minute: 2, ask: _ask('k2', values: _values(title: 'الدهانات', amount: 94500)))]);
+    await _tap(tester, _key('milestoneCardAccept-m2'));
+    expect(find.text('المراحل تتجاوز السعر المتفق عليه'), findsOneWidget);
+    expect(find.text('إذا قبلتها يصبح مجموع المراحل 95,500 ريال، أكثر من السعر المتفق عليه 95,000 ريال. يمكنك القبول، أو الرفض مع ذكر السبب.'),
+        findsOneWidget, reason: 'the proposal still waiting (الإنارة) is not counted');
+    await _tap(tester, _key('milestoneConfirmNo'));
+    expect(room.plans.said, <String>['page $_chat'], reason: '«تراجع» answered');
+    await _tap(tester, _key('milestoneCardAccept-m2'));
+    expect(_in('milestoneConfirmYes', 'قبول رغم ذلك'), findsOneWidget);
+    await _tap(tester, _key('milestoneConfirmYes'));
+    expect(room.plans.said, <String>['page $_chat', 'page $_chat', 'answer k2 yes']);
+  });
+
+  testWidgets('E8: A CHANGE counts its new amount in place of the old; within the price it is answered with no question', (WidgetTester tester) async {
+    final _Room room = await _open(tester);
+    room.plans.milestones = <Map<String, dynamic>>[
+      <String, dynamic>{..._milestone('ms-k3', 'active'), 'amount': 50000},
+      _milestone('b', 'active', title: 'السباكة'),
+    ];
+    await room.show(tester, <ChatMessageModel>[
+      _msg('m3', minute: 3, ask: _ask('k3', kind: 'change', values: _values(amount: 94500), was: _values(amount: 50000))),
+    ]);
+    await _tap(tester, _key('milestoneCardAccept-m3'));
+    expect(find.text('إذا قبلت التعديل يصبح مجموع المراحل 95,500 ريال، أكثر من السعر المتفق عليه 95,000 ريال. يمكنك القبول، أو الرفض مع ذكر السبب.'),
+        findsOneWidget, reason: '1,000 beside it, and 94,500 in place of 50,000');
+    await _tap(tester, _key('milestoneConfirmNo'));
+    await room.show(tester, <ChatMessageModel>[
+      _msg('m4', minute: 4, ask: _ask('k4', kind: 'change', values: _values(amount: 94000), was: _values(amount: 50000))),
+    ]);
+    room.plans.milestones = <Map<String, dynamic>>[<String, dynamic>{..._milestone('ms-k4', 'active'), 'amount': 50000}, _milestone('b', 'active')];
+    room.plans.said.clear();
+    await _tap(tester, _key('milestoneCardAccept-m4'));
+    expect(find.text('المراحل تتجاوز السعر المتفق عليه'), findsNothing, reason: '1,000 + 94,000 is within the price');
+    expect(room.plans.said, <String>['page $_chat', 'answer k4 yes']);
+  });
+
+  testWidgets('E9: «تم الإنجاز» ASKED BEFORE THE MILESTONE\'S FIRST DAY says so on the card waiting on the reader; one begun says nothing',
+      (WidgetTester tester) async {
+    final _Room room = await _open(tester);
+    Map<String, dynamic> days(String starts) =>
+        <String, dynamic>{'title': 'التبليط', 'details': '', 'startsOn': starts, 'endsOn': '2099-02-01', 'amount': 1000};
+    await room.show(tester, <ChatMessageModel>[
+      _msg('m6', minute: 6, ask: _ask('k6', kind: 'done', values: days('2099-01-05'))),
+      _msg('m5', minute: 5, ask: _ask('k5', kind: 'done', values: days('2026-01-05'))),
+    ]);
+    expect(_in('milestoneCardEarly-m6', 'لم يبدأ موعد هذه المرحلة بعد: تبدأ 5 يناير 2099'), findsOneWidget);
+    expect(_key('milestoneCardEarly-m5'), findsNothing, reason: 'begun already');
+    expect(_key('milestoneCardAccept-m6'), findsOneWidget, reason: 'the answer is still the reader\'s');
   });
 
   testWidgets('REFUSING: «رفض مع السبب» asks the reason in its sheet and sends it; a refusal from the server is said in its words, '
@@ -737,7 +795,9 @@ void main() {
     room.plans.milestones = <Map<String, dynamic>>[_milestone('a', 'active')];
     await room.show(tester, <ChatMessageModel>[_msg('m2', minute: 2, ask: _ask('kc', kind: 'close'))]);
     await _tap(tester, _key('milestoneCardAccept-m2'));
-    expect(find.text('إغلاق المشروع نهائي ولا يمكن التراجع عنه. ما زالت مرحلة «التبليط» لم تكتمل.'), findsOneWidget);
+    // E8: and the part of the agreed price (95,000) outside the one agreed milestone (1,000).
+    expect(find.text('إغلاق المشروع نهائي ولا يمكن التراجع عنه. ما زالت مرحلة «التبليط» لم تكتمل. '
+        '94,000 ريال من السعر المتفق عليه خارج المراحل.'), findsOneWidget);
     await _tap(tester, _key('milestoneConfirmNo'));
     room.plans.said.clear();
     room.plans.refuse = Exception('offline');
@@ -878,8 +938,9 @@ void main() {
     await _tap(tester, _key('chatPlanClose'));
     expect(room.plans.said, <String>['page $_chat']);
     expect(find.text('إرسال طلب إغلاق المشروع؟'), findsOneWidget);
-    expect(find.text('انتبه: بعد موافقة $_nameIso يُغلق المشروع نهائيًا، ولا يمكن التراجع. ما زالت مراحل لم تكتمل، منها «التبليط».'),
-        findsOneWidget);
+    // E8: and the part of the agreed price (95,000) outside the agreed milestone (1,000; the proposal is not agreed).
+    expect(find.text('انتبه: بعد موافقة $_nameIso يُغلق المشروع نهائيًا، ولا يمكن التراجع. ما زالت مراحل لم تكتمل، منها «التبليط». '
+        '94,000 ريال من السعر المتفق عليه خارج المراحل.'), findsOneWidget);
     await _tap(tester, _key('milestoneConfirmNo'));
     expect(room.plans.said, <String>['page $_chat']);
     final int reads = room.store.threadReads;
