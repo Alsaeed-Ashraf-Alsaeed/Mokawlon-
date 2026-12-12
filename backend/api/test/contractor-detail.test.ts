@@ -110,9 +110,20 @@ describe('an address becomes an account, by the cheapest route that answers', ()
       // The address went to the door as a parameter and not as text spliced
       // into a statement.
       const door = seen.find((s) => s.sql.includes('slug_resolve'));
-      assert.deepEqual(door?.params, [address]);
+      // Through the metered door since 0582 (legal issue 31e), charged to a caller: here none was named, so the shared
+      // 'unnamed' meter, never no meter.
+      assert.ok(door?.sql.includes('slug_resolve_worker($1, $2)'), door?.sql);
+      assert.deepEqual(door?.params, [address, 'unnamed']);
       assert.ok(!door?.sql.includes(address), 'the address was interpolated into SQL');
     });
+
+  test('the legacy door is charged to the caller it is given', async () => {
+    const address = legacyAddress();
+    const { db, seen } = fake([[/slug_resolve/, [{ id: null }]]]);
+    assert.equal(await resolveContractor(db, address, '203.0.113.7'), null);
+    const door = seen.find((s) => s.sql.includes('slug_resolve'));
+    assert.deepEqual(door?.params, [address, '203.0.113.7']);
+  });
 
   test('A LEGACY ADDRESS FOR A HIDDEN CONTRACTOR IS A 404, NOT A REDIRECT TO ONE',
     async () => {
@@ -361,6 +372,67 @@ describe('what the route answers', () => {
     const res = await app.inject({ method: 'GET', url: `/api/v1/contractors/${OTHER}` });
     assert.equal(res.statusCode, 503);
     assert.equal(res.json().error.code, 'not_configured');
+    await app.close();
+  });
+});
+
+describe("past the caller's meter (0582, legal issue 31e)", () => {
+  /** A database whose metered door refuses the way Postgres does: a raise carrying the constraint `rate_limited`. */
+  const refusing = () => {
+    const seen: { sql: string; params: readonly unknown[] }[] = [];
+    const db: Queryer = {
+      query: async (sql, params = []) => {
+        seen.push({ sql, params });
+        if (sql.includes('slug_resolve_worker')) {
+          throw Object.assign(new Error('too many old contractor addresses asked by one caller'), { code: 'P0001', constraint: 'rate_limited' });
+        }
+        return { rows: [] };
+      },
+    };
+    return { db, seen };
+  };
+
+  for (const path of ['', '/reviews', '/photos']) {
+    test(`C2${path || ''}: a refused caller gets 429 with the hour to wait, and nothing about the address`, async () => {
+      const { db, seen } = refusing();
+      const app = buildServer({ probes: [], keys: [], db });
+      const address = legacyAddress();
+      const res = await app.inject({
+        method: 'GET', url: `/api/v1/contractors/${encodeURIComponent(address)}${path}`, remoteAddress: '198.51.100.31' });
+      assert.equal(res.statusCode, 429);
+      assert.equal(res.headers['retry-after'], '3600');
+      assert.deepEqual(res.json(), { error: { code: 'rate_limited' } });
+      assert.ok(!res.payload.includes(address.slice(4)), 'the reply carried the address back');
+      const door = seen.find((s) => s.sql.includes('slug_resolve_worker'));
+      assert.deepEqual(door?.params, [address, '198.51.100.31'], 'the route charged someone other than the request\'s address');
+      await app.close();
+    });
+  }
+
+  test('a canonical slug never reaches the meter, so a spent caller still reads every current page', async () => {
+    const { db, seen } = refusing();
+    const answering: Queryer = {
+      query: async (sql, params = []) => (/WHERE slug = \$1/.test(sql)
+        ? (seen.push({ sql, params }), { rows: [{ id: ID, slug: 'nassar-riyadh-4k7m2p' }] })
+        : /portfolio_total/.test(sql) ? { rows: [directoryRow()] } : db.query(sql, params)),
+    };
+    const app = buildServer({ probes: [], keys: [], db: answering });
+    const res = await app.inject({ method: 'GET', url: '/api/v1/contractors/nassar-riyadh-4k7m2p', remoteAddress: '198.51.100.31' });
+    assert.equal(res.statusCode, 200);
+    assert.ok(!seen.some((s) => s.sql.includes('slug_resolve_worker')), 'a canonical address was charged to the meter');
+    await app.close();
+  });
+
+  test('any other failure at the door is still a failure, not a 429', async () => {
+    const db: Queryer = {
+      query: async (sql) => {
+        if (sql.includes('slug_resolve_worker')) throw Object.assign(new Error('boom'), { code: '57014' });
+        return { rows: [] };
+      },
+    };
+    const app = buildServer({ probes: [], keys: [], db });
+    const res = await app.inject({ method: 'GET', url: `/api/v1/contractors/${encodeURIComponent(legacyAddress())}` });
+    assert.equal(res.statusCode, 500);
     await app.close();
   });
 });

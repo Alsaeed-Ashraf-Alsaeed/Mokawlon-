@@ -77,6 +77,7 @@
 // routes that serve a thread are J1-J7, which do not exist yet. An endpoint that
 // resolves an address the API cannot then serve is worse than one that says so.
 import { type Queryer } from './properties.ts';
+import { resolveLegacyWorker } from './legacy-address.ts';
 
 /**
  * The target types this endpoint answers, and where each canonical row lives.
@@ -121,14 +122,22 @@ export interface Resolved {
  * alike. Distinguishing them would tell an asker which addresses once existed.
  */
 export async function resolveTarget(
-  db: Queryer, type: TargetType, id: string,
+  db: Queryer, type: TargetType, id: string, caller?: string | null,
 ): Promise<Resolved | null> {
   const target = TARGETS[type];
   if (target === undefined) return null;
 
-  const legacy = await db.query(
-    'SELECT slug_resolve($1::notification_target, $2) AS id', [target.entity, id]);
-  const entityId = legacy.rows[0]?.id;
+  // A contractor's old address is a bare phone, and since 0582 the database answers it only through the caller's meter
+  // (legal issue 31e): `resolveLegacyWorker` throws LegacyAddressLimited past it. Every other entity's old address is
+  // `{phone}/{date}` or an id, which a guess does not reach, and is answered by `slug_resolve` as before.
+  let entityId: unknown;
+  if (target.entity === 'worker') {
+    entityId = await resolveLegacyWorker(db, id, caller);
+  } else {
+    const legacy = await db.query(
+      'SELECT slug_resolve($1::notification_target, $2) AS id', [target.entity, id]);
+    entityId = legacy.rows[0]?.id;
+  }
   if (entityId === null || entityId === undefined) return null;
 
   // RESOLVED AGAINST THE LIVE VIEW, always. `legacy_slugs` outlives the row it

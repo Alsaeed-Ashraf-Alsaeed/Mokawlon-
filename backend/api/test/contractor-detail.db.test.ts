@@ -54,7 +54,20 @@ before(async () => {
       + 'DATABASE_URL must name mokawlon_owner, which is rewritten to mokawlon_app');
   }
 });
-after(async () => { await pool?.end(); });
+after(async () => {
+  await pool?.end();
+  // The meter rows this file's calls charged (0582): its own key, so a second run within the hour starts fresh.
+  if (CONN) {
+    const owner = new pg.Client({ connectionString: CONN });
+    await owner.connect();
+    try {
+      await owner.query("DELETE FROM rate_limits WHERE scope = 'legacy_worker_address' AND key = $1", [METER_KEY]);
+    } finally { await owner.end(); }
+  }
+});
+
+/** Who this file's calls are charged to at the legacy door (0582, legal issue 31e): not an address, so no visitor's. */
+const METER_KEY = 'test-contractor-detail-db';
 
 function needDb(t: { skip(reason: string): void }): boolean {
   if (pool) return false;
@@ -119,26 +132,32 @@ describe("C2's statements are valid against the schema they describe", () => {
       assert.equal(await resolveContractor(via(pool!), NOBODY), null);
       // A slug-shaped address: no uuid cast, and it must not reach the legacy
       // lookup before the directory has been asked.
-      assert.equal(await resolveContractor(via(pool!), 'no-such-slug-000000'), null);
+      assert.equal(await resolveContractor(via(pool!), 'no-such-slug-000000', METER_KEY), null);
     });
 
-  test('THE APP ROLE MAY EXECUTE slug_resolve, WHICH IS A GRANT AND NOT A SHAPE',
+  test('THE APP ROLE MAY EXECUTE slug_resolve_worker, WHICH IS A GRANT AND NOT A SHAPE',
     async (t) => {
       if (needDb(t)) return;
       // `legacy_slugs` is readable by NO role — that is deliberate, because
       // `old_slug` for a worker is a phone number verbatim. The route reaches it
       // only through a SECURITY DEFINER function with `REVOKE ALL FROM PUBLIC`
-      // and `GRANT EXECUTE` to `mokawlon_app` alone.
+      // and `GRANT EXECUTE` to `mokawlon_app` alone — since 0582 (legal issue
+      // 31e) `slug_resolve_worker`, which charges the caller's meter first.
       //
       // So this asserts two different things that look alike from outside: that
-      // the function exists with the signature the route calls (a wrong enum
-      // cast or argument order is 42883), and that this login is allowed to
+      // the function exists with the signature the route calls (a wrong
+      // argument order or type is 42883), and that this login is allowed to
       // call it (42501). Both arrive as a throw, and the message distinguishes
       // them for whoever reads the failure.
       const address = UNKNOWN_PHONE;
       const { rows } = await pool!.query(
-        "SELECT slug_resolve('worker'::notification_target, $1) AS id", [address]);
+        'SELECT slug_resolve_worker($1, $2) AS id', [address, METER_KEY]);
       assert.equal(rows[0].id, null, 'an unknown address resolved to something');
+      // And the unmetered door no longer answers a contractor's address, to this login or any.
+      await assert.rejects(
+        () => pool!.query("SELECT slug_resolve('worker'::notification_target, $1) AS id", [address]),
+        (err: { code?: string }) => err.code === '42501',
+        'slug_resolve answered a worker address, which only the metered door may');
     });
 
   test('and the app role still cannot read the table behind it', async (t) => {
@@ -187,7 +206,7 @@ describe('a customer is not a contractor, and the view is what says so', () => {
       await owner.query(
         `INSERT INTO legacy_slugs (entity, old_slug, entity_id)
          VALUES ('worker'::notification_target, $1, $2)`, [LIVE_PHONE, pro.id]);
-      assert.deepEqual(await resolveContractor(via(owner), LIVE_PHONE),
+      assert.deepEqual(await resolveContractor(via(owner), LIVE_PHONE, METER_KEY),
         { id: pro.id, slug: pro.slug, matchedBy: 'legacy' },
         'a real contractor did not resolve through their own legacy address, so '
         + 'every refusal below proves nothing');
@@ -213,10 +232,10 @@ describe('a customer is not a contractor, and the view is what says so', () => {
       // The control: the door DOES answer, so the refusal below is the
       // re-check's and not the door quietly finding nothing.
       const door = await owner.query(
-        "SELECT slug_resolve('worker'::notification_target, $1) AS id", [CUSTOMER_PHONE]);
+        'SELECT slug_resolve_worker($1, $2) AS id', [CUSTOMER_PHONE, METER_KEY]);
       assert.equal(door.rows[0].id, cust.id,
         'the door did not resolve the planted address, so the next assertion proves nothing');
-      assert.equal(await resolveContractor(via(owner), CUSTOMER_PHONE), null,
+      assert.equal(await resolveContractor(via(owner), CUSTOMER_PHONE, METER_KEY), null,
         'a legacy address resolved to a customer');
 
       // AND ONE EXCLUSION THAT IS NOT THE PROFILE JOIN, which is the arm that
@@ -233,7 +252,7 @@ describe('a customer is not a contractor, and the view is what says so', () => {
       // point of this arm is that the re-check must read something carrying the
       // WHOLE set, not that each member needs a test at this layer.
       await owner.query('UPDATE accounts SET deleted_at = now() WHERE id = $1', [pro.id]);
-      assert.equal(await resolveContractor(via(owner), LIVE_PHONE), null,
+      assert.equal(await resolveContractor(via(owner), LIVE_PHONE, METER_KEY), null,
         "a deleted contractor's legacy address still resolved");
     } finally {
       await owner.query('ROLLBACK').catch(() => {});

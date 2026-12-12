@@ -18,6 +18,7 @@ import {
 import {
   resolveContractor, contractorById, CONTRACTOR_DETAIL_SCHEMA,
 } from '../../core/src/contractor-detail.ts';
+import { LegacyAddressLimited } from '../../core/src/legacy-address.ts';
 import {
   listRequests, REQUEST_PAGE_SCHEMA,
   MAX_LIMIT as REQ_MAX_LIMIT, DEFAULT_LIMIT as REQ_DEFAULT_LIMIT,
@@ -555,6 +556,24 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     }
   });
 
+  // A CONTRACTOR'S OLD ADDRESS, PAST THE CALLER'S METER (0582, legal issue 31e; the owner, 12 Dec 2026: «31-fix them
+  // all»). C2, C3, C4 and H12 each reach a `/contractor/+9665…` address, which answers whether a number is a contractor's;
+  // the database answers it 30 times an hour and 100 a day to one caller (`req.ip`, honouring TRUST_PROXY; an IPv6
+  // caller by its /64), and past that core throws LegacyAddressLimited. Every route says the same 429, with the hour to
+  // wait, and never whether the address it was refused would have answered.
+  const LIMITED = Symbol('legacy address limited');
+  const legacyMetered = async <T>(reply: { header(k: string, v: string): unknown; code(n: number): { send(b: unknown): unknown } },
+                                  run: () => Promise<T>): Promise<T | typeof LIMITED> => {
+    try {
+      return await run();
+    } catch (err) {
+      if (!(err instanceof LegacyAddressLimited)) throw err;
+      reply.header('retry-after', '3600');
+      reply.code(429).send({ error: { code: 'rate_limited' } });
+      return LIMITED;
+    }
+  };
+
   // ---------------------------------------------------------------- C2
   //
   // THE ONLY ROUTE IN THE READ API WHERE A PHONE NUMBER IS A LEGITIMATE
@@ -592,6 +611,8 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         // must never be serialised by no schema at all.
         301: ERROR_ONLY,
         404: ERROR_ONLY,
+        // A contractor's old address, asked past the caller's meter (0582, legal issue 31e).
+        429: ERROR_ONLY,
         503: ERROR_ONLY,
       },
     },
@@ -599,7 +620,8 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
     const { slugOrId } = req.params as { slugOrId: string };
 
-    const hit = await resolveContractor(deps.db, slugOrId);
+    const hit = await legacyMetered(reply, () => resolveContractor(deps.db!, slugOrId, req.ip));
+    if (hit === LIMITED) return reply;
     if (hit === null) return reply.code(404).send({ error: { code: 'not_found' } });
 
     if (hit.matchedBy === 'legacy' && hit.slug !== null) {
@@ -684,14 +706,15 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
           additionalProperties: false,
         },
         response: { 200: schema, 301: ERROR_ONLY, 400: ERROR_WITH_ISSUES,
-                    404: ERROR_ONLY, 503: ERROR_ONLY },
+                    404: ERROR_ONLY, 429: ERROR_ONLY, 503: ERROR_ONLY },
       },
     }, async (req, reply) => {
       if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
       const { slugOrId } = req.params as { slugOrId: string };
       const q = req.query as { limit?: number; cursor?: string };
 
-      const hit = await resolveContractor(deps.db, slugOrId);
+      const hit = await legacyMetered(reply, () => resolveContractor(deps.db!, slugOrId, req.ip));
+      if (hit === LIMITED) return reply;
       if (hit === null) return reply.code(404).send({ error: { code: 'not_found' } });
       if (hit.matchedBy === 'legacy' && hit.slug !== null) {
         return reply
@@ -732,13 +755,15 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   app.post('/api/v1/resolve', {
     schema: {
       body: RESOLVE_BODY_SCHEMA,
-      response: { 200: RESOLVE_SCHEMA, 400: ERROR_WITH_ISSUES, 404: ERROR_ONLY, 503: ERROR_ONLY },
+      response: { 200: RESOLVE_SCHEMA, 400: ERROR_WITH_ISSUES, 404: ERROR_ONLY, 429: ERROR_ONLY, 503: ERROR_ONLY },
     },
   }, async (req, reply) => {
     if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
     const { type, id } = req.body as { type: TargetType; id: string };
 
-    const hit = await resolveTarget(deps.db, type, id);
+    // A `worker` target is a contractor's old address, a bare phone: metered like C2 (0582, legal issue 31e).
+    const hit = await legacyMetered(reply, () => resolveTarget(deps.db!, type, id, req.ip));
+    if (hit === LIMITED) return reply;
     // ONE ANSWER FOR EVERY MISS, and no `details`. Unknown address,
     // resolved-but-deleted and resolved-but-no-longer-public are one 404:
     // telling them apart would say which addresses once existed. And the reply

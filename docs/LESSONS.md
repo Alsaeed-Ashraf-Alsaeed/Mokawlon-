@@ -5151,3 +5151,17 @@ complete; only the restore was wrong, and only a restore showed it: `pg_dump` ex
 logical copy of this database is restored through `pg_restore -f -`, that line rewritten, into `psql` (what `box.sh backup-check`
 does). A backup is proven only by restoring it and comparing rows, never by the dump's exit code. Making every SQL function
 search-path-safe would let a plain `pg_restore -d` work; it is not done, and pgBackRest (physical) copies do not meet it.
+
+## 2026-12-12 — A mutant that drops a key charges the shared fallback key, and the next mutant inherits it (legal, issue 31e)
+
+0582 meters a contractor's old address per caller, and a caller with no address falls back to one shared key, `'unnamed'`. The
+first mutation round killed 30 of 30, but the kill lists were wrong: once a mutant made a route drop the caller, every request
+of that run was charged to `'unnamed'` in the database (the pool commits), and the meter stayed spent after the file was
+restored. The next mutants (C3/C4 dropping the caller, H12 dropping it, every error mapped to 429, core dropping it) were then
+"killed" by `resolve.db.test.ts` failing on a meter it never filled, not by the assertion aimed at them. Worse, the C3/C4 mutant
+PASSED the database assertion aimed at it, because the 429 that assertion expects came from the leftover; run clean, that
+assertion kills it. **How to apply:** state a test
+charges outside its own transaction lives on between mutants exactly as between runs: clear the scope before every mutant's tests
+(the runner deletes `legacy_worker_address` rows), and give every test file that reaches the door its own key, so nothing a
+fallback key holds can refuse it. Read the kill list against the aimed tests; a kill by an unrelated file is a leftover until
+shown otherwise. Runner: `.git/mokawlon-2a/legal-audit-2026-12-07/notes/issue31/mutants-b3.py`.

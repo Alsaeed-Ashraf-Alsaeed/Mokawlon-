@@ -552,6 +552,10 @@ const APP_DEFINERS = [
   { sig: 'slug_resolve(notification_target,text)',
     call: "slug_resolve('request'::notification_target,'x')",
     open: 'resolving a published address is what following a year-old link does' },
+  // 0582 (legal issue 31e): a contractor's old address, a bare phone, charged to the caller's meter before it is looked up.
+  { sig: 'slug_resolve_worker(text,text)',
+    call: "slug_resolve_worker('x','audit-probe')",
+    open: "following a contractor's year-old link is what an anonymous visitor does; the caller's address is charged first, 30 an hour" },
 ];
 
 // ---------------------------------------------------------------------------
@@ -3126,6 +3130,9 @@ describe('nothing is declared and then forgotten', () => {
       // database on purpose: the table it reads is unreadable to every role, so
       // this IS the read path, one address at a time.
       'slug_resolve',
+      // 0582 (legal issue 31e): the same read path for a contractor's old address, which is a bare phone, so it charges
+      // the caller's meter (rate_limit_take) before it looks.
+      'slug_resolve_worker',
       'push_quota_take',                                  // the worker's, before every send
       'trg_accounts_identity',                            // only the ETL may load a phoneless row
       'moderator_elevate', 'moderator_enrol', 'moderator_step_down', 'moderator_totp_challenge',
@@ -4065,6 +4072,9 @@ describe('a grant cannot be talked into anything', () => {
         'complaint_action_fits',
         'otp_demo_max_attempts_per_day', 'otp_max_attempts', 'otp_max_sends_per_day', 'rate_limit_take',
         'slug_resolve', 'complaint_has_decider',
+        // 0582 (legal issue 31e): where a contractor's old address went, or a refusal past the caller's meter. The meter row it
+        // charges is rate_limit_take's; the id it answers is read at once to find the page, never stored.
+        'slug_resolve_worker',
         // 0519: Decision W on the reports door: whether the caller is tied to a party, and the deadlock permit built on it (report_has_decider
         // sits between them and is called by neither a writer nor a file that writes). They decide WHETHER report_resolve refuses (or flags
         // and tells); the answer is never stored.
@@ -4804,6 +4814,7 @@ describe('a grant cannot be talked into anything', () => {
       nafath_transaction_claim: 'the credential IS the state it takes — 32 random bytes minted by the start, single use, held by the browser that began the handshake — and it answers no row for a state nobody minted; T2 is anonymous by design, so there is no actor to authorise (0293)',
       nafath_transaction_settle: 'the same state, for the second half of the same handshake: it writes only the outcome the API learned onto a row that was claimed and not yet settled, and refuses by name for any other; the identity it carries is sealed to the account the start recorded, never to the caller (0293)',
       slug_resolve: 'takes an address and returns where it went. Resolving a published address is what an anonymous visitor following a year-old link does, so there is no caller to authorise — and it cannot enumerate, which is the property that matters: the table is unreadable to every role precisely because `old_slug` for a worker IS the account phone',
+      slug_resolve_worker: 'slug_resolve for the one entity whose old address is a phone (0582, legal issue 31e): an anonymous visitor following a contractor\'s year-old link has no session to authorise, so the bound is the caller\'s address instead — charged through rate_limit_take before the lookup, 30 an hour and 100 a day, and refused past it before anything is read',
     };
     const reachable = await rows(`
       SELECT p.proname AS f, p.prosrc AS src, p.proargnames AS args FROM pg_proc p

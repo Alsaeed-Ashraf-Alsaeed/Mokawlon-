@@ -11,6 +11,9 @@ import pg from 'pg';
 import { resolveTarget, TARGETS, TARGET_TYPES, REFUSED } from '../../core/src/resolve.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 
+/** Who this file's contractor addresses are charged to (0582, legal issue 31e): its own key, never the shared 'unnamed' meter, so
+ * nothing another run left on that meter can refuse these. Charged inside this file's transaction, which is rolled back. */
+const METER_KEY = 'test-resolve-db';
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
 let client: pg.Client | null = null, why = '';
@@ -126,7 +129,7 @@ describe('H12 s hand-written table matches the catalogue', () => {
 describe('H12 resolves a real legacy address', () => {
   test('A PHONE RESOLVES TO A CONTRACTOR, through slug_resolve and the directory', async (t) => {
     if (needDb(t)) return;
-    const hit = await resolveTarget(via(client!), 'worker', SUBJECT);
+    const hit = await resolveTarget(via(client!), 'worker', SUBJECT, METER_KEY);
     assert.equal(hit?.kind, 'contractor');
     assert.equal(hit?.id, accountId);
     assert.equal(hit?.slug, 'h12-subject', 'the canonical address did not come back');
@@ -138,7 +141,7 @@ describe('H12 resolves a real legacy address', () => {
     // so this is the live view refusing, which is the behaviour the module
     // claims and the one a three-month-old notification actually needs.
     await client!.query('UPDATE accounts SET deleted_at = now() WHERE id = $1', [accountId]);
-    assert.equal(await resolveTarget(via(client!), 'worker', SUBJECT), null,
+    assert.equal(await resolveTarget(via(client!), 'worker', SUBJECT, METER_KEY), null,
       'a deleted contractor is still reachable from an old notification');
     const { rows } = await client!.query(
       `SELECT count(*)::int AS n FROM legacy_slugs WHERE old_slug = $1`, [SUBJECT]);
@@ -169,7 +172,7 @@ describe('H12 resolves a real legacy address', () => {
   test('an address nobody minted is a miss, on every type', async (t) => {
     if (needDb(t)) return;
     for (const t2 of TARGET_TYPES) {
-      assert.equal(await resolveTarget(via(client!), t2, 'no-such-address'), null, t2);
+      assert.equal(await resolveTarget(via(client!), t2, 'no-such-address', METER_KEY), null, t2);
     }
   });
 });

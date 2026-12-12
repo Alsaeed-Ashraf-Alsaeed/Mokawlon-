@@ -33,6 +33,7 @@
 import { type Queryer } from './contractors.ts';
 import { projectPhotosSql } from './portfolio-photos.ts';
 import { TALLY_SCHEMA, type RatingTally } from './ratings.ts';
+import { resolveLegacyWorker } from './legacy-address.ts';
 
 /** How the caller's address matched. Anything but `slug` wants a 301. */
 export type MatchedBy = 'id' | 'slug' | 'legacy';
@@ -171,18 +172,17 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  *     addresses; when Firebase is archived, this becomes the sole answerer and
  *     it is unmetered. Retire the legacy addresses or meter them, at cutover,
  *     and decide it there rather than inheriting it.
- *   - **There is no metering anywhere in this service yet**, so nothing here
- *     bounds how many such questions one caller may ask. Rate limiting arrives
- *     with the rest of Phase D. It cannot be substituted with a vaguer answer,
- *     because the difference between "moved here" and "no such page" IS what
- *     the endpoint is for.
+ *   - **METERED SINCE 0582** (legal issue 31e, 12 Dec 2026): `caller` is charged before the
+ *     legacy lookup, 30 an hour and 100 a day (legacy-address.ts), and past that this throws
+ *     `LegacyAddressLimited`. It is not a vaguer answer — the difference between "moved here"
+ *     and "no such page" IS what the endpoint is for — it is fewer answers.
  *
  * Returns `null` when the address matches nothing the public may see, which is
  * the same answer for a customer, a suspended contractor and a stranger — the
  * caller cannot tell those apart, and should not be able to.
  */
 export async function resolveContractor(
-  db: Queryer, address: string,
+  db: Queryer, address: string, caller?: string | null,
 ): Promise<{ id: string; slug: string | null; matchedBy: MatchedBy } | null> {
   // A malformed uuid must not reach a `::uuid` cast: Postgres answers 22P02 and
   // the route would turn a typo into a 500. Tested in JS so the round trip is
@@ -208,10 +208,13 @@ export async function resolveContractor(
   // id that the detail query then declines to serve. That is the right split:
   // the redirect table records where an address WENT, and whether the
   // destination may be shown is the view's question, asked separately below.
-  const legacy = await db.query(
-    "SELECT slug_resolve('worker'::notification_target, $1) AS id", [address]);
-  const id = legacy.rows[0]?.id;
-  if (id === null || id === undefined) return null;
+  //
+  // METERED SINCE 0582 (legal issue 31e; the owner, 12 Dec 2026: «31-fix them all»). The database answers a contractor's
+  // old address only through `slug_resolve_worker`, which charges `caller` first — 30 an hour, 100 a day — and throws
+  // `LegacyAddressLimited` (legacy-address.ts) past it; the routes answer 429. `caller` is the address the request came
+  // from; a caller that names nobody (the site's in-process calls, until they pass the visitor's) shares one meter.
+  const id = await resolveLegacyWorker(db, address, caller);
+  if (id === null) return null;
 
   // The redirect table records where an address WENT. Whether the destination
   // may be shown is a different question and the view answers it, so this last

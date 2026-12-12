@@ -99,7 +99,14 @@ describe('H12 answers for the types it serves and refuses the one it does not', 
     for (const t of TARGET_TYPES) {
       const { db, seen } = spy(found, live);
       const hit = await resolveTarget(db, t, 'x');
-      assert.equal(seen[0].params[0], TARGETS[t].entity, `${t} used the wrong entity`);
+      if (TARGETS[t].entity === 'worker') {
+        // A contractor's old address goes through the caller's meter since 0582 (legal issue 31e), not slug_resolve.
+        assert.ok(seen[0].sql.includes('slug_resolve_worker($1, $2)'), `${t} skipped the metered door`);
+        assert.deepEqual(seen[0].params, ['x', 'unnamed']);
+      } else {
+        assert.ok(!seen[0].sql.includes('slug_resolve_worker'), `${t} was charged to the contractor meter`);
+        assert.equal(seen[0].params[0], TARGETS[t].entity, `${t} used the wrong entity`);
+      }
       assert.ok(seen[1].sql.includes(TARGETS[t].view), `${t} read the wrong view`);
       assert.equal(hit?.kind, TARGETS[t].kind);
     }
@@ -190,5 +197,34 @@ describe('the route validates before it looks anything up', () => {
       method: 'POST', url: '/api/v1/resolve', payload: { type: 'worker', id: 'x' } });
     assert.equal(res.statusCode, 503);
     await app.close();
+  });
+});
+
+describe("H12 and a contractor's old address (0582, legal issue 31e)", () => {
+  test("a `worker` target is charged to the request's address, and a refused caller gets 429 and nothing else", async () => {
+    const seen: { sql: string; params: readonly unknown[] }[] = [];
+    const db: Queryer = {
+      query: async (sql, params = []) => {
+        seen.push({ sql, params });
+        if (sql.includes('slug_resolve_worker')) {
+          throw Object.assign(new Error('too many'), { code: 'P0001', constraint: 'rate_limited' });
+        }
+        return { rows: [] };
+      },
+    };
+    const app = await buildServer({ probes: [], keys: [], db });
+    const res = await app.inject({
+      method: 'POST', url: '/api/v1/resolve', payload: { type: 'worker', id: LEAK }, remoteAddress: '198.51.100.32' });
+    assert.equal(res.statusCode, 429);
+    assert.equal(res.headers['retry-after'], '3600');
+    assert.deepEqual(res.json(), { error: { code: 'rate_limited' } });
+    assert.deepEqual(seen.map((s) => s.params), [[LEAK, '198.51.100.32']], 'the meter was not the first and only thing asked');
+    await app.close();
+  });
+
+  test('every other type never touches that meter', async () => {
+    const { db, seen } = spy(found, live);
+    await resolveTarget(db, 'property', 'x', '198.51.100.32');
+    assert.ok(!seen.some((s) => s.sql.includes('slug_resolve_worker')));
   });
 });
