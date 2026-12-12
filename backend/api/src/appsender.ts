@@ -46,6 +46,18 @@ export function appsenderMessage(purpose: CodePurpose, code: string, minutes: nu
       return `رمز تأكيد حذف حسابك في مقاولون هو: ${code}\n`
         + 'إدخال هذا الرمز يحذف حسابك. لا تشاركه مع أحد، ولن يطلبه منك فريق مقاولون أبدًا.\n'
         + `ينتهي خلال ${minutes} دقائق.`;
+    // Legal issue 28-a, batch B (0578): a change of the sign-in number needs a code from each number. The current number's
+    // says what entering it does, since after the change that number signs in to nothing; the new number's says who asked,
+    // since its holder may have no account and did not ask.
+    case 'phone_change_old':
+      return `رمز تأكيد تغيير رقم جوالك في مقاولون هو: ${code}\n`
+        + 'إدخال هذا الرمز ينقل حسابك إلى رقم جوال جديد، ولن تستطيع بعدها الدخول بهذا الرقم. '
+        + 'إن لم يكن هذا طلبك فلا تشارك الرمز مع أحد، ولن يطلبه منك فريق مقاولون أبدًا.\n'
+        + `ينتهي خلال ${minutes} دقائق.`;
+    case 'phone_change_new':
+      return `رمز تأكيد رقم جوالك الجديد في مقاولون هو: ${code}\n`
+        + 'طلب صاحب حساب في مقاولون أن يكون هذا الرقم رقم دخوله. إن لم يكن هذا طلبك فتجاهل الرسالة ولا تشارك الرمز مع أحد.\n'
+        + `ينتهي خلال ${minutes} دقائق.`;
     default: {
       const never: never = purpose;
       throw new Error(`no message for purpose ${String(never)}`);

@@ -646,6 +646,51 @@ export async function deleteMe(tx: Tx, codeHash: Buffer): Promise<DeleteOutcome>
   }
 }
 
+// ---------------------------------------------------------------------------------------
+// Legal issue 28-a, batch B (0578) — a person changes the number they sign in with
+// ---------------------------------------------------------------------------------------
+//
+// Two codes, one to the current number and one to the new, and the change lands only with both: the current one proves the
+// account is the person's, the new one that the number is. The number left never signs in again (0578's header).
+
+/** A number change's code, stored as an HMAC under the sign-in pepper, bound to the account and to its side. */
+export const phoneChangeHash = (pepper: Buffer, accountId: string, side: 'old' | 'new', code: string): Buffer =>
+  createHmac('sha256', pepper).update(`phone-change:${side}:${accountId}:${code}`).digest();
+
+export type PhoneChangeRequest =
+  | { outcome: 'sent'; oldPhone: string; newPhone: string }
+  | { outcome: 'cooldown'; retryAfterSeconds: number }
+  | { outcome: 'daily_limit' | 'no_number' | 'same_number' };
+
+/** Stores the two codes' hashes and answers the two numbers to send them to: the account's own, and the new one. */
+export async function requestPhoneChange(tx: Tx, newPhone: string, oldHash: Buffer, newHash: Buffer): Promise<PhoneChangeRequest> {
+  const { rows: [r] } = await tx.query(
+    'SELECT outcome, old_phone, new_phone, retry_after FROM phone_change_issue($1, $2, $3)', [newPhone, oldHash, newHash]);
+  switch (r?.outcome) {
+    case 'sent': return { outcome: 'sent', oldPhone: String(r.old_phone), newPhone: String(r.new_phone) };
+    case 'cooldown': return { outcome: 'cooldown', retryAfterSeconds: Number(r.retry_after ?? 60) };
+    case 'daily_limit': case 'no_number': case 'same_number': return { outcome: r.outcome };
+    default: throw new Error(`phone_change_issue answered '${String(r?.outcome)}'`);
+  }
+}
+
+export type PhoneChangeOutcome =
+  | { outcome: 'changed' }
+  | { outcome: 'wrong_code'; attemptsRemaining: number }
+  | { outcome: 'no_pending_code' | 'expired' | 'too_many_attempts' | 'phone_taken' };
+
+/** Checks both codes and, if both are right, changes the number in the same transaction. A wrong pair is counted and COMMITS. */
+export async function confirmPhoneChange(tx: Tx, oldHash: Buffer, newHash: Buffer): Promise<PhoneChangeOutcome> {
+  const { rows: [r] } = await tx.query(
+    'SELECT outcome, attempts_remaining FROM phone_change_confirm($1, $2)', [oldHash, newHash]);
+  switch (r?.outcome) {
+    case 'changed': return { outcome: 'changed' };
+    case 'wrong_code': return { outcome: 'wrong_code', attemptsRemaining: Number(r.attempts_remaining ?? 0) };
+    case 'no_pending_code': case 'expired': case 'too_many_attempts': case 'phone_taken': return { outcome: r.outcome };
+    default: throw new Error(`phone_change_confirm answered '${String(r?.outcome)}'`);
+  }
+}
+
 export type DataCopyOutcome =
   | { outcome: 'ok'; copy: Record<string, unknown> }
   | { outcome: 'too_soon'; retryAfterSeconds: number };

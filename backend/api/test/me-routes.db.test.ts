@@ -22,7 +22,12 @@ const TYPED_WA = '+966552170045';
 const LEAVER = '+966552170053';
 const WEB_LEAVER = '+966552170054';
 const COPIER = '+966552185777';
-const ALL = [BUILDER, CUSTOMER, PROVER, LEAVER, WEB_LEAVER, COPIER];
+// Legal 28-a batch B (0578): a person who changes their number, the number they change to, a tester account (DEMO_ACCOUNTS)
+// and the number it changes to, a second tester number, and a person who asks for that tester number.
+const CHANGER = '+966552185791', CHANGED_TO = '+966552185792';
+const TESTER = '+966552185793', TESTER_TO = '+966552185794', TESTER_TWO = '+966552185795', ASKER = '+966552185796';
+const TESTER_CODE = '246810';
+const ALL = [BUILDER, CUSTOMER, PROVER, LEAVER, WEB_LEAVER, COPIER, CHANGER, CHANGED_TO, TESTER, TESTER_TO, TESTER_TWO, ASKER];
 // From the reference seed: two cities of region 1, and region 1's own row.
 const CITY = 14, OTHER_CITY = 15, REGION_ROW = 1;
 
@@ -87,6 +92,9 @@ async function withActorDirect(accountId: string, sql: string) {
 }
 // `db` too: the contractor page (C2) is a public read on the server's read handle.
 const server = () => buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool! });
+/** The same server with tester accounts (DEMO_ACCOUNTS): each number's fixed code. */
+const server2 = (demoCodes: Map<string, string>) =>
+  buildServer({ probes: [], keys: [], auth: { ...auth, cfg: { ...auth.cfg, demoCodes } }, tx: pool!, db: pool! });
 
 /** An existing account, signed in as the app: its id and the headers that carry its token. */
 async function signIn(app: ReturnType<typeof server>, phone: string, contractor: boolean, canary = true) {
@@ -423,6 +431,101 @@ describe('the account\'s own row over HTTP (14)', () => {
     const rows = (await owner!.query('SELECT kind, completed_at IS NOT NULL AS done FROM data_requests WHERE account_id = $1', [me.id])).rows;
     assert.deepEqual(rows, [{ kind: 'copy', done: true }], 'one copy, recorded once');
     await app.close();
+  });
+
+  test('legal 28-a B: a number changes only with a code to each number; other sign-ins end; the number left signs in to nothing', async (t) => {
+    if (needDb(t)) return;
+    const app = server();
+    const me = await signIn(app, CHANGER, false);
+    const ask = (newPhone: unknown, headers: Record<string, string> = me.headers) =>
+      app.inject({ method: 'POST', url: '/api/v1/me/phone-change', payload: { newPhone }, headers });
+    const confirm = (oldCode: string, newCode: string, headers: Record<string, string> = me.headers) =>
+      app.inject({ method: 'POST', url: '/api/v1/me/phone-change/confirm', payload: { oldCode, newCode }, headers });
+    assert.equal((await ask(CHANGED_TO, APP)).statusCode, 401, 'no token');
+    assert.equal((await confirm('000000', '000000', APP)).statusCode, 401, 'no token');
+    const bad = await ask('not a number');
+    assert.equal(bad.statusCode, 400);
+    assert.deepEqual(bad.json(), { error: { code: 'invalid', field: 'newPhone' } });
+    const same = await ask(CHANGER);
+    assert.equal(same.statusCode, 409);
+    assert.deepEqual(same.json(), { error: { code: 'conflict', reason: 'same_number' } });
+    // Another sign-in of the same account, as another device would hold it.
+    const other = (await owner!.query(
+      `INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
+       VALUES ($1, gen_random_uuid(), sha256(convert_to($2, 'UTF8')), now() + interval '30 days') RETURNING id`, [me.id, `other-${me.id}`])).rows[0].id;
+    sent.clear(); purposes.clear();
+    // Typed the way people type it: the route normalises it, and answers the number as it is stored.
+    const res = await ask('0' + CHANGED_TO.slice(4));
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(res.json(), { expiresInSeconds: 300, newPhone: CHANGED_TO });
+    const oldCode = sent.get(CHANGER)!, newCode = sent.get(CHANGED_TO)!;
+    assert.match(oldCode, /^[0-9]{6}$/);
+    assert.match(newCode, /^[0-9]{6}$/);
+    assert.equal(purposes.get(CHANGER), 'phone_change_old', 'the current number is told what the code does');
+    assert.equal(purposes.get(CHANGED_TO), 'phone_change_new', 'the new number is told who asked');
+    const again = await ask(CHANGED_TO);
+    assert.equal(again.statusCode, 429);
+    assert.equal(again.json().error.code, 'cooldown');
+    assert.equal(again.headers['retry-after'], String(again.json().error.retryAfterSeconds));
+    const wrong = await confirm(oldCode, newCode === '000000' ? '000001' : '000000');
+    assert.equal(wrong.statusCode, 400);
+    assert.deepEqual(wrong.json(), { error: { code: 'wrong_code', attemptsRemaining: 4 } });
+    if (oldCode !== newCode) {
+      const swapped = await confirm(newCode, oldCode);
+      assert.deepEqual(swapped.json(), { error: { code: 'wrong_code', attemptsRemaining: 3 } }, 'each code belongs to its side');
+    }
+    assert.equal((await app.inject({ method: 'GET', url: '/api/v1/me', headers: me.headers })).json().phone, CHANGER);
+    const done = await confirm(oldCode, newCode);
+    assert.equal(done.statusCode, 200);
+    assert.equal(done.json().phone, CHANGED_TO, 'the account as it now is');
+    // This device stays signed in; the other sign-in ended.
+    const after = await app.inject({ method: 'GET', url: '/api/v1/me', headers: me.headers });
+    assert.equal(after.statusCode, 200);
+    assert.equal(after.json().phone, CHANGED_TO);
+    const ended = (await owner!.query('SELECT revoked_reason FROM sessions WHERE id = $1', [other])).rows[0].revoked_reason;
+    assert.equal(ended, 'phone_change');
+    assert.deepEqual((await owner!.query('SELECT kind FROM data_requests WHERE account_id = $1', [me.id])).rows.map((r) => r.kind), ['phone_change']);
+    // A code spent is no second change.
+    assert.deepEqual((await confirm(oldCode, newCode)).json(), { error: { code: 'no_pending_code' } });
+    // The number left: a code is sent as to any number (A1 never says who is registered), and the verify answers 403.
+    await owner!.query("UPDATE otp_requests SET last_sent_at = now() - interval '2 minutes' WHERE phone = $1", [CHANGER]);
+    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/auth/otp/request', payload: { phone: CHANGER }, headers: APP })).statusCode, 200);
+    const back = await app.inject({ method: 'POST', url: '/api/v1/auth/otp/verify', payload: { phone: CHANGER, code: sent.get(CHANGER) }, headers: APP });
+    assert.equal(back.statusCode, 403);
+    assert.deepEqual(back.json(), { error: { code: 'account_unavailable' } });
+    await app.close();
+  });
+
+  test('legal 28-a B: a tester account changes with its own fixed code; a fixed code is never given to anyone else', async (t) => {
+    if (needDb(t)) return;
+    const demo = server2(new Map([[TESTER, TESTER_CODE], [TESTER_TWO, TESTER_CODE]]));
+    const id = (await owner!.query(
+      "INSERT INTO accounts (phone, name, slug, is_canary) VALUES ($1, 'تجربة', 'me-t793-x7k2m9', true) RETURNING id", [TESTER])).rows[0].id;
+    await demo.inject({ method: 'POST', url: '/api/v1/auth/otp/request', payload: { phone: TESTER }, headers: APP });
+    const signedIn = (await demo.inject({ method: 'POST', url: '/api/v1/auth/otp/verify', payload: { phone: TESTER, code: TESTER_CODE }, headers: APP })).json();
+    assert.equal(signedIn.accountId, id);
+    const headers = { ...APP, authorization: `Bearer ${signedIn.accessToken}` };
+    sent.clear(); purposes.clear();
+    const res = await demo.inject({ method: 'POST', url: '/api/v1/me/phone-change', payload: { newPhone: TESTER_TO }, headers });
+    assert.equal(res.statusCode, 200);
+    assert.equal(sent.has(TESTER), false, 'the tester\'s own number: its fixed code, nothing sent');
+    assert.ok(sent.has(TESTER_TO), 'a number that is no tester\'s: a fresh code, sent');
+    const done = await demo.inject({ method: 'POST', url: '/api/v1/me/phone-change/confirm',
+      payload: { oldCode: TESTER_CODE, newCode: sent.get(TESTER_TO) }, headers });
+    assert.equal(done.statusCode, 200);
+    assert.equal(done.json().phone, TESTER_TO);
+    // Somebody who is not a tester asks for a tester number: a fresh code goes to it, and the fixed code proves nothing.
+    const asker = await signIn(demo, ASKER, false);
+    sent.clear();
+    assert.equal((await demo.inject({ method: 'POST', url: '/api/v1/me/phone-change', payload: { newPhone: TESTER_TWO }, headers: asker.headers })).statusCode, 200);
+    assert.ok(sent.has(ASKER), 'the asker\'s own number: a fresh code, sent, for it is no tester\'s');
+    assert.ok(sent.has(TESTER_TWO), 'a fresh code to the tester number');
+    // One chance in a million that the fresh code is the fixed one: never the fixed one by rule.
+    assert.notEqual(sent.get(TESTER_TWO), TESTER_CODE, 'the tester number\'s fixed code is never given to somebody else');
+    const guess = await demo.inject({ method: 'POST', url: '/api/v1/me/phone-change/confirm',
+      payload: { oldCode: sent.get(ASKER), newCode: TESTER_CODE }, headers: asker.headers });
+    assert.equal(guess.statusCode, sent.get(TESTER_TWO) === TESTER_CODE ? 200 : 400);
+    await demo.close();
   });
 
   test('B6 from a browser: a wrong code keeps the cookies; the right one clears them', async (t) => {

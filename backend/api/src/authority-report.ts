@@ -70,6 +70,8 @@ function accountLines(a: Json, n: number, key: Buffer | null): string[] {
     `تاريخ التوثيق بالنفاذ الوطني: ${nafath ? when(nafath.asserted_at) : '—'}`,
     `رقم الجوال: ${or(a.phone)}`,
     `رقم الجوال السابق: ${or(a.previous_phone)}`,
+    // 0578: every number the account left, newest first, with when it stopped being the account's.
+    `أرقام الجوال السابقة كلها: ${list(a.earlier_phones).map((h) => `${or(h.phone)} (حتى ${when(h.until)})`).join('، ') || 'لا توجد'}`,
     `تاريخ التسجيل: ${when(a.joined_at)}`,
     `حالة الحساب: ${state}`,
     `رخصة فال: ${str(fal.number) ? `${fal.number}، تحققنا منها في ${when(fal.verified_at)}، تنتهي ${when(fal.expires_on)}${str(fal.lapsed_at) ? `، انتهت في ${when(fal.lapsed_at)}` : ''}` : 'لا توجد'}`,

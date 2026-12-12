@@ -12,6 +12,9 @@
 //   DELETE /api/v1/me             { code }                → { done: true }: the account, soft-deleted (B6, BG)
 //   POST  /api/v1/me/data-copy                             → { copy }: a copy of the caller's own data (legal issue 28-a,
 //                                                            0577); once in ten minutes, else 429 too_soon
+//   POST  /api/v1/me/phone-change          { newPhone }    → { expiresInSeconds, newPhone }: a code to the login number and
+//                                                            one to the new number (legal issue 28-a, 0578)
+//   POST  /api/v1/me/phone-change/confirm  { oldCode, newCode } → MeView: both codes right, the number changed
 //   POST  /api/v1/uploads/sign    { kind, contentType, bytes } → { id, upload }: a PUT to make (U1)
 //   POST  /api/v1/uploads/:id/complete                     → { done, url }: what the store has (U2)
 //
@@ -27,14 +30,15 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  addPortfolio, clearPhoto, completeUpload, deleteCodeHash, deleteMe, moderatorStanding, myDataCopy, myLoginPhone, proofHash, readMe,
+  addPortfolio, clearPhoto, completeUpload, confirmPhoneChange, deleteCodeHash, deleteMe, moderatorStanding, myDataCopy, myLoginPhone,
+  phoneChangeHash, proofHash, readMe, requestPhoneChange,
   readPortfolio, removePortfolio, requestDeleteCode, setPortfolioPhotos,
   requestContactProof, setPhoto,
   setServices, signUpload, updateMe, uploadKeys, verifyContactProof, RUNGS, rungKey, type RungBytes,
   type ContactKind, type MeView, type PortfolioAdd, type ProfilePatch, type UploadKind,
 } from '../../core/src/me.ts';
 import type { ObjectStore } from './object-store.ts';
-import { newCode } from '../../core/src/auth.ts';
+import { newCode, normalisePhone } from '../../core/src/auth.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
 import { photosSchema } from './photo-schema.ts';
@@ -551,6 +555,99 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
     // Never cached: it is one person's data.
     reply.header('cache-control', 'no-store');
     return reply.code(200).send({ copy: out.copy });
+  });
+
+  // Legal issue 28-a, batch B (0578): a code to the account's login number and one to the new number, sent together; the
+  // change lands only with both (`/confirm`). A tester account (DEMO_ACCOUNTS) is given its OWN fixed code for its login
+  // number, as the deletion code is, and for a new number only when that is a tester number too, as the contact proof is
+  // (`issueCode`'s rule: a fixed code only to a caller who already holds it). Any other number gets a fresh code by WhatsApp.
+  // The login number is read and the codes are issued in ONE transaction: if the number the database locks is not the one
+  // the codes were chosen for, the transaction rolls back and nothing is kept (409 number_changed).
+  app.post('/api/v1/me/phone-change', {
+    schema: {
+      body: {
+        type: 'object', additionalProperties: false, required: ['newPhone'],
+        properties: { newPhone: { type: 'string', minLength: 1, maxLength: 32 } },
+      },
+      response: {
+        200: {
+          type: 'object', properties: { expiresInSeconds: { type: 'integer' }, newPhone: { type: 'string' } },
+          required: ['expiresInSeconds', 'newPhone'],
+        },
+        ...errorResponses, 409: ERROR_WITH_FIELD, 429: ERROR_WITH_FIELD,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { newPhone: typed } = req.body as { newPhone: string };
+    const demo = r.auth.cfg.demoCodes;
+    let issued;
+    try {
+      issued = await withActor(r.tx, r.actor, async (tx) => {
+        const newPhone = await normalisePhone(tx, typed);
+        if (newPhone === null) return null;
+        const loginPhone = await myLoginPhone(tx);
+        const testerCode = loginPhone === null ? undefined : demo.get(loginPhone);
+        const oldCode = testerCode ?? newCode();
+        const newSideCode = testerCode !== undefined && demo.has(newPhone) ? testerCode : newCode();
+        const out = await requestPhoneChange(tx, newPhone,
+          phoneChangeHash(r.auth.cfg.pepper, r.actor.accountId, 'old', oldCode),
+          phoneChangeHash(r.auth.cfg.pepper, r.actor.accountId, 'new', newSideCode));
+        if (out.outcome === 'sent' && out.oldPhone !== loginPhone) throw new NumberMoved();
+        return {
+          out,
+          sendOld: testerCode === undefined ? oldCode : null,
+          sendNew: newSideCode === testerCode ? null : newSideCode,
+        };
+      });
+    } catch (e) {
+      if (e instanceof NumberMoved) return fail(reply, 409, 'conflict', { reason: 'number_changed' });
+      throw e;
+    }
+    if (issued === null) return fail(reply, 400, 'invalid', { field: 'newPhone' });
+    const { out, sendOld, sendNew } = issued;
+    switch (out.outcome) {
+      case 'sent':
+        try {
+          if (sendOld !== null) await r.auth.sender.send(out.oldPhone, sendOld, 'whatsapp', 'phone_change_old');
+          if (sendNew !== null) await r.auth.sender.send(out.newPhone, sendNew, 'whatsapp', 'phone_change_new');
+        } catch {
+          return fail(reply, 502, 'send_failed');
+        }
+        // The new number as it is stored, so the screen says where the second code went; the login number is the caller's own.
+        return reply.code(200).send({ expiresInSeconds: PROOF_TTL_SECONDS, newPhone: out.newPhone });
+      case 'cooldown':
+        reply.header('retry-after', String(out.retryAfterSeconds));
+        return fail(reply, 429, 'cooldown', { retryAfterSeconds: out.retryAfterSeconds });
+      case 'daily_limit': return fail(reply, 429, 'daily_limit');
+      default: return fail(reply, 409, 'conflict', { reason: out.outcome });
+    }
+  });
+
+  // Both codes, or nothing. A wrong pair is counted and commits, and leaves the number as it was; the right pair changes it,
+  // ends every OTHER sign-in of the account (this one stays), and answers the account as it now is.
+  app.post('/api/v1/me/phone-change/confirm', {
+    schema: {
+      body: {
+        type: 'object', additionalProperties: false, required: ['oldCode', 'newCode'],
+        properties: {
+          oldCode: { type: 'string', pattern: '^[0-9]{6}$' },
+          newCode: { type: 'string', pattern: '^[0-9]{6}$' },
+        },
+      },
+      response: responses,
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { oldCode, newCode: newSideCode } = req.body as { oldCode: string; newCode: string };
+    const out = await withActor(r.tx, r.actor, (tx) => confirmPhoneChange(tx,
+      phoneChangeHash(r.auth.cfg.pepper, r.actor.accountId, 'old', oldCode),
+      phoneChangeHash(r.auth.cfg.pepper, r.actor.accountId, 'new', newSideCode)));
+    if (out.outcome === 'wrong_code') return fail(reply, 400, 'wrong_code', { attemptsRemaining: out.attemptsRemaining });
+    if (out.outcome === 'too_many_attempts') return fail(reply, 429, 'too_many_attempts');
+    if (out.outcome === 'phone_taken') return fail(reply, 409, 'conflict', { reason: 'phone_taken' });
+    if (out.outcome !== 'changed') return fail(reply, 400, out.outcome);
+    return answer(await withActor(r.tx, r.actor, (tx) => readMe(tx)), reply);
   });
 
   // U1. The key is the DATABASE's (0230); the store signs a PUT for that key and nothing

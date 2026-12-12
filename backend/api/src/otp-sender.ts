@@ -37,7 +37,7 @@
 
 import type { Channel } from '../../core/src/auth.ts';
 
-export type CodePurpose = 'sign_in' | 'contact_proof' | 'account_delete';
+export type CodePurpose = 'sign_in' | 'contact_proof' | 'account_delete' | 'phone_change_old' | 'phone_change_new';
 
 export interface OtpSender {
   readonly name: string;
@@ -50,7 +50,9 @@ export function logSender(sink: (line: string) => void): OtpSender {
     name: 'log',
     async send(phone, code, channel, purpose) {
       const what = purpose === 'contact_proof' ? 'contact-number proof code'
-        : purpose === 'account_delete' ? 'ACCOUNT DELETION code' : 'sign-in code';
+        : purpose === 'account_delete' ? 'ACCOUNT DELETION code'
+        : purpose === 'phone_change_old' ? 'NUMBER CHANGE code (current number)'
+        : purpose === 'phone_change_new' ? 'NUMBER CHANGE code (new number)' : 'sign-in code';
       sink(`${what} for ${phone} (${channel}): ${code}`);
     },
   };

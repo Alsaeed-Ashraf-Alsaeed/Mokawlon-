@@ -50,7 +50,16 @@ describe('the words of each code', () => {
     assert.equal(appsenderMessage('account_delete', CODE, 5), 'رمز تأكيد حذف حسابك في مقاولون هو: 482913\n'
       + 'إدخال هذا الرمز يحذف حسابك. لا تشاركه مع أحد، ولن يطلبه منك فريق مقاولون أبدًا.\nينتهي خلال 5 دقائق.');
     const login = appsenderMessage('sign_in', CODE, 5).split('\n')[0];
-    for (const p of ['contact_proof', 'account_delete'] as const) assert.ok(!appsenderMessage(p, CODE, 5).includes(login.slice(0, 12)), p);
+    for (const p of ['contact_proof', 'account_delete', 'phone_change_old', 'phone_change_new'] as const) {
+      assert.ok(!appsenderMessage(p, CODE, 5).includes(login.slice(0, 12)), p);
+    }
+  });
+  test('legal 28-a B (0578): the current number is told what entering the code does; the new number, who asked', () => {
+    assert.equal(appsenderMessage('phone_change_old', CODE, 5), 'رمز تأكيد تغيير رقم جوالك في مقاولون هو: 482913\n'
+      + 'إدخال هذا الرمز ينقل حسابك إلى رقم جوال جديد، ولن تستطيع بعدها الدخول بهذا الرقم. '
+      + 'إن لم يكن هذا طلبك فلا تشارك الرمز مع أحد، ولن يطلبه منك فريق مقاولون أبدًا.\nينتهي خلال 5 دقائق.');
+    assert.equal(appsenderMessage('phone_change_new', CODE, 5), 'رمز تأكيد رقم جوالك الجديد في مقاولون هو: 482913\n'
+      + 'طلب صاحب حساب في مقاولون أن يكون هذا الرقم رقم دخوله. إن لم يكن هذا طلبك فتجاهل الرسالة ولا تشارك الرمز مع أحد.\nينتهي خلال 5 دقائق.');
   });
 });
 

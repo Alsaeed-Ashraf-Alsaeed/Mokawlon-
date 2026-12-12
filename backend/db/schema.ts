@@ -390,6 +390,12 @@ export interface AccountModeration {
   until: Timestamp | null;
 }
 
+export interface AccountPhones {
+  accountId: string;
+  heldUntil: Generated<Timestamp>;
+  phone: string;
+}
+
 export interface AccountRatings {
   accountId: string;
   goodCount: Generated<number>;
@@ -1690,6 +1696,17 @@ export interface Outbox {
   status: Generated<OutboxStatus>;
 }
 
+export interface PhoneChangeCodes {
+  accountId: string;
+  attempts: Generated<number>;
+  expiresAt: Timestamp;
+  issuedAt: Generated<Timestamp>;
+  newHash: Buffer;
+  newPhone: string;
+  oldHash: Buffer;
+  oldPhone: string;
+}
+
 export interface PlaceAliases {
   aliasFolded: string;
   cityId: number;
@@ -2664,6 +2681,7 @@ export interface DB {
   accountDeleteCodes: AccountDeleteCodes;
   accountIdentity: AccountIdentity;
   accountModeration: AccountModeration;
+  accountPhones: AccountPhones;
   accountRatings: AccountRatings;
   accounts: Accounts;
   advertContacts: AdvertContacts;
@@ -2741,6 +2759,7 @@ export interface DB {
   offerMessageLog: OfferMessageLog;
   otpRequests: OtpRequests;
   outbox: Outbox;
+  phoneChangeCodes: PhoneChangeCodes;
   placeAliases: PlaceAliases;
   planStageEvents: PlanStageEvents;
   planStagePhotos: PlanStagePhotos;

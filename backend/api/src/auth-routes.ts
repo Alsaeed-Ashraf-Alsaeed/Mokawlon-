@@ -219,6 +219,8 @@ function refusal(err: unknown): { status: number; code: string; reason?: string;
   if (msg.startsWith('legal_changed')) return { status: 409, code: 'conflict', reason: 'legal_changed' };
   if (msg.startsWith('legal_unpublished')) return { status: 503, code: 'not_configured' };
   if (/a (deleted|suspended) account does not sign in/.test(msg)) return { status: 403, code: 'account_unavailable' };
+  // 0578: a number its account changed away from signs in to nothing, as a deleted account's number does not (the same answer).
+  if (msg.startsWith('a number its account changed away from does not sign in')) return { status: 403, code: 'account_unavailable' };
   // A verification already spent on a sign-in. 0220 answers a second verify before this can
   // be reached; held here too, so the answer is the client's to act on and never a 500.
   if (msg.startsWith('proof_missing')) return { status: 400, code: 'no_pending_code' };

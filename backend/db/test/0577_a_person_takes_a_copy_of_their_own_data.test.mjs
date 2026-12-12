@@ -118,6 +118,8 @@ before(async () => {
     `INSERT INTO accounts (phone, name, is_canary${extra ? ', previous_phone, phone_changed_at' : ''})
      VALUES ($1, $2, true${extra ? ', $3, now()' : ''}) RETURNING id`, extra ? [phone, name, extra] : [phone, name])).rows[0].id;
   me = await acct(ME, `أنا ${MINE}`, MY_OLD);
+  // The number left, as 0578's change records it: complaints filed with it while it was mine are mine.
+  await db.query("INSERT INTO account_phones (phone, account_id, held_until) VALUES ($1, $2, now() + interval '1 hour')", [MY_OLD, me]);
   them = await acct(THEM, `هم ${THEIRS}`);
   gone = await acct(GONE, 'سيُحذف');
   await fill(me, them, MINE, ME);
@@ -207,6 +209,7 @@ describe('0577 a copy of my own data', () => {
     await forget(me);
     const { copy } = await copyOf(me);
     assert.ok(copy.complaints_filed.some((c) => c.details === `قديم ${MINE}`));
+    assert.deepEqual(copy.account.earlier_phones.map((x) => x.phone), [MY_OLD]);
   });
 
   test('every copy is recorded, and a second within ten minutes is too_soon and records nothing', async () => {
@@ -264,7 +267,7 @@ describe('0577 a copy of my own data', () => {
 describe('0577 every link to an account is a decision', () => {
   // Read by the copy (each is a FROM in its body, checked below).
   const COPIED = [
-    'account_consents.account_id', 'account_identity.account_id', 'account_moderation.account_id', 'account_ratings.account_id',
+    'account_consents.account_id', 'account_identity.account_id', 'account_phones.account_id', 'account_moderation.account_id', 'account_ratings.account_id',
     'applications.contractor_id', 'blocks.blocker_id', 'complaints.against_id', 'contractor_comments_legacy.account_id',
     'contractor_criteria_avg.account_id', 'contractor_jobs_done.account_id', 'contractor_legacy_assessments.account_id',
     'contractor_portfolio.account_id', 'contractor_profiles.account_id', 'contractor_service_areas.account_id',
@@ -304,6 +307,7 @@ describe('0577 every link to an account is a decision', () => {
     'moderators.account_id': 'the staff list, with a two-factor secret: not a user\'s record',
     'moderators.added_by': MODERATOR,
     'notifications.actor_id': 'who acted: named in the notice\'s own text, which is in',
+    'phone_change_codes.account_id': 'a pending number change\'s two code hashes: secrets, and five minutes long (0578)',
     'otp_requests.verified_account': 'a sign-in code\'s record: its hash, deleted after 90 days (0540)',
     // The retired payment plan (0544): its rows are the owner's alone, and no function body names its tables (0544's test).
     'plan_stage_events.actor_id': 'a step of the retired payment plan (0544): the owner\'s alone; the hire\'s terms are in',

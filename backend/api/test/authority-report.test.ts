@@ -83,6 +83,15 @@ describe('the report', () => {
     assert.ok(authorityReport(record({ previous_phone: '+966552185906' }), KEY).includes('رقم الجوال السابق: +966552185906'));
   });
 
+  test('0578: every number the account left is listed, newest first, each with when; none is said', () => {
+    const r = authorityReport(record({ earlier_phones: [
+      { phone: '+966552185906', until: '2026-12-10T09:00:00+00:00' },
+      { phone: '+966552185905', until: '2026-12-01T09:00:00+00:00' }] }), KEY);
+    assert.ok(r.includes('أرقام الجوال السابقة كلها: +966552185906 (حتى 2026-12-10 12:00)، +966552185905 (حتى 2026-12-01 12:00)\n'), r);
+    assert.ok(authorityReport(record({ earlier_phones: [] }), KEY).includes('أرقام الجوال السابقة كلها: لا توجد\n'));
+    assert.ok(authorityReport(record(), KEY).includes('أرقام الجوال السابقة كلها: لا توجد\n'));
+  });
+
   test('a cap is never read as «that was all»; nobody found is said', () => {
     const more = authorityReport(record({ properties_more: true, rega_checks_more: true }, { accounts_more: true }), KEY);
     assert.ok(more.includes('عدد الحسابات: 1، وهناك أكثر: هذه أحدث 20'));
