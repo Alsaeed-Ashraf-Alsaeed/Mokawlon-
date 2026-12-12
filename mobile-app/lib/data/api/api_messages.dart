@@ -248,6 +248,8 @@ const Map<String, String> kApiMessages = <String, String>{
   'stage_unpriced': 'اكتب سعرًا لكل مرحلة',
   'stage_outside_period': 'تاريخ انتهاء إحدى المراحل خارج مدة التنفيذ',
   'stage_same_end': 'لكل مرحلة تاريخ انتهاء مختلف',
+  // Legal issue 28-a (0577): «نسخة من بياناتي» asked again inside ten minutes of the last copy.
+  'too_soon': 'أخذت نسخة من بياناتك قبل قليل، اطلب نسخة جديدة بعد عشر دقائق',
 };
 
 /// The reasons a `conflict` carries, each its own sentence.

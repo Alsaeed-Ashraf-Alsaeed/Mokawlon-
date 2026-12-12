@@ -165,9 +165,9 @@ test('T: the migrated schema\'s triggers that fire on UPDATE and never on INSERT
   // Seventy-one and six planned until 0544 dropped the payment plan's `plan_stage_move` (pathwalk D5b); seventy-one again
   // from 0553's `listings_sold_round_resets` (goods PT1a), excused by name; seventy-two from 0568's `listings_met_wish_stays_closed`
   // (goods B10, the wanted half), excused by name; seventy-three from 0570's `properties_met_wish_stays_closed` (wanted properties),
-  // excused by name.
-  assert.deepEqual(r.counts, { onUpdateNeverInsert: 73, planned: 5, excused: 68 },
-    'the seventy-three, five planned and sixty-eight excused by name');
+  // excused by name; seventy-four from 0577's `accounts_deletion_recorded` (legal issue 28-a), excused by name.
+  assert.deepEqual(r.counts, { onUpdateNeverInsert: 74, planned: 5, excused: 69 },
+    'the seventy-four, five planned and sixty-nine excused by name');
 });
 
 // AND THE TWO WITNESSES AGREE, run rather than written down. T's comment once said both read "applications,
@@ -183,7 +183,7 @@ test('the text witness reads the same triggers as the catalogue, each with its f
       WHERE NOT t.tgisinternal AND rel.relnamespace = 'public'::regnamespace
         AND t.tgtype & 16 <> 0 AND t.tgtype & 4 = 0`);
   const catalogue = rows.map((r) => r.k).sort();
-  assert.equal(catalogue.length, 73, 'the control: the catalogue query found the set');
+  assert.equal(catalogue.length, 74, 'the control: the catalogue query found the set');
   assert.deepEqual(text, catalogue);
 });
 
@@ -196,7 +196,7 @@ test('the text witness reads the same triggers as the catalogue, each with its f
 // its md5, written out, and so is each INSERT trigger an excuse rests on. A red here is a reason to
 // re-read the excuses naming that function, then re-pin — never to re-pin alone.
 const BODIES = {
-  // The twenty-seven functions the excuses name.
+  // The twenty-eight functions the excuses name.
   // 0498: the Nafath guard of the owner's own put-backs, and the ETL bypass it asks through (nafath_stops_me, below).
   trg_needs_nafath: '1831e83ad63eed4bcaccff37c01b40cb',
   complaint_counter_guard: 'dd35b7c853fce3321d48802a5d90a629',
@@ -245,6 +245,9 @@ const BODIES = {
   // 0570 (wanted properties): the same for a property: refuses a met wanted property leaving «مغلق», and writes nothing (REFUSES);
   // it opens with the load's bypass, and no loader writes `property_deals`.
   trg_properties_met_wish_stays_closed: 'ccbfae1d24359f15107b9356b62c4d2a',
+  // 0577 (legal issue 28-a): records an account's deletion as a data request; its first statement is
+  // `IF app_is_etl() THEN RETURN NULL`, and the load writes no deletion (RECORDS_DELETION).
+  trg_accounts_deletion_recorded: '81b18bb900a839ce92c7ee7a6d58e910',
   // 0479: passes over a quote the hire turned out (the hire tells it); still notices only, still returns at once in ETL mode.
   trg_saved_project_tells_savers: '184e5918944773cda9cf79af1e98355a',
   // 0479: clears the hire mark when a status other than rejected is written; the load writes no mark.

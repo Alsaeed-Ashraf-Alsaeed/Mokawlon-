@@ -12,6 +12,7 @@ import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/logic/session/account_deletion.dart';
+import 'package:real_state/logic/session/data_copy.dart';
 import 'package:real_state/ui/pages/delete_account_code_page.dart';
 import 'package:real_state/logic/users_cubit/projects_board.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
@@ -102,14 +103,21 @@ const String kMyWorkPath = '$kProfileTabTitle\u00A0← $kMyProfileTitle\u00A0←
 /// porjects offers and can messgae the user if they accept your offer»).
 const String kMyOffersRowHint = 'هنا تتابع كل عروضك على المشاريع، ويمكنك مراسلة العميل إذا قبل عرضك';
 
+/// The row on «حسابي» that hands a person a copy of their own data (legal issue 28-a).
+const String kDataCopyTitle = 'نسخة من بياناتي';
+
 class ProfilePage extends StatefulWidget {
   const ProfilePage({
     super.key,
     required this.phone,
     this.requestServiceSignal = 0,
+    this.dataCopy,
   });
 
   final String phone;
+
+  /// «نسخة من بياناتي»'s door; the build's API when null. A seam for a test.
+  final DataCopy? dataCopy;
 
   /// Bumped by the shell when the user taps "طلب خدمة" on the home feed: this
   /// page then opens the "request a service" sheet straight away.
@@ -131,6 +139,7 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
   bool uploadingAvatar = false;
   bool isSigningOut = false;
   bool isDeletingAccount = false;
+  bool isTakingDataCopy = false;
 
   /// Bumped on every [setState] here. The pages [_openMyProfile] and [_openSettings] push are their own
   /// routes, which this page's rebuilds do not reach, yet their rows read this state (the avatar's
@@ -725,6 +734,16 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
           busy: isSigningOut,
           onTap: _signOut,
         ),
+        // Legal issue 28-a (the owner, 12 Dec 2026: «28 -a»): the data law gives a person the right to a copy of their own
+        // data. One file, handed to the share sheet; signed-in only, because a guest's data is nobody's account.
+        if (_isSignedIn)
+          ProfileTile(
+            title: kDataCopyTitle,
+            value: 'ملف بكل بياناتك لدى المنصة تحفظه أو ترسله',
+            icon: Icons.download_outlined,
+            busy: isTakingDataCopy,
+            onTap: _takeDataCopy,
+          ),
         if (_isSignedIn)
           ProfileTile(
             title: 'حذف الحساب',
@@ -1170,6 +1189,20 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
       await signOutThisDevice(askTheApi: true);
       await resetToGuest();
     });
+  }
+
+  /// «نسخة من بياناتي»: the server builds the copy and records the request; the share sheet hands the file over. A refusal
+  /// is said in its own words (`too_soon`, inside ten minutes of the last copy).
+  Future<void> _takeDataCopy() async {
+    if (isTakingDataCopy) return;
+    setState(() => isTakingDataCopy = true);
+    try {
+      await (widget.dataCopy ?? DataCopy.fromEnvironment()).take();
+    } catch (e) {
+      if (mounted) showAlertToast(e is ApiException ? apiMessage(e) : kApiGenericMessage, context);
+    } finally {
+      if (mounted) setState(() => isTakingDataCopy = false);
+    }
   }
 
   Future<void> _deleteAccount() async {

@@ -218,6 +218,8 @@ const APP_DEFINERS = [
   // code, through these two. `account_delete` itself is the owner's, called by the confirm.
   { sig: 'account_delete_code_issue(bytea)', call: "account_delete_code_issue(sha256('x'))", open: null },
   { sig: 'account_delete_confirm(bytea)', call: "account_delete_confirm(sha256('x'))", open: null },
+  // 0577 (legal issue 28-a): a copy of the caller's own data. No argument; it derives the caller and refuses one with no account.
+  { sig: 'account_data_copy()', call: 'account_data_copy()', open: null },
   { sig: 'moderation_bars()', call: 'moderation_bars()', open: null },
   // Decision W on the register. Returns nothing to a caller who has not
   // elevated, for the same reason `moderation_bars` does: a queue asking what
@@ -3343,6 +3345,9 @@ describe('nothing is declared and then forgotten', () => {
       'trg_properties_ad_licence_check', 'fal_expiry_sweep', 'property_licence_remind_sweep',
       'rega_holder_is_me',                               // 0559: a licence counts only when it is the poster's own
       'authority_lookup',                                // 0560: REGA's request for an advertiser's details (owner only)
+      // 0577 (legal issue 28-a): a person's copy of their own data, the record of the request, the record a deletion leaves,
+      // and the copy's two helpers (how it writes a point, and how it names another person).
+      'account_data_copy', 'trg_accounts_deletion_recorded', 'app_point_json', 'app_public_name',
       // 0498: nobody publishes or contacts anyone without Nafath: the switch, the badge, the caller's stop, the refusal and
       // the one guard every publication and contact table fires.
       'nafath_required', 'account_nafath_verified', 'nafath_stops_me', 'nafath_gate', 'trg_needs_nafath',
@@ -4089,7 +4094,9 @@ describe('a grant cannot be talked into anything', () => {
         // and the card says so; it is the door's refusal read ahead, and nothing stores it.
         'reports_routed_away',
         // 0519: the other half of it — the reports the caller is tied to and may decide anyway; the card draws its warning from it and nothing stores it.
-        'reports_decidable_despite_tie', 'reports_party_to']],
+        'reports_decidable_despite_tie', 'reports_party_to',
+        // 0577: how the copy writes a point and names another person — inside the jsonb that goes to the caller, kept nowhere.
+        'app_point_json', 'app_public_name']],
       ['itself a writer another body or the loader calls; its own body is scanned, and what it returns is not '
        + 'stored', ['outbox_emit', 'conversation_recount', 'complaint_stage',
         // 0447: marks an advert's chats from advert_closure (the cache, pinned above) and tells; it returns how many it marked.
@@ -4118,6 +4125,9 @@ describe('a grant cannot be talked into anything', () => {
         // and the delete itself, now reached only through the confirm (0224): it marks the
         // account and ends what it holds, and returns nothing.
         'account_delete',
+        // 0577 (legal 28-a): a person's copy of their own data — writes its own record row and answers the copy, which
+        // core's myDataCopy hands to the route and never stores.
+        'account_data_copy',
         // NOTIFY-ALL C (0398): what a deletion and a suspension tell the other side of a live hire — its own rows, and a
         // count its two callers discard.
         'account_away_tells_hires',

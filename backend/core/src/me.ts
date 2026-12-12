@@ -646,6 +646,25 @@ export async function deleteMe(tx: Tx, codeHash: Buffer): Promise<DeleteOutcome>
   }
 }
 
+export type DataCopyOutcome =
+  | { outcome: 'ok'; copy: Record<string, unknown> }
+  | { outcome: 'too_soon'; retryAfterSeconds: number };
+
+/**
+ * Legal issue 28-a (0577): a copy of the caller's own data, as the data law gives a person the right to take one. The
+ * database builds it, decides what is the caller's, and records the request in the same transaction; one copy in ten
+ * minutes, and a second ask inside them answers `too_soon` and records nothing.
+ */
+export async function myDataCopy(tx: Tx): Promise<DataCopyOutcome> {
+  const { rows: [r] } = await tx.query('SELECT account_data_copy() AS r');
+  const o = r?.r as { outcome?: unknown; copy?: unknown; retry_after_seconds?: unknown } | undefined;
+  switch (o?.outcome) {
+    case 'ok': return { outcome: 'ok', copy: o.copy as Record<string, unknown> };
+    case 'too_soon': return { outcome: 'too_soon', retryAfterSeconds: Number(o.retry_after_seconds ?? 600) };
+    default: throw new Error(`account_data_copy answered '${String(o?.outcome)}'`);
+  }
+}
+
 // ---------------------------------------------------------------------------------------
 // U1, U2 — uploading a file
 // ---------------------------------------------------------------------------------------

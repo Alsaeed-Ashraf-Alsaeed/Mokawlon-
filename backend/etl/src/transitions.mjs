@@ -1,7 +1,8 @@
 // منصة مقاولون — where the ETL must present a transition, not an end state.
 //
-// Seventy-three triggers in this schema fire on UPDATE and never on INSERT, by
-// `pg_trigger`'s own bits at 0570, which added wanted properties' `properties_met_wish_stays_closed` (seventy-two at 0568, which added the goods wanted half's `listings_met_wish_stays_closed`, seventy-one at 0553, which added the goods round's `listings_sold_round_resets`, seventy at 0544, which dropped the payment plan's `plan_stage_move`, seventy-one before it, sixty-nine at 0515, sixty-six at 0503, sixty-five at 0498, fifty-nine at 0487, fifty-eight at 0479, fifty-seven at 0476, fifty-six at 0472, fifty-one at 0447, forty-seven at 0424, forty-two at 0396, thirty-nine at 0370). A loader that inserts a row
+// Seventy-four triggers in this schema fire on UPDATE and never on INSERT, by
+// `pg_trigger`'s own bits at 0577, which added the record of an account's deletion, `accounts_deletion_recorded` (seventy-three
+// at 0570, which added wanted properties' `properties_met_wish_stays_closed`, seventy-two at 0568, which added the goods wanted half's `listings_met_wish_stays_closed`, seventy-one at 0553, which added the goods round's `listings_sold_round_resets`, seventy at 0544, which dropped the payment plan's `plan_stage_move`, seventy-one before it, sixty-nine at 0515, sixty-six at 0503, sixty-five at 0498, fifty-nine at 0487, fifty-eight at 0479, fifty-seven at 0476, fifty-six at 0472, fifty-one at 0447, forty-seven at 0424, forty-two at 0396, thirty-nine at 0370). A loader that inserts a row
 // at its final state does not fire them, gets no error, and produces a table that looks
 // right. Five of them have work a load must present:
 //
@@ -165,6 +166,11 @@ const REOPENS_LISTING_DEAL = 'it marks the confirmed deal that sold a good as re
 // to available, and a saved advert or project leaving the board or coming back, tell the people it concerns. Each of the
 // three functions writes only `notifications`, and opens with `IF app_is_etl() THEN RETURN NULL`, so in the load it writes
 // nothing at all; a row the load inserts at its final state was reserved, or off the board, in history, which is not news.
+// 0577 (legal issue 28-a): an account's deletion is recorded as one of the person's data requests.
+const RECORDS_DELETION = 'it records an account\'s deletion as one of the person\'s data requests when `deleted_at` is first '
+  + 'set (0577). It opens with the load\'s bypass (`app_is_etl()`) and writes nothing in ETL mode, and the load writes no '
+  + 'account\'s deletion (`load/accounts.mjs` carries none): a deletion in history is not a request this platform answered. A '
+  + 'deletion after cutover is an UPDATE, and fires it.';
 const TELLS_RESERVED = 'it tells an advert\'s chat contacts and savers when it is marked «محجوز», or back to available (0468). '
   + 'It writes only notices, and returns at once in ETL mode (`app_is_etl()`), so the load writes nothing through it; an '
   + 'advert inserted at its final deal status has no change of it to tell. A change after cutover is an UPDATE, and fires it.';
@@ -214,6 +220,7 @@ export const NO_TRANSITION = {
       + 'trigger, `contractor_portfolio_effective_city`, reads the city already loaded (and stores its region '
       + 'beside it, 0546). A later move — a delta '
       + 'load, a repair — is an UPDATE, and fires it.'),
+    accounts_deletion_recorded: by('trg_accounts_deletion_recorded', RECORDS_DELETION),
     accounts_email_unverified: by('trg_accounts_email_unverified', EMAIL_UNVERIFIES),
     accounts_poster_first_name: by('trg_poster_first_name', 'it copies a renamed account\'s first name '
       + 'onto the account\'s projects (0318). The loader inserts every account before any project '

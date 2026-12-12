@@ -21,7 +21,8 @@ const TYPED = '+966552170044';
 const TYPED_WA = '+966552170045';
 const LEAVER = '+966552170053';
 const WEB_LEAVER = '+966552170054';
-const ALL = [BUILDER, CUSTOMER, PROVER, LEAVER, WEB_LEAVER];
+const COPIER = '+966552185777';
+const ALL = [BUILDER, CUSTOMER, PROVER, LEAVER, WEB_LEAVER, COPIER];
 // From the reference seed: two cities of region 1, and region 1's own row.
 const CITY = 14, OTHER_CITY = 15, REGION_ROW = 1;
 
@@ -390,6 +391,37 @@ describe('the account\'s own row over HTTP (14)', () => {
     await app.inject({ method: 'POST', url: '/api/v1/auth/otp/request', payload: { phone: LEAVER }, headers: APP });
     const back = await app.inject({ method: 'POST', url: '/api/v1/auth/otp/verify', payload: { phone: LEAVER, code: sent.get(LEAVER) }, headers: APP });
     assert.deepEqual([back.statusCode, back.json()], [403, { error: { code: 'account_unavailable' } }]);
+    await app.close();
+  });
+
+  test('legal 28-a: a person takes a copy of their own data; it is recorded, and a second inside ten minutes is 429', async (t) => {
+    if (needDb(t)) return;
+    const app = server();
+    const me = await signIn(app, COPIER, false);
+    const take = (headers: Record<string, string>) => app.inject({ method: 'POST', url: '/api/v1/me/data-copy', headers });
+    assert.equal((await take(APP)).statusCode, 401, 'no token');
+    assert.equal((await app.inject({ method: 'GET', url: '/api/v1/me/data-copy', headers: me.headers })).statusCode, 404,
+      'a GET, which a prefetch may repeat, is no door');
+    const res = await take(me.headers);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.headers['cache-control'], 'no-store');
+    const { copy } = res.json();
+    // The database's shape, whole: the route drops no section it does not know.
+    assert.equal(copy.account.phone, COPIER);
+    assert.equal(copy.account.id, me.id);
+    assert.deepEqual(copy.data_requests.map((d: { kind: string }) => d.kind), ['copy']);
+    for (const k of ['about', 'identity', 'consents', 'sign_ins', 'notifications', 'complaints_filed', 'complaints_about_me']) {
+      assert.ok(k in copy, `the copy lost «${k}»`);
+    }
+    assert.equal(copy.sign_ins.length, 1, 'the sign-in this test made');
+    const again = await take(me.headers);
+    assert.equal(again.statusCode, 429);
+    const e = again.json().error;
+    assert.equal(e.code, 'too_soon');
+    assert.ok(Number.isInteger(e.retryAfterSeconds) && e.retryAfterSeconds >= 1 && e.retryAfterSeconds <= 600, String(e.retryAfterSeconds));
+    assert.equal(again.headers['retry-after'], String(e.retryAfterSeconds));
+    const rows = (await owner!.query('SELECT kind, completed_at IS NOT NULL AS done FROM data_requests WHERE account_id = $1', [me.id])).rows;
+    assert.deepEqual(rows, [{ kind: 'copy', done: true }], 'one copy, recorded once');
     await app.close();
   });
 

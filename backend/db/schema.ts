@@ -1062,6 +1062,14 @@ export interface Countries {
   ordinal: number;
 }
 
+export interface DataRequests {
+  accountId: string;
+  completedAt: Timestamp | null;
+  id: Generated<string>;
+  kind: string;
+  requestedAt: Generated<Timestamp>;
+}
+
 export interface DemoAccounts {
   addedAt: Generated<Timestamp>;
   note: Generated<string>;
@@ -2695,6 +2703,7 @@ export interface DB {
   contractorTrades: ContractorTrades;
   conversations: Conversations;
   countries: Countries;
+  dataRequests: DataRequests;
   demoAccounts: DemoAccounts;
   districts: Districts;
   engagementParties: EngagementParties;

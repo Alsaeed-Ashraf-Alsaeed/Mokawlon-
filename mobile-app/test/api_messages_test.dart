@@ -42,6 +42,8 @@ const List<String> _wireCodes = <String>[
   'unknown_project_type', 'unknown_scope', 'budget_backwards', 'duplicate_request', 'duplicate_photo',
   // 0575 (legal issue 19): a project type, or a trade, the app no longer offers.
   'project_type_retired', 'trade_retired',
+  // 0577 (legal issue 28-a): «نسخة من بياناتي» asked again inside ten minutes.
+  'too_soon',
   'not_toggleable', 'not_in_progress', 'toggle_limit',
   // 0491 (A-a, owner 19 Nov): D6's refusal while the contractor can still answer a close request.
   'close_by_both',

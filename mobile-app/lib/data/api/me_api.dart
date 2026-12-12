@@ -75,6 +75,16 @@ class MeApi {
     await _client.sendJson('DELETE', '/me', <String, dynamic>{'code': code}, auth: true);
   }
 
+  /// Legal issue 28-a (0577): a copy of the account's own data, as the server
+  /// builds it, whole. Recorded on the server; a second ask inside ten minutes
+  /// is refused with `too_soon` (and `retryAfterSeconds`).
+  Future<Map<String, dynamic>> dataCopy() async {
+    final Map<String, dynamic> json = await _client.postJson('/me/data-copy', const <String, dynamic>{}, auth: true);
+    final Object? copy = json['copy'];
+    if (copy is! Map<String, dynamic>) throw const FormatException('the data copy came back without its copy');
+    return copy;
+  }
+
   /// B3. A contractor's trades by id (≤ 20, unique); a customer is refused
   /// (`conflict`, reason `not_a_contractor`) — the caller does not call it.
   Future<UserModel> putServices(List<int> tradeIds) async => userModelFromMe(await _client.sendJson('PUT', '/me/services', <String, dynamic>{

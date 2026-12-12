@@ -255,6 +255,7 @@ describe('0294 grants and the set of device readers', () => {
     // The two SENDERS are the only ones that choose devices to push to, and both are exercised
     // above arm by arm. The rest write or remove rows.
     assert.deepEqual(rows.map((r) => r.proname), [
+      'account_data_copy',       // 0577 (legal 28-a): the person's own copy names their devices' platform and dates, never a token
       'account_delete',          // removes the account's devices
       'push_job',                // SENDER — a notification
       'push_message_job',        // SENDER — a chat message

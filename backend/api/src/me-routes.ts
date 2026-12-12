@@ -10,6 +10,8 @@
 // shown on the contractor's page only once a code sent TO IT has come back.
 //   POST  /api/v1/me/delete-code                           → { expiresInSeconds }: a code to the login number
 //   DELETE /api/v1/me             { code }                → { done: true }: the account, soft-deleted (B6, BG)
+//   POST  /api/v1/me/data-copy                             → { copy }: a copy of the caller's own data (legal issue 28-a,
+//                                                            0577); once in ten minutes, else 429 too_soon
 //   POST  /api/v1/uploads/sign    { kind, contentType, bytes } → { id, upload }: a PUT to make (U1)
 //   POST  /api/v1/uploads/:id/complete                     → { done, url }: what the store has (U2)
 //
@@ -25,7 +27,7 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  addPortfolio, clearPhoto, completeUpload, deleteCodeHash, deleteMe, moderatorStanding, myLoginPhone, proofHash, readMe,
+  addPortfolio, clearPhoto, completeUpload, deleteCodeHash, deleteMe, moderatorStanding, myDataCopy, myLoginPhone, proofHash, readMe,
   readPortfolio, removePortfolio, requestDeleteCode, setPortfolioPhotos,
   requestContactProof, setPhoto,
   setServices, signUpload, updateMe, uploadKeys, verifyContactProof, RUNGS, rungKey, type RungBytes,
@@ -526,6 +528,29 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
     if (out.outcome !== 'deleted') return fail(reply, 400, out.outcome);
     clearCookies(req, reply, r.auth);
     return reply.code(200).send({ done: true });
+  });
+
+  // Legal issue 28-a (0577): a copy of the caller's own data, which the data law gives a person the right to take. A POST,
+  // not a GET: every copy is recorded, and a GET is a read a proxy or a prefetch may repeat. The database decides what is
+  // the caller's; the copy's shape is its own (`additionalProperties`), so this route can never drop a section it does
+  // not know.
+  app.post('/api/v1/me/data-copy', {
+    schema: {
+      response: {
+        200: { type: 'object', properties: { copy: { type: 'object', additionalProperties: true } }, required: ['copy'] },
+        ...errorResponses, 429: ERROR_WITH_FIELD,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const out = await withActor(r.tx, r.actor, (tx) => myDataCopy(tx));
+    if (out.outcome === 'too_soon') {
+      reply.header('retry-after', String(out.retryAfterSeconds));
+      return fail(reply, 429, 'too_soon', { retryAfterSeconds: out.retryAfterSeconds });
+    }
+    // Never cached: it is one person's data.
+    reply.header('cache-control', 'no-store');
+    return reply.code(200).send({ copy: out.copy });
   });
 
   // U1. The key is the DATABASE's (0230); the store signs a PUT for that key and nothing
