@@ -132,7 +132,7 @@ void main() {
   testWidgets('THE SERVER\'S OWN REFUSAL (400 naming `details`, an older rule or another door) is said under the box, never as «أحد الحقول غير صحيح»',
       (WidgetTester tester) async {
     final _Filer filer = await _open(tester);
-    filer.refuse = ApiException(400, 'validation_failed', issues: const <String>['details']);
+    filer.refuse = const ApiException(400, 'validation_failed', issues: <String>['details']);
     await _choose(tester, ReportReason.other);
     await _type(tester, 'نص كافٍ للمشرف ليفهم');
     await _send(tester);
