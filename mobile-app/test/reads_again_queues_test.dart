@@ -82,6 +82,18 @@ Future<void> _uncover(WidgetTester tester) async {
 
 Future<void> _drainToasts(WidgetTester tester) => tester.pump(const Duration(seconds: 6));
 
+/// «صرف النظر» on [button], and the question it asks answered «تأكيد صرف النظر» (E3): the press then reaches the server, as one tap did
+/// before. A press that asks nothing (a disabled button) is left as it is.
+Future<void> _dismiss(WidgetTester tester, Finder button) async {
+  await tester.tap(button);
+  await _settle(tester);
+  final Finder yes = find.text(kReportDismissYes);
+  if (yes.evaluate().isNotEmpty) {
+    await tester.tap(yes);
+    await _settle(tester);
+  }
+}
+
 const ApiException _offline = ApiException(0, 'network');
 
 /// What a queue's reads answer: [rows] for the read numbered n (from 1), held on [hold] when set, failing with [fail].
@@ -381,8 +393,7 @@ void main() {
     await _uncover(tester);
     expect(reads.reads, 2);
     expect(find.text('بلاغ أول 1'), findsOneWidget, reason: 'the rows stay while the read runs');
-    await tester.tap(find.text('صرف النظر').first);
-    await _settle(tester);
+    await _dismiss(tester, find.text('صرف النظر').first);
     expect(reads.decided, <String>['o1']);
     reads.hold!.complete();
     await _settle(tester);
@@ -530,8 +541,7 @@ void main() {
       reads.hold = Completer<void>();
       await _uncover(tester);
       expect(reads.reads, 2);
-      await tester.tap(find.text('صرف النظر').first);
-      await _settle(tester);
+      await _dismiss(tester, find.text('صرف النظر').first);
       expect(reads.decided, <String>['o1']);
       expect(find.text('بلاغ أول'), findsNothing);
       expect(find.text(kReportQueueChanged), findsOneWidget);

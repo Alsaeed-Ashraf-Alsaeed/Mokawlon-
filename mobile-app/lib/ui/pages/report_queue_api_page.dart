@@ -48,6 +48,7 @@ class ReportQueueApiPage extends StatefulWidget {
 
 /// The sentences only the API's queue says (the site's, word for word).
 const String kReportQueueGone = 'لم يعد هذا البلاغ في الانتظار';
+
 /// Q3 (the owner, 28 Nov): a colleague decided it first. Passive: true whoever moved it, and no verdict is named.
 const String kReportQueueChanged = 'بُتّ في هذا البلاغ قبل قرارك — لم يُحفظ قرارك وأُعيد تحميل القائمة';
 const String kReportQueueRouted = 'لا يمكنك البت في هذا البلاغ لصلتك بأحد طرفيه — يبت فيه مشرف آخر';
@@ -80,6 +81,13 @@ const String kReportQueueNoPage = 'لا توجد صفحة عامة لهذا ال
 /// A party whose account has a blank name: the queues' own word (the property queue's advertiser, the project queue's customer), so the
 /// line never reads «المُبلِّغ: » with nothing after it.
 const String kReportQueueNoName = 'بدون اسم';
+
+/// E2E E3: «صرف النظر» asks first, like the moderator's other verdicts. Before, one tap closed the report with no question and no way back, and
+/// the reporter was told «راجعنا بلاغك» at once. The reason is optional and is read by the moderators only (the closed tab's «القرار: …»).
+const String kReportDismissTitle = 'صرف النظر عن البلاغ؟';
+const String kReportDismissLead = 'سيُغلق البلاغ دون أي إجراء على المحتوى، ويُبلَّغ مقدمه بأن فريق مقاولون راجعه.';
+const String kReportDismissHint = 'السبب (اختياري)، يقرؤه المشرفون فقط';
+const String kReportDismissYes = 'تأكيد صرف النظر';
 
 class _ReportQueueApiPageState extends State<ReportQueueApiPage> with ReadsAgainWhenShown<ReportQueueApiPage> {
   late final ReportQueueApi _queue = widget.queue ?? ReportQueueApi.fromEnvironment();
@@ -200,14 +208,10 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> with ReadsAgain
   }
 
   Future<void> _close(QueuedReport report, {required bool resolved}) async {
-    // A dismissal needs no explanation; a resolution is worth one line so the
-    // second moderator knows what was actually done.
-    String note = '';
-    if (resolved) {
-      final String? entered = await _askForNote();
-      if (entered == null || !mounted) return;
-      note = entered;
-    }
+    // A resolution is worth one line so the second moderator knows what was actually done; a dismissal asks first (E3), with
+    // a reason it may leave empty. Either dialog cancelled sends nothing.
+    final String? note = await _askForNote(dismissal: !resolved);
+    if (note == null || !mounted) return;
 
     setState(() => _busyIds.add(report.id));
     try {
@@ -274,11 +278,11 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> with ReadsAgain
     ];
   }
 
-  /// The note, in the Firebase page's dialog. The dialog owns its controller,
-  /// disposed with it once its route has gone: disposed when the dialog's
-  /// future completed, it was still read by the field animating out.
-  Future<String?> _askForNote() =>
-      showDialog<String>(context: context, builder: (BuildContext ctx) => const _NoteDialog());
+  /// The note, in the Firebase page's dialog; for a dismissal, the question «صرف النظر عن البلاغ؟» with an optional reason (E3). The
+  /// dialog owns its controller, disposed with it once its route has gone: disposed when the dialog's future completed, it was still
+  /// read by the field animating out. null: cancelled.
+  Future<String?> _askForNote({required bool dismissal}) =>
+      showDialog<String>(context: context, builder: (BuildContext ctx) => _NoteDialog(dismissal: dismissal));
 
   /// Opens the reported account's public page (C2, by the account's id), as
   /// the Firebase page opened it by phone. C2 answers a contractor who is
@@ -696,9 +700,12 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> with ReadsAgain
   }
 }
 
-/// «ما الذي تم عمله؟»: the Firebase page's dialog, in its words.
+/// «ما الذي تم عمله؟»: the Firebase page's dialog, in its words; [dismissal]: «صرف النظر عن البلاغ؟», which says what the dismissal does
+/// and takes an optional reason (E3).
 class _NoteDialog extends StatefulWidget {
-  const _NoteDialog();
+  const _NoteDialog({required this.dismissal});
+
+  final bool dismissal;
 
   @override
   State<_NoteDialog> createState() => _NoteDialogState();
@@ -719,23 +726,34 @@ class _NoteDialogState extends State<_NoteDialog> {
       textDirection: TextDirection.rtl,
       child: AlertDialog(
         backgroundColor: Colors.white,
-        title: Text('ما الذي تم عمله؟',
+        title: Text(widget.dismissal ? kReportDismissTitle : 'ما الذي تم عمله؟',
             style: TextStyle(fontSize: 15.r, fontWeight: FontWeight.bold, color: AppTheme.accent)),
-        content: TextField(
-          controller: _note,
-          autofocus: true,
-          maxLines: 3,
-          // The note is bounded in CODE POINTS, which is what the route counts (`note` maxLength 300, Ajv): the shared stop and a counter in the same unit, in place of the field's own
-          // `maxLength`, which counts what a reader sees as one letter (a letter typed with its fatha passed it at twice the server's count). Pwr5-CPM, as goods' IN-2.
-          inputFormatters: const <TextInputFormatter>[CodePointLimit(ReportQueueApi.noteMax)],
-          textAlign: TextAlign.right,
-          style: TextStyle(fontSize: 13.r),
-          decoration: InputDecoration(
-            counter: CodePointCounter(controller: _note, max: ReportQueueApi.noteMax),
-            hintText: 'مثال: تم حذف المحتوى المخالف',
-            hintStyle: TextStyle(fontSize: 12.r, color: AppTheme.textFaint),
-            border: const OutlineInputBorder(),
-          ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            if (widget.dismissal) ...<Widget>[
+              Text(kReportDismissLead, style: TextStyle(fontSize: 13.r, height: 1.5, color: AppTheme.textSecondary)),
+              SizedBox(height: 10.h),
+            ],
+            TextField(
+              controller: _note,
+              // A dismissal's reason is optional: the keyboard does not cover the question it answers.
+              autofocus: !widget.dismissal,
+              maxLines: 3,
+              // The note is bounded in CODE POINTS, which is what the route counts (`note` maxLength 300, Ajv): the shared stop and a counter in the same unit, in place of the field's own
+              // `maxLength`, which counts what a reader sees as one letter (a letter typed with its fatha passed it at twice the server's count). Pwr5-CPM, as goods' IN-2.
+              inputFormatters: const <TextInputFormatter>[CodePointLimit(ReportQueueApi.noteMax)],
+              textAlign: TextAlign.right,
+              style: TextStyle(fontSize: 13.r),
+              decoration: InputDecoration(
+                counter: CodePointCounter(controller: _note, max: ReportQueueApi.noteMax),
+                hintText: widget.dismissal ? kReportDismissHint : 'مثال: تم حذف المحتوى المخالف',
+                hintStyle: TextStyle(fontSize: 12.r, color: AppTheme.textFaint),
+                border: const OutlineInputBorder(),
+              ),
+            ),
+          ],
         ),
         actions: <Widget>[
           TextButton(
@@ -745,7 +763,7 @@ class _NoteDialogState extends State<_NoteDialog> {
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: AppTheme.accent),
             onPressed: () => Navigator.of(context).pop(_note.text.trim()),
-            child: Text('إغلاق البلاغ', style: TextStyle(fontSize: 13.r, color: Colors.white)),
+            child: Text(widget.dismissal ? kReportDismissYes : 'إغلاق البلاغ', style: TextStyle(fontSize: 13.r, color: Colors.white)),
           ),
         ],
       ),

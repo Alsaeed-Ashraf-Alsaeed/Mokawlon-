@@ -101,6 +101,18 @@ Future<void> _settle(WidgetTester tester) async {
 
 Future<void> _drainToasts(WidgetTester tester) => tester.pump(const Duration(seconds: 6));
 
+/// «صرف النظر» on [button], and the question it asks answered «تأكيد صرف النظر» (E3): the press then reaches the server, as one tap did
+/// before. A press that asks nothing (a disabled button) is left as it is.
+Future<void> _dismiss(WidgetTester tester, Finder button) async {
+  await tester.tap(button);
+  await _settle(tester);
+  final Finder yes = find.text(kReportDismissYes);
+  if (yes.evaluate().isNotEmpty) {
+    await tester.tap(yes);
+    await _settle(tester);
+  }
+}
+
 const String _read = 'GET /admin/reports?status=pending&limit=20';
 
 /// A review store that addresses nobody: these tests are about the queue.
@@ -552,14 +564,40 @@ void main() {
       await _drainToasts(tester);
     });
 
-    testWidgets('DISMISSED: one tap, no note, the row leaves, «تم صرف البلاغ»', (WidgetTester tester) async {
+    testWidgets('DISMISSED (E3): «صرف النظر» asks first and says what it does; «إلغاء» sends nothing; confirmed with no reason it sends none; the row leaves; «تم صرف البلاغ»', (WidgetTester tester) async {
       final _Server s = _Server(<Map<String, dynamic>>[_row(_r1)]);
       await pump(tester, s);
       await tester.tap(find.text('صرف النظر'));
       await _settle(tester);
-      expect(find.text('ما الذي تم عمله؟'), findsNothing);
+      expect(<int>[
+        find.text('صرف النظر عن البلاغ؟').evaluate().length,
+        find.text('سيُغلق البلاغ دون أي إجراء على المحتوى، ويُبلَّغ مقدمه بأن فريق مقاولون راجعه.').evaluate().length,
+        find.text('السبب (اختياري)، يقرؤه المشرفون فقط').evaluate().length,
+        find.text('تأكيد صرف النظر').evaluate().length,
+        find.text('ما الذي تم عمله؟').evaluate().length,
+      ], <int>[1, 1, 1, 1, 0], reason: 'the dismissal did not ask, or asked in the resolution\'s words');
+      expect(s.said, <String>[_read], reason: 'one tap on «صرف النظر» sent a verdict before the question was answered');
+      await tester.tap(find.text('إلغاء'));
+      await _settle(tester);
+      expect(s.said, <String>[_read], reason: 'a cancelled dismissal sent a verdict');
+      expect(find.text('يطلب تحويل المبلغ خارج المنصة'), findsOneWidget, reason: 'a cancelled dismissal took the row away');
+      await _dismiss(tester, find.text('صرف النظر'));
+      expect(s.said.last, 'POST /admin/reports/$_r1/resolve');
       expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'dismissed', 'note': null, 'seenStatus': 'pending'});
       expect(find.text('يطلب تحويل المبلغ خارج المنصة'), findsNothing);
+      expect(find.text('تم صرف البلاغ'), findsOneWidget);
+      await _drainToasts(tester);
+    });
+
+    testWidgets('DISMISSED WITH A REASON (E3): the reason typed is the note sent, trimmed', (WidgetTester tester) async {
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_r1)]);
+      await pump(tester, s);
+      await tester.tap(find.text('صرف النظر'));
+      await _settle(tester);
+      await tester.enterText(find.byType(TextField), ' لا مخالفة في الرسالة ');
+      await tester.tap(find.text('تأكيد صرف النظر'));
+      await _settle(tester);
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'dismissed', 'note': 'لا مخالفة في الرسالة', 'seenStatus': 'pending'});
       expect(find.text('تم صرف البلاغ'), findsOneWidget);
       await _drainToasts(tester);
     });
@@ -595,8 +633,7 @@ void main() {
           ? _items(<Map<String, dynamic>>[_row(_r1)], next: 'cursor-2')(req)
           : _items(<Map<String, dynamic>>[_row(_r2, details: 'بلاغ ثان')])(req);
       await pump(tester, s);
-      await tester.tap(find.text('صرف النظر'));
-      await _settle(tester);
+      await _dismiss(tester, find.text('صرف النظر'));
       expect(<int>[
         find.text('يطلب تحويل المبلغ خارج المنصة').evaluate().length,
         find.text('تحميل المزيد').evaluate().length,
@@ -607,8 +644,7 @@ void main() {
       await _settle(tester);
       expect(s.said.last, '$_read&cursor=cursor-2');
       expect(<int>[find.text('بلاغ ثان').evaluate().length, find.text('تحميل المزيد').evaluate().length], <int>[1, 0]);
-      await tester.tap(find.text('صرف النظر'));
-      await _settle(tester);
+      await _dismiss(tester, find.text('صرف النظر'));
       expect(find.text('لا توجد بلاغات بانتظار المراجعة'), findsOneWidget, reason: 'CONTROL: emptied with no next page, the queue is empty');
       await _drainToasts(tester);
     });
@@ -633,16 +669,14 @@ void main() {
       }
 
       expect(counts(), <String>['1', '2', '2'], reason: 'CONTROL');
-      await tester.tap(find.text('صرف النظر').at(1));
-      await _settle(tester);
+      await _dismiss(tester, find.text('صرف النظر').at(1));
       expect(counts(), <String>['1', '1'], reason: 'decided: the one left against the account counts it no longer; the other account\'s is unmoved');
       await _drainToasts(tester);
 
       await readAgain();
       expect(counts(), <String>['1', '2', '2'], reason: 'CONTROL: read again');
       s.decision = () => _refusal(404, 'not_found');
-      await tester.tap(find.text('صرف النظر').at(1));
-      await _settle(tester);
+      await _dismiss(tester, find.text('صرف النظر').at(1));
       expect(counts(), <String>['1', '1'], reason: 'gone: the same');
       await _drainToasts(tester);
 
@@ -651,8 +685,7 @@ void main() {
       s.decision = () => held.future;
       s.rows = _items(<Map<String, dynamic>>[_row(_r1, details: 'أ', open: 3), _row(_r2, details: 'ب', open: 3), _row(r3, details: 'ج', open: 3)]);
       await readAgain();
-      await tester.tap(find.text('صرف النظر').first);
-      await _settle(tester);
+      await _dismiss(tester, find.text('صرف النظر').first);
       s.rows = _items(<Map<String, dynamic>>[_row(_r2, details: 'ب', open: 2), _row(r3, details: 'ج', open: 2)]);
       await readAgain();
       expect(counts(), <String>['1', '1'], reason: 'CONTROL: the list read again without the report');
@@ -720,8 +753,7 @@ void main() {
           lessThan(tester.getTopLeft(find.descendant(of: tiedCard, matching: find.text('محاولة نصب أو احتيال'))).dy));
       expect(s.said, <String>[_read], reason: 'warning asks the server nothing more');
       // A press decides: the same request as any, and the row leaves.
-      await tester.tap(find.descendant(of: tiedCard, matching: find.text('صرف النظر')));
-      await _settle(tester);
+      await _dismiss(tester, find.descendant(of: tiedCard, matching: find.text('صرف النظر')));
       expect(s.said.last, 'POST /admin/reports/$_r1/resolve');
       expect(find.byKey(const ValueKey<String>('report-card-$_r1')), findsNothing);
       await _drainToasts(tester);
@@ -743,8 +775,7 @@ void main() {
       s.decision = () => _refusal(409, 'conflict', 'routed');
       await pump(tester, s);
       expect(find.text(kReportQueueTiedDeadlock), findsOneWidget, reason: 'CONTROL: the warning before the press');
-      await tester.tap(find.text('صرف النظر'));
-      await _settle(tester);
+      await _dismiss(tester, find.text('صرف النظر'));
       expect(find.text(kReportQueueTiedDeadlock), findsNothing, reason: 'the warning that nobody else was free outlived the refusal that says somebody is');
       expect(find.text(kReportQueueRouted), findsNWidgets(2), reason: 'the toast, and the card that now says it');
       expect(find.text('صرف النظر'), findsNothing);
@@ -777,8 +808,7 @@ void main() {
       s.decision = () => _refusal(409, 'conflict', 'party');
       await pump(tester, s);
       expect(find.text(kReportQueueTiedDeadlock), findsOneWidget, reason: 'CONTROL: the warning before the press');
-      await tester.tap(find.text('صرف النظر'));
-      await _settle(tester);
+      await _dismiss(tester, find.text('صرف النظر'));
       expect(find.text(kReportQueueTiedDeadlock), findsNothing);
       expect(find.text(kReportQueueParty), findsNWidgets(2), reason: 'the toast, and the card that now says it');
       expect(find.text(kReportQueueRouted), findsNothing);
@@ -813,8 +843,7 @@ void main() {
       s.decision = () => _refusal(409, 'conflict', 'routed');
       await pump(tester, s);
       expect(find.text(kReportQueueRouted), findsNothing, reason: 'nothing is routed before a press says so');
-      await tester.tap(find.text('صرف النظر').first);
-      await _settle(tester);
+      await _dismiss(tester, find.text('صرف النظر').first);
       final Finder routedCard = find.byKey(const ValueKey<String>('report-card-$_r1'));
       expect(find.text('يطلب تحويل المبلغ خارج المنصة'), findsOneWidget, reason: 'the refused row stays');
       expect(find.text(kReportQueueRouted), findsNWidgets(2), reason: 'the toast, and the card that now says it');
@@ -823,15 +852,13 @@ void main() {
       await _drainToasts(tester);
       expect(find.text(kReportQueueRouted), findsOneWidget, reason: 'the card keeps saying it once the toast has gone');
       s.decision = () => _refusal(500, 'internal');
-      await tester.tap(find.text('صرف النظر'));
-      await _settle(tester);
+      await _dismiss(tester, find.text('صرف النظر'));
       expect(<int>[find.text('بلاغ آخر').evaluate().length, find.text('تعذر حفظ القرار، حاول مرة أخرى').evaluate().length], <int>[1, 1]);
       await _drainToasts(tester);
       expect(tester.widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'صرف النظر')).onPressed, isNotNull,
           reason: 'a failed verdict left its row\'s buttons disabled');
       s.decision = () => _refusal(404, 'not_found');
-      await tester.tap(find.text('صرف النظر'));
-      await _settle(tester);
+      await _dismiss(tester, find.text('صرف النظر'));
       expect(<int>[find.text('بلاغ آخر').evaluate().length, find.text(kReportQueueGone).evaluate().length], <int>[0, 1]);
       expect(find.text('يطلب تحويل المبلغ خارج المنصة'), findsOneWidget, reason: 'the routed row is another moderator\'s and stays');
       await _drainToasts(tester);
@@ -854,8 +881,7 @@ void main() {
         return r;
       };
       await pump(tester, s);
-      await tester.tap(find.text('صرف النظر').first);
-      await _settle(tester);
+      await _dismiss(tester, find.text('صرف النظر').first);
       final List<http.Request> posts = <http.Request>[for (final http.Request r in s.requests) if (r.method == 'POST') r];
       expect(posts, hasLength(1));
       expect(posts.single.url.path, endsWith('/admin/reports/$_r1/resolve'));
@@ -874,8 +900,7 @@ void main() {
       final _Server s = _Server(<Map<String, dynamic>>[_row(_r1)]);
       s.decision = () => _refusal(403, 'forbidden', 'not_elevated');
       await pump(tester, s);
-      await tester.tap(find.text('صرف النظر'));
-      await _settle(tester);
+      await _dismiss(tester, find.text('صرف النظر'));
       expect(ModeratorSession.instance.isElevated, isFalse);
       expect(find.byType(ReportQueueApiPage), findsNothing);
       expect(find.text('افتح القائمة'), findsOneWidget);
