@@ -477,6 +477,9 @@ const Map<String, String> kApiFieldMessages = <String, String>{
   'aboutMe': 'النبذة أطول من المسموح',
   // Legal issue 28-a, batch B (0578): the new number of «تغيير رقم الجوال».
   'newPhone': 'رقم الجوال الجديد غير صحيح، اكتبه مثل 05XXXXXXXX',
+  // Legal issue 29-a (0580): A3 refuses an account without the statement;
+  // the same sentence as the signup screens' own (`kAdultRequired`).
+  'adult': 'برجاء الإقرار بأن عمرك 18 سنة أو أكثر',
 };
 
 /// «برجاء الانتظار …» for the seconds a cooldown has LEFT — the value on the

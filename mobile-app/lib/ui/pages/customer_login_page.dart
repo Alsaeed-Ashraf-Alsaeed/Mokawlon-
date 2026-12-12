@@ -50,6 +50,8 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
   Country selectedCountry = Countries.saudiArabia;
 
   bool acceptConditions = false;
+  /// [kAdultStatement] (legal issue 29-a).
+  bool adultDeclared = false;
   bool wasSignig = false;
 
   String? _nameError;
@@ -165,6 +167,10 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
               onShowTerms: _showConditions,
               onShowPrivacy: _showPrivacy,
             ),
+            AuthAdultRow(
+              value: adultDeclared,
+              onChanged: (val) => setState(() => adultDeclared = val),
+            ),
             SizedBox(height: 22.h),
             AuthPrimaryButton(
               label: 'إنشاء حساب',
@@ -237,6 +243,10 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
     }
     if (!acceptConditions) {
       showAlertToast('برجاء الموافقة على الشروط والأحكام', context);
+      return;
+    }
+    if (!adultDeclared) {
+      showAlertToast(kAdultRequired, context);
       return;
     }
 

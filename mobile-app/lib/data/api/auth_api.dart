@@ -63,6 +63,11 @@ class AuthApi {
   /// no longer the published one (`conflict`/`legal_changed`), leaves the
   /// ticket as it was; once the account exists the ticket is spent, and a
   /// replay is `signup_token_invalid`.
+  ///
+  /// `adult` is always true here, as the versions are always the shown ones:
+  /// every screen that reaches this call (the two signup pages and the wall)
+  /// refuses to go on until «أقر بأن عمري 18 سنة أو أكثر» is ticked, and the
+  /// server refuses an account without it (legal issue 29-a, 0580).
   Future<Tokens> register({
     required String signupToken,
     required String name,
@@ -75,6 +80,7 @@ class AuthApi {
       'name': name,
       'role': role,
       'consents': <String, String>{'terms': termsVersion, 'privacy': privacyVersion},
+      'adult': true,
     });
     final Tokens tokens = Tokens.fromJson(json);
     if (!tokens.isComplete) throw const ApiException(0, 'network');

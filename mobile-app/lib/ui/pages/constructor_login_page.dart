@@ -57,6 +57,8 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
 
   bool wasSignig = false;
   bool acceptConditions = false;
+  /// [kAdultStatement] (legal issue 29-a).
+  bool adultDeclared = false;
 
   String? _nameError;
   String? _cityError;
@@ -214,6 +216,10 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
             onChanged: (val) => setState(() => acceptConditions = val),
             onShowTerms: _showConditions,
             onShowPrivacy: _showPrivacy,
+          ),
+          AuthAdultRow(
+            value: adultDeclared,
+            onChanged: (val) => setState(() => adultDeclared = val),
           ),
           SizedBox(height: 22.h),
           AuthPrimaryButton(
@@ -441,6 +447,10 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
     }
     if (!acceptConditions) {
       showAlertToast('برجاء الموافقة على الشروط والأحكام', context);
+      return;
+    }
+    if (!adultDeclared) {
+      showAlertToast(kAdultRequired, context);
       return;
     }
 

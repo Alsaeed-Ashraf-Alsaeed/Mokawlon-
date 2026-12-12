@@ -467,6 +467,51 @@ class _AuthTermsRowState extends State<AuthTermsRow> {
   }
 }
 
+/// The statement every sign-up asks for beside the terms (legal issue 29-a,
+/// owner 12 December 2026): a person states they are 18 or older. Majority is
+/// 18 (Civil Transactions Law, Art. 12(2)), and a minor's data needs a
+/// guardian's consent (the data law's Implementing Regulation, Art. 13), which
+/// this app has no way to take. Its own box, not a clause in the terms row,
+/// because it is a statement of fact, not an acceptance of a text; the server
+/// keeps its date (`accounts.adult_declared_at`, 0580) and refuses an account
+/// without it.
+const String kAdultStatement = 'أقر بأن عمري 18 سنة أو أكثر';
+
+/// What a sign-up says when the box is left empty, and the sentence for the
+/// server's own refusal of the field (`adult`, in `kApiFieldMessages`).
+const String kAdultRequired = 'برجاء الإقرار بأن عمرك 18 سنة أو أكثر';
+
+/// [kAdultStatement] with its checkbox, laid out as [AuthTermsRow] is.
+class AuthAdultRow extends StatelessWidget {
+  const AuthAdultRow({Key? key, required this.value, required this.onChanged}) : super(key: key);
+
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        Expanded(
+          child: Text(
+            kAdultStatement,
+            style: TextStyle(fontSize: 13.r, color: Colors.black87),
+            textDirection: TextDirection.rtl,
+            textAlign: TextAlign.right,
+          ),
+        ),
+        Checkbox(
+          side: BorderSide(color: Colors.grey.shade400),
+          activeColor: MyStyles.c2,
+          value: value,
+          onChanged: (val) => onChanged(val ?? false),
+        ),
+      ],
+    );
+  }
+}
+
 /// The six-digit code entry: painted boxes over one hidden `TextField`.
 ///
 /// A single wide field with letter-spacing does not tell the user how long the

@@ -61,6 +61,9 @@ Future<void> _pump(WidgetTester tester, Widget home, [AuthCubit? cubit]) {
   return tester.pumpWidget(cubit == null ? app : BlocProvider<AuthCubit>.value(value: cubit, child: app));
 }
 
+/// The checkbox of one row: the wall has two, the terms and the age (legal issue 29-a).
+Finder _box(Type row) => find.descendant(of: find.byType(row), matching: find.byType(Checkbox));
+
 /// The wall, pushed from a page that keeps what it pops with.
 Future<List<Object?>> _pumpWall(WidgetTester tester, AuthCubit cubit) async {
   final List<Object?> popped = <Object?>[];
@@ -109,7 +112,7 @@ void main() {
     expect(rightEdge('الشروط والأحكام'), greaterThan(rightEdge('سياسة الخصوصية')));
   });
 
-  testWidgets('the wall sends nothing until the terms are accepted, then registers with the versions it shows', (WidgetTester tester) async {
+  testWidgets('the wall sends nothing until the terms are accepted and the age stated, then registers with the versions it shows', (WidgetTester tester) async {
     final _Api api = _Api();
     final AuthCubit cubit = api.cubit();
     final List<Object?> popped = await _pumpWall(tester, cubit);
@@ -122,7 +125,19 @@ void main() {
     expect(popped, isEmpty);
     await tester.pump(const Duration(seconds: 6)); // the toast runs out
 
-    await tester.tap(find.byType(Checkbox));
+    await tester.tap(_box(AuthTermsRow));
+    await tester.pump();
+    // Legal issue 29-a: the terms alone are not enough; «أقر بأن عمري 18 سنة أو أكثر» is its own box.
+    expect(find.text(kAdultStatement), findsOneWidget);
+    expect(tester.widget<Checkbox>(_box(AuthAdultRow)).value, isFalse);
+    await tester.tap(find.text('إنشاء الحساب'));
+    await tester.pump();
+    expect(find.text('برجاء الإقرار بأن عمرك 18 سنة أو أكثر'), findsOneWidget);
+    expect(api.registrations, isEmpty, reason: 'an account was asked for without the age stated');
+    expect(popped, isEmpty);
+    await tester.pump(const Duration(seconds: 6));
+
+    await tester.tap(_box(AuthAdultRow));
     await tester.pump();
     await tester.tap(find.text('إنشاء الحساب'));
     await tester.pumpAndSettle();
@@ -130,6 +145,7 @@ void main() {
     expect(jsonDecode(api.registrations.single.body), <String, dynamic>{
       'signupToken': 'tkt-wall', 'name': 'سالم', 'role': 'customer',
       'consents': <String, dynamic>{'terms': termsVersion, 'privacy': privacyPolicyVersion},
+      'adult': true,
     });
     expect(popped, <Object?>[true]);
     await cubit.close();
@@ -179,7 +195,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(contractorTitle);
     await tester.pump();
-    await tester.tap(find.byType(Checkbox));
+    await tester.tap(_box(AuthTermsRow));
+    await tester.tap(_box(AuthAdultRow));
     await tester.pump();
     await tester.tap(find.text('إنشاء الحساب'));
     await tester.pumpAndSettle();

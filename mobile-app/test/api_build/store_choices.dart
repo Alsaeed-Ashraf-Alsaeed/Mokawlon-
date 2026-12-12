@@ -330,6 +330,7 @@ void main() {
     page.locationController.text = 'الرياض';
     page.phoneController.text = '552160051';
     page.acceptConditions = true;
+    page.adultDeclared = true; // «أقر بأن عمري 18 سنة أو أكثر» (legal issue 29-a)
     await _tapVisible(t, find.byType(AuthPrimaryButton));
     expect(cubit.sent, <String>['false +966552160051']);
     await _closePage(t, cubit);
@@ -344,6 +345,7 @@ void main() {
     page.phoneController.text = '552160052';
     page.userJobs = <String>[jobs.first];
     page.acceptConditions = true;
+    page.adultDeclared = true; // «أقر بأن عمري 18 سنة أو أكثر» (legal issue 29-a)
     await _tapVisible(t, find.byType(AuthPrimaryButton));
     expect(cubit.sent, <String>['false +966552160052']);
     await _closePage(t, cubit);

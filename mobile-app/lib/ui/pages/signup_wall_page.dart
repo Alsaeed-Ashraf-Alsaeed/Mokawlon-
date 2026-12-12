@@ -15,7 +15,8 @@ import 'package:real_state/shared.dart';
 /// The signup wall: reached from the sign-in page when the
 /// code was right and the number has NO account — which is the first moment
 /// the app may know that; asking earlier would be the enumeration oracle the
-/// API refuses to be. Name, role and «الموافقة على الشروط» are all A3 takes —
+/// API refuses to be. Name, role, «الموافقة على الشروط» and «أقر بأن عمري 18
+/// سنة أو أكثر» (legal issue 29-a) are all A3 takes —
 /// the terms and the privacy policy, accepted here as on the signup pages and
 /// recorded with the account (owner, 22 October 2026); the rest of a profile is
 /// the profile page's. Pops with `true` once registered.
@@ -32,6 +33,7 @@ class _SignupWallPageState extends State<SignupWallPage> {
   final TextEditingController _name = TextEditingController();
   String _role = 'customer';
   bool _accepted = false;
+  bool _adult = false; // [kAdultStatement] (legal issue 29-a)
   bool _busy = false;
   String? _nameError;
 
@@ -50,6 +52,10 @@ class _SignupWallPageState extends State<SignupWallPage> {
     setState(() => _nameError = null);
     if (!_accepted) {
       showAlertToast('برجاء الموافقة على الشروط والأحكام', context);
+      return;
+    }
+    if (!_adult) {
+      showAlertToast(kAdultRequired, context);
       return;
     }
     setState(() {
@@ -116,6 +122,7 @@ class _SignupWallPageState extends State<SignupWallPage> {
               onShowTerms: () => _open(const TermsPage()),
               onShowPrivacy: () => _open(const PrivacyPolicyPage()),
             ),
+            AuthAdultRow(value: _adult, onChanged: (bool v) => setState(() => _adult = v)),
             SizedBox(height: 8.r),
             ElevatedButton(
               onPressed: _busy ? null : _register,

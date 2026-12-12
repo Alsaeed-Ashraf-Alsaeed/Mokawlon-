@@ -102,6 +102,7 @@ void main() {
       expect(s.body(0), <String, dynamic>{
         'signupToken': 'tkt-1', 'name': 'سالم', 'role': 'contractor',
         'consents': <String, dynamic>{'terms': 'terms-t', 'privacy': 'privacy-p'},
+        'adult': true, // legal issue 29-a: every screen that reaches A3 has the box ticked
       });
       expect(t.accountId, '01a0-new');
       expect(s.store.writes, 1);

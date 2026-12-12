@@ -104,6 +104,8 @@ void main() {
       'signupToken': 'tkt-1', 'name': 'مؤسسة سالم', 'role': 'contractor',
       // The acceptance the signup page asked for, by the versions of the texts this build shows (T-1).
       'consents': <String, dynamic>{'terms': termsVersion, 'privacy': privacyPolicyVersion},
+      // «أقر بأن عمري 18 سنة أو أكثر», which the signup page would not go on without (legal issue 29-a).
+      'adult': true,
     });
     expect(s.body('/me'), <String, dynamic>{'cityId': 11}, reason: 'the city resolved through the catalogue; the name was already A3\'s');
     expect(s.body('/me/services'), <String, dynamic>{'tradeIds': <int>[3]}, reason: 'the unknown trade word is dropped, never sent');
@@ -128,6 +130,7 @@ void main() {
     expect(s.calls(), <String>['POST /api/v1/auth/otp/verify', 'POST /api/v1/auth/register', 'GET /api/v1/me']);
     expect(s.body('/auth/register')['role'], 'customer');
     expect(s.body('/auth/register')['consents'], <String, dynamic>{'terms': termsVersion, 'privacy': privacyPolicyVersion});
+    expect(s.body('/auth/register')['adult'], isTrue);
     await c.close();
     // And a customer MODEL that somehow carries trade words still issues no B3: the role
     // decides, not the words — B3 refuses a customer (`not_a_contractor`).
