@@ -85,6 +85,29 @@ class MeApi {
     return copy;
   }
 
+  /// Legal issue 28-a, batch B (0578): a change of the sign-in number. Two
+  /// codes go by WhatsApp at once, one to the account's own number and one to
+  /// [newPhone]; answers how long they live and the new number as the server
+  /// stores it (+9665…), so the code page can say where the second code went.
+  /// Refused with `invalid` (field `newPhone`), `cooldown` (and
+  /// `retryAfterSeconds`), `daily_limit`, `send_failed`, or `conflict` with
+  /// reason `same_number`, `no_number` or `number_changed`.
+  Future<({Duration expiresIn, String newPhone})> requestPhoneChange(String newPhone) async {
+    final Map<String, dynamic> json =
+        await _client.postJson('/me/phone-change', <String, dynamic>{'newPhone': newPhone.trim()}, auth: true);
+    final Object? seconds = json['expiresInSeconds'];
+    final Object? stored = json['newPhone'];
+    return (expiresIn: Duration(seconds: seconds is num ? seconds.toInt() : 300), newPhone: stored is String ? stored : newPhone.trim());
+  }
+
+  /// Both codes: the number changes, every OTHER sign-in of the account ends
+  /// (this one stays), and the answer is the account as it now is. Refused
+  /// with `wrong_code` (and `attemptsRemaining`), `too_many_attempts`,
+  /// `no_pending_code`, `expired`, or `conflict` with reason `phone_taken`.
+  Future<UserModel> confirmPhoneChange(String oldCode, String newCode) async =>
+      userModelFromMe(await _client.postJson(
+          '/me/phone-change/confirm', <String, dynamic>{'oldCode': oldCode, 'newCode': newCode}, auth: true));
+
   /// B3. A contractor's trades by id (≤ 20, unique); a customer is refused
   /// (`conflict`, reason `not_a_contractor`) — the caller does not call it.
   Future<UserModel> putServices(List<int> tradeIds) async => userModelFromMe(await _client.sendJson('PUT', '/me/services', <String, dynamic>{

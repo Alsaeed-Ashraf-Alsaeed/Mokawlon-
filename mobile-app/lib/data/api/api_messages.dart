@@ -261,6 +261,11 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   // page left open since the site changed has to be loaded again.
   'legal_changed': 'تم تحديث الشروط والأحكام أو سياسة الخصوصية، برجاء تحديث التطبيق أو الصفحة ثم المحاولة مرة أخرى',
   'not_a_contractor': 'هذه الخدمة للمقاولين فقط',
+  // Legal issue 28-a, batch B (0578): «تغيير رقم الجوال». The number typed is the one the account has; the number is
+  // another account's, told only once both codes proved it; and the account's number changed between the screen and the send.
+  'same_number': 'هذا هو رقمك الحالي، اكتب رقمًا آخر',
+  'phone_taken': 'هذا الرقم مسجّل في حساب آخر على المنصة، فلا يمكن نقل حسابك إليه',
+  'number_changed': 'تغيّر رقم حسابك قبل قليل، أعد المحاولة',
   // D3's (0369, NOT-A-CUSTOMER; the owner, 6 Nov: a contractor does not post a project request):
   // the site's NOT_A_CUSTOMER, word for word. The app offers «اطلب خدمة» only to an account that
   // is not a contractor; a role changed since the screen was drawn is how one reaches the door.
@@ -470,6 +475,8 @@ const Map<String, String> kApiFieldMessages = <String, String>{
   'cityId': 'المدينة غير معروفة، اختر مدينة من القائمة',
   'tradeIds': 'إحدى الخدمات غير معروفة، اختر من القائمة',
   'aboutMe': 'النبذة أطول من المسموح',
+  // Legal issue 28-a, batch B (0578): the new number of «تغيير رقم الجوال».
+  'newPhone': 'رقم الجوال الجديد غير صحيح، اكتبه مثل 05XXXXXXXX',
 };
 
 /// «برجاء الانتظار …» for the seconds a cooldown has LEFT — the value on the

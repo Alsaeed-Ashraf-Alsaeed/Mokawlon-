@@ -375,6 +375,43 @@ Future<void> rememberSignedIn(String phone) async {
   userPhone = phone;
 }
 
+/// «تغيير رقم الجوال» (legal issue 28-a): the same account under a new number, so this device does what a sign-in does
+/// with it. What the device keeps per account ([loadDeviceStores]) is keyed `<store>|<number>`, and
+/// `<store>|<number>|pending` for a save the server has not taken yet; those keys move to the new number first, so the
+/// account's lists, idea books and blocks are still its own here, unsent saves included. Then the number is remembered,
+/// the stores are read under it and their server copies pulled. The caller then starts the shell again on the new
+/// number: every cubit the shell bound to the old one (`HomePage`) is bound again there.
+Future<void> afterPhoneChanged({required String from, required String to}) async {
+  final SharedPreferences prefs = await SharedPreferences.getInstance();
+  if (from.isNotEmpty && to.isNotEmpty && from != to) {
+    for (final String key in prefs.getKeys().toList()) {
+      final int at = key.indexOf('|$from');
+      if (at < 0) continue;
+      final int end = at + 1 + from.length;
+      if (end != key.length && key[end] != '|') continue;
+      final String moved = '${key.substring(0, at)}|$to${key.substring(end)}';
+      final Object? value = prefs.get(key);
+      if (value is String) {
+        await prefs.setString(moved, value);
+      } else if (value is List) {
+        await prefs.setStringList(moved, value.cast<String>());
+      } else if (value is bool) {
+        await prefs.setBool(moved, value);
+      } else if (value is int) {
+        await prefs.setInt(moved, value);
+      } else if (value is double) {
+        await prefs.setDouble(moved, value);
+      } else {
+        continue;
+      }
+      await prefs.remove(key);
+    }
+  }
+  await rememberSignedIn(to);
+  await loadDeviceStores(owner: to);
+  unawaited(syncDeviceStores(to, force: true));
+}
+
 /// Whether this device holds a signed-in person, as the ended-session
 /// listener asks it: the in-memory phone, which launch, sign-in and sign-out
 /// all keep ([rememberSignedIn], [resetToGuest]).

@@ -13,7 +13,10 @@ import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/logic/session/account_deletion.dart';
 import 'package:real_state/logic/session/data_copy.dart';
+import 'package:real_state/logic/session/phone_change.dart';
 import 'package:real_state/ui/pages/delete_account_code_page.dart';
+import 'package:real_state/ui/pages/home_page.dart';
+import 'package:real_state/ui/pages/phone_change_page.dart';
 import 'package:real_state/logic/users_cubit/projects_board.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
@@ -112,12 +115,21 @@ class ProfilePage extends StatefulWidget {
     required this.phone,
     this.requestServiceSignal = 0,
     this.dataCopy,
+    this.phoneChange,
+    this.startShell,
   });
 
   final String phone;
 
   /// «نسخة من بياناتي»'s door; the build's API when null. A seam for a test.
   final DataCopy? dataCopy;
+
+  /// «تغيير رقم الجوال»'s door; the build's API when null. A seam for a test.
+  final PhoneChange? phoneChange;
+
+  /// Starts the shell again on a number, as a sign-in does (`otp_page.dart`'s `_goHome`): a fresh [HomePage] on the
+  /// navigator, nothing under it. A seam for a test, which records the number instead.
+  final void Function(NavigatorState navigator, String phone)? startShell;
 
   /// Bumped by the shell when the user taps "طلب خدمة" on the home feed: this
   /// page then opens the "request a service" sheet straight away.
@@ -734,6 +746,15 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
           busy: isSigningOut,
           onTap: _signOut,
         ),
+        // Legal issue 28-a, batch B (the owner, 12 Dec 2026: «28 -a»): the data law gives a person the right to have their data
+        // corrected, and the number is the one piece of it a profile cannot let them type: a code to each number changes it.
+        if (_isSignedIn)
+          ProfileTile(
+            title: kPhoneChangeTitle,
+            value: 'برمز إلى رقمك الحالي ورمز إلى الرقم الجديد',
+            icon: Icons.phone_iphone,
+            onTap: _changePhone,
+          ),
         // Legal issue 28-a (the owner, 12 Dec 2026: «28 -a»): the data law gives a person the right to a copy of their own
         // data. One file, handed to the share sheet; signed-in only, because a guest's data is nobody's account.
         if (_isSignedIn)
@@ -1204,6 +1225,26 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
       if (mounted) setState(() => isTakingDataCopy = false);
     }
   }
+
+  /// «تغيير رقم الجوال»: the page asks for the new number and the two codes. Once the number has changed (the account's
+  /// other sign-ins ended on the server), this device moves what it keeps for the account to the new number and starts
+  /// the shell again on it, as a sign-in does: every list, the push binding and «عروضي»'s owner were bound to the old one.
+  Future<void> _changePhone() async {
+    final UserModel? user = _user;
+    if (user == null) return;
+    final NavigatorState navigator = Navigator.of(context);
+    final UserModel? changed = await navigator.push<UserModel>(MaterialPageRoute<UserModel>(
+      builder: (_) => PhoneChangePage(change: widget.phoneChange ?? PhoneChange.fromEnvironment(), currentPhone: user.phone),
+    ));
+    if (changed == null) return;
+    await afterPhoneChanged(from: widget.phone, to: changed.phone);
+    if (!mounted) return;
+    showDoneToast('تم تغيير رقم جوالك', context);
+    (widget.startShell ?? _startShell)(navigator, changed.phone);
+  }
+
+  static void _startShell(NavigatorState navigator, String phone) => navigator.pushAndRemoveUntil(
+      MaterialPageRoute<void>(builder: (_) => HomePage(phone: phone)), (Route<dynamic> route) => false);
 
   Future<void> _deleteAccount() async {
     final UserModel? user = _user;
