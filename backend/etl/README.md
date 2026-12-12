@@ -4,7 +4,7 @@ Firestore → Postgres. Read the source once into files, check those files, load
 them, then check the database against the files.
 
 ```
-export.mjs      production → out/export/*.jsonl + manifest.json   (read-only)
+export.mjs      production → out/export/*.jsonl + manifest.json   (read-only; files owner-only)
 verify.mjs      every check, exit 1 on any failure or any skip
 load.mjs        one loader, one transaction, dry unless --commit
 ```
@@ -30,6 +30,12 @@ disposable.** `out/export/` is gitignored deny-by-default with only
 `manifest.json` allowed out, and the export refuses to read the collections
 that hold secrets — `serverConfig` is the moderator TOTP list, and it is not
 in the load order because `0170_config` deliberately gives it no table.
+
+**The exported files are readable by their owner only, and go once the load is verified** (legal issue 31b,
+12 Dec 2026). The export makes `out/export/` `0700` and each file `0600`, whatever an earlier run left
+(`src/private-files.mjs`); `firestore-profile.json` likewise. When `verify.mjs` has passed against the loaded
+database, `npm run export:erase -- --yes` removes every `*.jsonl` and keeps the manifest (without `--yes` it
+lists them and removes nothing). Firestore is still there to export again from.
 
 The second place is the Postgres container. Developing a loader means loading
 real rows, so your own container ends up holding real names and phone numbers. That is

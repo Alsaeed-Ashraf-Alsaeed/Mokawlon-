@@ -8,17 +8,18 @@
 //
 //   node src/export.mjs
 //
-// Writes out/export/<collection>.jsonl (one document per line) and
-// out/export/manifest.json (counts and a hash per collection). Re-running
+// Writes out/export/<collection>.jsonl (one document per line, readable by its
+// owner only) and out/export/manifest.json (counts and a hash per collection). Re-running
 // overwrites, and produces byte-identical files if Firestore has not changed —
 // which is itself the cheapest test that this is deterministic.
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { readFileSync, writeFileSync, mkdirSync, createWriteStream } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { plain, canonical, digest } from './canonical.mjs';
+import { privateDir, privateStream } from './private-files.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = join(HERE, '../out/export');
@@ -64,12 +65,14 @@ const SUBCOLLECTIONS = [
   'saved', 'savedGoods', 'savedProperties', 'savedRequests',
 ];
 
-mkdirSync(OUT, { recursive: true });
+// Owner-only, the directory and every file in it (legal issue 31b, private-files.mjs); erased after the load is verified
+// (`npm run export:erase`).
+privateDir(OUT);
 const manifest = { startedAt: new Date().toISOString(), collections: {} };
 
 async function dump(ref, name) {
   const file = join(OUT, `${name.replace(/[*/]/g, '_')}.jsonl`);
-  const out = createWriteStream(file);
+  const out = privateStream(file);
   const digests = [];
   let count = 0, last = null;
   for (;;) {

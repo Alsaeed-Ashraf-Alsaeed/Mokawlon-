@@ -20,7 +20,8 @@
 //   node src/profile.mjs users      # one collection
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
+import { privateDir, writePrivate } from './private-files.mjs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -205,7 +206,8 @@ out.__meta = {
   sweepDepth: SUBCOLLECTION_SWEEP,
   notInRules: surprises,
 };
-mkdirSync(join(HERE, '../out'), { recursive: true });
+// Owner-only, like the export (legal issue 31b): with PROFILE_RAW=1 it holds real values.
+privateDir(join(HERE, '../out'));
 const path = join(HERE, '../out/firestore-profile.json');
-writeFileSync(path, JSON.stringify(out, null, 2));
+writePrivate(path, JSON.stringify(out, null, 2));
 process.stderr.write(`\nwrote ${path}\n`);

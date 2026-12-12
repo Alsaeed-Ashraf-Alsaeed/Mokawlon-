@@ -5,6 +5,7 @@
   "scripts": {
     "profile": "node src/profile.mjs",
     "export": "node src/export.mjs",
+    "export:erase": "node src/erase-export.mjs",
     "verify": "node src/verify.mjs",
     "test": "MK_DB_OPTIONAL=1 node --test \"test/**/*.test.mjs\"",
     "test:db": "env -u MK_DB_OPTIONAL node --test test/transitions.db.test.mjs test/load-values.test.mjs test/load-refuses-nonstandard-strings.test.mjs",
