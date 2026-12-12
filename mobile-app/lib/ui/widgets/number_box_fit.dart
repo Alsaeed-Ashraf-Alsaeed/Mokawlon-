@@ -4,6 +4,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 // A NUMBER BOX DRAWS ITS WHOLE LEGAL VALUE AT THE PHONE'S LARGE TEXT (goods E13). A text box never overflows: it scrolls, so a number wider
 // than its box is cut without a sign, and a cut number reads as another number («100000000000» drew «100000000» at text ×2.0: a hundred
@@ -125,13 +126,64 @@ class NumberBoxFit extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints constraints) => builder(
-        context,
-        numberBoxFontSize(context, wholeText: wholeText, base: base, room: constraints.maxWidth - reserved(context)),
+    return _MeasuredWithoutLayout(
+      // A parent may ask how wide the box wants to be before it lays it out: an `AlertDialog` asks its content on every phone wider than
+      // 360 dp (at 360 dp its width is fixed at 280 and it asks nothing). A `LayoutBuilder` cannot answer that, so the dialog froze white on
+      // the Pixel 6 (e2e E1, 12 Dec 2026: the partial goods sale). The answer is the room its widest legal text takes at [base], worked out
+      // only when asked.
+      width: () =>
+          reserved(context) +
+          numberBoxTextWidth(
+              context, widestOfItsShape(context, wholeText, numberBoxInputStyle(context, base)), numberBoxInputStyle(context, base)),
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) => builder(
+          context,
+          numberBoxFontSize(context, wholeText: wholeText, base: base, room: constraints.maxWidth - reserved(context)),
+        ),
       ),
     );
   }
+}
+
+/// Answers a parent's question «how wide do you want to be?» with [width], instead of passing it to its child (a `LayoutBuilder`, which
+/// cannot answer it). Its layout and its paint are its child's.
+class _MeasuredWithoutLayout extends SingleChildRenderObjectWidget {
+  const _MeasuredWithoutLayout({required this.width, required super.child});
+
+  final double Function() width;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderMeasuredWithoutLayout(width);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderMeasuredWithoutLayout renderObject) => renderObject.width = width;
+}
+
+class _RenderMeasuredWithoutLayout extends RenderProxyBox {
+  _RenderMeasuredWithoutLayout(this._width);
+
+  double Function() _width;
+
+  set width(double Function() value) {
+    _width = value;
+    // A new build may answer another width (another text scale, another pill): what a parent measured before is stale.
+    markNeedsLayout();
+  }
+
+  @override
+  double computeMinIntrinsicWidth(double height) => _width();
+
+  @override
+  double computeMaxIntrinsicWidth(double height) => _width();
+
+  // Its height cannot be known before the field is built either, and a parent that measures widths may ask it on the way (a `Column` does,
+  // to share out its flexible room). 0 is what a `LayoutBuilder` answers in a release build, so nothing a release build drew changes; a
+  // debug build stops throwing.
+  @override
+  double computeMinIntrinsicHeight(double width) => 0;
+
+  @override
+  double computeMaxIntrinsicHeight(double width) => 0;
 }
 
 /// The widest text a box of [places] decimals and a ceiling of [max] may legally hold, as the forms write a number (thousands grouped by
