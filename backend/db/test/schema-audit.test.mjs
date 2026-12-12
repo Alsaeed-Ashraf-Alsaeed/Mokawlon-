@@ -3354,6 +3354,8 @@ describe('nothing is declared and then forgotten', () => {
       'account_data_copy', 'trg_accounts_deletion_recorded', 'app_point_json', 'app_public_name',
       // 0578 (legal issue 28-a, batch B): the two doors of a number change, and every number an account has held.
       'phone_change_issue', 'phone_change_confirm', 'app_account_numbers',
+      // 0579: the account a number belongs to, now or when a complaint was filed with it.
+      'app_phone_holder',
       // 0498: nobody publishes or contacts anyone without Nafath: the switch, the badge, the caller's stop, the refusal and
       // the one guard every publication and contact table fires.
       'nafath_required', 'account_nafath_verified', 'nafath_stops_me', 'nafath_gate', 'trg_needs_nafath',
@@ -4104,7 +4106,9 @@ describe('a grant cannot be talked into anything', () => {
         // 0577: how the copy writes a point and names another person — inside the jsonb that goes to the caller, kept nowhere.
         'app_point_json', 'app_public_name',
         // 0578: the numbers an account has held — read by the copy, the authority lookup and the register's matches, kept nowhere.
-        'app_account_numbers']],
+        'app_account_numbers',
+        // 0579: the account a number belongs to — read by the register's matches, kept nowhere.
+        'app_phone_holder']],
       ['itself a writer another body or the loader calls; its own body is scanned, and what it returns is not '
        + 'stored', ['outbox_emit', 'conversation_recount', 'complaint_stage',
         // 0447: marks an advert's chats from advert_closure (the cache, pinned above) and tells; it returns how many it marked.
