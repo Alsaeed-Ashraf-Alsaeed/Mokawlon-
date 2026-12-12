@@ -13,7 +13,9 @@ the database and the open internet; everything here assumes that.
 
 When personal data leaks, follow [DATA_LEAK_PLAN.md](DATA_LEAK_PLAN.md): SDAIA and the
 Ministry of Commerce must hear within 72 hours. Deal records are never erased:
-[DEAL_RECORDS.md](DEAL_RECORDS.md).
+[DEAL_RECORDS.md](DEAL_RECORDS.md). Which companies receive users' data, and the risk of
+sending it abroad: [DATA_TRANSFER_RISK_ASSESSMENT.md](DATA_TRANSFER_RISK_ASSESSMENT.md); a new
+company is added there and to the privacy policy's «ثالثًا» together.
 
 ---
 
