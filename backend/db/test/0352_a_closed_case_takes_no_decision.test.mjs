@@ -104,9 +104,10 @@ describe('0352 a closed case takes no decision', () => {
   });
 
   test('RESOLVED or REJECTED by a moderator: no reopening and no second answer; the same decision twice is nothing', async () => {
-    for (const [seq, closing] of [[2, 'resolved'], [3, 'rejected']]) {
+    // Each closure with an action that fits it (0581): what was done for «تمت المعالجة», why nothing was for «دون إجراء».
+    for (const [seq, closing, act] of [[2, 'resolved', 'adRemoved'], [3, 'rejected', 'noViolationFound']]) {
       const n = await load(seq);
-      await decide(n, closing, 'adRemoved', 'أزيل الإعلان.');
+      await decide(n, closing, act, 'أزيل الإعلان.');
       const was = await state(n);
       assert.equal(was.status, closing);
       // Reopened: what the door allowed, with `closed_at` kept.
@@ -117,8 +118,8 @@ describe('0352 a closed case takes no decision', () => {
       await assert.rejects(() => decide(n, closing, 'adRemoved', 'نتيجة أخرى'), refusedClosed);
       assert.deepEqual(await state(n), was, `${closing}: a refused decision changed the row or its timeline`);
       // The same decision sent again — a double click, a retry after a lost answer — answers as the first did.
-      await decide(n, closing, 'adRemoved', 'أزيل الإعلان.');
-      await decide(n, closing, 'adRemoved', null);
+      await decide(n, closing, act, 'أزيل الإعلان.');
+      await decide(n, closing, act, null);
       assert.deepEqual(await state(n), was, `${closing}: the same decision twice was a second stage`);
     }
   });
@@ -127,7 +128,7 @@ describe('0352 a closed case takes no decision', () => {
     const n = await load(4);
     // Loaded as the loader leaves a case, with whatever stages that writes: counted from here.
     const start = (await state(n)).stages;
-    await decide(n, 'awaitingComplainant', 'underStudy', 'أرسل صورة الإعلان.');
+    await decide(n, 'awaitingComplainant', 'clarificationRequested', 'أرسل صورة الإعلان.');
     await decide(n, 'inReview', 'underStudy');
     await decide(n, 'resolved', 'adRemoved', 'أزيل الإعلان.');
     const closed = await state(n);

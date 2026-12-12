@@ -20,6 +20,7 @@ import '../../data/models/complaint.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
+import '../widgets/home/home_dialogs.dart' show showConfirmDialog;
 import '../widgets/reads_again_when_shown.dart';
 import '../widgets/reviews/review_words_limit.dart' show CodePointCounter, CodePointLimit;
 import 'each_worker_page.dart';
@@ -57,16 +58,18 @@ class ComplaintQueueApiPage extends StatefulWidget {
 }
 
 /// The sentences only the API's register says (the site's, word for word).
-const String kComplaintQueueStuck =
-    '⚠ لا يوجد مشرف بلا صلة بطرفي هذه الشكوى — يجوز لك البت فيها رغم صلتك، ويُسجَّل ذلك في الملف';
+const String kComplaintQueueStuck = '⚠ لا يوجد مشرف بلا صلة بطرفي هذه الشكوى — يجوز لك البت فيها رغم صلتك، ويُسجَّل ذلك في الملف';
 const String kComplaintQueueRouted = 'لا يمكنك البت في هذه الشكوى لصلتك بأحد طرفيها — يبت فيها مشرف آخر';
 const String kComplaintQueueGone = 'لا توجد شكوى بهذا الرقم';
+
 /// Q9's 409 `closed`, in the site's words (CLOSED-DECIDE).
 const String kComplaintQueueClosed = 'أُغلقت هذه الشكوى قبل قرارك — لا يُتخذ قرار في شكوى مغلقة';
+
 /// Q3's 409 `state_changed` on an OPEN case (SF-5): it moved since this screen drew it (a colleague's move, or the complainant's reply). Passive, as the
 /// queues' sentences are: true whoever moved it. The case stays, so the sentence says the register was read again.
 const String kComplaintQueueChanged = 'تغيّرت حالة هذه الشكوى قبل قرارك — لم يُحفظ قرارك وأُعيد تحميل السجل';
 const String kComplaintQueueOpenFile = 'ملف الشكوى';
+
 /// The picker's hint while no action is chosen for a case whose last action must be chosen afresh.
 const String kComplaintQueuePickAction = 'اختر الإجراء';
 const String kComplaintQueueFileFailed = 'تعذر تحميل ملف الشكوى، حاول مرة أخرى.';
@@ -90,6 +93,7 @@ String complaintRecord(int stages, int files) {
   if (files <= 0) return said;
   return '$said · ${arabicCount(files, one: 'مرفق واحد', two: 'مرفقان', few: 'مرفقات', many: 'مرفقًا')}';
 }
+
 const String kComplaintQueueUnfinished = 'لم يكتمل رفعه';
 const String kComplaintQueueOverdue = ' · تجاوزت الموعد';
 
@@ -108,11 +112,61 @@ String? complaintMoveRefused(ComplaintStatus status, ComplaintAction action, Str
         'تلزم السجل بتسجيل الإجراء الذي تم بشأن الشكوى، والحالة وحدها '
         'ليست إجراءً.';
   }
+  final Set<ComplaintAction> fits = complaintActionsFitting(status);
+  if (!fits.contains(action)) {
+    final List<String> named = <String>[
+      for (final ComplaintAction a in ComplaintAction.values)
+        if (fits.contains(a)) '«${a.label}»'
+    ];
+    return '«${action.label}» لا يناسب «${complaintMoveLabel(status)}». اختر من «الإجراء المتخذ» أعلاه '
+        '${named.length == 1 ? named.single : 'ما يناسبه: ${named.join('، أو ')}'}.';
+  }
   if (status == ComplaintStatus.awaitingComplainant && empty) {
     return 'اكتب ما تطلبه من مقدم الشكوى في الخانة أعلاه — يصله النص كما هو.';
   }
   return null;
 }
+
+/// The button that makes each move.
+String complaintMoveLabel(ComplaintStatus status) => switch (status) {
+      ComplaintStatus.inReview => 'بدء المعالجة',
+      ComplaintStatus.awaitingComplainant => 'طلب إيضاح',
+      ComplaintStatus.resolved => 'تمت المعالجة',
+      ComplaintStatus.rejected => 'إغلاق دون إجراء',
+      _ => status.label,
+    };
+
+/// The actions a move may record, as the server holds them (0581, `complaint_action_fits`): a closure «دون إجراء» records why
+/// nothing was done, a closure «تمت المعالجة» what was done, a request for a clarification only that, and a case taken up anything
+/// but those two kinds of closing reason and the request. The register printed «أُغلقت الشكوى دون إجراء» above «الإجراء المتخذ:
+/// بدء دراسة الشكوى» to the complainant (e2e E2, 12 Dec 2026). A move this page never makes keeps every action.
+Set<ComplaintAction> complaintActionsFitting(ComplaintStatus status) {
+  const Set<ComplaintAction> taken = <ComplaintAction>{
+    ComplaintAction.adCorrected,
+    ComplaintAction.adRemoved,
+    ComplaintAction.advertiserWarned,
+    ComplaintAction.advertiserSuspended,
+    ComplaintAction.listingLicenceChecked,
+    ComplaintAction.refunded,
+    ComplaintAction.platformFixed,
+    ComplaintAction.referredToAuthority,
+  };
+  return switch (status) {
+    ComplaintStatus.inReview => <ComplaintAction>{ComplaintAction.underStudy, ...taken},
+    ComplaintStatus.awaitingComplainant => <ComplaintAction>{ComplaintAction.clarificationRequested},
+    ComplaintStatus.resolved => taken,
+    ComplaintStatus.rejected => <ComplaintAction>{ComplaintAction.noViolationFound, ComplaintAction.outOfScope, ComplaintAction.duplicate},
+    _ => ComplaintAction.values.toSet(),
+  };
+}
+
+/// The question a closing move asks before it is sent: a closed case does not open again but by the complainant's تظلم.
+const String kComplaintCloseTitle = 'إغلاق الشكوى';
+const String kComplaintCloseYes = 'نعم، أغلق الشكوى';
+const String kComplaintCloseBack = 'رجوع';
+String complaintCloseQuestion(String caseNumber, ComplaintStatus status, ComplaintAction action) =>
+    'ستُغلق الشكوى \u2066$caseNumber\u2069 بحالة «${status.label}» والإجراء «${action.label}»، ويصل ذلك لمقدم الشكوى مع ما كتبته. '
+    'لا يُعاد فتحها بعد الإغلاق إلا بتظلم من مقدمها.';
 
 /// Whether [last] is an action that only says where the case WAS (a request for a clarification, a case taken up) and not what
 /// the move now being made did. The register keeps it as the case's last action across the complainant's reply, so a closure
@@ -131,8 +185,7 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
   /// of when the list is read again and when the page closes ([_letGo]) — a
   /// quiet read lets go of those of a file it closes ([_keepOpenedIn]) — as
   /// the verification queue lets its documents go.
-  late final SignedReads _reads =
-      widget.reads ?? SignedReads(ApiClient.fromEnvironment(tokens: SecureTokenStore()), keep: Duration.zero);
+  late final SignedReads _reads = widget.reads ?? SignedReads(ApiClient.fromEnvironment(tokens: SecureTokenStore()), keep: Duration.zero);
 
   List<QueuedComplaint> _rows = <QueuedComplaint>[];
   bool _showClosed = false;
@@ -218,8 +271,7 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
     super.dispose();
   }
 
-  TextEditingController _noteFor(String caseNumber) =>
-      _notes.putIfAbsent(caseNumber, () => TextEditingController());
+  TextEditingController _noteFor(String caseNumber) => _notes.putIfAbsent(caseNumber, () => TextEditingController());
 
   /// The case's note box, emptied: its words were sent with a move the door accepted (or this page closed the case, or the
   /// door answered 409 closed or 404, and its draft goes with it). The controller stays in [_notes], cleared and not dropped:
@@ -343,7 +395,10 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
     };
     closed.forEach(_files.remove);
     _shown.removeAll(pictures);
-    final List<String> drawn = <String>[for (final String address in _drawn) if (pictures.contains(address)) address];
+    final List<String> drawn = <String>[
+      for (final String address in _drawn)
+        if (pictures.contains(address)) address
+    ];
     if (drawn.isEmpty) return;
     _drawn.removeAll(drawn);
     _account.then((String account) {
@@ -390,9 +445,10 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
     }
   }
 
-
-  List<QueuedComplaint> _without(String caseNumber) =>
-      <QueuedComplaint>[for (final QueuedComplaint c in _rows) if (c.caseNumber != caseNumber) c];
+  List<QueuedComplaint> _without(String caseNumber) => <QueuedComplaint>[
+        for (final QueuedComplaint c in _rows)
+          if (c.caseNumber != caseNumber) c
+      ];
 
   /// A refusal the row cannot recover from here: the step-up, or a case no
   /// longer there. True when it was one of them.
@@ -473,6 +529,18 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
     final String note = _noteFor(n).text;
     final String? refused = complaintMoveRefused(status, action, note);
     if (refused != null) return _say(n, refused);
+    // A closure is final for the moderator: one tap closed case 000003 by mistake (e2e E2). It is asked first, in what it sends.
+    if (status == ComplaintStatus.resolved || status == ComplaintStatus.rejected) {
+      final bool yes = await showConfirmDialog(
+        context,
+        title: kComplaintCloseTitle,
+        message: complaintCloseQuestion(n, status, action),
+        confirmText: kComplaintCloseYes,
+        cancelText: kComplaintCloseBack,
+        confirmColor: AppTheme.accent,
+      );
+      if (!yes || !mounted) return;
+    }
 
     setState(() {
       _busy.add(n);
@@ -772,8 +840,7 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
           SizedBox(height: 10.h),
           _kv('مقدم الشكوى', c.complainantName),
           _kv('جواله', c.complainantPhone, ltr: true),
-          if (c.againstPhone.isNotEmpty)
-            _kv('ضد', c.againstPhone, ltr: true, onTap: c.againstId == null ? null : () => _openAgainst(c)),
+          if (c.againstPhone.isNotEmpty) _kv('ضد', c.againstPhone, ltr: true, onTap: c.againstId == null ? null : () => _openAgainst(c)),
           _kv('السجل', complaintRecord(c.stageCount, c.evidenceCount)),
           if (file != null)
             _file(file, busy)
@@ -782,8 +849,7 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
               alignment: Alignment.centerRight,
               child: TextButton(
                 onPressed: busy ? null : () => _openFile(c),
-                child: Text(kComplaintQueueOpenFile,
-                    style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold, color: AppTheme.accent)),
+                child: Text(kComplaintQueueOpenFile, style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold, color: AppTheme.accent)),
               ),
             ),
           if (!c.isOpen) ...<Widget>[
@@ -795,6 +861,11 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
             SizedBox(height: 10.h),
             _noteBox(c, busy),
           ],
+          if (c.isOpen && !routed) ...<Widget>[
+            SizedBox(height: 10.h),
+            _buttons(c, busy),
+          ],
+          // Under the buttons, not above: when it went, every button moved up and a tap aimed at «بدء المعالجة» closed the case (e2e E2).
           if (_rowErrorCase == c.caseNumber && _rowError != null) ...<Widget>[
             SizedBox(height: 8.h),
             Container(
@@ -809,10 +880,6 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
                 style: TextStyle(fontSize: 11.r, height: 1.6, color: Colors.red.shade700),
               ),
             ),
-          ],
-          if (c.isOpen && !routed) ...<Widget>[
-            SizedBox(height: 10.h),
-            _buttons(c, busy),
           ],
         ],
       ),
@@ -835,8 +902,8 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
         else if (c.paused)
           _chip('المدة متوقفة — بانتظار مقدم الشكوى', Colors.amber.shade50, Colors.brown.shade800)
         else
-          _chip('مدة المعالجة $clock${c.overdue ? kComplaintQueueOverdue : ''}',
-              c.overdue ? Colors.red.shade50 : Colors.transparent, c.overdue ? Colors.red.shade700 : AppTheme.textFaint),
+          _chip('مدة المعالجة $clock${c.overdue ? kComplaintQueueOverdue : ''}', c.overdue ? Colors.red.shade50 : Colors.transparent,
+              c.overdue ? Colors.red.shade700 : AppTheme.textFaint),
         Text(
           'قُيدت ${_riyadh(c.registeredAt)} · الموعد ${_riyadh(c.dueAt, day: true)}',
           style: AppTheme.caption.copyWith(fontSize: 10.r),
@@ -919,8 +986,7 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
               if (t.internal) _chip(kComplaintQueueInternal, AppTheme.tint, AppTheme.textSecondary),
             ],
           ),
-          if (t.note.isNotEmpty)
-            Text(t.note, textAlign: TextAlign.right, style: AppTheme.caption.copyWith(fontSize: 10.r, height: 1.6)),
+          if (t.note.isNotEmpty) Text(t.note, textAlign: TextAlign.right, style: AppTheme.caption.copyWith(fontSize: 10.r, height: 1.6)),
         ],
       ),
     );
@@ -1093,8 +1159,7 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
       spacing: 8.w,
       runSpacing: 8.h,
       children: <Widget>[
-        if (c.status != ComplaintStatus.inReview)
-          _button('بدء المعالجة', busy, false, () => _decide(c, ComplaintStatus.inReview)),
+        if (c.status != ComplaintStatus.inReview) _button('بدء المعالجة', busy, false, () => _decide(c, ComplaintStatus.inReview)),
         if (c.status != ComplaintStatus.awaitingComplainant)
           _button('طلب إيضاح', busy, false, () => _decide(c, ComplaintStatus.awaitingComplainant)),
         _button('تمت المعالجة', busy, true, () => _decide(c, ComplaintStatus.resolved)),

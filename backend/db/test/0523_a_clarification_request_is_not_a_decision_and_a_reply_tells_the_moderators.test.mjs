@@ -324,9 +324,9 @@ describe('0523 F: the definer is 0509\'s body with four counted changes, and its
     assert.equal(mine.length, 1);
     assert.equal(mine[0], apply(earlier.body, SUBS), `${FILE} is not ${earlier.file}'s body plus the four counted changes: the restatement changed something else`);
     const last = lastDefinition('trg_complaint_step_tells', FILES);
-    // 0579 restated it, with the complainant found by every number they held while it was theirs; its own test holds that
-    // the restatement is this body plus its two counted changes and nothing else.
-    assert.equal(last.file, '0579_the_complaint_register_finds_a_person_by_every_number_they_held.sql',
+    // 0579 restated it, with the complainant found by every number they held while it was theirs, and 0581 again, with an appeal told
+    // by its number; each one's own test holds that its restatement is the body before it plus its counted changes and nothing else.
+    assert.equal(last.file, '0581_a_complaint_move_records_an_action_that_fits_it_and_an_appeal_is_told_as_one.sql',
       'a later migration restated the definer without this test moving');
     const { rows } = await db.query(`SELECT prosrc FROM pg_proc WHERE proname = 'trg_complaint_step_tells' AND pronamespace = 'public'::regnamespace`);
     assert.equal(rows.length, 1);

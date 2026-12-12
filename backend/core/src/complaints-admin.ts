@@ -150,7 +150,7 @@ export type DecideComplaintOutcome =
   | { outcome: 'decided'; complaint: ModeratorCase }
   | { outcome: 'unknown' }
   | { outcome: 'state_changed' }
-  | { outcome: 'refused'; code: 'complaint_routed' | 'status_complainants' | 'decision_required' | 'moderator_elevated' | 'case_closed' };
+  | { outcome: 'refused'; code: 'complaint_routed' | 'status_complainants' | 'decision_required' | 'action_unfit' | 'moderator_elevated' | 'case_closed' };
 
 /**
  * Q9. The decision: the door's, with its clock, its stage and — in conflict — its internal admission. A case closed
@@ -169,7 +169,7 @@ export async function decideComplaint(tx: Queryer, caseNumber: string, status: s
     await tx.query('ROLLBACK TO SAVEPOINT complaint_decision');
     const c = (err as { constraint?: string } | null)?.constraint;
     if (c === 'case_missing') return { outcome: 'unknown' };
-    if (c === 'complaint_routed' || c === 'status_complainants' || c === 'decision_required' || c === 'moderator_elevated' || c === 'case_closed') return { outcome: 'refused', code: c };
+    if (c === 'complaint_routed' || c === 'status_complainants' || c === 'decision_required' || c === 'action_unfit' || c === 'moderator_elevated' || c === 'case_closed') return { outcome: 'refused', code: c };
     throw err;
   }
   const complaint = await complaintCase(tx, caseNumber);

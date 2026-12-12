@@ -508,14 +508,16 @@ describe('the complainant’s own three actions', () => {
   test('every refusal in the decision door is named, and none is a real constraint (0279, 0352)', async () => {
     const { rows } = await db.query(`SELECT count(*) FILTER (WHERE line LIKE '%RAISE EXCEPTION%') AS raises, count(*) FILTER (WHERE line LIKE '%CONSTRAINT = %') AS named
       FROM pg_proc, regexp_split_to_table(regexp_replace(prosrc, '--[^' || chr(10) || ']*', '', 'g'), chr(10)) AS line WHERE proname = 'complaint_decide'`);
-    assert.equal(Number(rows[0].raises), 6); assert.equal(Number(rows[0].named), 6, 'the decision door has an unnamed raise');
-    for (const name of ['moderator_elevated', 'decision_required', 'case_missing', 'complaint_routed', 'status_complainants', 'case_closed'])
+    assert.equal(Number(rows[0].raises), 7); assert.equal(Number(rows[0].named), 7, 'the decision door has an unnamed raise');
+    for (const name of ['moderator_elevated', 'decision_required', 'case_missing', 'complaint_routed', 'status_complainants', 'case_closed', 'action_unfit'])
       assert.equal(Number((await db.query('SELECT count(*) FROM pg_constraint WHERE conname = $1', [name])).rows[0].count), 0, `${name} collides with a real constraint`);
     const { case_number } = await file();
     await assert.rejects(() => db.query(`SELECT complaint_decide($1,'inReview','underStudy')`, [case_number]), (e) => e.constraint === 'moderator_elevated');
     await assert.rejects(() => asModerator(() => db.query(`SELECT complaint_decide('MK-2026-999999-ZZZZ','inReview','underStudy')`)), (e) => e.constraint === 'case_missing');
     await assert.rejects(() => asModerator(() => db.query(`SELECT complaint_decide($1,'withdrawn','none')`, [case_number])), (e) => e.constraint === 'status_complainants');
     await assert.rejects(() => asModerator(() => db.query(`SELECT complaint_decide($1,NULL,'none')`, [case_number])), (e) => e.constraint === 'decision_required');
+    // 0581 (e2e E2): a named action that does not fit its move.
+    await assert.rejects(() => asModerator(() => db.query(`SELECT complaint_decide($1,'rejected','underStudy','x')`, [case_number])), (e) => e.constraint === 'action_unfit');
   });
 
   test('stuck is asked per row, by a moderator, and is nothing to anybody else (0282)', async () => {

@@ -211,14 +211,21 @@ describe('the decision answers by name (Q9)', () => {
       assert.deepEqual(refusal(await decide(app, moderator, 'MK-2026-999999-ZZZZ', { status: 'resolved', action: 'adRemoved' })), { status: 404, code: 'not_found' });
       assert.equal((await decide(app, moderator, c, { status: 'withdrawn', action: 'none' })).statusCode, 400, 'the schema let a complainant\'s status through');
       assert.equal((await decide(app, moderator, c, { status: 'resolved', action: 'notAnAction' })).statusCode, 400);
-      const d = await decide(app, moderator, c, { status: 'resolved', action: 'noViolationFound', note: 'لم يثبت وجود مخالفة بعد الدراسة.' });
+      // E2E E2 (0581): an action that does not fit the move is refused by name, and the case is as it was. «لم يثبت وجود مخالفة» is a
+      // closure WITHOUT action, so it never closes a case as «تمت المعالجة»; «بدء المعالجة» never records a closure's action either.
+      const untouched = (await one(app, moderator, c)).json();
+      assert.deepEqual(refusal(await decide(app, moderator, c, { status: 'resolved', action: 'noViolationFound', note: 'لم يثبت وجود مخالفة بعد الدراسة.' })), { status: 400, code: 'validation_failed', issues: ['action_unfit'] });
+      assert.deepEqual(refusal(await decide(app, moderator, c, { status: 'rejected', action: 'adRemoved', note: 'أزيل الإعلان.' })), { status: 400, code: 'validation_failed', issues: ['action_unfit'] });
+      assert.deepEqual(refusal(await decide(app, moderator, c, { status: 'inReview', action: 'noViolationFound' })), { status: 400, code: 'validation_failed', issues: ['action_unfit'] });
+      assert.deepEqual((await one(app, moderator, c)).json(), untouched, 'an unfit decision changed the case');
+      const d = await decide(app, moderator, c, { status: 'rejected', action: 'noViolationFound', note: 'لم يثبت وجود مخالفة بعد الدراسة.' });
       assert.equal(d.statusCode, 200, d.body);
       const v = d.json().complaint;
-      assert.deepEqual([v.status, v.isOpen, v.lastAction, v.resolvedBy, typeof v.metSla], ['resolved', false, 'noViolationFound', moderator.id, 'boolean']);
+      assert.deepEqual([v.status, v.isOpen, v.lastAction, v.resolvedBy, typeof v.metSla], ['rejected', false, 'noViolationFound', moderator.id, 'boolean']);
       assert.ok(v.closedAt);
       // The complainant's own view carries the decision and its note, and never who signed.
       const mine = (await app.inject({ method: 'POST', url: '/api/v1/complaints/track', headers: WEB, payload: { caseNumber: c, phone: COMPLAINANT } })).json().complaint;
-      assert.deepEqual([mine.status, mine.resolutionNote, mine.canAppeal], ['resolved', 'لم يثبت وجود مخالفة بعد الدراسة.', true]);
+      assert.deepEqual([mine.status, mine.resolutionNote, mine.canAppeal], ['rejected', 'لم يثبت وجود مخالفة بعد الدراسة.', true]);
       assert.ok(!JSON.stringify(mine).includes(moderator.id));
     } finally { await app.close(); }
   });
@@ -380,7 +387,7 @@ describe('a tied moderator is told up front that another moderator decides (Q7, 
       // The case is still open and still routed away for him after the free moderator's move: nothing was lifted by it.
       assert.equal(rowOf(await queue(app, tied, '?open=true&limit=50'), x).routed, true);
       // A closed case is routed away from nobody: the card offers no move on it.
-      assert.equal((await decide(app, moderator, x, { status: 'resolved', action: 'noViolationFound', note: 'لم يثبت وجود مخالفة بعد الدراسة.' })).statusCode, 200);
+      assert.equal((await decide(app, moderator, x, { status: 'rejected', action: 'noViolationFound', note: 'لم يثبت وجود مخالفة بعد الدراسة.' })).statusCode, 200);
       const closed = (await one(app, tied, x)).json();
       assert.deepEqual([closed.isOpen, closed.routed], [false, false]);
       assert.equal(rowOf(await queue(app, tied, '?open=false&limit=50'), x).routed, false);

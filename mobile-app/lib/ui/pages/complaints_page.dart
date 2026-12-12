@@ -96,6 +96,18 @@ abstract final class ComplaintQuietReads {
 /// a complaints channel behind a sign-up wall is a complaints channel with a
 /// filter on it. A signed-in user gets their number prefilled; nothing else
 /// differs.
+/// The title of the box that shows a case's note on record, or null when it is not shown: a closure by a moderator's decision says its
+/// result, a request for a clarification what it asks; at every other status the note is the last move's and the log keeps it.
+const String kComplaintNoteResult = 'نتيجة المعالجة';
+const String kComplaintNoteAsked = 'المطلوب منك';
+
+@visibleForTesting
+String? complaintNoteTitle(ComplaintStatus status) => switch (status) {
+      ComplaintStatus.resolved || ComplaintStatus.rejected => kComplaintNoteResult,
+      ComplaintStatus.awaitingComplainant => kComplaintNoteAsked,
+      _ => null,
+    };
+
 class ComplaintsPage extends StatefulWidget {
   const ComplaintsPage(
       {Key? key, this.phone = '', this.caseNumber = '', this.api, this.pickImage, this.cleanImage, this.track = false})
@@ -1266,7 +1278,11 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
               style: AppTheme.caption.copyWith(height: 1.7),
             ),
           ],
-          if (c.resolutionNote.isNotEmpty) ...<Widget>[
+          // The note on record answers the move that wrote it, so its box says which: a closure's RESULT, or what a request for a
+          // clarification ASKS. Once the case moves on (appealed, withdrawn, or taken up again) that note is history: the log below keeps
+          // it with its stage, and a box above the log still calling it «نتيجة المعالجة» showed an answer the case no longer has
+          // (e2e E2/L29, 12 Dec 2026).
+          if (c.resolutionNote.isNotEmpty && complaintNoteTitle(c.status) != null) ...<Widget>[
             SizedBox(height: 12.h),
             Container(
               padding: EdgeInsets.all(12.r),
@@ -1278,7 +1294,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
                   Text(
-                    'نتيجة المعالجة',
+                    complaintNoteTitle(c.status)!,
                     textAlign: TextAlign.right,
                     style: TextStyle(
                       fontSize: 12.r,
@@ -1286,7 +1302,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
                       color: AppTheme.accent,
                     ),
                   ),
-                  if (c.lastAction != ComplaintAction.none) ...<Widget>[
+                  if (c.lastAction != ComplaintAction.none && complaintNoteTitle(c.status) == kComplaintNoteResult) ...<Widget>[
                     SizedBox(height: 4.h),
                     Text(
                       'الإجراء المتخذ: ${c.lastAction.label}',

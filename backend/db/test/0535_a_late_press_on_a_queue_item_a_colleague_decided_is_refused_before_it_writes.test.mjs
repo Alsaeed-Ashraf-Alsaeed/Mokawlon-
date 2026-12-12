@@ -447,11 +447,12 @@ describe('C  the complaint: a closed case passes through, an open one that moved
     await world();
     const M1 = await moderator(), M2 = await moderator();
     const c = await item('complaint');
-    await KIND.complaint.press(M1, c, 'resolved', 'noViolationFound', 'لا مخالفة');
-    assert.equal(await stateOf('complaint', c), 'resolved');
-    for (const seen of ['received', 'inReview', 'resolved']) {
+    // Closed «دون إجراء»: «لم يثبت وجود مخالفة» is why nothing was done, the one closure it fits (0581).
+    await KIND.complaint.press(M1, c, 'rejected', 'noViolationFound', 'لا مخالفة');
+    assert.equal(await stateOf('complaint', c), 'rejected');
+    for (const seen of ['received', 'inReview', 'rejected']) {
       assert.equal(await ask(M2, 'complaint', c.key, seen, 'inReview', 'underStudy'), 'holds', `closed, seen ${seen}`);
-      assert.equal(await ask(M1, 'complaint', c.key, seen, 'resolved', 'noViolationFound', 'لا مخالفة'), 'holds', `closed, his own closure again, seen ${seen}: the door's no-op, not same`);
+      assert.equal(await ask(M1, 'complaint', c.key, seen, 'rejected', 'noViolationFound', 'لا مخالفة'), 'holds', `closed, his own closure again, seen ${seen}: the door's no-op, not same`);
     }
   });
 

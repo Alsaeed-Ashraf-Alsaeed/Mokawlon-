@@ -156,11 +156,13 @@ describe('0373 every complaint step tells the parties it is not theirs (owner, 7
     await respond(c);
     const t = await titles();
     assert.deepEqual(t.respondent, [`تظلّم على قرار الشكوى ${ISO(c)}`, `رد جديد على الشكوى ${ISO(c)}`]);
-    // 0523: the reply is told to the moderators too, after the appeal's digest (a reply during an appeal is a plain reply).
-    assert.deepEqual([t.modA, t.modB, t.complainant], [[DIGEST.complaints, `رد جديد على الشكوى ${ISO(c)}`], [DIGEST.complaints, `رد جديد على الشكوى ${ISO(c)}`], []]);
+    // 0523: the reply is told to the moderators too, after the appeal's own notice (a reply during an appeal is a plain reply). 0581: the
+    // appeal is told by its number, no longer as the register's «شكاوى جديدة» digest.
+    assert.deepEqual([t.modA, t.modB, t.complainant],
+      [[`تظلم على الشكوى ${ISO(c)}`, `رد جديد على الشكوى ${ISO(c)}`], [`تظلم على الشكوى ${ISO(c)}`, `رد جديد على الشكوى ${ISO(c)}`], []]);
     assert.deepEqual((await inboxes()).respondent[0].body, 'قدّم مقدم الشكوى تظلمًا على القرار، وهو قيد النظر.');
-    // 0407: the appeal and the reply tell the respondent as moderation notices; the moderators' notices (the appeal's digest and, since
-    // 0523, the reply's doorbell) stay `system`.
+    // 0407: the appeal and the reply tell the respondent as moderation notices; the moderators' notices (the appeal's, and since 0523
+    // the reply's doorbell) stay `system`.
     const boxes = await inboxes();
     assert.deepEqual([boxes.respondent.map((r) => r.type), [...boxes.modA, ...boxes.modB].map((r) => r.type)],
       [['moderation', 'moderation'], ['system', 'system', 'system', 'system']]);

@@ -31,6 +31,7 @@ import 'package:real_state/data/api/signed_reads.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/images/private_image.dart';
 import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/complaint.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/pages/complaint_queue_api_page.dart';
@@ -216,7 +217,7 @@ Future<void> _heard(WidgetTester tester) async {
 
 /// A field just typed in scrolls its caret on screen after the frame, and a list mid-animation takes no taps: settled
 /// first, then the button scrolled to and pressed.
-Future<void> _tapButton(WidgetTester tester, String label) async {
+Future<void> _tapButton(WidgetTester tester, String label, {bool answersTheClose = true}) async {
   await _settle(tester);
   final Finder button = find
       .ancestor(of: find.text(label, skipOffstage: false), matching: find.byWidgetPredicate((Widget w) => w is ButtonStyleButton))
@@ -225,6 +226,11 @@ Future<void> _tapButton(WidgetTester tester, String label) async {
   await tester.pump();
   await tester.tap(button);
   await _settle(tester);
+  // A closing move asks first (e2e E2): the move is the moderator's, so the question is answered «yes» unless the test is about it.
+  if (answersTheClose && find.text(kComplaintCloseYes).evaluate().isNotEmpty) {
+    await tester.tap(find.text(kComplaintCloseYes));
+    await _settle(tester);
+  }
 }
 
 /// The first [text] built, scrolled to and tapped: the list's end sits below the screen under a tall card, where a tap
@@ -484,6 +490,11 @@ void main() {
     ]);
     await _openRegister(tester, s);
     await tester.enterText(find.byType(TextField), asked);
+    // e2e E2: a request for a clarification records only that action.
+    await tester.tap(find.byType(DropdownButton<ComplaintAction>));
+    await _settle(tester);
+    await tester.tap(find.text('طلب إيضاح من مقدم الشكوى').last);
+    await _settle(tester);
     await _tapButton(tester, 'طلب إيضاح');
     expect(s.said.last, 'POST /admin/complaints/$_c1/decision');
     await _drainToasts(tester);

@@ -297,8 +297,9 @@ describe('and it is about an OPEN case', () => {
     const closed = await file(phone(), P.phone);
     // The control, so the false below is the closing and not an untied fixture.
     assert.equal(await routed(app, mod, open.id), true);
-    await decideForReal(free, closed.case_number, 'resolved', 'noViolationFound', 'لم يثبت وجود مخالفة بعد الدراسة.');
-    assert.equal((await db.query('SELECT status FROM complaints WHERE id = $1', [closed.id])).rows[0].status, 'resolved');
+    // Closed «دون إجراء»: «لم يثبت وجود مخالفة» is why nothing was done, the one closure it fits (0581).
+    await decideForReal(free, closed.case_number, 'rejected', 'noViolationFound', 'لم يثبت وجود مخالفة بعد الدراسة.');
+    assert.equal((await db.query('SELECT status FROM complaints WHERE id = $1', [closed.id])).rows[0].status, 'rejected');
     assert.equal(await routed(app, mod, closed.id), false, 'a closed case said «routed»');
     assert.equal(await routed(app, free, closed.id), false);
     // The ONE place the function and the door differ, written down: the door asks the tie before it asks whether the case is open, so

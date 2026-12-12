@@ -48,6 +48,9 @@ const String _needsNote = 'اكتب سبب الإغلاق في خانة «ما �
 const String _needsAction =
     'اختر «الإجراء المتخذ» من القائمة أعلاه أولًا. اللائحة تلزم السجل بتسجيل الإجراء الذي تم بشأن الشكوى، والحالة وحدها ليست إجراءً.';
 const String _needsAsk = 'اكتب ما تطلبه من مقدم الشكوى في الخانة أعلاه — يصله النص كما هو.';
+/// e2e E2: a closure «دون إجراء» names why nothing was done, written here by hand.
+String _unfitClose(String action) => '«$action» لا يناسب «إغلاق دون إجراء». اختر من «الإجراء المتخذ» أعلاه ما يناسبه: '
+    '«لم يثبت وجود مخالفة»، أو «خارج نطاق اختصاص المنصة»، أو «شكوى مكررة».';
 const String _failed = 'تعذر حفظ القرار — تأكد أنك مسجل الدخول بحساب مشرف.';
 const String _offline = 'تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت';
 
@@ -367,6 +370,39 @@ void main() {
     });
   });
 
+  // e2e E2 (12 Dec 2026): the register printed «أُغلقت الشكوى دون إجراء» above «الإجراء المتخذ: بدء دراسة الشكوى». Each move records only an
+  // action that fits it; every set is written here by hand, as the server's 0581 holds it.
+  group('which action fits which move', () {
+    test('a closure «دون إجراء» names why nothing was done; «تمت المعالجة» what was done; a request for a clarification only itself; '
+        'a case taken up anything but those', () {
+      const Set<ComplaintAction> taken = <ComplaintAction>{
+        ComplaintAction.adCorrected, ComplaintAction.adRemoved, ComplaintAction.advertiserWarned, ComplaintAction.advertiserSuspended,
+        ComplaintAction.listingLicenceChecked, ComplaintAction.refunded, ComplaintAction.platformFixed, ComplaintAction.referredToAuthority,
+      };
+      expect(complaintActionsFitting(ComplaintStatus.rejected),
+          <ComplaintAction>{ComplaintAction.noViolationFound, ComplaintAction.outOfScope, ComplaintAction.duplicate});
+      expect(complaintActionsFitting(ComplaintStatus.resolved), taken);
+      expect(complaintActionsFitting(ComplaintStatus.awaitingComplainant), <ComplaintAction>{ComplaintAction.clarificationRequested});
+      expect(complaintActionsFitting(ComplaintStatus.inReview), <ComplaintAction>{ComplaintAction.underStudy, ...taken});
+      expect(complaintActionsFitting(ComplaintStatus.inReview).contains(ComplaintAction.none), isFalse);
+    });
+
+    test('an action that does not fit is refused before anything is sent, naming what fits', () {
+      expect(complaintMoveRefused(ComplaintStatus.rejected, ComplaintAction.underStudy, 'لم يثبت شيء'), _unfitClose('بدء دراسة الشكوى'));
+      expect(complaintMoveRefused(ComplaintStatus.awaitingComplainant, ComplaintAction.adCorrected, 'أرسل الصورة'),
+          '«تصحيح بيانات الإعلان» لا يناسب «طلب إيضاح». اختر من «الإجراء المتخذ» أعلاه «طلب إيضاح من مقدم الشكوى».');
+      expect(complaintMoveRefused(ComplaintStatus.resolved, ComplaintAction.duplicate, 'مكررة'),
+          '«شكوى مكررة» لا يناسب «تمت المعالجة». اختر من «الإجراء المتخذ» أعلاه ما يناسبه: «تصحيح بيانات الإعلان»، أو «إزالة الإعلان من المنصة»، '
+          'أو «تنبيه المعلن»، أو «إيقاف حساب المعلن»، أو «التحقق من ترخيص الإعلان»، أو «رد المبالغ المستحقة»، أو «تصحيح خطأ في المنصة»، أو '
+          '«إحالة إلى الجهة المختصة».');
+      expect(complaintMoveRefused(ComplaintStatus.inReview, ComplaintAction.noViolationFound, ''),
+          startsWith('«لم يثبت وجود مخالفة» لا يناسب «بدء المعالجة».'));
+      // The three rules keep their order: a closure without words, then no action at all, come first.
+      expect(complaintMoveRefused(ComplaintStatus.rejected, ComplaintAction.underStudy, ' '), _needsNote);
+      expect(complaintMoveRefused(ComplaintStatus.rejected, ComplaintAction.none, 'نص'), _needsAction);
+    });
+  });
+
   group('the page', () {
     /// [hub]: the page is opened from a screen of its own, as the hub opens it, so a page that
     /// left twice would take that screen with it.
@@ -428,7 +464,7 @@ void main() {
     // mid-animation takes no taps: settled first. ensureVisible scrolls and lays out nothing: pumped,
     // the tap lands where the button now is. A row scrolled past is offstage to a finder, so it is
     // found with the offstage.
-    Future<void> tapButton(WidgetTester tester, String label) async {
+    Future<void> tapButton(WidgetTester tester, String label, {bool answersTheClose = true}) async {
       await _settle(tester);
       final Finder button = find
           .ancestor(of: find.text(label, skipOffstage: false), matching: find.byWidgetPredicate((Widget w) => w is ButtonStyleButton))
@@ -436,6 +472,19 @@ void main() {
       await tester.ensureVisible(button);
       await tester.pump();
       await tester.tap(button);
+      await _settle(tester);
+      // A closing move asks first (e2e E2): the move is the moderator's, so the question is answered «yes» unless the test is about it.
+      if (answersTheClose && find.text(kComplaintCloseYes).evaluate().isNotEmpty) {
+        await tester.tap(find.text(kComplaintCloseYes));
+        await _settle(tester);
+      }
+    }
+
+    /// The action named in the first case's picker (e2e E2: a move records only an action that fits it).
+    Future<void> pickAction(WidgetTester tester, String label) async {
+      await tester.tap(find.byType(DropdownButton<ComplaintAction>).first);
+      await _settle(tester);
+      await tester.tap(find.text(label).last);
       await _settle(tester);
     }
 
@@ -662,6 +711,59 @@ void main() {
       expect(<Object>[ModeratorSession.instance.isElevated, find.byType(ComplaintQueueApiPage).evaluate().length], <Object>[false, 0]);
     });
 
+    testWidgets('A CLOSING MOVE ASKS FIRST (e2e E2): the case, its outcome and its action in the question; «رجوع» sends nothing and keeps the '
+        'words; «نعم، أغلق الشكوى» sends the move', (WidgetTester tester) async {
+      for (final (String, String, String, String) close in <(String, String, String, String)>[
+        ('إغلاق دون إجراء', 'مغلقة دون إجراء', 'لم يثبت وجود مخالفة', 'rejected'),
+        ('تمت المعالجة', 'تمت المعالجة', 'تنبيه المعلن', 'resolved'),
+      ]) {
+        final _Server s = _Server(<Map<String, dynamic>>[_row(_c1)]);
+        await pump(tester, s);
+        await tester.enterText(find.byType(TextField), 'السبب المسجل');
+        await pickAction(tester, close.$3);
+        await tapButton(tester, close.$1, answersTheClose: false);
+        expect(find.text('إغلاق الشكوى'), findsOneWidget, reason: close.$1);
+        expect(find.text('ستُغلق الشكوى \u2066$_c1\u2069 بحالة «${close.$2}» والإجراء «${close.$3}»، ويصل ذلك لمقدم الشكوى مع ما كتبته. '
+            'لا يُعاد فتحها بعد الإغلاق إلا بتظلم من مقدمها.'), findsOneWidget);
+        await tester.tap(find.text('رجوع'));
+        await _settle(tester);
+        expect(s.said, <String>[_open], reason: '«رجوع» sent nothing');
+        expect(boxOf(tester, 0), 'السبب المسجل', reason: 'the words stay for the next press');
+        await tapButton(tester, close.$1, answersTheClose: false);
+        await tester.tap(find.text('نعم، أغلق الشكوى'));
+        await _settle(tester);
+        expect(jsonDecode(s.requests.last.body),
+            <String, dynamic>{'status': close.$4, 'action': ComplaintAction.values.firstWhere((ComplaintAction a) => a.label == close.$3).key,
+              'note': 'السبب المسجل', 'seenStatus': 'received'});
+        await _drainToasts(tester);
+      }
+    });
+
+    testWidgets('A MOVE THAT KEEPS THE CASE OPEN asks nothing (e2e E2): «بدء المعالجة» is sent on its press', (WidgetTester tester) async {
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1)]);
+      await pump(tester, s);
+      await pickAction(tester, 'بدء دراسة الشكوى');
+      await tapButton(tester, 'بدء المعالجة', answersTheClose: false);
+      expect(find.text('نعم، أغلق الشكوى'), findsNothing);
+      expect(s.said.last, 'POST /admin/complaints/$_c1/decision');
+      await _drainToasts(tester);
+    });
+
+    testWidgets('THE REFUSAL IS UNDER THE BUTTONS (e2e E2): when it goes, no button moves, so a press lands where it was aimed', (WidgetTester tester) async {
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1)]);
+      await pump(tester, s);
+      await tapButton(tester, 'بدء المعالجة');
+      expect(find.text(_needsAction), findsOneWidget);
+      final Offset start = tester.getTopLeft(find.text('بدء المعالجة'));
+      final Offset close = tester.getTopLeft(find.text('إغلاق دون إجراء'));
+      expect(tester.getTopLeft(find.text(_needsAction)).dy, greaterThan(tester.getBottomLeft(find.text('إغلاق دون إجراء')).dy),
+          reason: 'the red box is drawn under the last button');
+      await pickAction(tester, 'بدء دراسة الشكوى');
+      expect(find.text(_needsAction), findsNothing, reason: 'a pick clears the refusal');
+      expect(<Offset>[tester.getTopLeft(find.text('بدء المعالجة')), tester.getTopLeft(find.text('إغلاق دون إجراء'))], <Offset>[start, close]);
+      expect(s.said, <String>[_open]);
+    });
+
     testWidgets('THE THREE RULES on the page: each stops its move beside the case, and nothing is sent', (WidgetTester tester) async {
       final _Server s = _Server(<Map<String, dynamic>>[_row(_c1)]);
       await pump(tester, s);
@@ -719,8 +821,12 @@ void main() {
       await pump(tester, s);
       expect(<int>[find.text('إزالة الإعلان من المنصة').evaluate().length, find.text(kComplaintQueuePickAction).evaluate().length], <int>[1, 0]);
       await tester.enterText(find.byType(TextField), 'حُذف الإعلان المخالف');
+      // e2e E2: a closure «دون إجراء» does not record an action taken; it is refused, nothing sent, and the closure that fits goes.
       await tapButton(tester, 'إغلاق دون إجراء');
-      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'rejected', 'action': 'adRemoved', 'note': 'حُذف الإعلان المخالف', 'seenStatus': 'received'});
+      expect(find.text(_unfitClose('إزالة الإعلان من المنصة')), findsOneWidget);
+      expect(s.said, <String>[_open]);
+      await tapButton(tester, 'تمت المعالجة');
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'resolved', 'action': 'adRemoved', 'note': 'حُذف الإعلان المخالف', 'seenStatus': 'received'});
       await _drainToasts(tester);
 
       final _Server fresh = _Server(<Map<String, dynamic>>[_row(_c2)]);
@@ -797,11 +903,12 @@ void main() {
     // pwR5-B4. A moderator asked the complainant for a clarification, the door accepted, and the box still held the request:
     // the next move (a closing, or a second ask) sent it to the complainant as its own words. A move the door ACCEPTED spends
     // its note; one it refused keeps it, for the moderator to correct and send again.
-    for (final (String, String, bool) move in <(String, String, bool)>[
-      ('start', 'بدء المعالجة', false),
-      ('clarification', 'طلب إيضاح', false),
-      ('resolve', 'تمت المعالجة', true),
-      ('close without action', 'إغلاق دون إجراء', true),
+    // Each move with an action that fits it (e2e E2); null keeps the case's own, «تصحيح بيانات الإعلان».
+    for (final (String, String, bool, String?) move in <(String, String, bool, String?)>[
+      ('start', 'بدء المعالجة', false, null),
+      ('clarification', 'طلب إيضاح', false, 'طلب إيضاح من مقدم الشكوى'),
+      ('resolve', 'تمت المعالجة', true, null),
+      ('close without action', 'إغلاق دون إجراء', true, 'لم يثبت وجود مخالفة'),
     ]) {
       testWidgets('AN ACCEPTED MOVE (${move.$1}) EMPTIES THE CASE\'S NOTE: the words typed were sent, the box is empty after, and the '
           'case coming back to the open half never shows them again', (WidgetTester tester) async {
@@ -809,6 +916,7 @@ void main() {
         await pump(tester, s);
         final TextEditingController before = tester.widget<TextField>(find.byType(TextField)).controller!;
         await tester.enterText(find.byType(TextField), 'يرجى توضيح تاريخ الواقعة');
+        if (move.$4 != null) await pickAction(tester, move.$4!);
         await tapButton(tester, move.$2);
         expect(s.said.last, 'POST /admin/complaints/$_c1/decision', reason: 'the move went through');
         expect((jsonDecode(s.requests.last.body) as Map<String, dynamic>)['note'], 'يرجى توضيح تاريخ الواقعة');
@@ -872,7 +980,7 @@ void main() {
       await tester.enterText(find.byType(TextField, skipOffstage: false).at(1), 'مسودة الثانية');
       EditableText second() => tester.widget<EditableText>(find.byType(EditableText, skipOffstage: false).at(1));
       expect(second().focusNode.hasFocus, isTrue, reason: 'the draft being typed holds the keyboard');
-      await tapButton(tester, 'طلب إيضاح');
+      await tapButton(tester, 'بدء المعالجة');
       expect(s.said.last, 'POST /admin/complaints/$_c1/decision');
       expect(<String>[boxOf(tester, 0), boxOf(tester, 1)], <String>['', 'مسودة الثانية'], reason: 'the move was on the first case');
       expect(second().focusNode.hasFocus, isTrue, reason: 'emptying one case\'s box took the keyboard from another\'s');
@@ -881,7 +989,7 @@ void main() {
       await tester.enterText(find.byType(TextField).first, 'حُذف الإعلان المخالف');
       await tester.enterText(find.byType(TextField, skipOffstage: false).at(1), 'مسودة الثانية بعد التعديل');
       await tapButton(tester, 'تمت المعالجة');
-      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'resolved', 'action': 'adCorrected', 'note': 'حُذف الإعلان المخالف', 'seenStatus': 'awaitingComplainant'});
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'resolved', 'action': 'adCorrected', 'note': 'حُذف الإعلان المخالف', 'seenStatus': 'inReview'});
       expect(<int>[find.text(_c1).evaluate().length, find.text(_c2).evaluate().length], <int>[0, 1], reason: 'the first case left');
       expect(boxOf(tester, 0), 'مسودة الثانية بعد التعديل', reason: 'the closing of the first took the second\'s draft');
       await _drainToasts(tester);
@@ -950,10 +1058,13 @@ void main() {
       expect(find.text(kComplaintQueueClosed), findsNothing, reason: 'the case is not closed');
       expect(find.text(_failed), findsNothing, reason: 'a refusal the page understands is not «failed»');
       await _drainToasts(tester);
-      // The moderator corrects and presses again: what is sent is what the card draws now.
+      // The moderator corrects and presses again: what is sent is what the card draws now (a request for a clarification records only
+      // itself, e2e E2).
+      await pickAction(tester, 'طلب إيضاح من مقدم الشكوى');
       await tapButton(tester, 'طلب إيضاح');
       expect(posts(), hasLength(2));
-      expect(jsonDecode(posts().last.body), <String, dynamic>{'status': 'awaitingComplainant', 'action': 'adCorrected', 'note': 'يرجى توضيح تاريخ الواقعة', 'seenStatus': 'inReview'});
+      expect(jsonDecode(posts().last.body),
+          <String, dynamic>{'status': 'awaitingComplainant', 'action': 'clarificationRequested', 'note': 'يرجى توضيح تاريخ الواقعة', 'seenStatus': 'inReview'});
       await _drainToasts(tester);
     });
 
@@ -975,6 +1086,7 @@ void main() {
         await openFile(tester);
         expect(find.text('السعر في الإعلان أقل من السعر الحقيقي'), findsOneWidget, reason: 'CONTROL: the file is open (added: $added)');
         await tester.enterText(find.byType(TextField).first, 'ملاحظة');
+        await pickAction(tester, 'طلب إيضاح من مقدم الشكوى');
         await tapButton(tester, 'طلب إيضاح');
         expect(find.text('تغيّرت حالة هذه الشكوى قبل قرارك — لم يُحفظ قرارك وأُعيد تحميل السجل'), findsOneWidget, reason: 'added: $added');
         expect(find.text('السعر في الإعلان أقل من السعر الحقيقي'), added ? findsNothing : findsOneWidget,

@@ -130,7 +130,10 @@ const DOORS = {
 const NAMES = Object.keys(DOORS);
 // A door a LATER migration restates, by that migration's name: the installed text is then that one's, and the checks of the clock below
 // still run on it. Named one by one, so a restatement nobody wrote down here reads as a difference.
-const RESTATED_LATER = { complaint_withdraw: '_a_withdrawn_complaint_banks_its_open_pause.sql' };   // 0548 (pathwalk L7)
+const RESTATED_LATER = {
+  complaint_withdraw: '_a_withdrawn_complaint_banks_its_open_pause.sql',   // 0548 (pathwalk L7)
+  complaint_decide: '_a_complaint_move_records_an_action_that_fits_it_and_an_appeal_is_told_as_one.sql',   // 0581 (e2e E2)
+};
 // Writes `complaints` too, and is left as it was: see the F test that pins it, and the migration's header.
 const LEFT_ALONE = 'complaint_appeal';
 

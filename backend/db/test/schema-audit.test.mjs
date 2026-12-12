@@ -3282,6 +3282,7 @@ describe('nothing is declared and then forgotten', () => {
       'complaint_sla_days', 'complaint_appeal_window', 'complaint_digest',
       'complaint_processing', 'complaint_stage', 'complaint_open',
       'complaint_register', 'complaint_decide', 'complaint_respond',
+      'complaint_action_fits',                            // e2e E2: which action each move may record (0581)
       'complaint_appeal', 'complaint_withdraw', 'complaint_attach', 'complaint_track',
       'complaint_track_timeline', 'complaint_track_evidence',  // 43: the pair's readers (0275)
       'complaint_case_for_me',                             // TAP GAP: a party's case from its notice (0375)
@@ -4059,6 +4060,9 @@ describe('a grant cannot be talked into anything', () => {
         'listing_takes_in_part', 'listing_free',
         'conversation_has', 'complaint_open', 'complaint_appeal_window', 'complaint_undecidable',
         'complaint_conflict', 'accounts_related', 'verification_scan_cooldown', 'app_batch',
+        // 0581 (e2e E2): decides WHETHER a moderator's move on a complaint is written (the action it names fits the move); the
+        // refusal is its answer, and the action stored is the one the moderator sent.
+        'complaint_action_fits',
         'otp_demo_max_attempts_per_day', 'otp_max_attempts', 'otp_max_sends_per_day', 'rate_limit_take',
         'slug_resolve', 'complaint_has_decider',
         // 0519: Decision W on the reports door: whether the caller is tied to a party, and the deadlock permit built on it (report_has_decider

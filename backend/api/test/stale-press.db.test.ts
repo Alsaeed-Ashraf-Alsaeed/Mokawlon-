@@ -646,12 +646,12 @@ describe('complaint', () => {
     if (needDb(t)) return; const app = serve();
     try {
       const { caseNumber } = await register();
-      const close = { status: 'resolved', action: 'noViolationFound', note: 'لا مخالفة' };
+      const close = { status: 'rejected', action: 'noViolationFound', note: 'لا مخالفة' };
       assert.equal((await move(app, m1, caseNumber, { ...close, seenStatus: 'received' })).statusCode, 200);
       assert.deepEqual(refusal(await move(app, m2, caseNumber, { status: 'inReview', action: 'underStudy', seenStatus: 'inReview' })), { status: 409, code: 'conflict', reason: 'closed' });
       assert.deepEqual(refusal(await move(app, m2, caseNumber, { status: 'inReview', action: 'underStudy', seenStatus: 'received' })), { status: 409, code: 'conflict', reason: 'closed' });
       const before = { stages: await stages(caseNumber), out: await outboxCount() };
-      assert.equal((await move(app, m1, caseNumber, { ...close, seenStatus: 'resolved' })).statusCode, 200, 'the same closure twice: the door\'s quiet no-op');
+      assert.equal((await move(app, m1, caseNumber, { ...close, seenStatus: 'rejected' })).statusCode, 200, 'the same closure twice: the door\'s quiet no-op');
       assert.equal((await move(app, m2, caseNumber, { ...close, seenStatus: 'received' })).statusCode, 200, 'and by another moderator too: the door\'s no-op comes first, as it always did');
       assert.deepEqual({ stages: await stages(caseNumber), out: await outboxCount() }, before);
     } finally { await app.close(); }
@@ -664,7 +664,7 @@ describe('complaint', () => {
       assert.equal((await move(app, m1, caseNumber, { status: 'awaitingComplainant', action: 'clarificationRequested', note: 'أرسل المستند', seenStatus: 'received' })).statusCode, 200);
       // The complainant answers: the case is back in review (the door of the complainant's own, as production calls it).
       await owner!.query(`UPDATE complaints SET status = 'inReview' WHERE case_number = $1`, [caseNumber]);
-      assert.deepEqual(refusal(await move(app, m2, caseNumber, { status: 'resolved', action: 'noViolationFound', note: 'إغلاق', seenStatus: 'awaitingComplainant' })), STALE);
+      assert.deepEqual(refusal(await move(app, m2, caseNumber, { status: 'rejected', action: 'noViolationFound', note: 'إغلاق', seenStatus: 'awaitingComplainant' })), STALE);
       assert.equal(await status(caseNumber), 'inReview');
     } finally { await app.close(); }
   });
