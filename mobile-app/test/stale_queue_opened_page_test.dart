@@ -246,6 +246,9 @@ void main() {
         await _settle(tester);
         await tester.tap(find.text('$kListingDurationDays يومًا'));
         await _settle(tester);
+        // E4: the chip only chooses; «نشر لمدة …» publishes.
+        await tester.tap(find.byKey(const ValueKey<String>('run-days-publish')));
+        await _settle(tester);
       },
       changed: kListingQueueChanged,
       gone: kListingQueueGone,
@@ -262,6 +265,9 @@ void main() {
         await _settle(tester);
         await tester.tap(find.text('60 يومًا'));
         await _settle(tester);
+        // E4: the chip only chooses; «نشر لمدة …» publishes.
+        await tester.tap(find.byKey(const ValueKey<String>('run-days-publish')));
+        await _settle(tester);
       },
       changed: kPropertyQueueChanged,
       gone: kPropertyQueueGone,
@@ -277,6 +283,9 @@ void main() {
         await tester.tap(find.byKey(_approve));
         await _settle(tester);
         await tester.tap(find.text('30 يومًا'));
+        await _settle(tester);
+        // E4: the chip only chooses; «نشر لمدة …» publishes.
+        await tester.tap(find.byKey(const ValueKey<String>('run-days-publish')));
         await _settle(tester);
       },
       changed: kAdQueueChanged,

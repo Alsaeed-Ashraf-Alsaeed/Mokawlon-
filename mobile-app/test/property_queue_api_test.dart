@@ -286,6 +286,9 @@ void main() {
       await _settle(tester);
       await tester.tap(find.text(_runChips[90]!));
       await _settle(tester);
+      // E4: the chip only chooses; «نشر لمدة …» publishes.
+      await tester.tap(find.byKey(const ValueKey<String>('run-days-publish')));
+      await _settle(tester);
       expect(s.said.last, 'POST /admin/properties/$_p1/decision');
       expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'approved', 'runDays': 90, 'seenStatus': 'pending'});
       expect(<int>[find.text('فيلا التجربة').evaluate().length, find.text('فيلا ثانية').evaluate().length], <int>[0, 1]);
@@ -330,6 +333,9 @@ void main() {
       await _settle(tester);
       await tester.tap(find.text(_runChips[kPropertyDurationDays]!));
       await _settle(tester);
+      // E4: the chip only chooses; «نشر لمدة …» publishes.
+      await tester.tap(find.byKey(const ValueKey<String>('run-days-publish')));
+      await _settle(tester);
       expect(<int>[find.text('فيلا التجربة').evaluate().length, find.text('تعذر اعتماد الإعلان').evaluate().length], <int>[1, 1]);
       await _drainToasts(tester);
       s.decision = () => throw http.ClientException('offline');
@@ -344,6 +350,9 @@ void main() {
       await tester.tap(find.text('اعتماد ونشر'));
       await _settle(tester);
       await tester.tap(find.text(_runChips[kPropertyDurationDays]!));
+      await _settle(tester);
+      // E4: the chip only chooses; «نشر لمدة …» publishes.
+      await tester.tap(find.byKey(const ValueKey<String>('run-days-publish')));
       await _settle(tester);
       expect(<int>[find.text('فيلا التجربة').evaluate().length, find.text(kPropertyQueueGone).evaluate().length], <int>[0, 1]);
       await _drainToasts(tester);
@@ -367,6 +376,9 @@ void main() {
       await tester.tap(find.text('اعتماد ونشر').first);
       await _settle(tester);
       await tester.tap(find.text(_runChips[kPropertyDurationDays]!));
+      await _settle(tester);
+      // E4: the chip only chooses; «نشر لمدة …» publishes.
+      await tester.tap(find.byKey(const ValueKey<String>('run-days-publish')));
       await _settle(tester);
       final List<http.Request> posts = <http.Request>[for (final http.Request r in s.requests) if (r.method == 'POST') r];
       expect(posts, hasLength(1));
@@ -392,6 +404,9 @@ void main() {
       await tester.tap(find.text('اعتماد ونشر').first);
       await _settle(tester);
       await tester.tap(find.text(_runChips[kPropertyDurationDays]!));
+      await _settle(tester);
+      // E4: the chip only chooses; «نشر لمدة …» publishes.
+      await tester.tap(find.byKey(const ValueKey<String>('run-days-publish')));
       await _settle(tester);
       expect(reads, 2, reason: 'CONTROL: the list is being read again and that read is still out');
       expect(find.text('فيلا التجربة'), findsNothing);
@@ -467,6 +482,9 @@ void main() {
           await tester.tap(find.text('اعتماد ونشر').first);
           await _settle(tester);
           await tester.tap(find.text(_runChips[90]!));
+          await _settle(tester);
+          // E4: the chip only chooses; «نشر لمدة …» publishes.
+          await tester.tap(find.byKey(const ValueKey<String>('run-days-publish')));
           await _settle(tester);
           await _drainToasts(tester);
         }

@@ -303,6 +303,9 @@ void main() {
       // «مدة النشر» (pathwalk item 39): an advert with no run yet asks the moderator for one before it is decided.
       await tester.tap(find.text('30 يومًا'));
       await _settle(tester);
+      // E4: the chip only chooses; «نشر لمدة …» publishes.
+      await tester.tap(find.byKey(const ValueKey<String>('run-days-publish')));
+      await _settle(tester);
       expect(reads.decided, <String>['a1']);
       expect(find.text('إعلان أول'), findsNothing, reason: 'decided: the row leaves at once');
       reads.hold!.complete();
@@ -451,6 +454,9 @@ void main() {
       await _settle(tester);
       await tester.tap(find.text('30 يومًا'));
       await _settle(tester);
+      // E4: the chip only chooses; «نشر لمدة …» publishes.
+      await tester.tap(find.byKey(const ValueKey<String>('run-days-publish')));
+      await _settle(tester);
       expect(reads.decided, <String>['a1']);
       expect(find.text('إعلان أول'), findsNothing, reason: 'refused: the row leaves at once');
       expect(find.text(kAdQueueChanged), findsOneWidget);
@@ -473,6 +479,9 @@ void main() {
       await tester.tap(find.text('اعتماد ونشر').first);
       await _settle(tester);
       await tester.tap(find.text('$kListingDurationDays يومًا'));
+      await _settle(tester);
+      // E4: the chip only chooses; «نشر لمدة …» publishes.
+      await tester.tap(find.byKey(const ValueKey<String>('run-days-publish')));
       await _settle(tester);
       expect(reads.decided, <String>['l1']);
       expect(find.text('سلعة أولى'), findsNothing);
@@ -519,6 +528,9 @@ void main() {
       await tester.tap(find.text('اعتماد ونشر').first);
       await _settle(tester);
       await tester.tap(find.text('60 يومًا'));
+      await _settle(tester);
+      // E4: the chip only chooses; «نشر لمدة …» publishes.
+      await tester.tap(find.byKey(const ValueKey<String>('run-days-publish')));
       await _settle(tester);
       expect(reads.decided, <String>['r1']);
       expect(find.text('عقار أول'), findsNothing);

@@ -99,6 +99,9 @@ const Map<int, String> _runChips = <int, String>{7: '7 أيام', 14: '14 يوم
 Future<void> _pickRun(WidgetTester tester, [int days = 30]) async {
   await tester.tap(find.text(_runChips[days]!));
   await _settle(tester);
+  // E4: the chip only chooses; «نشر لمدة …» publishes.
+  await tester.tap(find.byKey(const ValueKey<String>('run-days-publish')));
+  await _settle(tester);
 }
 
 const String _read = 'GET /admin/ads?status=pending&limit=50';
@@ -251,6 +254,33 @@ void main() {
       expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'approved', 'note': null, 'runDays': 90, 'seenStatus': 'pending'});
       expect(<int>[find.text('إعلان التجربة').evaluate().length, find.text('إعلان ثان').evaluate().length], <int>[0, 1]);
       expect(find.text('تم اعتماد الإعلان'), findsOneWidget);
+      await _drainToasts(tester);
+    });
+
+    testWidgets('E4: A CHIP ONLY CHOOSES — no verdict until «نشر لمدة …», which names the run chosen; the one chosen last is the one sent', (WidgetTester tester) async {
+      final _Server s = _Server(_items(<Map<String, dynamic>>[_row(_ad1)]));
+      await pump(tester, s);
+      await tester.tap(find.text('اعتماد ونشر'));
+      await _settle(tester);
+      Finder publish() => find.byKey(const ValueKey<String>('run-days-publish'));
+      String said() => ((tester.widget<ElevatedButton>(publish()).child!) as Text).data!;
+      expect(said(), 'نشر لمدة 30 يومًا', reason: 'the button does not name the marked run');
+      await tester.tap(find.text('7 أيام'));
+      await _settle(tester);
+      expect(s.said, <String>[_read], reason: 'a tap on a chip published');
+      expect(find.text('مدة النشر'), findsOneWidget, reason: 'a tap on a chip closed the sheet');
+      expect(<bool>[
+        tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '7 أيام')).selected,
+        tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '30 يومًا')).selected,
+      ], <bool>[true, false], reason: 'the chip tapped is not the one marked');
+      expect(said(), 'نشر لمدة 7 أيام');
+      await tester.tap(find.text('60 يومًا'));
+      await _settle(tester);
+      expect(<String>[said(), '${s.said.length}'], <String>['نشر لمدة 60 يومًا', '1']);
+      await tester.tap(publish());
+      await _settle(tester);
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'approved', 'note': null, 'runDays': 60, 'seenStatus': 'pending'});
+      expect(find.text('مدة النشر'), findsNothing);
       await _drainToasts(tester);
     });
 

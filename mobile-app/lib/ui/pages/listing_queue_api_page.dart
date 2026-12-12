@@ -23,9 +23,9 @@ import '../widgets/moderation/queue_history.dart';
 import '../widgets/moderation/queue_person_line.dart';
 import '../widgets/moderator_takedown.dart';
 import '../widgets/reads_again_when_shown.dart';
+import '../widgets/moderation/run_days_sheet.dart' show showRunDaysSheet;
 import '../widgets/reviews/review_words_limit.dart' show CodePointCounter, CodePointLimit;
 import '../widgets/project_card.dart' show offersCountLabel;
-import '../widgets/quotes/quote_terms.dart' show quoteDaysLabel;
 import '../widgets/quotes/step_comment.dart' show isolatedPersonName;
 
 /// «مراجعة عروض السوق»: the listings waiting, oldest first (H10), each
@@ -229,54 +229,15 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> with ReadsAga
     return <Listing>[for (final Listing l in _listings) if (l.id != listing.id) l];
   }
 
-  /// "Approve for how long?" — the Firebase page's sheet, the default
-  /// pre-selected.
-  Future<int?> _askForRun() {
-    return showModalBottomSheet<int>(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20.r))),
-      builder: (BuildContext ctx) => SafeArea(
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(20.w, 16.h, 20.w, 12.h),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Text('مدة النشر', textAlign: TextAlign.start, style: TextStyle(fontSize: 16.r, fontWeight: FontWeight.bold)),
-              SizedBox(height: 4.h),
-              Text(
-                'تُحتسب المدة من لحظة الاعتماد لا من الإرسال، فلا يخسر العرض '
-                'أيامًا قضاها في الانتظار.',
-                textAlign: TextAlign.start,
-                style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary),
-              ),
-              SizedBox(height: 12.h),
-              Wrap(
-                spacing: 8.w,
-                runSpacing: 8.h,
-                children: <Widget>[
-                  for (final int days in _runOptions)
-                    ChoiceChip(
-                      label: Text(quoteDaysLabel(days)),
-                      selected: days == kListingDurationDays,
-                      selectedColor: AppTheme.accent.withValues(alpha: 0.12),
-                      labelStyle: TextStyle(
-                        fontSize: 13.r,
-                        fontWeight: days == kListingDurationDays ? FontWeight.bold : FontWeight.normal,
-                        color: days == kListingDurationDays ? AppTheme.accent : Colors.black87,
-                      ),
-                      onSelected: (_) => Navigator.of(ctx).pop(days),
-                    ),
-                ],
-              ),
-              SizedBox(height: 8.h),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  /// "Approve for how long?" — the shared «مدة النشر» sheet ([showRunDaysSheet]), the default chosen at first: a chip chooses, its
+  /// «نشر لمدة …» publishes (E2E E4).
+  Future<int?> _askForRun() => showRunDaysSheet(
+        context,
+        days: _runOptions,
+        initial: kListingDurationDays,
+        note: 'تُحتسب المدة من لحظة الاعتماد لا من الإرسال، فلا يخسر العرض '
+            'أيامًا قضاها في الانتظار.',
+      );
 
   /// A tab chosen. Back on «قيد المراجعة» the queue is read again: a decision taken from the
   /// history, or by another moderator meanwhile, is not left standing on a list read earlier.
