@@ -297,21 +297,28 @@ void main() {
         await pumpPage(tester, ComplaintsPage(api: s.client()), users: SignedInUsers(null));
         await tester.enterText(fieldUnder('الاسم'), 'عمر بن سعد');
         await tester.enterText(fieldUnder('رقم الجوال'), write('0501234567'));
-        await tester.enterText(fieldUnder('رقم الهوية أو الإقامة (اختياري)'), write(_withCheck('100000012')));
         await tester.enterText(fieldUnder('جوال المعلن أو المقاول'), write('0512345678'));
         // The licence number or link is free text (letters, digits, a URL), so it is not a digit box: it takes the fold and nothing else.
         await tester.enterText(fieldUnder('رقم ترخيص الإعلان أو رابطه'), write('1100012345'));
         await tester.enterText(fieldUnder('الموضوع'), 'إعلان بسعر غير صحيح');
         await tester.enterText(fieldUnder('تفاصيل الشكوى'), 'السعر المكتوب في الإعلان غير السعر الذي طلبه المعلن');
         expect(textOf(tester, fieldUnder('رقم الجوال')), '0501234567');
-        expect(textOf(tester, fieldUnder('رقم الهوية أو الإقامة (اختياري)')), _withCheck('100000012'));
         expect(textOf(tester, fieldUnder('جوال المعلن أو المقاول')), '0512345678');
         expect(textOf(tester, fieldUnder('رقم ترخيص الإعلان أو رابطه')), '1100012345');
         await tapIt(tester, categoryCard('service'));
+        // No national id is asked for (legal issue 34, 12 Dec 2026). Read BEFORE the filing, while the form is still the page (after
+        // it the case-number card replaces it, and an absence there is true of any form): the field it sat under is drawn, the id is not.
+        // skipOffstage: false on both: the category tap scrolled the top of the form out of view, and a finder that skips what is
+        // scrolled away finds no id there whether it is drawn or not.
+        expect(find.text('البريد الإلكتروني (اختياري)', skipOffstage: false), findsOneWidget,
+            reason: 'CONTROL: the field the id sat under is built, so the absence below is read where the id would be');
+        expect(find.textContaining('رقم الهوية', skipOffstage: false), findsNothing);
         await tapIt(tester, find.text('إرسال الشكوى وقيدها'));
         expect(s.paths, <String>['/complaints']);
-        expect(<Object?>[s.body(0)['phone'], s.body(0)['nationalId'], s.body(0)['againstPhone'], s.body(0)['reference']],
-            <Object?>['0501234567', _withCheck('100000012'), '0512345678', '1100012345']);
+        expect(<Object?>[s.body(0)['phone'], s.body(0)['againstPhone'], s.body(0)['reference']],
+            <Object?>['0501234567', '0512345678', '1100012345']);
+        // No national id is sent (legal issue 34, 12 Dec 2026).
+        expect(s.body(0).containsKey('nationalId'), isFalse);
         await toastsOut(tester);
       });
 

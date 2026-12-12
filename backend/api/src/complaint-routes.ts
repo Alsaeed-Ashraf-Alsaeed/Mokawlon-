@@ -19,20 +19,13 @@ import {
 } from '../../core/src/complaints.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import type { ObjectStore } from './object-store.ts';
-import { sealSecret } from './totp.ts';
 
 export interface ComplaintRouteDeps extends AuthRouteDeps {
-  /** `NID_ENC_KEY`: seals a complainant's national id before it reaches the database. Null: the field is refused as unavailable. */
-  nidKey?: Buffer | null;
   /** Where evidence goes (Q6). Absent: the two evidence routes answer 503. */
   store?: ObjectStore;
 }
 
 const CATEGORIES: ComplaintCategory[] = ['ad', 'advertiser', 'service', 'payment', 'privacy', 'other'];
-/** A Saudi national id: ten digits, 1 (citizen) or 2 (resident) first — the Cloud Function's rule, verbatim. */
-const NATIONAL_ID = /^[12]\d{9}$/;
-/** The sealed id's associated data: the register's, not an account's. */
-export const NID_AAD = 'complaint:national-id';
 
 const ERROR_ONLY = {
   type: 'object',
@@ -73,6 +66,10 @@ export function registerComplaintRoutes(app: FastifyInstance, deps: ComplaintRou
       body: { type: 'object', additionalProperties: false, required: ['name', 'phone', 'category', 'subject', 'details'],
         properties: {
           name: { type: 'string', maxLength: 200 }, phone: { type: 'string', maxLength: 40 }, email: { type: ['string', 'null'], maxLength: 200 },
+          // NO NATIONAL ID IS TAKEN (legal issue 34; the owner, 12 Dec 2026: «34-yes»). The form asked for one, optionally,
+          // and nothing ever read it back: the data law asks for no more than the purpose needs (PDPL Art. 11), and an id
+          // that identifies its holder is not to be copied without a law that requires it (Art. 28). The field is still
+          // ACCEPTED, so an older build that sends it files its complaint, and it is IGNORED: never checked, sealed or stored.
           nationalId: { type: ['string', 'null'], maxLength: 40 }, category: { type: 'string', maxLength: 20 },
           subject: { type: 'string', maxLength: 400 }, details: { type: 'string', maxLength: 4000 },
           againstPhone: { type: ['string', 'null'], maxLength: 40 }, reference: { type: ['string', 'null'], maxLength: 400 },
@@ -82,20 +79,12 @@ export function registerComplaintRoutes(app: FastifyInstance, deps: ComplaintRou
     },
   }, async (req, reply) => {
     const r = ready(req, reply); if (!r) return reply;
-    const b = req.body as { name: string; phone: string; email?: string | null; nationalId?: string | null; category: string; subject: string; details: string; againstPhone?: string | null; reference?: string | null; source?: 'web' | 'app' };
-    // The two checks only the API can make: the category is one of the six (a bad enum cast
-    // would be a 500 with the body in the log), and the national id's shape — the database
-    // takes ciphertext and cannot see the digits (0130).
+    const b = req.body as { name: string; phone: string; email?: string | null; category: string; subject: string; details: string; againstPhone?: string | null; reference?: string | null; source?: 'web' | 'app' };
+    // The one check only the API can make: the category is one of the six (a bad enum cast would be a 500 with the body
+    // in the log). A `nationalId` in the body is not read at all (legal issue 34, above).
     if (!CATEGORIES.includes(b.category as ComplaintCategory)) return fail(reply, 400, 'invalid_category');
-    let nationalIdEnc: Buffer | null = null;
-    const digits = (b.nationalId ?? '').replace(/\D/g, '');
-    if (digits !== '') {
-      if (!NATIONAL_ID.test(digits)) return fail(reply, 400, 'invalid_national_id');
-      if (!deps.nidKey) return fail(reply, 503, 'not_configured', { reason: 'national_id' });
-      nationalIdEnc = sealSecret(deps.nidKey, NID_AAD, digits);
-    }
     const draft: ComplaintDraft = {
-      name: b.name, phone: b.phone, email: b.email ?? '', nationalIdEnc, category: b.category as ComplaintCategory,
+      name: b.name, phone: b.phone, email: b.email ?? '', category: b.category as ComplaintCategory,
       subject: b.subject, details: b.details, againstPhone: b.againstPhone ?? null, reference: b.reference ?? '', source: b.source === 'app' ? 'app' : 'web',
     };
     const out = await withActor(r.tx, anon, (tx) => registerComplaint(tx, draft, req.ip));

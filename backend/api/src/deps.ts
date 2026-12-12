@@ -133,12 +133,11 @@ export async function depsFromEnv(
     step = 'the realtime listener could not be opened';
     const realtime: Realtime = await openRealtime(env.DATABASE_DIRECT_URL || (env.DATABASE_URL as string),
       (reason) => reportFailure(health, 'realtime', reason));
-    // The national-id key (Q1): absent is allowed and reported once — the form's optional
-    // field answers 503 — present and malformed is refused, like TOTP_KEK.
+    // The national-id key (نفاذ seals the id it asserts with it; the complaint form no longer takes one, legal issue 34):
+    // absent is allowed and reported once, under نفاذ below; present and malformed is refused, like TOTP_KEK.
     step = 'NID_ENC_KEY is set but is not 32 bytes of base64';
     const nidKey = env.NID_ENC_KEY === undefined || env.NID_ENC_KEY === '' ? null : readKek(env.NID_ENC_KEY);
     if (env.NID_ENC_KEY && nidKey === null) throw new Error('malformed');
-    if (nidKey === null) reportFailure(health, 'complaints', 'NID_ENC_KEY is not set: a complaint carrying a national id is refused as unavailable');
     // نفاذ (T1, T2): the provider the environment names — none is allowed and reported once —
     // and the key that hashes an identity; present and malformed is refused like TOTP_KEK.
     step = 'NAFATH_HMAC_KEY is set but is not 32 bytes of base64';

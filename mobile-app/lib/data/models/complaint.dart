@@ -481,7 +481,6 @@ abstract class ComplaintLimits {
   static const int name = 80;
   static const int phone = 20;
   static const int email = 120;
-  static const int nationalId = 10;
   static const int subject = 120;
   static const int details = 2000;
   static const int reference = 200;
@@ -523,7 +522,6 @@ class AdminComplaint {
     required this.complainantName,
     required this.complainantPhone,
     required this.complainantEmail,
-    required this.complainantNationalId,
     required this.againstPhone,
     required this.reference,
     required this.source,
@@ -549,7 +547,6 @@ class AdminComplaint {
   final String complainantName;
   final String complainantPhone;
   final String complainantEmail;
-  final String complainantNationalId;
   final String againstPhone;
   final String reference;
   final String source;
@@ -611,7 +608,6 @@ class AdminComplaint {
       complainantName: s('complainantName'),
       complainantPhone: s('complainantPhone'),
       complainantEmail: s('complainantEmail'),
-      complainantNationalId: s('complainantNationalId'),
       againstPhone: s('againstPhone'),
       reference: s('reference'),
       source: s('source').isEmpty ? 'web' : s('source'),

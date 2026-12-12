@@ -5165,3 +5165,14 @@ charges outside its own transaction lives on between mutants exactly as between 
 (the runner deletes `legacy_worker_address` rows), and give every test file that reaches the door its own key, so nothing a
 fallback key holds can refuse it. Read the kill list against the aimed tests; a kill by an unrelated file is a leftover until
 shown otherwise. Runner: `.git/mokawlon-2a/legal-audit-2026-12-07/notes/issue31/mutants-b3.py`.
+
+## 2026-12-12 — An absence check read after the action reads the next screen, and `ensureVisible` makes the form above it offstage (legal, issue 34)
+
+The complaint form lost its national-id field, and the widget test said so with `find.textContaining('رقم الهوية')` →
+`findsNothing`. A mutant that put the field back SURVIVED, for two reasons stacked. The check ran after «إرسال الشكوى وقيدها», when
+the case-number card had replaced the form, so it was true of any form. Moved before the tap, it still saw nothing: the tap on the
+category card ran `ensureVisible`, which scrolled the top of the form out of view, and the default finder skips offstage widgets
+even on a 5000-high surface where everything is built (its control, the email label right above the field, was "not found"
+too). **How to apply:** read an absence while the page that would draw it is the page, beside a presence CONTROL on its
+neighbour, and with `skipOffstage: false` on both when anything scrolled; then put the thing back once and watch the check fail.
+A kill by a compile error («loading … [E]») is not a kill either: the first version of this mutant did not build.

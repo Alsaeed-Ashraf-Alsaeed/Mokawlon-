@@ -43,9 +43,7 @@ class ComplaintApiResult {
   /// relayed by main2).
   factory ComplaintApiResult.refused(ApiException e, {bool evidence = false}) {
     String code = e.code;
-    if (e.code == 'not_configured' && e.reason == 'national_id') {
-      code = 'national_id_unavailable';
-    } else if (evidence && (e.code == 'not_configured' || e.code == 'store_unavailable')) {
+    if (evidence && (e.code == 'not_configured' || e.code == 'store_unavailable')) {
       code = 'evidence_unavailable';
     } else if (evidence && e.code == 'conflict') {
       code = 'upload_failed';
@@ -84,10 +82,6 @@ class ComplaintApiResult {
         return 'رقم الجوال غير صحيح';
       case 'invalid_email':
         return 'البريد الإلكتروني غير صحيح';
-      case 'invalid_national_id':
-        return 'رقم الهوية غير صحيح — عشرة أرقام تبدأ بـ 1 أو 2';
-      case 'national_id_unavailable':
-        return 'تعذر تسجيل رقم الهوية حاليًا. يمكنك تقديم الشكوى بدونه، أو المحاولة لاحقًا.';
       case 'invalid_category':
         return 'برجاء اختيار نوع الشكوى';
       case 'invalid_subject':
@@ -177,7 +171,6 @@ class ComplaintsApi {
     required String name,
     required String phone,
     required String email,
-    required String nationalId,
     required ComplaintCategory category,
     required String subject,
     required String details,
@@ -189,7 +182,6 @@ class ComplaintsApi {
         'name': name,
         'phone': phone,
         'email': _orNull(email),
-        'nationalId': _orNull(nationalId),
         'category': category.key,
         'subject': subject,
         'details': details,

@@ -494,7 +494,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   registerDealTaskRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerNotificationRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerStreamRoutes(app, { auth: deps.auth, tx: deps.tx, realtime: deps.realtime, pingMs: deps.streamPingMs });
-  registerComplaintRoutes(app, { auth: deps.auth, tx: deps.tx, nidKey: deps.nidKey, store: deps.store });
+  registerComplaintRoutes(app, { auth: deps.auth, tx: deps.tx, store: deps.store });
   registerComplaintAdminRoutes(app, { auth: deps.auth, tx: deps.tx, store: deps.store });
   registerVerificationRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerVerificationAdminRoutes(app, { auth: deps.auth, tx: deps.tx, store: deps.store });

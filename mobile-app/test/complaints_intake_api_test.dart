@@ -130,12 +130,11 @@ final Uint8List _gif = Uint8List.fromList(<int>[...'GIF89a'.codeUnits, ...List<i
 /// A RIFF file that is not WebP (a WAVE sound): the four bytes at 8 decide, not the RIFF in front.
 final Uint8List _wave = Uint8List.fromList(<int>[...'RIFF'.codeUnits, 56, 0, 0, 0, ...'WAVE'.codeUnits, ...List<int>.filled(52, 7)]);
 
-Future<ComplaintApiResult> _file(ComplaintsApi api, {String email = '', String nationalId = '', String againstPhone = '', String reference = ''}) =>
+Future<ComplaintApiResult> _file(ComplaintsApi api, {String email = '', String againstPhone = '', String reference = ''}) =>
     api.submit(
       name: 'مشتكي التجربة',
       phone: _phone,
       email: email,
-      nationalId: nationalId,
       category: ComplaintCategory.ad,
       subject: 'إعلان بسعر غير صحيح',
       details: 'السعر المكتوب في الإعلان غير السعر الذي طلبه المعلن',
@@ -214,22 +213,25 @@ void main() {
       expect(s.paths, <String>['/complaints']);
       expect(s.api.single.headers.keys.map((String k) => k.toLowerCase()), isNot(contains('authorization')));
       expect(s.body(0), <String, dynamic>{
-        'name': 'مشتكي التجربة', 'phone': _phone, 'email': null, 'nationalId': null, 'category': 'ad',
+        // No `nationalId` at all (legal issue 34): the form asks for none, and the body does not carry the key.
+        'name': 'مشتكي التجربة', 'phone': _phone, 'email': null, 'category': 'ad',
         'subject': 'إعلان بسعر غير صحيح', 'details': 'السعر المكتوب في الإعلان غير السعر الذي طلبه المعلن',
         'againstPhone': null, 'reference': null, 'source': 'app',
       });
 
-      await _file(api, email: 'a@b.sa', nationalId: '1000000001', againstPhone: '0559020008', reference: 'رقم الترخيص 7');
-      expect(<Object?>[s.body(1)['email'], s.body(1)['nationalId'], s.body(1)['againstPhone'], s.body(1)['reference']],
-          <Object?>['a@b.sa', '1000000001', '0559020008', 'رقم الترخيص 7']);
+      await _file(api, email: 'a@b.sa', againstPhone: '0559020008', reference: 'رقم الترخيص 7');
+      expect(<Object?>[s.body(1)['email'], s.body(1)['againstPhone'], s.body(1)['reference'], s.body(1).containsKey('nationalId')],
+          <Object?>['a@b.sa', '0559020008', 'رقم الترخيص 7', false]);
     });
 
     test('Q1 refusals are said by their code, and a refusal the form should have stopped in the generic words', () async {
       final List<(int, String, String?, String)> cases = <(int, String, String?, String)>[
         (400, 'invalid_phone', null, 'رقم الجوال غير صحيح'),
         (400, 'invalid_category', null, 'برجاء اختيار نوع الشكوى'),
-        (400, 'invalid_national_id', null, 'رقم الهوية غير صحيح — عشرة أرقام تبدأ بـ 1 أو 2'),
-        (503, 'not_configured', 'national_id', 'تعذر تسجيل رقم الهوية حاليًا. يمكنك تقديم الشكوى بدونه، أو المحاولة لاحقًا.'),
+        // The two national-id refusals are gone with the field (legal issue 34): the server sends neither, and a code the app
+        // has no sentence for is said in the generic words.
+        (400, 'invalid_national_id', null, _generic),
+        (503, 'not_configured', 'national_id', _generic),
         (503, 'not_configured', null, _generic),
         (429, 'rate_limited', null, _rateLimited),
         (400, 'bad_request', null, _generic),

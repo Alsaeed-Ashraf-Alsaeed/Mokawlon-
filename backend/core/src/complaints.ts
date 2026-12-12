@@ -16,8 +16,6 @@ export type ComplaintCategory = 'ad' | 'advertiser' | 'service' | 'payment' | 'p
 
 export interface ComplaintDraft {
   name: string; phone: string; email?: string | null;
-  /** Already SEALED by the API (AES-GCM under NID_ENC_KEY); the database takes ciphertext only (0130). */
-  nationalIdEnc?: Buffer | null;
   category: ComplaintCategory; subject: string; details: string;
   againstPhone?: string | null; reference?: string | null; source: 'web' | 'app';
 }
@@ -71,7 +69,8 @@ export async function registerComplaint(tx: Queryer, draft: ComplaintDraft, ip: 
   try {
     const { rows: [r] } = await tx.query(
       'SELECT case_number, registered_at, due_at FROM complaint_register($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)',
-      [draft.name, draft.phone, draft.category, draft.subject, draft.details, draft.email ?? '', draft.nationalIdEnc ?? null,
+      // $7 is the register's national id, and it is always NULL: no national id is taken (legal issue 34, 12 Dec 2026).
+      [draft.name, draft.phone, draft.category, draft.subject, draft.details, draft.email ?? '', null,
        draft.againstPhone ?? null, draft.reference ?? '', draft.source, ip ?? null]);
     await tx.query('RELEASE SAVEPOINT complaint_register');
     return { outcome: 'registered', registered: { caseNumber: String(r.case_number), registeredAt: iso(r.registered_at), dueAt: iso(r.due_at) } };

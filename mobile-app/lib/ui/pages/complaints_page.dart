@@ -210,7 +210,6 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
   late final TextEditingController _phone =
       TextEditingController(text: ComplaintsPage._signedInPhone(widget.phone));
   final TextEditingController _email = TextEditingController();
-  final TextEditingController _nationalId = TextEditingController();
   final TextEditingController _subject = TextEditingController();
   final TextEditingController _details = TextEditingController();
   final TextEditingController _againstPhone = TextEditingController();
@@ -308,7 +307,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
     _cooling?.cancel();
     _scroll.dispose();
     for (final TextEditingController c in <TextEditingController>[
-      _name, _phone, _email, _nationalId, _subject, _details,
+      _name, _phone, _email, _subject, _details,
       _againstPhone, _reference, _caseNumber, _trackPhone, _message,
     ]) {
       c.dispose();
@@ -330,10 +329,6 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
     if (email.isNotEmpty &&
         !RegExp(r'^[^@\s]+@[^@\s.]+\.[^@\s]+$').hasMatch(email)) {
       return 'البريد الإلكتروني غير صحيح';
-    }
-    final String id = _nationalId.text.trim();
-    if (id.isNotEmpty && !RegExp(r'^[12]\d{9}$').hasMatch(id)) {
-      return 'رقم الهوية غير صحيح — عشرة أرقام تبدأ بـ 1 أو 2';
     }
     // The type is not chosen for the person: with none tapped the form says so under the picker ([_submit]).
     if (_category == null) return _pickCategory;
@@ -377,7 +372,6 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
       name: _name.text.trim(),
       phone: phone,
       email: _email.text.trim(),
-      nationalId: _nationalId.text.trim(),
       category: category,
       subject: _subject.text.trim(),
       details: _details.text.trim(),
@@ -844,13 +838,8 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
         maxLength: ComplaintLimits.email,
         keyboardType: TextInputType.emailAddress,
       ),
-      _field(
-        label: 'رقم الهوية أو الإقامة (اختياري)',
-        controller: _nationalId,
-        maxLength: ComplaintLimits.nationalId,
-        digitsOnly: true,
-        help: 'يساعد على إحالة الشكوى للجهة المختصة عند الحاجة.',
-      ),
+      // No national id is asked for (legal issue 34; the owner, 12 Dec 2026: «34-yes»): nothing ever used it, and the data law
+      // takes no more than the purpose needs (PDPL Art. 11) and no copy of an id without a law requiring it (Art. 28).
 
       SizedBox(height: 8.h),
       _sectionTitle('موضوع الشكوى'),

@@ -11,8 +11,6 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import pg from 'pg';
 import { buildServer } from '../src/server.ts';
-import { openSecret } from '../src/totp.ts';
-import { NID_AAD } from '../src/complaint-routes.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 import type { ObjectStore, StoredObject } from '../src/object-store.ts';
 import { sweepEvidence } from '../src/worker.ts';
@@ -95,7 +93,7 @@ const decide = async (caseNumber: string, status: string) => {
 };
 
 describe('a complaint is filed (Q1)', () => {
-  test('a number comes back; every refusal is its code; the national id is sealed, or refused, or unavailable', async (t) => {
+  test('a number comes back; every refusal is its code; a national id is never taken', async (t) => {
     if (needDb(t)) return; await freshMeter(); const app = serve();
     try {
       const ok = await post(app, '', DRAFT);
@@ -105,21 +103,22 @@ describe('a complaint is filed (Q1)', () => {
       for (const [over, code] of [
         [{ name: 'س' }, 'invalid_name'], [{ phone: 'ليس رقمًا' }, 'invalid_phone'], [{ email: 'not-an-email' }, 'invalid_email'],
         [{ subject: 'قصير' }, 'invalid_subject'], [{ details: 'مشكلة' }, 'invalid_details'], [{ category: 'other2' }, 'invalid_category'],
-        [{ nationalId: '3123456789' }, 'invalid_national_id'],
       ] as [object, string][]) {
         assert.deepEqual(refusal(await post(app, '', { ...DRAFT, ...over })), { status: 400, code }, JSON.stringify(over));
       }
       assert.equal((await post(app, '', { ...DRAFT, extra: 1 })).statusCode, 400, 'an unknown field was stripped, not refused');
-      assert.deepEqual(refusal(await post(app, '', { ...DRAFT, nationalId: '1012345678' })), { status: 503, code: 'not_configured', reason: 'national_id' });
-      // With the key: the row holds ciphertext that opens to the digits under the register's AAD, and nothing else does.
+      // NO NATIONAL ID IS TAKEN (legal issue 34, 12 Dec 2026). An older build still sends one: with the key configured and
+      // without it, valid or not, the complaint is filed and the register holds NULL where the id was.
       const sealed = serve({ nidKey });
+      await freshMeter();   // four more filings: the intake meter allows eight an hour to one address
       try {
-        const withId = await post(sealed, '', { ...DRAFT, nationalId: '1012345678', email: 'saad@example.com', source: 'app' });
-        assert.equal(withId.statusCode, 200, withId.body);
-        const { rows: [row] } = await owner!.query('SELECT complainant_national_id_enc AS enc, source, complainant_email AS email FROM complaints WHERE case_number = $1', [withId.json().caseNumber]);
-        assert.equal(openSecret(nidKey, NID_AAD, row.enc as Buffer), '1012345678');
-        assert.equal(openSecret(nidKey, 'some-account-id', row.enc as Buffer), null, 'the seal opens under another AAD');
-        assert.deepEqual([row.source, row.email], ['app', 'saad@example.com']);
+        for (const [app2, nationalId] of [[sealed, '1012345678'], [app, '1012345678'], [sealed, '3123456789'], [sealed, null]] as const) {
+          const withId = await post(app2, '', { ...DRAFT, nationalId, email: 'saad@example.com', source: 'app' });
+          assert.equal(withId.statusCode, 200, `${nationalId}: ${withId.body}`);
+          const { rows: [row] } = await owner!.query('SELECT complainant_national_id_enc AS enc, source, complainant_email AS email FROM complaints WHERE case_number = $1', [withId.json().caseNumber]);
+          assert.equal(row.enc, null, `a national id was stored (${nationalId})`);
+          assert.deepEqual([row.source, row.email], ['app', 'saad@example.com'], 'CONTROL: the row read is the one filed, with what it was sent');
+        }
       } finally { await sealed.close(); }
     } finally { await app.close(); }
   });
