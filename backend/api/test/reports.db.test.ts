@@ -124,7 +124,7 @@ describe('a report is filed (O1)', () => {
       // A notice older than the quarter hour does not cover a new filing.
       await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.role','etl',true)");
       await owner!.query("UPDATE notifications SET created_at = now() - interval '16 minutes' WHERE account_id = $1 AND title = 'بلاغ جديد'", [moderator.id]); await owner!.query('COMMIT');
-      assert.equal((await file(app, reporter.headers, { reportedUserId: reported.id, kind: 'review', reason: 'other' })).statusCode, 200);
+      assert.equal((await file(app, reporter.headers, { reportedUserId: reported.id, kind: 'review', reason: 'spam' })).statusCode, 200);
       assert.equal(Number((await owner!.query("SELECT count(*) FROM notifications WHERE account_id = $1 AND title = 'بلاغ جديد'", [moderator.id])).rows[0].count), inboxBefore + 2, 'the quarter hour did not reopen');
       assert.deepEqual(refusal(await queue(app, reporter)), { status: 403, code: 'forbidden', reason: 'not_elevated' });
       // Core, as the control: a guest (no actor) files with no address and learns only the id.
@@ -133,8 +133,8 @@ describe('a report is filed (O1)', () => {
       assert.equal((await owner!.query('SELECT reporter_id FROM reports WHERE id = $1', [(viaCore as { id: string }).id])).rows[0].reporter_id, null);
       // Ten an hour from one address, refusals included.
       await freshMeter();
-      for (let i = 0; i < 10; i++) assert.equal((await file(app, WEB, { reportedUserId: reported.id, kind: 'profile', reason: 'other', details: `${i}` })).statusCode, 200);
-      const eleventh = await file(app, WEB, { reportedUserId: reported.id, kind: 'profile', reason: 'other' });
+      for (let i = 0; i < 10; i++) assert.equal((await file(app, WEB, { reportedUserId: reported.id, kind: 'profile', reason: 'spam', details: `${i}` })).statusCode, 200);
+      const eleventh = await file(app, WEB, { reportedUserId: reported.id, kind: 'profile', reason: 'spam' });
       assert.deepEqual(refusal(eleventh), { status: 429, code: 'rate_limited' }); assert.equal(eleventh.headers['retry-after'], '3600');
     } finally { await app.close(); }
   });
@@ -150,7 +150,7 @@ describe('a report is filed (O1)', () => {
       assert.equal((await owner!.query('SELECT details FROM reports WHERE id = $1', [filed.json().id])).rows[0].details, details);
       // Core called in-process, as the website's server code calls it, with no schema in front: one past the cap
       // loses the flag across it whole, where a slice left its first regional letter half-written.
-      const viaCore = await withActor(pool!, { role: 'anon' }, (tx) => fileReport(tx, { reportedUserId: reported.id, kind: 'review', reason: 'other',
+      const viaCore = await withActor(pool!, { role: 'anon' }, (tx) => fileReport(tx, { reportedUserId: reported.id, kind: 'review', reason: 'spam',
         contentKey: 'a'.repeat(199) + '🇸🇦', contentSummary: 'ص'.repeat(999) + '😀' + 'ق' }, null));
       const { rows: [r] } = await owner!.query('SELECT content_key, content_summary FROM reports WHERE id = $1', [(viaCore as { id: string }).id]);
       assert.deepEqual([r.content_key, r.content_summary], ['a'.repeat(199), 'ص'.repeat(999) + '😀']);
@@ -175,6 +175,34 @@ describe('a report is filed (O1)', () => {
       const listed = (await queue(app, moderator, '?status=pending&limit=1')).json().items[0];
       assert.deepEqual([listed.id, listed.reasonLabel], [id, 'نشاط تجاري وهمي أو بيانات منشأة غير صحيحة']);
       assert.equal((await file(app, reporter.headers, { reportedUserId: reported.id, kind: 'profile', reason: 'fakeShop' })).statusCode, 400);
+    } finally { await app.close(); }
+  });
+
+  // E2E E6 (12 Dec 2026): «سبب آخر» names no reason of its own, so its words are the reason: ten characters at least (code points,
+  // spaces at either end not counted). Refused by name before anything is written or metered; every other reason keeps them optional.
+  test('«سبب آخر» with fewer than ten characters of words is a 400 naming `details`: nothing filed, nobody told, the share untouched; ten pass; other reasons need none', async (t) => {
+    if (needDb(t)) return; await freshMeter(); const app = serve();
+    try {
+      const rows = async () => Number((await owner!.query('SELECT count(*) FROM reports WHERE reported_id = $1', [reported.id])).rows[0].count);
+      const told = async () => Number((await owner!.query("SELECT count(*) FROM notifications WHERE account_id = $1 AND title = 'بلاغ جديد'", [moderator.id])).rows[0].count);
+      const metered = async () => (await owner!.query("SELECT count(*)::int AS n FROM rate_limits WHERE scope = 'report_file' AND key = '127.0.0.1'")).rows[0].n as number;
+      const before = { rows: await rows(), told: await told(), metered: await metered() };
+      // No words, null, blank, nine letters padded with spaces, nine with an emoji counted once each.
+      for (const details of [undefined, null, '', '          ', '   ' + 'تسعةأحرفx', '  ' + 'ب'.repeat(9) + '  ', 'ب'.repeat(8) + '😀']) {
+        const body = details === undefined ? { reportedUserId: reported.id, kind: 'profile', reason: 'other' } : { reportedUserId: reported.id, kind: 'profile', reason: 'other', details };
+        const res = await file(app, reporter.headers, body);
+        assert.deepEqual(refusal(res), { status: 400, code: 'validation_failed', issues: ['details'] }, JSON.stringify(details));
+      }
+      assert.deepEqual({ rows: await rows(), told: await told(), metered: await metered() }, before, 'a refused «سبب آخر» wrote, told or metered something');
+      // Ten characters pass, and so does any other reason with none.
+      const ten = await file(app, reporter.headers, { reportedUserId: reported.id, kind: 'profile', reason: 'other', details: ' ' + 'ب'.repeat(9) + '😀 ' });
+      assert.equal(ten.statusCode, 200, ten.body);
+      assert.equal((await owner!.query('SELECT details FROM reports WHERE id = $1', [ten.json().id])).rows[0].details, ' ' + 'ب'.repeat(9) + '😀 ');
+      assert.equal((await file(app, reporter.headers, { reportedUserId: reported.id, kind: 'profile', reason: 'spam' })).statusCode, 200, 'another reason needed words');
+      assert.equal(await rows(), before.rows + 2);
+      // Core called in-process, as the website's server code calls it: the same refusal with no schema in front.
+      const viaCore = await withActor(pool!, { role: 'anon' }, (tx) => fileReport(tx, { reportedUserId: reported.id, kind: 'profile', reason: 'other', details: 'قصير' }, null));
+      assert.deepEqual(viaCore, { outcome: 'details_required' });
     } finally { await app.close(); }
   });
 });

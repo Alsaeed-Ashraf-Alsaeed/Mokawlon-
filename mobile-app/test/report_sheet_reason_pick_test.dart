@@ -96,6 +96,8 @@ void main() {
       final _Filer filer = await _open(tester);
       await tester.tap(find.text(reason.label));
       await tester.pumpAndSettle();
+      // E6: «سبب آخر» is sent only with its words (report_sheet_other_needs_words_test.dart); the others need none.
+      if (reason == ReportReason.other) await tester.enterText(find.byType(TextField), 'الحساب ينتحل اسم منشأة أخرى');
       await _send(tester);
       expect(filer.filed, <ReportReason>[reason]);
     });

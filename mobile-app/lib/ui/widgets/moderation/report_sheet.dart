@@ -73,6 +73,20 @@ ReportFiler? debugReportFiler;
 /// الشكوى». Nothing is sent.
 const String kReportReasonMissing = 'برجاء اختيار سبب البلاغ';
 
+/// E2E E6 (12 Dec 2026): «سبب آخر» names no reason of its own, so its words ARE the reason. The server refuses it with fewer than this many
+/// characters (code points, spaces at either end not counted: core's `OTHER_REASON_MIN_DETAILS`), and the sheet asks the same before it sends.
+const int kReportOtherMinDetails = 10;
+
+/// The box's hint once «سبب آخر» is chosen: its words are no longer «اختياري».
+const String kReportOtherDetailsHint = 'اكتب سبب البلاغ (10 أحرف على الأقل)';
+
+/// Said under the box when «إرسال البلاغ» is pressed on «سبب آخر» with too few words, and when the server refuses it so. Nothing is sent.
+const String kReportOtherDetailsMissing = 'اكتب سبب البلاغ في 10 أحرف على الأقل، ليعرف المشرف ما الذي حدث';
+
+/// True when [reason] is «سبب آخر» and [details] are too short to say what it is: the server's own rule (E6).
+bool reportSaysNothing(ReportReason reason, String details) =>
+    reason == ReportReason.other && details.trim().runes.length < kReportOtherMinDetails;
+
 /// Published alongside the report form and repeated in the App Store listing's
 /// support page. Apple reads this as the developer's stated SLA.
 const String kModerationResponseTime =
@@ -118,6 +132,9 @@ class _ReportSheetState extends State<_ReportSheet> {
 
   /// Sending with no reason chosen: the sentence stands under the list.
   bool _reasonMissing = false;
+
+  /// Sending «سبب آخر» with too few words (E6): the sentence stands under the box until the words are enough or the reason changes.
+  bool _detailsMissing = false;
   final GlobalKey _reasonsKey = GlobalKey();
   bool _sending = false;
   String? _error;
@@ -137,6 +154,10 @@ class _ReportSheetState extends State<_ReportSheet> {
         final BuildContext? at = _reasonsKey.currentContext;
         if (mounted && at != null && at.mounted) Scrollable.ensureVisible(at, duration: const Duration(milliseconds: 200));
       });
+      return;
+    }
+    if (reportSaysNothing(reason, _details.text)) {
+      setState(() => _detailsMissing = true);
       return;
     }
     setState(() {
@@ -171,6 +192,12 @@ class _ReportSheetState extends State<_ReportSheet> {
       // API says why where it refused (too many reports, the account gone).
       setState(() {
         _sending = false;
+        // E6: the server's own refusal of «سبب آخر» with too few words is said where the words are, in the sheet's sentence.
+        if (e is ApiException && e.code == 'validation_failed' && e.issues.contains('details')) {
+          _detailsMissing = true;
+          _error = null;
+          return;
+        }
         _error = e is ApiException && e.status != 0
             ? apiMessage(e)
             : 'تعذر إرسال البلاغ, برجاء المحاولة مرة أخرى';
@@ -246,6 +273,7 @@ class _ReportSheetState extends State<_ReportSheet> {
                       setState(() {
                         _reason = picked;
                         _reasonMissing = false;
+                        _detailsMissing = false;
                       });
                     },
                     child: Column(
@@ -280,16 +308,22 @@ class _ReportSheetState extends State<_ReportSheet> {
                   ],
                   SizedBox(height: 8.h),
                   TextField(
+                    key: const ValueKey<String>('report-details'),
                     controller: _details,
                     enabled: !_sending,
                     maxLines: 3,
+                    // The sentence leaves once the words are enough (E6).
+                    onChanged: (String text) {
+                      final ReportReason? reason = _reason;
+                      if (_detailsMissing && reason != null && !reportSaysNothing(reason, text)) setState(() => _detailsMissing = false);
+                    },
                     // O1's `details` is 500 CODE POINTS (report-routes.ts:51, :78; Ajv): the box stops there and the counter reads them, never a text field's own `maxLength` and counter,
                     // which count what a reader sees as one letter.
                     inputFormatters: const <TextInputFormatter>[CodePointLimit(_detailsLimit)],
                     style: MyStyles.textsmall.copyWith(color: Colors.black),
                     decoration: InputDecoration(
                       counter: CodePointCounter(controller: _details, max: _detailsLimit),
-                      hintText: 'تفاصيل إضافية (اختياري)',
+                      hintText: _reason == ReportReason.other ? kReportOtherDetailsHint : 'تفاصيل إضافية (اختياري)',
                       hintStyle: MyStyles.textsmall
                           .copyWith(color: Colors.black38, fontSize: 14.r),
                       border: OutlineInputBorder(
@@ -297,6 +331,14 @@ class _ReportSheetState extends State<_ReportSheet> {
                       ),
                     ),
                   ),
+                  if (_detailsMissing) ...<Widget>[
+                    SizedBox(height: 4.h),
+                    Text(
+                      kReportOtherDetailsMissing,
+                      key: const ValueKey<String>('report-details-missing'),
+                      style: MyStyles.textsmall.copyWith(color: Colors.red, fontSize: 13.r),
+                    ),
+                  ],
                   if (_error != null) ...<Widget>[
                     SizedBox(height: 6.h),
                     Text(

@@ -20,7 +20,18 @@ export interface ReportDraft {
   details?: string | null; contentId?: string | null; contentKey?: string | null; contentSummary?: string | null;
 }
 
-export type FileOutcome = { outcome: 'filed'; id: string } | { outcome: 'unknown' | 'self' | 'rate_limited' };
+export type FileOutcome = { outcome: 'filed'; id: string } | { outcome: 'unknown' | 'self' | 'rate_limited' | 'details_required' };
+
+/**
+ * E2E E6 (12 Dec 2026): «سبب آخر» names no reason of its own, so its words ARE the reason, and a report that says nothing reaches a
+ * moderator who cannot act on it. With `other` the details need this many characters (code points, as the schema counts its 500),
+ * spaces at either end not counted; every other reason keeps them optional. The app's report sheet asks the same before it sends.
+ */
+export const OTHER_REASON_MIN_DETAILS = 10;
+
+/** True when [reason] is `other` and [details] are too short to say what it is (E6). */
+export const reportSaysNothing = (reason: ReportReason, details: string | null | undefined): boolean =>
+  reason === 'other' && [...(details ?? '').trim()].length < OTHER_REASON_MIN_DETAILS;
 
 /** The filer's share: an address files ten an hour and thirty a day, signed in or not. */
 export const REPORT_FILINGS = { perHour: 10, perDay: 30 } as const;
@@ -32,8 +43,10 @@ async function reportShare(tx: Queryer, ip: string | null | undefined): Promise<
   return m?.ok === true;
 }
 
-/** O1. File. `unknown` when the reported account is not one; `self` when it is the caller's own. */
+/** O1. File. `unknown` when the reported account is not one; `self` when it is the caller's own; `details_required` for «سبب آخر» with
+ *  no words (E6), asked before the address's share is taken, as the schema's own refusals are. */
 export async function fileReport(tx: Queryer, draft: ReportDraft, ip: string | null | undefined): Promise<FileOutcome> {
+  if (reportSaysNothing(draft.reason, draft.details)) return { outcome: 'details_required' };
   if (!(await reportShare(tx, ip))) return { outcome: 'rate_limited' };
   return insertReport(tx, draft);
 }
@@ -49,6 +62,7 @@ export interface ContentReportDraft { content: ContentRef; reason: ReportReason;
  * whom it names; `contentKey` is null, as the site and the app send it.
  */
 export async function fileReportByContent(tx: Queryer, draft: ContentReportDraft, ip: string | null | undefined): Promise<FileOutcome> {
+  if (reportSaysNothing(draft.reason, draft.details)) return { outcome: 'details_required' };
   if (!(await reportShare(tx, ip))) return { outcome: 'rate_limited' };
   const found = await contentOwner(tx, draft.content);
   if (!found) return { outcome: 'unknown' };

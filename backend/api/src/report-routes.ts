@@ -62,6 +62,8 @@ export function registerReportRoutes(app: FastifyInstance, deps: AuthRouteDeps):
       case 'unknown': return fail(reply, 404, 'not_found');
       case 'self': return fail(reply, 409, 'conflict', { reason: 'self' });
       case 'rate_limited': reply.header('retry-after', '3600'); return fail(reply, 429, 'rate_limited');
+      // E6: «سبب آخر» with fewer than ten characters of its own words; nothing was filed and the share was not taken.
+      case 'details_required': return fail(reply, 400, 'validation_failed', { issues: ['details'] });
     }
   });
 
@@ -89,6 +91,8 @@ export function registerReportRoutes(app: FastifyInstance, deps: AuthRouteDeps):
       case 'unknown': return fail(reply, 404, 'not_found');
       case 'self': return fail(reply, 409, 'conflict', { reason: 'self' });
       case 'rate_limited': reply.header('retry-after', '3600'); return fail(reply, 429, 'rate_limited');
+      // E6: «سبب آخر» with fewer than ten characters of its own words; nothing was filed and the share was not taken.
+      case 'details_required': return fail(reply, 400, 'validation_failed', { issues: ['details'] });
     }
   });
 

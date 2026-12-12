@@ -221,6 +221,25 @@ describe('a report filed by content (O1b)', () => {
     } finally { await reportMeter(); await app.close(); }
   });
 
+  test('E6: «سبب آخر» with fewer than ten characters of words is a 400 naming `details`, before the content is looked up or the share taken; ten pass', async (t) => {
+    if (needDb(t)) return; await reportMeter(); const app = serve();
+    try {
+      const filed = async () => Number((await owner!.query('SELECT count(*) FROM reports WHERE content_id = $1', [AD.property])).rows[0].count);
+      const before = await filed();
+      for (const details of [undefined, '', '   ', 'لا يوجد']) {
+        const res = await report(app, v.headers, details === undefined ? { propertyId: AD.property, reason: 'other' } : { propertyId: AD.property, reason: 'other', details });
+        assert.deepEqual(refusal(res), { status: 400, code: 'validation_failed', issues: ['details'] }, JSON.stringify(details));
+      }
+      // Asked first: a refused «سبب آخر» on content that is not there is the same 400, never the 404 that would say what exists.
+      assert.deepEqual(refusal(await report(app, v.headers, { propertyId: NOWHERE, reason: 'other' })), { status: 400, code: 'validation_failed', issues: ['details'] });
+      assert.equal(await filed(), before, 'a refused «سبب آخر» was filed');
+      assert.equal((await owner!.query("SELECT count(*)::int AS n FROM rate_limits WHERE scope = 'report_file' AND key = '127.0.0.1'")).rows[0].n, 0, 'a refused «سبب آخر» took the share');
+      const ok = await report(app, v.headers, { propertyId: AD.property, reason: 'other', details: 'الصور لا تخص هذا العقار' });
+      assert.equal(ok.statusCode, 200, ok.body);
+      assert.equal(await filed(), before + 1);
+    } finally { await reportMeter(); await app.close(); }
+  });
+
   test('the address\'s share is O1\'s own: taken first, a 404 spends it, and O1 and O1b draw on one share', async (t) => {
     if (needDb(t)) return; await reportMeter(); const app = serve();
     try {
