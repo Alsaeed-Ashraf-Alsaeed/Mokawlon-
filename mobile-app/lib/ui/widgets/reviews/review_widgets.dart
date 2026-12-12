@@ -928,6 +928,52 @@ Widget reviewHintLine(String? say) {
   );
 }
 
+/// E2E E10 (the owner's «fix them all», option b): how far the overall star may sit from the mean of the detailed scores before
+/// the box says so. Two whole stars: 5 overall over details whose mean is 1 (the e2e walk's «ممتاز» over four 1s) is told; 4 over
+/// a mean of 3 is not.
+const double kReviewStarsFarGap = 2;
+
+/// The mean of the detailed scores given, or null when none is: an empty detail section is optional and says nothing.
+double? reviewDetailsMean(Map<ReviewCriterion, double> details) {
+  if (details.isEmpty) return null;
+  double sum = 0;
+  for (final double score in details.values) {
+    sum += score;
+  }
+  return sum / details.length;
+}
+
+/// The line under the detailed scores when the overall star is [kReviewStarsFarGap] or more away from their mean, else null. A
+/// warning only: «أرسل التقييم» still sends (the rater may mean it), but the two numbers every viewer will see side by side are
+/// put side by side first. No line before a star is chosen, or while no detail is scored.
+String? reviewStarsFarLine({required double stars, required Map<ReviewCriterion, double> details}) {
+  final double? mean = reviewDetailsMean(details);
+  if (stars < 1 || mean == null || (stars - mean).abs() < kReviewStarsFarGap) return null;
+  return 'تقييمك العام ${_scoreText(stars)} من 5، ومتوسط تقييمك التفصيلي ${_scoreText(mean)} من 5. '
+      'راجعهما قبل الإرسال، فسيظهران معًا لكل من يقرأ التقييم.';
+}
+
+/// A score as the line writes it: whole when it is whole, else one decimal (1.5, 2.3).
+String _scoreText(double v) {
+  final double tenths = (v * 10).roundToDouble() / 10;
+  return tenths == tenths.roundToDouble() ? tenths.toInt().toString() : tenths.toStringAsFixed(1);
+}
+
+/// [reviewStarsFarLine], drawn in amber under the detailed scores (key 'review-stars-far'); nothing when there is none.
+Widget reviewStarsFarWarning({required double stars, required Map<ReviewCriterion, double> details}) {
+  final String? say = reviewStarsFarLine(stars: stars, details: details);
+  if (say == null) return const SizedBox.shrink();
+  return Padding(
+    padding: EdgeInsets.only(top: 2.h, bottom: 4.h),
+    child: Text(
+      say,
+      key: const ValueKey<String>('review-stars-far'),
+      textAlign: TextAlign.right,
+      style: TextStyle(fontSize: 12.r, height: 1.5, fontWeight: FontWeight.w600, color: const Color(0xFF9A5B00)),
+    ),
+  );
+}
+
 /// A box's section heading: «تقييم تفصيلي (اختياري)», «اكتب تجربتك (اختياري)».
 Widget reviewSectionLabel(String text) {
   return Padding(
@@ -1108,6 +1154,7 @@ class _CustomerReviewSheetState extends State<CustomerReviewSheet> with SendsFro
                       }
                     }),
                   ),
+                  reviewStarsFarWarning(stars: _stars, details: _criteria),
                   SizedBox(height: 12.h),
                   reviewSectionLabel(kReviewWordsLabel),
                   TextField(
@@ -1303,6 +1350,7 @@ class _ReviewComposerSheetState extends State<ReviewComposerSheet> with SendsFro
                       }
                     }),
                   ),
+                  reviewStarsFarWarning(stars: _overall, details: _criteria),
                   SizedBox(height: 12.h),
                   reviewSectionLabel(kReviewWordsLabel),
                   TextField(
