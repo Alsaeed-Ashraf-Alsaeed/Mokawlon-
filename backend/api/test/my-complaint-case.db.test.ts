@@ -59,7 +59,7 @@ async function register(app: Server, phone: string, name: string, role: 'custome
   await post('/api/v1/auth/otp/request', { phone });
   const { signupToken } = (await post('/api/v1/auth/otp/verify', { phone, code: sent.get(phone) })).json();
   assert.ok(signupToken, `${phone} got no signup ticket`);
-  const a3 = await post('/api/v1/auth/register', { signupToken, name, role, consents: LEGAL });
+  const a3 = await post('/api/v1/auth/register', { signupToken, name, role, consents: LEGAL, adult: true });
   assert.equal(a3.statusCode, 200, `the registration was refused: ${a3.body}`);
   return { ...APP, authorization: `Bearer ${a3.json().accessToken}` };
 }

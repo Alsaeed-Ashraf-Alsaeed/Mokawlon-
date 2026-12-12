@@ -117,7 +117,7 @@ describe('sign-in over HTTP', () => {
     // A name with no letter or digit is refused by its field, as B2 refuses it (Y3), before the ticket is read: the
     // same ticket then makes the account.
     for (const bad of ['!!!', '\u200b']) {
-      const refused = await post('/api/v1/auth/register', { signupToken, name: bad, role: 'contractor', consents: LEGAL });
+      const refused = await post('/api/v1/auth/register', { signupToken, name: bad, role: 'contractor', consents: LEGAL, adult: true });
       assert.deepEqual([refused.statusCode, refused.json()], [400, { error: { code: 'invalid', field: 'name' } }], JSON.stringify(bad));
     }
     // No acceptance is no account (owner, 22 October 2026), and a missing half names itself; an acceptance of a
@@ -127,12 +127,20 @@ describe('sign-in over HTTP', () => {
       [{ terms: LEGAL.terms }, "/consents must have required property 'privacy'"],
     ];
     for (const [consents, issue] of missing) {
-      const unaccepted = await post('/api/v1/auth/register', { signupToken, name: 'مؤسسة التطبيق', role: 'contractor', consents });
+      const unaccepted = await post('/api/v1/auth/register', { signupToken, name: 'مؤسسة التطبيق', role: 'contractor', consents, adult: true });
       assert.deepEqual([unaccepted.statusCode, unaccepted.json()], [400, { error: { code: 'validation_failed', issues: [issue] } }]);
     }
     const stale = await post('/api/v1/auth/register',
-      { signupToken, name: 'مؤسسة التطبيق', role: 'contractor', consents: { ...LEGAL, privacy: 'privacy-000000000000' } });
+      { signupToken, name: 'مؤسسة التطبيق', role: 'contractor', consents: { ...LEGAL, privacy: 'privacy-000000000000' }, adult: true });
     assert.deepEqual([stale.statusCode, stale.json()], [409, { error: { code: 'conflict', reason: 'legal_changed' } }]);
+    // 29-a (0580): «أقر بأن عمري 18 سنة أو أكثر» unticked is the person's to fix, by its field, before the ticket is read;
+    // left out of the body, the body is refused as any missing field is. The same ticket then makes the account.
+    const minor = await post('/api/v1/auth/register', { signupToken, name: 'مؤسسة التطبيق', role: 'contractor', consents: LEGAL, adult: false });
+    assert.deepEqual([minor.statusCode, minor.json()], [400, { error: { code: 'invalid', field: 'adult' } }]);
+    const unstated = await post('/api/v1/auth/register', { signupToken, name: 'مؤسسة التطبيق', role: 'contractor', consents: LEGAL });
+    assert.deepEqual([unstated.statusCode, unstated.json()],
+      [400, { error: { code: 'validation_failed', issues: ["body must have required property 'adult'"] } }]);
+    assert.equal(Number((await owner!.query('SELECT count(*) FROM accounts WHERE phone = $1', [APPNEW])).rows[0].count), 0);
     // No version published at all is not the screen's stale text (the T-1 review's L1): the platform's to fix, so
     // refused as not configured, which the operator hears, and the ticket left for the account below.
     const heard: string[] = [];
@@ -140,7 +148,7 @@ describe('sign-in over HTTP', () => {
     await owner!.query("DELETE FROM app_config WHERE key = 'legal'");
     try {
       const unpublished = await reporting.inject({ method: 'POST', url: '/api/v1/auth/register', headers: APP,
-        payload: { signupToken, name: 'مؤسسة التطبيق', role: 'contractor', consents: LEGAL } });
+        payload: { signupToken, name: 'مؤسسة التطبيق', role: 'contractor', consents: LEGAL, adult: true } });
       assert.deepEqual([unpublished.statusCode, unpublished.json()], [503, { error: { code: 'not_configured' } }]);
       assert.deepEqual(heard, ["A3: app_config has no 'legal' row, so every sign-up is refused until the versions are published"]);
       assert.equal(Number((await owner!.query('SELECT count(*) FROM accounts WHERE phone = $1', [APPNEW])).rows[0].count), 0);
@@ -148,12 +156,14 @@ describe('sign-in over HTTP', () => {
       await publishLegal(owner!);
       await reporting.close();
     }
-    const a3 = await post('/api/v1/auth/register', { signupToken, name: 'مؤسسة التطبيق', role: 'contractor', consents: LEGAL });
+    const a3 = await post('/api/v1/auth/register', { signupToken, name: 'مؤسسة التطبيق', role: 'contractor', consents: LEGAL, adult: true });
     assert.equal(a3.statusCode, 200);
     const me = a3.json();
     assert.deepEqual((await owner!.query(
       'SELECT document, version FROM account_consents WHERE account_id = $1 ORDER BY document', [me.accountId])).rows,
     [{ document: 'privacy', version: LEGAL.privacy }, { document: 'terms', version: LEGAL.terms }]);
+    const stated = (await owner!.query('SELECT adult_declared_at, created_at FROM accounts WHERE id = $1', [me.accountId])).rows[0];
+    assert.ok(stated.adult_declared_at instanceof Date, 'the statement is kept, with when (0580)');
     // Out of the directory at once: other test files page it at the same time, and a new
     // contractor there moves their pages (mokawlon-a0, 14 — the canary fixtures' reason).
     await owner!.query('UPDATE accounts SET is_canary = true WHERE id = $1', [me.accountId]);
@@ -169,7 +179,7 @@ describe('sign-in over HTTP', () => {
 
     // The ticket signs in once; a made-up one is refused too.
     for (const token of [signupToken, 'y'.repeat(43)]) {
-      const again = await post('/api/v1/auth/register', { signupToken: token, name: 'x', role: 'customer', consents: LEGAL });
+      const again = await post('/api/v1/auth/register', { signupToken: token, name: 'x', role: 'customer', consents: LEGAL, adult: true });
       assert.deepEqual([again.statusCode, again.json()], [401, { error: { code: 'signup_token_invalid' } }]);
     }
 

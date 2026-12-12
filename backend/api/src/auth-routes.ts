@@ -3,7 +3,7 @@
 //   POST /api/v1/auth/otp/request   { phone, channel? }        → { expiresInSeconds }
 //   POST /api/v1/auth/otp/verify    { phone, code }            → signed in, or { isNew, signupToken }
 //   POST /api/v1/auth/firebase      { idToken }                → as otp/verify: SMS, verified by Firebase (0380)
-//   POST /api/v1/auth/register      { signupToken, name, role, consents } → signed in
+//   POST /api/v1/auth/register      { signupToken, name, role, consents, adult } → signed in
 //   POST /api/v1/auth/refresh       { refreshToken? }           → the next pair
 //   POST /api/v1/auth/logout        { pushToken? }              → 204, this sign-in ended
 //   POST /api/v1/auth/logout-all    {}                          → { revoked }, every sign-in ended
@@ -212,6 +212,7 @@ function refusal(err: unknown): { status: number; code: string; reason?: string;
   const msg = typeof e?.message === 'string' ? e.message : '';
   // Core's, not the database's: register refuses a name before it reads the ticket (B2's rule).
   if (msg.startsWith('name_invalid')) return { status: 400, code: 'invalid', field: 'name' };
+  if (msg.startsWith('adult_required')) return { status: 400, code: 'invalid', field: 'adult' };
   if (msg.startsWith('ticket_invalid')) return { status: 401, code: 'signup_token_invalid' };
   if (msg.startsWith('already_registered')) return { status: 409, code: 'conflict', reason: 'already_registered' };
   // Core's too: a consent to a version of the terms or the privacy policy that is no longer the published one;
@@ -493,7 +494,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
   app.post('/api/v1/auth/register', {
     schema: {
       body: {
-        type: 'object', additionalProperties: false, required: ['signupToken', 'name', 'role', 'consents'],
+        type: 'object', additionalProperties: false, required: ['signupToken', 'name', 'role', 'consents', 'adult'],
         properties: {
           signupToken: { type: 'string', minLength: 20, maxLength: 200 },
           name: { type: 'string', minLength: 1, maxLength: 120, pattern: '\\S' },
@@ -507,6 +508,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
               privacy: { type: 'string', minLength: 1, maxLength: 40 },
             },
           },
+          // 29-a (0580): «أقر بأن عمري 18 سنة أو أكثر» ticked. False is the person's to fix (400 invalid, field adult).
+          adult: { type: 'boolean' },
         },
       },
       response: { 200: SIGNED_IN, ...errorResponses },
@@ -514,12 +517,12 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
   }, async (req, reply) => {
     const r = ready(req, reply); if (!r) return reply;
     const body = req.body as {
-      signupToken: string; name: string; role: 'customer' | 'contractor'; consents: { terms: string; privacy: string };
+      signupToken: string; name: string; role: 'customer' | 'contractor'; consents: { terms: string; privacy: string }; adult: boolean;
     };
     let s: SignedIn;
     try {
       s = await withSignIn(r.tx, (tx) => register(tx, {
-        signupToken: body.signupToken, role: body.role, name: body.name.trim(), consents: body.consents, device: deviceOf(req),
+        signupToken: body.signupToken, role: body.role, name: body.name.trim(), consents: body.consents, adult: body.adult, device: deviceOf(req),
       }));
     } catch (err) {
       const known = refusal(err);

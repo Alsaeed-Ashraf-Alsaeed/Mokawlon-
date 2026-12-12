@@ -73,7 +73,7 @@ describe('SMS sign-in through Firebase (POST /auth/firebase)', () => {
       const b = r.json();
       assert.equal(b.isNew, true); assert.ok(typeof b.signupToken === 'string' && b.signupToken.length > 20);
       const reg = await app.inject({ method: 'POST', url: '/api/v1/auth/register', headers: APP,
-        payload: { signupToken: b.signupToken, name: 'عميل جديد', role: 'customer', consents: LEGAL } });
+        payload: { signupToken: b.signupToken, name: 'عميل جديد', role: 'customer', consents: LEGAL, adult: true } });
       assert.equal(reg.statusCode, 200, reg.body);
       assert.ok(reg.json().accessToken);
       const { rows: [o] } = await owner!.query('SELECT channel::text AS channel, consumed_at IS NOT NULL AS spent FROM otp_requests WHERE phone = $1', [NEW]);

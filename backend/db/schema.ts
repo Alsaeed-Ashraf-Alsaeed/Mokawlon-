@@ -408,6 +408,7 @@ export interface AccountRatings {
 
 export interface Accounts {
   aboutMe: Generated<string>;
+  adultDeclaredAt: Timestamp | null;
   cityId: number | null;
   createdAt: Generated<Timestamp>;
   deletedAt: Timestamp | null;

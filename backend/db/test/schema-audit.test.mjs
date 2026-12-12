@@ -224,6 +224,9 @@ const APP_DEFINERS = [
   // caller and refuse one with no account.
   { sig: 'phone_change_issue(text,bytea,bytea)', call: "phone_change_issue('+10000000', sha256('x'), sha256('y'))", open: null },
   { sig: 'phone_change_confirm(bytea,bytea)', call: "phone_change_confirm(sha256('x'), sha256('y'))", open: null },
+  // 0580 (legal issue 29-a): the caller states they are 18 or older at sign-up. No argument; it derives the caller and
+  // refuses one with no account.
+  { sig: 'account_declare_adult()', call: 'account_declare_adult()', open: null },
   { sig: 'moderation_bars()', call: 'moderation_bars()', open: null },
   // Decision W on the register. Returns nothing to a caller who has not
   // elevated, for the same reason `moderation_bars` does: a queue asking what
@@ -3354,6 +3357,8 @@ describe('nothing is declared and then forgotten', () => {
       'account_data_copy', 'trg_accounts_deletion_recorded', 'app_point_json', 'app_public_name',
       // 0578 (legal issue 28-a, batch B): the two doors of a number change, and every number an account has held.
       'phone_change_issue', 'phone_change_confirm', 'app_account_numbers',
+      // 0580 (legal issue 29-a): the sign-up's «أقر بأن عمري 18 سنة أو أكثر», kept on the account.
+      'account_declare_adult',
       // 0579: the account a number belongs to, now or when a complaint was filed with it.
       'app_phone_holder',
       // 0498: nobody publishes or contacts anyone without Nafath: the switch, the badge, the caller's stop, the refusal and
@@ -4143,6 +4148,8 @@ describe('a grant cannot be talked into anything', () => {
         // 0578 (legal 28-a B): the number change's two doors — each writes its own pending code or the change, and answers an
         // outcome, the numbers to send to or attempts left; none is stored.
         'phone_change_issue', 'phone_change_confirm',
+        // 0580 (legal 29-a): the sign-up's statement — writes the account's own date once and answers it; core discards it.
+        'account_declare_adult',
         // NOTIFY-ALL C (0398): what a deletion and a suspension tell the other side of a live hire — its own rows, and a
         // count its two callers discard.
         'account_away_tells_hires',

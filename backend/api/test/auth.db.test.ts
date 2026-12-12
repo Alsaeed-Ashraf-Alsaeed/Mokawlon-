@@ -97,7 +97,7 @@ describe('sign-in, end to end', () => {
     const v = await check(NEW, sent.code!);
     assert.equal(v.outcome, 'new_number');
     if (v.outcome !== 'new_number') return;
-    const me = await signIn((tx) => register(tx, { signupToken: v.signupToken, role: 'contractor', name: 'مؤسسة التسجيل', consents: LEGAL }));
+    const me = await signIn((tx) => register(tx, { signupToken: v.signupToken, role: 'contractor', name: 'مؤسسة التسجيل', consents: LEGAL, adult: true }));
     assert.match(me.accountId, /^[0-9a-f-]{36}$/);
     assert.match(me.refreshToken, /^[A-Za-z0-9_-]{43}$/);
     const row = (await owner!.query(
@@ -126,7 +126,7 @@ describe('sign-in, end to end', () => {
     const s = (await owner!.query('SELECT refresh_hash FROM sessions WHERE id = $1', [me.sessionId])).rows[0];
     assert.ok(s && !s.refresh_hash.toString('latin1').includes(me.refreshToken));
     // The ticket signs in once.
-    await assert.rejects(() => signIn((tx) => register(tx, { signupToken: v.signupToken, role: 'customer', name: 'x', consents: LEGAL })),
+    await assert.rejects(() => signIn((tx) => register(tx, { signupToken: v.signupToken, role: 'customer', name: 'x', consents: LEGAL, adult: true })),
       /ticket_invalid|already_registered/);
   });
 
@@ -153,8 +153,11 @@ describe('sign-in, end to end', () => {
     const v = await check(STALE, sent.code!);
     assert.equal(v.outcome, 'new_number');
     if (v.outcome !== 'new_number') return;
-    const input = { signupToken: v.signupToken, role: 'customer' as const, name: 'عميل' };
+    const input = { signupToken: v.signupToken, role: 'customer' as const, name: 'عميل', adult: true };
     const accounts = async () => Number((await owner!.query('SELECT count(*) FROM accounts WHERE phone = $1', [STALE])).rows[0].count);
+    // 29-a (0580): no «أقر بأن عمري 18 سنة أو أكثر», no account, refused before the ticket is read.
+    await assert.rejects(() => signIn((tx) => register(tx, { ...input, consents: LEGAL, adult: false })), /^Error: adult_required/);
+    assert.equal(await accounts(), 0, 'no statement, no account');
     // A screen showing yesterday's terms, then one showing yesterday's privacy policy: the second fails after the
     // terms were recorded, and takes them back with it.
     for (const consents of [{ ...LEGAL, terms: 'terms-000000000000' }, { ...LEGAL, privacy: 'privacy-000000000000' }]) {
@@ -165,14 +168,16 @@ describe('sign-in, end to end', () => {
     // even with the versions the screen showed, before the ticket is read.
     await owner!.query("DELETE FROM app_config WHERE key = 'legal'");
     try {
-      await assert.rejects(() => signIn((tx) => register(tx, { ...input, consents: LEGAL })), /^Error: legal_unpublished/);
+      await assert.rejects(() => signIn((tx) => register(tx, { ...input, consents: LEGAL, adult: true })), /^Error: legal_unpublished/);
       assert.equal(await accounts(), 0);
     } finally {
       await publishLegal(owner!);
     }
     // The same ticket, with the versions published, makes the account and records both.
-    const me = await signIn((tx) => register(tx, { ...input, consents: LEGAL }));
+    const me = await signIn((tx) => register(tx, { ...input, consents: LEGAL, adult: true }));
     assert.equal(await accounts(), 1);
+    assert.ok((await owner!.query('SELECT adult_declared_at FROM accounts WHERE id = $1', [me.accountId])).rows[0].adult_declared_at instanceof Date,
+      'the statement is kept on the account, with when (0580)');
     assert.equal(Number((await owner!.query(
       'SELECT count(*) FROM account_consents WHERE account_id = $1', [me.accountId])).rows[0].count), 2);
   });
@@ -204,7 +209,7 @@ describe('sign-in, end to end', () => {
     const v = await check(COLLIDE, sent.code!);
     assert.equal(v.outcome, 'new_number');
     if (v.outcome !== 'new_number') return;
-    const input = { signupToken: v.signupToken, role: 'customer' as const, name, consents: LEGAL };
+    const input = { signupToken: v.signupToken, role: 'customer' as const, name, consents: LEGAL, adult: true };
     await assert.rejects(() => signIn((tx) => register(tx, input, () => U)), /slug_taken/);
     const tries: string[] = [];
     const me = await signIn((tx) => register(tx, input, () => { const u = tries.length ? V : U; tries.push(u); return u; }));

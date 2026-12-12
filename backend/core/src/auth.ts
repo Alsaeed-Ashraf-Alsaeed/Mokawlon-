@@ -267,6 +267,8 @@ export interface Registration {
   name: string;
   /** The version of each text the sign-up screen showed and the person accepted: `terms-…`, `privacy-…`. */
   consents: Consents;
+  /** Legal issue 29-a (0580): the person ticked «أقر بأن عمري 18 سنة أو أكثر». A sign-up without it is refused. */
+  adult: boolean;
   device?: Device;
 }
 
@@ -289,6 +291,9 @@ export async function register(tx: SignInTx, input: Registration, mint: () => st
   // corrects it and sends again. B2's rule (`acceptedName`), so the two writers of accounts.name take the same names.
   const name = acceptedName(input.name);
   if (name === null) throw new Error('name_invalid: a name has a letter or a digit in it, and at most 120 characters');
+  // Legal issue 29-a (the owner, 12 Dec 2026: «29-a»): every sign-up states the person is 18 or older; without it, refused
+  // before the ticket is read, as a refused name is.
+  if (input.adult !== true) throw new Error('adult_required: a sign-up states «أقر بأن عمري 18 سنة أو أكثر»');
   // The published versions, before anything reads the ticket either. With none, no screen can have shown the text
   // that is published, and the definer's refusal below would read as legal_changed: every person told to update an
   // app that is up to date (the T-1 review's L1; app_config loses its 'legal' row to a TRUNCATE … CASCADE, as the
@@ -332,6 +337,8 @@ export async function register(tx: SignInTx, input: Registration, mint: () => st
       throw err;
     }
   }
+  // 29-a (0580): when the person stated they are 18 or older, kept on the account in the same transaction.
+  await tx.query('SELECT account_declare_adult()');
   // The welcome (W-8i, 0343): the new account's first inbox row, as both front ends wrote it on Firebase. In a
   // savepoint, and a refusal only rolls it back: a failed welcome must not turn a created account into a failed
   // sign-up (the app's rule). The door writes only in the transaction that made the account.

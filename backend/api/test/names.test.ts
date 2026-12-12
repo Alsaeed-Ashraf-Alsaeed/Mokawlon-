@@ -34,7 +34,7 @@ test('register refuses such a name before it reads the ticket: nothing is asked 
   } as unknown as Parameters<typeof register>[0];
   for (const name of ['!!!', '​']) {
     const consents = { terms: 'terms-x', privacy: 'privacy-x' };
-    await assert.rejects(register(tx, { signupToken: 't'.repeat(40), role: 'contractor', name, consents }), /^Error: name_invalid/, JSON.stringify(name));
+    await assert.rejects(register(tx, { signupToken: 't'.repeat(40), role: 'contractor', name, consents, adult: true }), /^Error: name_invalid/, JSON.stringify(name));
   }
   assert.deepEqual(asked, []);
 });
