@@ -44,7 +44,6 @@ import 'package:real_state/ui/widgets/taken_down.dart';
 import 'package:real_state/ui/widgets/applications_section.dart';
 import 'package:real_state/ui/widgets/asked_service_status.dart';
 import 'package:real_state/ui/widgets/milestones/milestone_chat_cards.dart' show closeAskWarning;
-import 'package:real_state/ui/widgets/milestones/milestone_sheets.dart' show closeAnswerWarning;
 import 'package:real_state/ui/widgets/project_card.dart';
 import 'package:real_state/ui/widgets/quotes/site_visit_card.dart';
 
@@ -231,9 +230,9 @@ AskedService _project(String status, {String cancelledAt = '', bool takenDown = 
       'status': status, 'isOpen': false, 'services': <String>['سباكة'], 'cancelledAt': cancelledAt, 'takenDown': takenDown,
     });
 
-ServiceApplication _hired() => ServiceApplication.fromJson(<String, dynamic>{
+ServiceApplication _hired({num price = 40000}) => ServiceApplication.fromJson(<String, dynamic>{
       'apiId': 'q-1', 'contractorId': 'c-1', 'contractorName': 'مقاول', 'contractorPhone': '', 'status': 'approved',
-      'message': 'عرض', 'price': 40000, 'date': DateTime.now().subtract(const Duration(days: 3)).toIso8601String(),
+      'message': 'عرض', 'price': price, 'date': DateTime.now().subtract(const Duration(days: 3)).toIso8601String(),
     });
 
 /// The project page reads D2 on open; this one answers as a read that carries no cancelledAt does (a
@@ -736,7 +735,13 @@ void main() {
 
       await _tapKey(tester, 'hireCloseAsk');
       expect(find.text('إرسال طلب إغلاق المشروع؟'), findsOneWidget);
-      expect(find.text(closeAskWarning(_hirePage(), otherName: 'مقاول')), findsOneWidget, reason: 'C1 names the milestone not done');
+      expect(find.text(closeAskWarning(_hirePage(), otherName: 'مقاول')), findsNothing,
+          reason: 'E8: the page knows the agreed price, so the warning is not the one without it');
+      expect(
+          find.text('انتبه: بعد موافقة \u2068مقاول\u2069 يُغلق المشروع نهائيًا، ولا يمكن التراجع. ما زالت مرحلة «التبليط» لم تكتمل. '
+              '35,000 ريال من السعر المتفق عليه خارج المراحل.'),
+          findsOneWidget,
+          reason: 'C1 names the milestone not done; E8: the hired offer of 40,000 against the 5,000 in milestones');
       await _tapKey(tester, 'milestoneConfirmNo');
       expect(plans.calls, <String>['page $_chat', 'page $_chat'], reason: 'read again before the warning; «تراجع» asked nothing');
 
@@ -749,6 +754,30 @@ void main() {
       expect(writes.completed, isEmpty, reason: 'never finished alone while the contractor can answer');
       expect(project.status, AskedServiceStatus.inProgress, reason: 'it closes when they accept');
       await _toastGone(tester);
+    });
+
+    testWidgets('E8, AN OFFER WITH NO PRICE (0, «يحتاج معاينة»): neither close question weighs the milestones against a price',
+        (WidgetTester tester) async {
+      final _Plans plans = _Plans(_hirePage());
+      await _pump(tester, _Cubit(_Quotes(<ServiceApplication>[_hired(price: 0)]), _Reviews(), _Writes(), _Mine(null), customer: true),
+          _project('inProgress')..hireChatId = _chat,
+          milestones: plans);
+      await _tapKey(tester, 'hireCloseAsk');
+      expect(find.text('انتبه: بعد موافقة \u2068مقاول\u2069 يُغلق المشروع نهائيًا، ولا يمكن التراجع. ما زالت مرحلة «التبليط» لم تكتمل.'),
+          findsOneWidget,
+          reason: 'no price: no «تتجاوز السعر المتفق عليه» against a 0');
+      expect(find.textContaining('السعر المتفق عليه'), findsNothing);
+      await _tapKey(tester, 'milestoneConfirmNo');
+    });
+
+    testWidgets('E8, AN OFFER WITH NO PRICE, their close waiting: «تأكيد الإغلاق» weighs nothing either', (WidgetTester tester) async {
+      await _pump(tester, _Cubit(_Quotes(<ServiceApplication>[_hired(price: 0)]), _Reviews(), _Writes(), _Mine(null), customer: true),
+          _project('inProgress')..hireChatId = _chat,
+          milestones: _Plans(_hirePage(closing: _close(mine: false))));
+      await _tapKey(tester, 'hireCloseAccept');
+      expect(find.text('إغلاق المشروع نهائي ولا يمكن التراجع عنه. ما زالت مرحلة «التبليط» لم تكتمل.'), findsOneWidget);
+      expect(find.textContaining('السعر المتفق عليه'), findsNothing);
+      await _tapKey(tester, 'milestoneConfirmNo');
     });
 
     testWidgets('MY CLOSE WAITING: the card says so, offers «سحب الطلب» and no second ask; taken back, the button is back',
@@ -782,7 +811,11 @@ void main() {
       expect(find.text(kCancelProjectButton), findsOneWidget);
 
       await _tapKey(tester, 'hireCloseAccept');
-      expect(find.text(closeAnswerWarning(_hirePage())), findsOneWidget, reason: 'C-a names the milestone not done');
+      expect(
+          find.text('إغلاق المشروع نهائي ولا يمكن التراجع عنه. ما زالت مرحلة «التبليط» لم تكتمل. '
+              '35,000 ريال من السعر المتفق عليه خارج المراحل.'),
+          findsOneWidget,
+          reason: 'C-a names the milestone not done; E8: the hired offer of 40,000 against the 5,000 in milestones');
       await _tapKey(tester, 'milestoneConfirmNo');
       expect(plans.calls, <String>['page $_chat', 'page $_chat'], reason: 'read first; «تراجع» answered nothing');
 

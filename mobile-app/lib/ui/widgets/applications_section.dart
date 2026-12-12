@@ -2301,7 +2301,10 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       _say(closeWaitsLine(waiting, otherName: approved.contractorName));
       return false;
     }
-    if (!await confirmCloseAsk(context, page: page, otherName: approved.contractorName) || !mounted) return false;
+    if (!await confirmCloseAsk(context, page: page, otherName: approved.contractorName, agreedPrice: _agreedPriceOf(approved)) ||
+        !mounted) {
+      return false;
+    }
     try {
       final ProjectMilestones asked = await _plans.askClose(chat);
       if (!mounted) return false;
@@ -2330,6 +2333,11 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     }
   }
 
+  /// E8: the hire's agreed price, as the close confirmations weigh the milestones against it. The hire writes the approved offer's
+  /// price as the engagement's `agreed_price` (0544's trigger), and the chat's `agreedPrice` is that column; an offer of 0 is one
+  /// with no price («يحتاج معاينة»), which the chat sends as null.
+  static num? _agreedPriceOf(ServiceApplication approved) => approved.price > 0 ? approved.price : null;
+
   /// State 3's «تأكيد الإغلاق»: the contractor's close, accepted. The page is read first (C-a, as the chat's «قبول» reads it), so
   /// the milestone not done that the warning names is the one not done now, and the answer names the version of the close it saw
   /// (0487). Accepted, the project is completed (0487 did request_complete's writes and told the contractor), and the review is
@@ -2356,7 +2364,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       final OpenAsk? closing = page.closing;
       // Taken back, or the contractor gone, since the card was drawn: it now shows what stands.
       if (closing == null || closing.mine || page.otherGone) return;
-      if (!await confirmCloseAnswer(context, page: page) || !mounted) return;
+      if (!await confirmCloseAnswer(context, page: page, agreedPrice: _agreedPriceOf(approved)) || !mounted) return;
       try {
         final ProjectMilestones done = await _plans.answer(closing.id, accept: true, revision: closing.revision);
         if (!mounted) return;
